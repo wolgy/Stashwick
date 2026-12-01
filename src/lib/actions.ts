@@ -206,6 +206,37 @@ export async function resetTo(hash: string) {
  * Squash commits of the current branch into one. `commits` newest first (Log order);
  * they don't have to be adjacent (later ones are moved up to the oldest, like IntelliJ).
  */
+/** Edit the message of a commit on the current branch (HEAD is amended, older ones rebased). */
+export async function rewordCommit(c: Commit) {
+  const r = repo()
+  if (!r) return
+  let message: string
+  try {
+    message = (await api.commitDetail(r, c.hash)).message
+  } catch (e) {
+    return toast('error', String(e))
+  }
+  const isHead = app.status?.head === c.hash
+  let warning = ''
+  const st = app.status
+  if (st?.upstream) {
+    const unpushed = await api.log(r, { branch: `${st.upstream}..HEAD`, skip: 0, limit: 0 }).catch(() => null)
+    if (unpushed && !unpushed.some((x) => x.hash === c.hash))
+      warning = `⚠ This commit is already pushed to ${st.upstream}. After editing you'll need to force push.`
+  }
+  const res = await dialog({
+    title: `Edit Commit Message (${short(c.hash)})`,
+    message: [isHead ? '' : 'The commits after it are rewritten (new hashes).', warning].filter(Boolean).join('\n') || undefined,
+    fields: [{ key: 'message', label: 'Commit message', type: 'textarea', value: message }],
+    ok: 'Save',
+  })
+  if (!res) return
+  const msg = String(res.message ?? '')
+  if (!msg.trim()) return toast('error', 'The commit message is empty.')
+  if (msg.trim() === message.trim()) return
+  await op(`Edit message of ${short(c.hash)}`, (x) => api.reword(x, c.hash, msg), { success: 'Commit message updated' })
+}
+
 export async function squashCommits(commits: Commit[]) {
   const r = repo()
   if (!r || commits.length < 2) return
@@ -358,7 +389,7 @@ export async function removeWorktree(w: Worktree) {
   if (!(await confirm('Remove Worktree', `Delete the worktree folder\n${w.path}\n\nThe branch${w.branch ? ` "${w.branch}"` : ''} and its commits are kept.`, 'Remove', true))) return
   // run from the main worktree (and step out of it first), so removing the worktree you are in also works
   const main = await mainWorktree(r)
-  if (samePath(r, w.path)) await openWorktree(main, r)
+  if (samePath(r, w.path)) await openWorktree(main)
   let dirty = false
   let ok = await op(`Remove worktree ${label}`, () => api.worktreeAction(main, 'remove', w.path), {
     handled: (e) => (dirty = /modified or untracked files/i.test(e)),
@@ -385,12 +416,12 @@ export async function moveWorktree(w: Worktree) {
   const r = repo()!
   const main = await mainWorktree(r)
   const wasActive = samePath(r, w.path)
-  if (wasActive) await openWorktree(main, r)
+  if (wasActive) await openWorktree(main)
   const ok = await op(`Move worktree ${repoName(w.path)}`, () => api.worktreeAction(main, 'move', w.path, to))
   if (ok === undefined) return
   const dest = await api.openRepo(to).catch(() => to)
   for (const ws of app.config.workspaces) ws.repos = ws.repos.map((p) => (samePath(p, w.path) ? dest : p))
-  if (wasActive) await openWorktree(dest, main)
+  if (wasActive) await openWorktree(dest)
   else saveConfig()
 }
 

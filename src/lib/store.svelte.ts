@@ -13,12 +13,20 @@ export interface Settings {
   theme: 'auto' | 'dark' | 'light'
   /** show changed files as a directory tree instead of a flat list */
   groupByDir: boolean
+  /**
+   * Worktrees inside these folders are not listed in the sidebar; one per line.
+   * A path (contains a separator) matches that folder and below; a bare name matches
+   * any folder of that name in the worktree's path.
+   */
+  hiddenWorktreeDirs: string
 }
 export interface Config {
   workspaces: Workspace[]
   activeWorkspace: string
   activeRepo: string | null
   lastRepoByWorkspace: Record<string, string>
+  /** repos whose worktree rows are folded away in the sidebar */
+  collapsedRepos: string[]
   settings: Settings
 }
 
@@ -27,7 +35,8 @@ const defaultConfig = (): Config => ({
   activeWorkspace: 'default',
   activeRepo: null,
   lastRepoByWorkspace: {},
-  settings: { gitPath: '', editor: 'zed', pullRebase: false, logPageSize: 1000, theme: 'auto', groupByDir: false },
+  collapsedRepos: [],
+  settings: { gitPath: '', editor: 'zed', pullRebase: false, logPageSize: 1000, theme: 'auto', groupByDir: false, hiddenWorktreeDirs: '' },
 })
 
 export interface ConsoleEntry {
@@ -193,8 +202,25 @@ export async function refreshSummaries() {
   if (!ws?.repos.length || summariesBusy) return
   summariesBusy = true
   try {
-    const s = await api.summaries(ws.repos)
-    for (const x of s) app.summaries[x.path] = x
+    // main checkouts, their (already known) linked worktrees and the active repo
+    const live = (r: string) =>
+      (app.summaries[r]?.worktrees ?? []).filter((w) => w.prunable === null && !worktreeHidden(w.path)).map((w) => w.path)
+    const want = () => [...new Set([...ws.repos, ...ws.repos.flatMap(live), ...(app.config.activeRepo ? [app.config.activeRepo] : [])])]
+    const paths = want()
+    for (const x of await api.summaries(paths)) app.summaries[x.path] = x
+    // worktrees seen for the first time
+    const fresh = want().filter((p) => !paths.includes(p))
+    if (fresh.length) for (const x of await api.summaries(fresh)) app.summaries[x.path] = x
+    // the list holds main checkouts only: replace linked worktrees added by older versions
+    const fixed: string[] = []
+    for (const r of ws.repos) {
+      const main = app.summaries[r]?.main ?? r
+      if (!fixed.some((f) => samePath(f, main))) fixed.push(main)
+    }
+    if (fixed.length !== ws.repos.length || fixed.some((f, i) => f !== ws.repos[i])) {
+      ws.repos = fixed
+      saveConfig()
+    }
   } catch (e) {
     console.error('summaries:', e)
   } finally {
@@ -259,7 +285,8 @@ export function selectWorkspace(id: string) {
   app.config.activeWorkspace = id
   const ws = workspace()
   const last = app.config.lastRepoByWorkspace[id]
-  app.config.activeRepo = ws.repos.includes(last) ? last : (ws.repos[0] ?? null)
+  const main = last && app.summaries[last]?.main
+  app.config.activeRepo = last && (ws.repos.includes(last) || (main && ws.repos.some((r) => samePath(r, main)))) ? last : (ws.repos[0] ?? null)
   app.status = null
   app.branches = []
   saveConfig()
@@ -271,7 +298,10 @@ export async function addRepoPaths(paths: string[]) {
   let added = 0
   for (const p of paths) {
     try {
-      const top = await api.openRepo(p)
+      let top = await api.openRepo(p)
+      // a linked worktree is listed through its main checkout
+      const [s] = await api.summaries([top])
+      if (s?.main) top = s.main
       if (!ws.repos.includes(top)) {
         ws.repos.push(top)
         added++
@@ -288,10 +318,23 @@ export async function addRepoPaths(paths: string[]) {
 
 export function removeRepo(path: string) {
   const ws = workspace()
+  const wasActive = listedRepo(app.config.activeRepo) === path
   ws.repos = ws.repos.filter((r) => r !== path)
-  if (app.config.activeRepo === path) app.config.activeRepo = ws.repos[0] ?? null
+  if (wasActive) app.config.activeRepo = ws.repos[0] ?? null
   saveConfig()
   refreshAll()
+}
+
+/** Is a linked worktree excluded from the sidebar by the "hidden worktree folders" setting? */
+export function worktreeHidden(path: string) {
+  const norm = (p: string) => p.trim().replace(/\\/g, '/').replace(/\/+$/, '')
+  const p = norm(path)
+  const segs = p.split('/')
+  return app.config.settings.hiddenWorktreeDirs.split('\n').some((raw) => {
+    const e = norm(raw)
+    if (!e) return false
+    return e.includes('/') ? p === e || p.startsWith(e + '/') : segs.includes(e)
+  })
 }
 
 /** Same path, ignoring trailing separators and separator style. */
@@ -300,21 +343,29 @@ export const samePath = (a: string, b: string) => {
   return n(a) === n(b)
 }
 
-/** Make a worktree (or any repo path) active: add it to the workspace right after `near` if missing. */
-export async function openWorktree(path: string, near: string | null = repo()) {
-  const ws = workspace()
+/**
+ * Make a worktree (or any repo path) active. Linked worktrees are not added to the
+ * workspace list; the sidebar shows them under their main checkout.
+ */
+export async function openWorktree(path: string) {
   let top = path
   try {
     top = await api.openRepo(path)
   } catch (e) {
     return toast('error', String(e))
   }
-  const existing = ws.repos.find((r) => samePath(r, top))
-  if (existing) return selectRepo(existing)
-  const i = near ? ws.repos.indexOf(near) : -1
-  if (i >= 0) ws.repos.splice(i + 1, 0, top)
-  else ws.repos.push(top)
-  selectRepo(top)
+  const existing = workspace().repos.find((r) => samePath(r, top))
+  selectRepo(existing ?? top)
+}
+
+/** The workspace entry (main checkout) a path belongs to: itself, or the main of a linked worktree. */
+export function listedRepo(path: string | null) {
+  if (!path) return null
+  const ws = workspace()
+  const hit = ws.repos.find((r) => samePath(r, path))
+  if (hit) return hit
+  const main = app.summaries[path]?.main
+  return (main && ws.repos.find((r) => samePath(r, main))) || null
 }
 
 /** Drop a path from every workspace (used after a worktree was deleted on disk). */

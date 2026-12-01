@@ -34,6 +34,12 @@ export interface RepoSummary {
   state: string
   error: string | null
   linked: boolean
+  /** for a linked worktree: path of the main working tree */
+  main: string | null
+  /** unix time of the last commit / checkout / pull in this repo or its worktrees */
+  lastActivity: number
+  /** for a main checkout: its linked worktrees */
+  worktrees: Worktree[]
 }
 export interface DiffLine {
   kind: ' ' | '+' | '-' | '\\'
@@ -179,6 +185,7 @@ export const api = {
   revert: (repo: string, hash: string) => call<string>('revert', { repo, hash }),
   reset: (repo: string, hash: string, mode: string) => call<string>('reset', { repo, hash, mode }),
   squash: (repo: string, hashes: string[], message: string) => call<string>('squash', { repo, hashes, message }),
+  reword: (repo: string, hash: string, message: string) => call<string>('reword', { repo, hash, message }),
   createTag: (repo: string, name: string, rev: string, message: string) =>
     call<string>('create_tag', { repo, name, rev, message }),
   fetch: (repo: string) => call<string>('fetch', { repo }),

@@ -354,6 +354,12 @@ pub struct RepoSummary {
     pub error: Option<String>,
     /// true when this checkout is a linked worktree (not the main working tree)
     pub linked: bool,
+    /// for a linked worktree: the main working tree it belongs to
+    pub main: Option<String>,
+    /// unix time of the last commit / checkout / reset / pull in this repo or any of its worktrees
+    pub last_activity: i64,
+    /// for a main checkout: its linked worktrees (not the main one, not bare)
+    pub worktrees: Vec<Worktree>,
 }
 
 pub fn summary(repo: &Path) -> RepoSummary {
@@ -368,6 +374,12 @@ pub fn summary(repo: &Path) -> RepoSummary {
             s.conflicts = st.files.iter().filter(|f| f.conflict).count();
             s.state = repo_state(repo).map(|r| r.kind).unwrap_or_default();
             s.linked = is_linked_worktree(repo);
+            if s.linked {
+                s.main = main_worktree(repo);
+            } else {
+                s.worktrees = worktree_list(repo).unwrap_or_default().into_iter().filter(|w| !w.main && !w.bare).collect();
+            }
+            s.last_activity = last_activity(repo);
         }
         Err(e) => s.error = Some(e),
     }
@@ -981,9 +993,46 @@ pub fn squash(repo: &Path, hashes: &[String], message: &str) -> R<String> {
     if sel.len() < 2 {
         return Err("Select at least two commits to squash.".into());
     }
+    rewrite_commits(repo, &sel, message, "squashed")
+}
+
+/// Change the message of one commit on the current branch. HEAD is amended in
+/// place (staged changes stay staged); older commits are rewritten with a rebase.
+pub fn reword(repo: &Path, hash: &str, message: &str) -> R<String> {
+    if message.trim().is_empty() {
+        return Err("The commit message is empty.".into());
+    }
+    if !repo_state(repo)?.kind.is_empty() {
+        return Err("Finish or abort the current merge / rebase / cherry-pick first.".into());
+    }
+    not_option("commit", hash)?;
+    let full = run_s(repo, &["rev-parse", "--verify", "-q", &format!("{hash}^{{commit}}")])
+        .map_err(|_| format!("Unknown commit {hash}"))?
+        .trim()
+        .to_string();
+    let head = run_s(repo, &["rev-parse", "--verify", "-q", "HEAD"]).unwrap_or_default().trim().to_string();
+    if full == head {
+        // --only with no paths: amend just the message, leave the index alone
+        return run_op_in(
+            repo,
+            &["commit", "--amend", "--only", "--no-verify", "--allow-empty", "--cleanup=whitespace", "-F", "-"],
+            Some(message.as_bytes().to_vec()),
+        );
+    }
+    if !run_full(repo, &["merge-base", "--is-ancestor", &full, "HEAD"], None)?.ok {
+        return Err(format!("Commit {} is not on the current branch.", &full[..8.min(full.len())]));
+    }
+    rewrite_commits(repo, &[full], message, "reworded")
+}
+
+/// Rebase that folds `sel` (full hashes, all ancestors of HEAD) into the oldest of
+/// them with `message`, replaying the other commits after it. With a single
+/// commit this just rewords it.
+fn rewrite_commits(repo: &Path, sel: &[String], message: &str, what: &str) -> R<String> {
+    let short = |h: &str| h.chars().take(8).collect::<String>();
     // the oldest selected commit is the one furthest from HEAD
     let mut oldest = (0usize, String::new());
-    for h in &sel {
+    for h in sel {
         let d: usize = run_s(repo, &["rev-list", "--count", &format!("{h}..HEAD")])?.trim().parse().unwrap_or(0);
         if d >= oldest.0 {
             oldest = (d, h.clone());
@@ -992,7 +1041,7 @@ pub fn squash(repo: &Path, hashes: &[String], message: &str) -> R<String> {
     let oldest = oldest.1;
     let base = commit_parents(repo, &oldest)?;
     if base.len() > 1 {
-        return Err(format!("{} is a merge commit; merge commits can't be squashed.", short(&oldest)));
+        return Err(format!("{} is a merge commit; merge commits can't be {what}.", short(&oldest)));
     }
     let range_spec = base.first().map(|p| format!("{p}..HEAD")).unwrap_or_else(|| "HEAD".into());
     let mut range = Vec::new();
@@ -1001,7 +1050,7 @@ pub fn squash(repo: &Path, hashes: &[String], message: &str) -> R<String> {
         let Some(h) = it.next() else { continue };
         if it.count() > 1 {
             return Err(format!(
-                "There is a merge commit ({}) between the selected commits and HEAD. Squashing across merges is not supported.",
+                "There is a merge commit ({}) between the selected commits and HEAD; history with merges can't be {what}.",
                 short(h)
             ));
         }
@@ -1270,6 +1319,38 @@ fn is_linked_worktree(repo: &Path) -> bool {
     }
 }
 
+/// Newest HEAD reflog write across the repo and its linked worktrees (that is when
+/// commits, checkouts, resets, rebases and pulls happen); falls back to HEAD's commit time.
+pub fn last_activity(repo: &Path) -> i64 {
+    let mtime = |p: PathBuf| {
+        std::fs::metadata(p).and_then(|m| m.modified()).ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_secs() as i64)
+    };
+    let mut best = None::<i64>;
+    if let Ok(s) = run_s(repo, &["rev-parse", "--path-format=absolute", "--git-common-dir"]) {
+        let common = PathBuf::from(s.trim());
+        best = mtime(common.join("logs/HEAD"));
+        if let Ok(rd) = std::fs::read_dir(common.join("worktrees")) {
+            for e in rd.flatten() {
+                best = best.max(mtime(e.path().join("logs/HEAD")));
+            }
+        }
+    }
+    best.or_else(|| run_s(repo, &["log", "-1", "--format=%ct"]).ok().and_then(|s| s.trim().parse().ok()))
+        .unwrap_or(0)
+}
+
+/// Path of the main working tree of the repository `repo` belongs to (None for a bare repo).
+pub fn main_worktree(repo: &Path) -> Option<String> {
+    let raw = run(repo, &["worktree", "list", "--porcelain", "-z"]).ok()?;
+    let first = raw.split(|&b| b == 0).next()?;
+    let line = lossy(first);
+    let path = line.strip_prefix("worktree ")?;
+    let bare = raw.split(|&b| b == 0).take_while(|l| !l.is_empty()).any(|l| l == b"bare");
+    (!bare).then(|| path.to_string())
+}
+
 fn same_path(a: &str, b: &str) -> bool {
     let canon = |p: &str| std::fs::canonicalize(p).unwrap_or_else(|_| PathBuf::from(p));
     canon(a) == canon(b)
@@ -1346,8 +1427,17 @@ pub fn worktree_action(repo: &Path, action: &str, path: &str, arg: &str) -> R<St
 pub fn scan_repos(root: &Path, depth: usize) -> Vec<String> {
     let mut out = Vec::new();
     fn walk(dir: &Path, depth: usize, out: &mut Vec<String>) {
-        if dir.join(".git").exists() {
-            out.push(dir.to_string_lossy().into_owned());
+        let dot_git = dir.join(".git");
+        if dot_git.exists() {
+            // a linked worktree has a `.git` file pointing into <repo>/.git/worktrees/…;
+            // list only main checkouts (submodules, also `.git` files, are kept)
+            let linked = dot_git.is_file()
+                && std::fs::read_to_string(&dot_git)
+                    .map(|t| t.replace('\\', "/").contains("/worktrees/"))
+                    .unwrap_or(false);
+            if !linked {
+                out.push(dir.to_string_lossy().into_owned());
+            }
             return;
         }
         if depth == 0 {
@@ -1406,6 +1496,11 @@ mod tests {
         assert!(l[0].main && l[0].current && l[0].branch.as_deref() == Some("main"));
         assert!(!l[1].main && !l[1].current && l[1].branch.as_deref() == Some("feat"));
         assert!(is_linked_worktree(&wt) && !is_linked_worktree(&r));
+        assert!(same_path(&main_worktree(&wt).unwrap(), &r.to_string_lossy()));
+        assert!(summary(&wt).main.is_some() && summary(&r).main.is_none());
+        assert!(summary(&r).last_activity > 0);
+        assert_eq!(summary(&r).worktrees.len(), 1);
+        assert!(summary(&wt).worktrees.is_empty());
         let b = branches(&r).unwrap();
         let feat = b.iter().find(|b| b.name == "feat").unwrap();
         assert!(same_path(feat.worktree.as_deref().unwrap(), &wts));
@@ -1667,6 +1762,49 @@ mod tests {
         assert!(merge(&r, "feature").is_err());
         assert!(conflict_versions(&r, "f.txt").unwrap().binary);
         fs::remove_dir_all(&r).ok();
+    }
+
+    #[test]
+    fn reword_commits() {
+        let r = tmp_repo("reword");
+        for i in 1..=3 {
+            fs::write(r.join(format!("f{i}.txt")), format!("{i}\n")).unwrap();
+            stage(&r, &[format!("f{i}.txt")]).unwrap();
+            commit(&r, &format!("c{i}"), false, false).unwrap();
+        }
+        let subjects = |r: &Path| log(r, &LogQuery { branch: Some("HEAD".into()), ..Default::default() }).unwrap().into_iter().map(|c| c.subject).collect::<Vec<_>>();
+        let tree = run_s(&r, &["rev-parse", "HEAD^{tree}"]).unwrap();
+        // HEAD: amended in place, staged changes stay staged and out of the commit
+        fs::write(r.join("f1.txt"), "staged\n").unwrap();
+        stage(&r, &["f1.txt".into()]).unwrap();
+        let head = run_s(&r, &["rev-parse", "HEAD"]).unwrap().trim().to_string();
+        reword(&r, &head, "c3 new\n\n#7 body").unwrap();
+        assert_eq!(subjects(&r), ["c3 new", "c2", "c1"]);
+        assert_eq!(run_s(&r, &["log", "-1", "--format=%B"]).unwrap().trim_end(), "c3 new\n\n#7 body");
+        assert_eq!(run_s(&r, &["rev-parse", "HEAD^{tree}"]).unwrap(), tree);
+        assert!(status(&r).unwrap().files.iter().any(|f| f.path == "f1.txt" && f.index == 'M'));
+        // older commit: rewritten by rebase, working tree changes survive
+        let c1 = run_s(&r, &["rev-parse", "HEAD~2"]).unwrap().trim().to_string();
+        reword(&r, &c1, "c1 new").unwrap();
+        assert_eq!(subjects(&r), ["c3 new", "c2", "c1 new"]);
+        assert_eq!(run_s(&r, &["rev-parse", "HEAD^{tree}"]).unwrap(), tree);
+        assert_eq!(fs::read_to_string(r.join("f1.txt")).unwrap(), "staged\n");
+        assert_eq!(status(&r).unwrap().state.kind, "");
+        assert!(reword(&r, "HEAD", "  ").is_err());
+    }
+
+    #[test]
+    fn scan_skips_linked_worktrees() {
+        let root = std::env::temp_dir().join(format!("stashwick-test-scan-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let r = root.join("repo");
+        fs::create_dir_all(&r).unwrap();
+        sh(&r, &["init", "-q", "-b", "main"]);
+        sh(&r, &["-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "x"]);
+        sh(&r, &["worktree", "add", "-q", "-b", "feat", "../repo-feat"]);
+        let found = scan_repos(&root, 2);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].ends_with("repo"));
     }
 
     #[test]

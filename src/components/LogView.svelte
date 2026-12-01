@@ -2,7 +2,7 @@
   import { api, type BranchInfo, type Commit, type CommitDetail, type FileDiff, type ChangedFile } from '../lib/api'
   import { app, repo, op, fmtDate, short, showMenu, toast, mod, saveConfig, type MenuItem } from '../lib/store.svelte'
   import { layoutGraph, newGraphState, laneColor, MAIN, type GraphRow, type GraphState } from '../lib/graph'
-  import { branchMenuItems, checkout, newBranch, newTag, resetTo, mergeInto, rebaseOnto, newWorktree, otherWorktree, squashCommits } from '../lib/actions'
+  import { branchMenuItems, checkout, newBranch, newTag, resetTo, mergeInto, rebaseOnto, newWorktree, otherWorktree, squashCommits, rewordCommit } from '../lib/actions'
   import { splitter, sizeStore, copyText, splitPath } from '../lib/ui'
   import DiffView from './DiffView.svelte'
   import { fileTree, type TreeRow } from '../lib/filetree'
@@ -275,6 +275,14 @@
   }
 
   function onKey(e: KeyboardEvent) {
+    if (e.key === 'F2') {
+      const c = commits.find((c) => c.hash === selected)
+      if (c) {
+        e.preventDefault()
+        rewordCommit(c)
+      }
+      return
+    }
     if (!['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', 'Home', 'End'].includes(e.key)) return
     e.preventDefault()
     const i = commits.findIndex((c) => c.hash === selected)
@@ -307,6 +315,8 @@
     const items: (MenuItem | '-')[] = [
       { label: 'Copy Revision Number', action: () => copyText(c.hash) },
       { label: 'Copy Subject', action: () => copyText(c.subject) },
+      '-',
+      { label: 'Edit Commit Message…', shortcut: 'F2', action: () => rewordCommit(c) },
       '-',
       { label: 'Checkout Revision', action: () => checkout({ name: c.hash, kind: 'commit' }) },
       ...(local ? [{ label: `Checkout '${local.name}'`, action: () => checkout(app.branches.find((b) => b.kind === 'local' && b.name === local.name) ?? { name: local.name, kind: 'local' }) }] : []),

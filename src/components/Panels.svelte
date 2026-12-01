@@ -158,6 +158,11 @@
           <input type="text" bind:value={app.config.settings.logPageSize} />
         </label>
         <label>
+          <span>Hide worktrees in these folders <span class="dim">(one per line)</span></span>
+          <textarea rows="3" bind:value={app.config.settings.hiddenWorktreeDirs} placeholder="/path/to/folder&#10;folder-name" spellcheck="false"></textarea>
+          <span class="dim small">Hidden from the sidebar only; the Worktrees panel still lists them. A path hides that folder and everything in it; a bare name hides any folder with that name.</span>
+        </label>
+        <label>
           <span>Theme</span>
           <select bind:value={app.config.settings.theme} onchange={applyTheme}>
             <option value="auto">Follow system</option>
