@@ -1,13 +1,14 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import {
-    app, initApp, refreshAll, refreshStatus, refreshSummaries, repoName, workspace, selectRepo, mod, modLabel, short,
+    app, initApp, refreshAll, refreshStatus, refreshSummaries, repoName, workspace, selectRepo, mod, modLabel, short, closeAnnotate,
   } from './lib/store.svelte'
   import { fetchAll, pull, pullDialog, pushDialog, sequencer, stashChanges } from './lib/actions'
   import { splitter, sizeStore } from './lib/ui'
   import Sidebar from './components/Sidebar.svelte'
   import CommitView from './components/CommitView.svelte'
   import LogView from './components/LogView.svelte'
+  import AnnotateView from './components/AnnotateView.svelte'
   import BranchesPopup from './components/BranchesPopup.svelte'
   import MergeTool from './components/MergeTool.svelte'
   import Panels from './components/Panels.svelte'
@@ -113,6 +114,13 @@
             Commit {#if changeCount}<span class="badge">{changeCount}</span>{/if}
           </button>
           <button class:on={app.view === 'log'} onclick={() => (app.view = 'log')} title="{modLabel}L">Log</button>
+          {#if app.annotate}
+            <button class="ann" class:on={app.view === 'annotate'} onclick={() => (app.view = 'annotate')} title="Annotate {app.annotate.path}">
+              <span class="ellipsis">Annotate: {app.annotate.path.split('/').pop()}</span>
+              <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+              <span class="x" title="Close" onclick={(e) => { e.stopPropagation(); closeAnnotate() }}>×</span>
+            </button>
+          {/if}
         </div>
 
         <span class="grow"></span>
@@ -148,6 +156,8 @@
       <div class="content">
         {#if app.view === 'commit'}
           <CommitView />
+        {:else if app.view === 'annotate' && app.annotate}
+          <AnnotateView />
         {:else}
           <LogView />
         {/if}
@@ -237,6 +247,18 @@
   }
   .tabs button:hover {
     background: var(--hover);
+  }
+  .tabs .ann {
+    max-width: 260px;
+  }
+  .tabs .x {
+    color: var(--fg3);
+    padding: 0 3px;
+    border-radius: 3px;
+  }
+  .tabs .x:hover {
+    color: var(--fg);
+    background: var(--border2);
   }
   .vsep {
     width: 1px;

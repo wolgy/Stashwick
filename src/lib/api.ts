@@ -97,6 +97,40 @@ export interface CommitDetail {
   message: string
   files: ChangedFile[]
 }
+export interface BlameCommit {
+  /** all zeros for lines not committed yet */
+  hash: string
+  author: string
+  email: string
+  time: number
+  summary: string
+  /** the file's path in this commit (differs after a rename) */
+  path: string
+  /** parent commit and the file's path there (Annotate Previous Revision) */
+  previous: string | null
+  previousPath: string | null
+  uncommitted: boolean
+  boundary: boolean
+}
+export interface BlameLine {
+  /** index into Blame.commits */
+  commit: number
+  /** line number in that commit's version of the file */
+  orig: number
+  /** first of a run of consecutive lines from the same commit */
+  first: boolean
+  text: string
+}
+export interface Blame {
+  commits: BlameCommit[]
+  lines: BlameLine[]
+  /** lines in the whole file; more than lines.length when truncated */
+  totalLines: number
+  truncated: boolean
+  binary: boolean
+  /** shown instead of the lines (binary, too large…) */
+  note: string | null
+}
 export interface BranchInfo {
   name: string
   full: string
@@ -190,6 +224,8 @@ export const api = {
   commitDetail: (repo: string, hash: string) => call<CommitDetail>('commit_detail', { repo, hash }),
   commitFileDiff: (repo: string, hash: string, path: string, origPath: string | null) =>
     call<FileDiff>('commit_file_diff', { repo, hash, path, origPath }),
+  /** rev null = the working tree, with uncommitted lines */
+  blame: (repo: string, path: string, rev: string | null) => call<Blame>('blame', { repo, path, rev }),
   branches: (repo: string) => call<BranchInfo[]>('branches', { repo }),
   remotes: (repo: string) => call<string[]>('remotes', { repo }),
   remoteList: (repo: string) => call<Remote[]>('remote_list', { repo }),

@@ -1,5 +1,5 @@
 import { open } from '@tauri-apps/plugin-dialog'
-import { api, type BranchInfo, type Commit, type Remote, type Worktree, type WorktreeMode } from './api'
+import { api, type BlameCommit, type BranchInfo, type Commit, type Remote, type Worktree, type WorktreeMode } from './api'
 import {
   app, op, dialog, confirm, promptText, repo, short, toast, repoName, samePath, openWorktree, forgetRepoPath, saveConfig,
   addRepoPaths, workspace, type MenuItem, type Field,
@@ -241,9 +241,35 @@ export async function deleteRemoteTag(t: TagRef) {
 
 /** Switch to the Log and select the tagged commit (the Log filters on the tag if the commit isn't loaded). */
 export function showTagInLog(t: TagRef) {
+  showInLog(t.target, t.name)
+}
+
+/** Switch to the Log and select a commit; if it isn't loaded, the Log filters on `ref` (default: the commit itself). */
+export function showInLog(hash: string, ref = hash) {
   app.logFilter = { branch: null, path: '' }
-  app.logReveal = { hash: t.target, ref: t.name }
+  app.logReveal = { hash, ref }
   app.view = 'log'
+}
+
+// ───────── annotate ─────────
+
+/** Open the Annotate tab for a file: in the working tree (rev null) or at a revision. */
+export function annotate(path: string, rev: string | null = null, line?: number) {
+  app.annotateBack = []
+  app.annotate = { path, rev, line }
+  app.view = 'annotate'
+}
+
+/** Annotate the file as it was before `c` (its parent), keeping the current one for Back. */
+export function annotatePrevious(c: BlameCommit, line?: number) {
+  if (!c.previous) return toast('info', c.uncommitted ? 'The file is not committed yet' : `The file was added in ${short(c.hash)}: there is no earlier revision`)
+  if (app.annotate) app.annotateBack.push({ ...app.annotate })
+  app.annotate = { path: c.previousPath || c.path, rev: c.previous, line }
+}
+
+export function annotateBack() {
+  const prev = app.annotateBack.pop()
+  if (prev) app.annotate = prev
 }
 
 /** Context-menu items for a tag (Branches popup, Log branch tree). */

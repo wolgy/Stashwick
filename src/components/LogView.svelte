@@ -2,7 +2,7 @@
   import { api, type BranchInfo, type Commit, type CommitDetail, type FileDiff, type ChangedFile } from '../lib/api'
   import { app, repo, op, fmtDate, short, showMenu, toast, mod, saveConfig, type MenuItem } from '../lib/store.svelte'
   import { layoutGraph, newGraphState, laneColor, MAIN, type GraphRow, type GraphState } from '../lib/graph'
-  import { branchMenuItems, tagMenuItems, checkout, newBranch, newTag, resetTo, mergeInto, rebaseOnto, newWorktree, otherWorktree, squashCommits, rewordCommit } from '../lib/actions'
+  import { branchMenuItems, tagMenuItems, annotate, checkout, newBranch, newTag, resetTo, mergeInto, rebaseOnto, newWorktree, otherWorktree, squashCommits, rewordCommit } from '../lib/actions'
   import { splitter, sizeStore, copyText, splitPath } from '../lib/ui'
   import DiffView from './DiffView.svelte'
   import { fileTree, type TreeRow } from '../lib/filetree'
@@ -385,6 +385,18 @@
     showMenu(e, b.kind === 'tag' ? tagMenuItems({ name: b.name, target: b.hash }, [only]) : branchMenuItems(b, ['-', only]))
   }
 
+  function fileMenu(f: ChangedFile, e: MouseEvent) {
+    if (!detail) return
+    const hash = detail.hash
+    showMenu(e, [
+      { label: 'Show Diff', action: () => openFile(f) },
+      { label: `Annotate at ${short(hash)}`, disabled: f.status === 'D', action: () => annotate(f.path, hash) },
+      { label: 'Show History', action: () => (app.logFilter.path = f.path) },
+      '-',
+      { label: 'Copy Path', action: () => copyText(f.path) },
+    ])
+  }
+
   const statusName: Record<string, string> = { A: 'Added', M: 'Modified', D: 'Deleted', R: 'Renamed', C: 'Copied', T: 'Type changed' }
 </script>
 
@@ -538,7 +550,7 @@
           {@const f = row.item}
           {@const sp = splitPath(f.path)}
           <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-          <div class="cfile row" style="padding-left:{10 + row.depth * 16 + (grouped ? 14 : 0)}px" class:on={diffFile?.path === f.path} onclick={() => openFile(f)} title={(statusName[f.status] ?? f.status) + ': ' + (f.origPath ? `${f.origPath} → ` : '') + f.path}>
+          <div class="cfile row" style="padding-left:{10 + row.depth * 16 + (grouped ? 14 : 0)}px" class:on={diffFile?.path === f.path} onclick={() => openFile(f)} oncontextmenu={(e) => fileMenu(f, e)} title={(statusName[f.status] ?? f.status) + ': ' + (f.origPath ? `${f.origPath} → ` : '') + f.path}>
             <span class="st st-{f.status}">{f.status}</span>
             <span class="fname fname-{f.status} ellipsis">{sp.name}</span>
             <span class="dim ellipsis grow small">{grouped ? '' : sp.dir}</span>
@@ -580,7 +592,14 @@
         <button class="flat" onclick={() => stepFile(1)} title="Next file">▶</button>
         <button class="flat" onclick={() => (diffFile = null)}>✕</button>
       </div>
-      <div class="modal-body"><DiffView diff={fileDiff} mode="readonly" title={diffFile.origPath ? `${diffFile.origPath} → ${diffFile.path}` : diffFile.path} /></div>
+      <div class="modal-body">
+        <DiffView
+          diff={fileDiff}
+          mode="readonly"
+          title={diffFile.origPath ? `${diffFile.origPath} → ${diffFile.path}` : diffFile.path}
+          onAnnotate={detail && diffFile.status !== 'D' ? () => annotate(diffFile!.path, detail!.hash) : undefined}
+        />
+      </div>
     </div>
   </div>
 {/if}

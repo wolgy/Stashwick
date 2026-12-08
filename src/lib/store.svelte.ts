@@ -73,6 +73,13 @@ export interface DialogSpec {
   resolve: (v: Record<string, any> | null) => void
 }
 
+/** a file to annotate (git blame): rev null = the working tree; `line` (1-based) is scrolled into view */
+export interface AnnotateTarget {
+  path: string
+  rev: string | null
+  line?: number
+}
+
 export interface MenuItem {
   label: string
   action?: () => void
@@ -91,7 +98,7 @@ export const app = $state({
   toasts: [] as Toast[],
   console: [] as ConsoleEntry[],
   consoleOpen: false,
-  view: 'commit' as 'commit' | 'log',
+  view: 'commit' as 'commit' | 'log' | 'annotate',
   /** bump to make the log reload */
   /** bumped after every refresh (stash list, worktrees…) */
   logToken: 0,
@@ -108,6 +115,9 @@ export const app = $state({
   logFilter: { branch: null as string | null, path: '' as string },
   /** commit for the Log to select once loaded (Show in Log); `ref` is filtered on if it isn't loaded */
   logReveal: null as { hash: string; ref: string } | null,
+  /** the Annotate tab's file; `annotateBack` holds the ones before "Annotate Previous Revision" */
+  annotate: null as AnnotateTarget | null,
+  annotateBack: [] as AnnotateTarget[],
 })
 
 export const repo = () => app.config.activeRepo
@@ -287,8 +297,16 @@ export function selectRepo(path: string) {
   app.branches = []
   app.logFilter = { branch: null, path: '' }
   app.logReveal = null
+  closeAnnotate()
   saveConfig()
   refreshAll()
+}
+
+/** Drop the Annotate tab (it belongs to the previous repository, or was closed). */
+export function closeAnnotate() {
+  app.annotate = null
+  app.annotateBack = []
+  if (app.view === 'annotate') app.view = 'commit'
 }
 
 export function selectWorkspace(id: string) {
@@ -299,6 +317,7 @@ export function selectWorkspace(id: string) {
   app.config.activeRepo = last && (ws.repos.includes(last) || (main && ws.repos.some((r) => samePath(r, main)))) ? last : (ws.repos[0] ?? null)
   app.status = null
   app.branches = []
+  closeAnnotate()
   saveConfig()
   refreshAll()
 }

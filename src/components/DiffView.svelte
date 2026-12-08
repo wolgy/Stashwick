@@ -8,11 +8,14 @@
     mode = 'readonly',
     title = '',
     onApply,
+    onAnnotate,
   }: {
     diff: FileDiff | null
     mode?: Mode
     title?: string
     onApply?: (action: Action, sel: { hunk: number; line: number }[]) => void
+    /** shows an Annotate button (git blame of the file) */
+    onAnnotate?: () => void
   } = $props()
 
   let sideBySide = $state(localStorage.getItem('stashwick.sbs') !== '0')
@@ -125,6 +128,9 @@
         <button class="primary" onclick={() => onApply?.('unstage', selection())}>Unstage Selected</button>
       {/if}
       <button class="flat" onclick={() => (selected = new Set())}>Clear</button>
+    {/if}
+    {#if onAnnotate}
+      <button class="flat ann" onclick={onAnnotate} title="Annotate with Git Blame">Annotate</button>
     {/if}
     <div class="seg">
       <button class:on={!sideBySide} onclick={() => setSbs(false)} title="Unified">Unified</button>
@@ -247,6 +253,10 @@
   }
   .seg {
     display: flex;
+  }
+  .ann {
+    font-size: 12px;
+    padding: 2px 8px;
   }
   .seg button {
     border-radius: 0;

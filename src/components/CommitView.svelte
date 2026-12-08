@@ -1,7 +1,7 @@
 <script lang="ts">
   import { api, type FileDiff, type FileStatus } from '../lib/api'
   import { app, op, repo, confirm, toast, showMenu, openInEditor, mod, modLabel, refreshStatus, saveConfig, type MenuItem } from '../lib/store.svelte'
-  import { pushDialog, addToGitignore } from '../lib/actions'
+  import { pushDialog, addToGitignore, annotate } from '../lib/actions'
   import { splitter, sizeStore, copyText, splitPath } from '../lib/ui'
   import { fileTree, inDir, type TreeRow } from '../lib/filetree'
   import DiffView from './DiffView.svelte'
@@ -162,6 +162,12 @@
     await op(label, (r) => api.applyLines(r, e.f.path, e.f.origPath, action, diff!.fingerprint, sel))
   }
 
+  // tracked files only; a file deleted in the working tree or the index is annotated as in HEAD
+  const canAnnotate = (e: Entry | null) => !!e && (e.group === 'staged' || e.group === 'changes') && !(e.f.index === 'A' && e.f.worktree === 'D')
+  function annotateEntry(e: Entry) {
+    annotate(e.f.path, e.f.worktree === 'D' || e.f.index === 'D' ? 'HEAD' : null)
+  }
+
   function menu(e: Entry, ev: MouseEvent) {
     if (!multi.has(entryKey(e))) click(e, ev)
     const ts = targets(e)
@@ -187,6 +193,7 @@
     }
     items.push(
       { label: 'Open in Editor', action: () => openInEditor(ts.map((t) => t.f.path)) },
+      { label: 'Annotate with Git Blame', disabled: !canAnnotate(e), action: () => annotateEntry(e) },
       { label: 'Show History', disabled: e.group === 'untracked', action: () => { app.logFilter = { branch: null, path: e.f.path }; app.view = 'log' } },
       { label: 'Copy Path', action: () => copyText(ts.map((t) => t.f.path).join('\n')) },
     )
@@ -392,6 +399,7 @@
       mode={selectedEntry?.group === 'staged' ? 'staged' : selectedEntry?.group === 'changes' || selectedEntry?.group === 'untracked' ? 'unstaged' : 'readonly'}
       title={selectedEntry ? `${selectedEntry.f.path}  ·  ${selectedEntry.group === 'staged' ? 'Staged (HEAD ↔ Index)' : selectedEntry.group === 'untracked' ? 'Untracked' : selectedEntry.group === 'conflicts' ? 'Conflict' : 'Unstaged (Index ↔ Working tree)'}` : ''}
       onApply={applyLines}
+      onAnnotate={canAnnotate(selectedEntry) ? () => annotateEntry(selectedEntry!) : undefined}
     />
   </div>
 </div>

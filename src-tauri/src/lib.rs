@@ -64,6 +64,7 @@ cmd!(log(query: LogQuery) -> Vec<git::Commit> => |r| git::log(r, &query));
 cmd!(commit_detail(hash: String) -> git::CommitDetail => |r| git::commit_detail(r, &hash));
 cmd!(commit_file_diff(hash: String, path: String, orig_path: Option<String>) -> patch::FileDiff
     => |r| git::commit_file_diff(r, &hash, &path, orig_path.as_deref()));
+cmd!(blame(path: String, rev: Option<String>) -> git::Blame => |r| git::blame(r, &path, rev.as_deref()));
 cmd!(branches() -> Vec<git::BranchInfo> => |r| git::branches(r));
 cmd!(remotes() -> Vec<String> => |r| git::remotes(r));
 cmd!(remote_list() -> Vec<git::Remote> => |r| git::remote_list(r));
@@ -239,7 +240,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             status, file_diff, apply_lines, stage, unstage, rollback, commit, last_message, add_to_ignore, ignore_patterns, log, commit_detail,
-            commit_file_diff, branches, remotes, remote_list, remote_add, remote_rename, remote_remove, remote_set_url, checkout, create_branch, delete_branch, rename_branch, merge, rebase,
+            commit_file_diff, blame, branches, remotes, remote_list, remote_add, remote_rename, remote_remove, remote_set_url, checkout, create_branch, delete_branch, rename_branch, merge, rebase,
             sequencer, cherry_pick, revert, reset, squash, reword, create_tag, tag_list, push_tag, delete_remote_tag, fetch, pull, pull_branch, push, stash_list, stash_push, stash_action,
             conflict_versions, resolve_conflict, accept_side, worktree_list, worktree_add, worktree_action, open_repo, summaries, scan_repos, clone_dir_name, clone_repo,
             init_repo, set_git_path,
