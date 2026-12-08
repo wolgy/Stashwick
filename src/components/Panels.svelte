@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { api, type Remote, type StashEntry, type Worktree } from '../lib/api'
-  import { app, repo, op, confirm, fmtDate, saveConfig, applyTheme, toast, showMenu, repoName, openWorktree, openInEditor, short } from '../lib/store.svelte'
+  import { api, type CliInfo, type Remote, type StashEntry, type Worktree } from '../lib/api'
+  import { app, repo, op, confirm, dialog, fmtDate, saveConfig, applyTheme, toast, showMenu, repoName, openWorktree, openInEditor, short } from '../lib/store.svelte'
   import {
     stashChanges, newWorktree, removeWorktree, lockWorktree, moveWorktree, pruneWorktrees, reviewWorktree, finishWorktree,
     addRemote, renameRemote, removeRemote, editRemoteUrls,
@@ -84,6 +84,48 @@
   $effect(() => {
     if (app.settingsOpen) api.gitVersion().then((v) => (gitVersion = v)).catch((e) => (gitVersion = String(e)))
   })
+  // ───── command line (`stashwick .`, see cli.rs) ─────
+  let cli = $state<CliInfo | null>(null)
+  let installing = $state(false)
+  $effect(() => {
+    if (app.settingsOpen && !cli) api.cliInfo().then((c) => (cli = c)).catch(() => {})
+  })
+  /** the command's name: the executable without folder and .exe (stashwick) */
+  const cliName = $derived((cli?.exe.split(/[\\/]/).pop() ?? 'stashwick').replace(/\.exe$/i, '') || 'stashwick')
+  const cliDir = $derived(cli ? cli.exe.replace(/[\\/][^\\/]*$/, '') : '')
+  const shQuote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`
+  async function installCli() {
+    installing = true
+    try {
+      const r = await api.installCli()
+      const title = 'Install Command Line Tool'
+      if (r.command) {
+        const ok = await dialog({
+          title,
+          message: `No folder on your PATH can be written to without an administrator password, so the command was saved as ${r.path}. To finish, run this in a terminal:`,
+          detail: r.command,
+          ok: 'Copy Command',
+          cancel: 'Close',
+        })
+        if (ok) navigator.clipboard.writeText(r.command)
+      } else {
+        const dir = r.path.replace(/\/[^/]*$/, '')
+        await dialog({
+          title,
+          message:
+            `Installed ${r.path}. Run “stashwick .” in a terminal to open the repository you are in, or “stashwick path/to/repo”.` +
+            (r.onPath ? '' : ` If the command is not found, add ${dir} to your PATH.`),
+          ok: 'OK',
+          cancel: null,
+        })
+      }
+    } catch (e) {
+      toast('error', String(e))
+    } finally {
+      installing = false
+    }
+  }
+
   async function saveSettings() {
     await api.setGitPath(app.config.settings.gitPath)
     applyTheme()
@@ -231,6 +273,22 @@
         <div class="opt">
           <label class="check"><input type="checkbox" bind:checked={app.config.settings.watchFiles} /> Watch files for changes</label>
           <span class="dim small">Refresh as soon as files, branches or HEAD change on disk in any repository or worktree of the workspace. Off: check the open repository every 4 seconds while Stashwick is focused and the others every 30 seconds.</span>
+        </div>
+        <div class="opt">
+          <span>Command line</span>
+          {#if cli?.os === 'macos'}
+            <div class="row"><button disabled={installing} onclick={installCli}>{installing ? 'Installing…' : 'Install Command Line Tool…'}</button></div>
+            <span class="dim small">Adds a <code>stashwick</code> command: <code>stashwick .</code> in a terminal opens the repository you are in, <code>stashwick path/to/repo</code> another one. Install it again after moving Stashwick.</span>
+          {:else if cli?.os === 'linux' && cli.appimage}
+            <span class="dim small">To open repositories with <code>stashwick .</code> from a terminal, add this line to your shell profile (e.g. <code>~/.bashrc</code>):</span>
+            <code class="selectable">alias stashwick={shQuote(cli.appimage)}</code>
+          {:else if cli?.os === 'linux'}
+            <span class="dim small"><code>{cliName} .</code> in a terminal opens the repository you are in, <code>{cliName} path/to/repo</code> another one.</span>
+          {:else if cli}
+            <span class="dim small">To open the repository you are in from PowerShell, run</span>
+            <code class="selectable">& "{cli.exe}" .</code>
+            <span class="dim small">or add <code class="selectable">{cliDir}</code> to your PATH and run <code>{cliName} .</code></span>
+          {/if}
         </div>
         <label>
           <span>Theme</span>

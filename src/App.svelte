@@ -5,7 +5,7 @@
   import {
     app, initApp, refreshAll, refreshStatus, refreshSummaries, repoName, workspace, selectRepo, mod, modLabel, short, closeAnnotate,
     closeCompare, revLabel, closeOverview, watching, watchPaths, syncWatch, watchFailed, onRepoChanged, flushChanges, refreshActive,
-    refreshPolled, polled,
+    refreshPolled, polled, openLaunches,
   } from './lib/store.svelte'
   import { fetchAll, pull, pullDialog, pushDialog, sequencer, stashChanges, fetchWorkspace, pullWorkspace, reviewWorktree, finishWorktree } from './lib/actions'
   import { splitter, sizeStore } from './lib/ui'
@@ -43,12 +43,14 @@
   })
 
   onMount(() => {
-    initApp()
+    // then the repositories asked for on the command line (`stashwick .`)
+    initApp().then(openLaunches)
     const onFocus = () => (watching() ? refreshActive(true) : refreshAll())
     window.addEventListener('focus', onFocus)
     const off = [
       listen<RepoChanged>('repo-changed', ({ payload: e }) => onRepoChanged(e.path, e.refs)),
       listen<WatchFailure>('watch-failed', ({ payload: f }) => watchFailed([f])),
+      listen('cli-open', () => openLaunches()),
     ]
     // Watching: the active repository on focus, everything every 90 s as a safety net, and
     // repositories that can't be watched like below. Not watching: the open repository every 4 s

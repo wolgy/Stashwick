@@ -2493,7 +2493,7 @@ pub struct Worktree {
     pub prunable: Option<String>,
 }
 
-fn is_linked_worktree(repo: &Path) -> bool {
+pub(crate) fn is_linked_worktree(repo: &Path) -> bool {
     match run_s(repo, &["rev-parse", "--absolute-git-dir", "--git-common-dir"]) {
         Ok(s) => {
             let mut l = s.lines();

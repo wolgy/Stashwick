@@ -36,6 +36,7 @@ Built with Tauri 2 (Rust) and Svelte 5. The installer is about 2–5 MB.
 | **Conflict resolver** | 3-way merge: Yours | Result | Theirs. Non-conflicting changes are applied automatically. For each conflict pick left, right, both (either order), base, or edit the text by hand. Handles binary files and modify/delete conflicts. |
 | **Merge / rebase / cherry-pick state** | A banner with *Resolve*, *Continue*, *Skip* and *Abort*. |
 | **Stash** | Stash (optionally including untracked files), then pop, apply or drop. |
+| **Command line** | `stashwick .` in a terminal opens the repository you are in, `stashwick path/to/repo` another one, in the Stashwick that is already running if there is one. See [Command line](#command-line). |
 | **Editor integration** | Double-click a file or use *Open in Editor* (`zed` by default; configurable). |
 | **Console** | Every git operation and its output, for when something goes wrong. |
 
@@ -73,6 +74,20 @@ The builds are not code-signed yet, so on first launch:
 - **Windows** SmartScreen: click *More info → Run anyway*.
 
 To build it yourself, see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+### Command line
+
+```sh
+stashwick .               # the repository you are in (any folder or file inside it)
+stashwick ~/code/api      # another one
+stashwick                 # same as `stashwick .`
+```
+
+A repository that isn't in any workspace is added to the active one; one in another workspace switches to it. A linked worktree opens under its main repository, like *Open in Stashwick*. If Stashwick is already running, it gets the path and comes to the front; no second window opens. The terminal returns right away, and closing it doesn't quit Stashwick. A path that isn't in a git repository is reported in the app (and in the terminal on macOS and Linux).
+
+- **macOS**: click *Settings → Install Command Line Tool…*. It writes a small `stashwick` script that runs the app with the path, into the first of `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin` that is on your PATH and that it can write to. It never asks for an administrator password: if none of them can be written to, it shows the `sudo ln -s …` command to run yourself. Install it again after you move Stashwick.app.
+- **Linux**: the `.deb` and `.rpm` packages install the `stashwick` command (`/usr/bin/stashwick`), so `stashwick .` works right away. For the AppImage, add an alias to your shell profile, e.g. `alias stashwick=~/Applications/Stashwick.AppImage` (*Settings* shows the line with your path).
+- **Windows**: run the app with the folder, e.g. `& "C:\path\to\stashwick.exe" .` in PowerShell, or add its folder to your PATH and run `stashwick .`. *Settings* shows the exact path.
 
 ## Notes
 

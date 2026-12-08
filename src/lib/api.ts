@@ -68,6 +68,25 @@ export interface WatchFailure {
   path: string
   error: string
 }
+/** `stashwick <path>` (see cli.rs): the checkout to open and, for a linked worktree, its main working tree; or why not */
+export interface Launch {
+  path: string | null
+  main: string | null
+  error: string | null
+}
+export interface CliInfo {
+  os: 'macos' | 'linux' | 'windows' | string
+  /** this app's executable */
+  exe: string
+  /** the AppImage file when running from one */
+  appimage: string | null
+}
+/** Install Command Line Tool: the script written, whether its folder is on the shell's PATH (null = unknown), or the command to link it */
+export interface CliInstalled {
+  path: string
+  onPath: boolean | null
+  command: string | null
+}
 /** Pull All: fetch `repo` once, then fast-forward it and each of `worktrees` */
 export interface PullGroup {
   repo: string
@@ -432,4 +451,9 @@ export const api = {
   openInEditor: (command: string, args: string[], cwd: string) => call<void>('open_in_editor', { command, args, cwd }),
   loadConfig: () => call<unknown>('load_config'),
   saveConfig: (config: unknown) => call<void>('save_config', { config }),
+  /** repositories asked for on the command line since the last call (also announced by `cli-open`) */
+  takeLaunches: () => call<Launch[]>('take_launches'),
+  cliInfo: () => call<CliInfo>('cli_info'),
+  /** macOS: write the `stashwick` script into a folder on PATH */
+  installCli: () => call<CliInstalled>('install_cli'),
 }

@@ -1,3 +1,4 @@
+mod cli;
 mod git;
 mod patch;
 mod watch;
@@ -336,18 +337,84 @@ fn extend_path() {
     }
 }
 
+// ───────── command line: `stashwick [path]` (see cli.rs) ─────────
+
+/// Paths asked for on the command line that the frontend hasn't taken yet (`take_launches`).
+static LAUNCHES: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+
+/// A launch with `args` in folder `cwd` (this one, or a second one handed over): queue its path and
+/// tell the frontend (`cli-open`). A second launch also brings the window to the front.
+fn on_launch(app: &tauri::AppHandle, args: &[String], cwd: &str, raise: bool) {
+    if let Some(a) = cli::path_arg(args) {
+        LAUNCHES.lock().unwrap_or_else(|e| e.into_inner()).push(cli::absolute(&a, Path::new(cwd)));
+        let _ = app.emit("cli-open", ());
+    }
+    if raise && let Some(w) = app.webview_windows().into_values().next() {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+}
+
+/// The repositories asked for on the command line since the last call, resolved with the git set
+/// in Settings (the frontend calls this once it has loaded its config, and on `cli-open`).
+#[tauri::command]
+async fn take_launches() -> R<Vec<cli::Launch>> {
+    let paths = std::mem::take(&mut *LAUNCHES.lock().unwrap_or_else(|e| e.into_inner()));
+    bg(move || Ok(paths.iter().map(|p| cli::launch(p)).collect())).await
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CliInfo {
+    /// "macos", "linux" or "windows"
+    os: &'static str,
+    /// this app's executable
+    exe: String,
+    /// the AppImage file when running from one
+    appimage: Option<String>,
+}
+
+/// For the command line section in Settings.
+#[tauri::command]
+fn cli_info() -> CliInfo {
+    CliInfo {
+        os: std::env::consts::OS,
+        exe: std::env::current_exe().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default(),
+        appimage: std::env::var("APPIMAGE").ok().filter(|s| !s.is_empty()),
+    }
+}
+
+/// Settings → Install Command Line Tool… (macOS); see cli::install_tool.
+#[tauri::command]
+async fn install_cli(app: tauri::AppHandle) -> R<cli::Installed> {
+    let fallback = app.path().app_config_dir().map_err(|e| e.to_string())?.join("bin");
+    bg(move || cli::install_tool(&fallback)).await
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     extend_path();
+    // `stashwick .` from a terminal: check the path, start the app detached, return at once
+    if let Some(code) = cli::detach() {
+        std::process::exit(code);
+    }
     tauri::Builder::default()
+        // first, so a second launch hands over its arguments and exits before anything else starts
+        .plugin(tauri_plugin_single_instance::init(|app, args, cwd| on_launch(app, &args, &cwd, true)))
         .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            let cwd = std::env::current_dir().unwrap_or_default();
+            on_launch(app.handle(), &cli::args(), &cwd.to_string_lossy(), false);
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             status, file_diff, apply_lines, stage, unstage, rollback, commit, last_message, add_to_ignore, ignore_patterns, log, commit_detail,
             commit_file_diff, blame, compare_commits, compare_files, compare_file_diff, branches, remotes, remote_list, remote_add, remote_rename, remote_remove, remote_set_url, checkout, create_branch, delete_branch, rename_branch, merge, rebase,
             sequencer, cherry_pick, revert, reset, squash, reword, rebase_plan, interactive_rebase, create_tag, tag_list, push_tag, delete_remote_tag, fetch, pull, pull_branch, push, stash_list, stash_push, stash_action,
             conflict_versions, resolve_conflict, accept_side, worktree_list, worktree_add, worktree_action, finish_plan, finish_worktree, finish_delete_branch, open_repo, summaries, watch_repos, repo_details, fetch_repos, pull_repos, scan_repos, existing_dirs, clone_dir_name, clone_repo,
             init_repo, set_git_path,
-            git_version, open_in_editor, load_config, save_config
+            git_version, open_in_editor, load_config, save_config, take_launches, cli_info, install_cli
         ])
         .run(tauri::generate_context!())
         .expect("error while running Stashwick");

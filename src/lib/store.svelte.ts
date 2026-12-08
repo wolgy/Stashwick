@@ -1,4 +1,4 @@
-import { api, type WatchFailure, type BranchInfo, type BulkResult, type CompareMode, type RebaseCommit, type RepoStatus, type RepoSummary, type Worktree } from './api'
+import { api, type Launch, type WatchFailure, type BranchInfo, type BulkResult, type CompareMode, type RebaseCommit, type RepoStatus, type RepoSummary, type Worktree } from './api'
 
 export interface Workspace {
   id: string
@@ -680,6 +680,41 @@ export async function openWorktree(path: string) {
   }
   const existing = workspace().repos.find((r) => samePath(r, top))
   selectRepo(existing ?? top)
+}
+
+/**
+ * Open the repositories asked for on the command line (`stashwick .`, see cli.rs): a repository
+ * in another workspace switches to it, one in none is added to the active workspace; a linked
+ * worktree is opened like openWorktree, listed under its main checkout.
+ */
+export async function openLaunches() {
+  if (!app.ready) return // initApp takes them once the config is loaded
+  let list: Launch[]
+  try {
+    list = await api.takeLaunches()
+  } catch (e) {
+    return toast('error', String(e))
+  }
+  for (const l of list) {
+    if (!l.path) {
+      toast('error', l.error ?? 'Could not open the repository')
+      continue
+    }
+    const listed = l.main ?? l.path
+    const has = (w: Workspace) => w.repos.some((r) => samePath(r, listed))
+    if (!has(workspace())) {
+      const other = app.config.workspaces.find(has)
+      if (other) selectWorkspace(other.id)
+      else {
+        const ws = workspace()
+        ws.repos.push(listed)
+        saveConfig()
+        toast('success', `Added ${repoName(listed)} to ${ws.name}`)
+      }
+    }
+    if (app.view === 'overview') app.view = 'commit'
+    selectRepo(workspace().repos.find((r) => samePath(r, l.path!)) ?? l.path)
+  }
 }
 
 /** The workspace entry (main checkout) a path belongs to: itself, or the main of a linked worktree. */
