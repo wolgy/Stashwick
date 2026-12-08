@@ -1,7 +1,7 @@
 <script lang="ts">
   import { api, type FileDiff, type FileStatus } from '../lib/api'
   import { app, op, repo, confirm, toast, showMenu, openInEditor, mod, modLabel, refreshStatus, saveConfig, type MenuItem } from '../lib/store.svelte'
-  import { pushDialog } from '../lib/actions'
+  import { pushDialog, addToGitignore } from '../lib/actions'
   import { splitter, sizeStore, copyText, splitPath } from '../lib/ui'
   import { fileTree, inDir, type TreeRow } from '../lib/filetree'
   import DiffView from './DiffView.svelte'
@@ -180,6 +180,10 @@
       if (canStage) items.push({ label: 'Stage', action: () => stage(ts.filter((t) => t.group !== 'staged')) })
       if (canUnstage) items.push({ label: 'Unstage', action: () => unstage(ts.filter((t) => t.group === 'staged')) })
       items.push({ label: 'Rollback…', danger: true, action: () => rollback(ts) }, '-')
+      if (e.group === 'untracked') {
+        const un = ts.filter((t) => t.group === 'untracked').map((t) => t.f.path)
+        items.push({ label: 'Add to .gitignore…', action: () => addToGitignore(un) }, '-')
+      }
     }
     items.push(
       { label: 'Open in Editor', action: () => openInEditor(ts.map((t) => t.f.path)) },
@@ -189,10 +193,12 @@
     showMenu(ev, items)
   }
 
-  function groupMenu(g: Group, ev: MouseEvent, es = groups[g]) {
+  /** `dir`: the folder row that was right-clicked (folder tree), if any */
+  function groupMenu(g: Group, ev: MouseEvent, es = groups[g], dir?: string) {
     const items: (MenuItem | '-')[] = []
     if (g === 'staged') items.push({ label: 'Unstage All', action: () => unstage(es) })
     else if (g !== 'conflicts') items.push({ label: 'Stage All', action: () => stage(es) }, { label: 'Rollback All…', danger: true, action: () => rollback(es) })
+    if (g === 'untracked' && dir !== undefined) items.push('-', { label: 'Add to .gitignore…', action: () => addToGitignore([], [dir]) })
     if (es !== groups[g]) items.push('-', { label: 'Open in Editor', action: () => openInEditor(es.map((e) => e.f.path)) })
     showMenu(ev, items)
   }
@@ -305,7 +311,7 @@
               {#if row.kind === 'dir'}
                 {@const es = inDir(groups[g], (x) => x.f.path, row.dir)}
                 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-                <div class="dir-row row" style="padding-left:{24 + row.depth * 16}px" title={row.dir} onclick={() => (collapsedDirs[row.key] = !collapsedDirs[row.key])} oncontextmenu={(ev) => groupMenu(g, ev, es)}>
+                <div class="dir-row row" style="padding-left:{24 + row.depth * 16}px" title={row.dir} onclick={() => (collapsedDirs[row.key] = !collapsedDirs[row.key])} oncontextmenu={(ev) => groupMenu(g, ev, es, row.dir)}>
                   <span class="caret">{collapsedDirs[row.key] ? '▸' : '▾'}</span>
                   <span class="ellipsis">🗀 {row.name}</span>
                   <span class="dim small grow">{row.count}</span>

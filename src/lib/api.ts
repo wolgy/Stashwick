@@ -173,6 +173,9 @@ export const api = {
   commit: (repo: string, message: string, amend: boolean, signoff: boolean) =>
     call<string>('commit', { repo, message, amend, signoff }),
   lastMessage: (repo: string) => call<string>('last_message', { repo }),
+  /** gitignore lines for repo-relative paths: `/a/b` (file), `/a/b/` (dir) or `*.ext` (ext) */
+  ignorePatterns: (paths: string[], kind: 'file' | 'dir' | 'ext') => call<string[]>('ignore_patterns', { paths, kind }),
+  addToIgnore: (repo: string, patterns: string[], local: boolean) => call<string>('add_to_ignore', { repo, patterns, local }),
   log: (repo: string, query: LogQuery) => call<Commit[]>('log', { repo, query }),
   commitDetail: (repo: string, hash: string) => call<CommitDetail>('commit_detail', { repo, hash }),
   commitFileDiff: (repo: string, hash: string, path: string, origPath: string | null) =>

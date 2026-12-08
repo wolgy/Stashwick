@@ -326,6 +326,60 @@ export function branchMenuItems(b: BranchInfo, extra: (MenuItem | '-')[] = []): 
   return items
 }
 
+// ───────── ignore ─────────
+
+const parentOf = (p: string) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '')
+const preview = (ps: string[]) => (ps.length <= 3 ? ps.join('  ') : `${ps.slice(0, 3).join('  ')}  … (${ps.length})`)
+
+/**
+ * Ignore unversioned files: pick this file / its folder / its extension, and .gitignore or
+ * .git/info/exclude. `files` are repo-relative; with `dirs` (a folder row) only the folder is offered.
+ */
+export async function addToGitignore(files: string[], dirs: string[] = []) {
+  if (!repo()) return
+  const folders = dirs.length ? dirs : [...new Set(files.map(parentOf).filter(Boolean))]
+  let choices: { value: string; label: string; patterns: string[] }[]
+  try {
+    const none = Promise.resolve([] as string[])
+    const [f, d, e] = await Promise.all([
+      dirs.length ? none : api.ignorePatterns(files, 'file'),
+      api.ignorePatterns(folders, 'dir'),
+      dirs.length ? none : api.ignorePatterns(files, 'ext'),
+    ])
+    choices = [
+      { value: 'file', label: `${f.length === 1 ? 'This file' : `These ${f.length} files`}:  ${preview(f)}`, patterns: f },
+      { value: 'dir', label: `${d.length === 1 ? 'This folder' : `These ${d.length} folders`}:  ${preview(d)}`, patterns: d },
+      { value: 'ext', label: `All files with ${e.length === 1 ? 'this extension' : 'these extensions'}:  ${preview(e)}`, patterns: e },
+    ].filter((c) => c.patterns.length)
+  } catch (err) {
+    return toast('error', String(err))
+  }
+  if (!choices.length) return
+  const res = await dialog({
+    title: 'Add to .gitignore',
+    message: 'Patterns starting with / match from the repository root only.',
+    fields: [
+      { key: 'what', label: 'Ignore', type: 'select', value: choices[0].value, options: choices.map(({ value, label }) => ({ value, label })) },
+      {
+        key: 'where',
+        label: 'Write to',
+        type: 'select',
+        value: 'shared',
+        options: [
+          { value: 'shared', label: '.gitignore in the repository root (commit it to share)' },
+          { value: 'local', label: '.git/info/exclude (only in this clone, not committed)' },
+        ],
+      },
+    ],
+    ok: 'Add',
+  })
+  const c = res && choices.find((x) => x.value === res.what)
+  if (!c) return
+  const local = res!.where === 'local'
+  const out = await op(local ? 'Add to .git/info/exclude' : 'Add to .gitignore', (x) => api.addToIgnore(x, c.patterns, local))
+  if (out) toast('success', out)
+}
+
 // ───────── worktrees ─────────
 
 const join = (dir: string, name: string) => dir.replace(/[\\/]+$/, '') + (dir.includes('\\') && !dir.includes('/') ? '\\' : '/') + name
