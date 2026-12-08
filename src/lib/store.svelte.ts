@@ -104,6 +104,7 @@ export const app = $state({
   settingsOpen: false,
   stashOpen: false,
   worktreesOpen: false,
+  remotesOpen: false,
   logFilter: { branch: null as string | null, path: '' as string },
 })
 

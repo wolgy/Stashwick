@@ -74,6 +74,7 @@
         <button class="item act" onclick={() => { close(); checkoutRevision() }}>⎋ Checkout Tag or Revision…</button>
         <button class="item act" onclick={() => { close(); newWorktree() }}>⧉ New Worktree…</button>
         <button class="item act" onclick={() => { close(); app.worktreesOpen = true }}>⧉ Manage Worktrees…</button>
+        <button class="item act" onclick={() => { close(); app.remotesOpen = true }}>⇅ Manage Remotes…</button>
       {/if}
       {#if locals.length}<div class="section-title">Local</div>{/if}
       {#each locals as b, i (b.full)}

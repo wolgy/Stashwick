@@ -1194,6 +1194,85 @@ pub fn push(repo: &Path, branch: Option<&str>, force: bool, tags: bool) -> R<Str
     run_op(repo, &args)
 }
 
+// ───────────────────────────── remotes ─────────────────────────────
+
+#[derive(Serialize, Debug, Clone, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Remote {
+    pub name: String,
+    /// `remote.<name>.url` (fetch, and push when there is no push URL)
+    pub urls: Vec<String>,
+    /// `remote.<name>.pushurl`; empty = pushes go to the fetch URL
+    pub push_urls: Vec<String>,
+}
+
+/// Configured remotes with their URLs as written in the config (before `insteadOf` rewriting).
+pub fn remote_list(repo: &Path) -> R<Vec<Remote>> {
+    let mut out: Vec<Remote> = remotes(repo)?.into_iter().map(|name| Remote { name, ..Default::default() }).collect();
+    // exit code 1 = no URL configured at all
+    let o = run_full(repo, &["config", "-z", "--get-regexp", r"^remote\..*\.(url|pushurl)$"], None)?;
+    for rec in o.stdout.split(|&b| b == 0).filter(|r| !r.is_empty()) {
+        let rec = lossy(rec);
+        let (key, val) = rec.split_once('\n').unwrap_or((&rec, ""));
+        let Some(k) = key.strip_prefix("remote.") else { continue };
+        let (name, push) = match (k.strip_suffix(".pushurl"), k.strip_suffix(".url")) {
+            (Some(n), _) => (n, true),
+            (_, Some(n)) => (n, false),
+            _ => continue,
+        };
+        if let Some(r) = out.iter_mut().find(|r| r.name == name) {
+            if push { &mut r.push_urls } else { &mut r.urls }.push(val.to_string());
+        }
+    }
+    Ok(out)
+}
+
+pub fn remote_add(repo: &Path, name: &str, url: &str) -> R<String> {
+    let (name, url) = (name.trim(), url.trim());
+    if name.is_empty() || url.is_empty() {
+        return Err("Enter a name and a URL for the remote.".into());
+    }
+    run_op(repo, &["remote", "add", "--", not_option("remote name", name)?, not_option("URL", url)?])
+}
+
+/// Renames the remote, its remote-tracking branches and the upstream config of branches that track it.
+pub fn remote_rename(repo: &Path, old: &str, new: &str) -> R<String> {
+    let new = new.trim();
+    if new.is_empty() {
+        return Err("Enter the new remote name.".into());
+    }
+    run_op(repo, &["remote", "rename", "--", not_option("remote", old)?, not_option("remote name", new)?])
+}
+
+/// Removes the remote and its remote-tracking branches (nothing on the server).
+pub fn remote_remove(repo: &Path, name: &str) -> R<String> {
+    run_op(repo, &["remote", "remove", "--", not_option("remote", name)?])
+}
+
+/// Set the fetch URL, or with `push` the push URL; an empty push URL clears it (push to the fetch URL).
+pub fn remote_set_url(repo: &Path, name: &str, url: &str, push: bool) -> R<String> {
+    not_option("remote", name)?;
+    let url = not_option("URL", url.trim())?;
+    if !remotes(repo)?.iter().any(|r| r == name) {
+        return Err(format!("No such remote: {name}"));
+    }
+    if !push {
+        if url.is_empty() {
+            return Err("The URL is empty.".into());
+        }
+        return run_op(repo, &["remote", "set-url", "--", name, url]);
+    }
+    // replace every push URL (`set-url --push` refuses to overwrite several)
+    let key = format!("remote.{name}.pushurl");
+    if run(repo, &["config", "--get-all", &key]).is_ok() {
+        run_op(repo, &["config", "--unset-all", &key])?;
+    }
+    if url.is_empty() {
+        return Ok(String::new());
+    }
+    run_op(repo, &["remote", "set-url", "--push", "--", name, url])
+}
+
 // ───────────────────────────── stash ─────────────────────────────
 
 #[derive(Serialize, Debug, Clone)]
@@ -1613,6 +1692,59 @@ mod tests {
         assert!(init_repo(&parent.join("missing"), false).is_err());
         fs::remove_dir_all(&src).ok();
         fs::remove_dir_all(&parent).ok();
+    }
+
+    #[test]
+    fn manage_remotes() {
+        let up = tmp_repo("remotes-up");
+        fs::write(up.join("a.txt"), "a\n").unwrap();
+        stage(&up, &["a.txt".into()]).unwrap();
+        commit(&up, "first", false, false).unwrap();
+        let r = tmp_repo("remotes");
+        assert!(remote_list(&r).unwrap().is_empty());
+        let url = up.to_string_lossy().into_owned();
+        remote_add(&r, "origin", &url).unwrap();
+        remote_add(&r, "other", "https://example.com/x.git").unwrap();
+        assert!(remote_add(&r, "origin", &url).is_err());
+        assert!(remote_add(&r, "-x", &url).is_err());
+        assert!(remote_add(&r, "x", "--upload-pack=y").is_err());
+        assert!(remote_add(&r, "", &url).is_err());
+        let l = remote_list(&r).unwrap();
+        assert_eq!(l.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(), ["origin", "other"]);
+        assert_eq!(l[0].urls, [url.clone()]);
+        assert!(l[0].push_urls.is_empty());
+
+        // push URL: set, replace (also when there are several), clear
+        remote_set_url(&r, "other", "https://example.com/push.git", true).unwrap();
+        sh(&r, &["remote", "set-url", "--add", "--push", "other", "https://example.com/push2.git"]);
+        remote_set_url(&r, "other", "https://example.com/push3.git", true).unwrap();
+        let other = |r: &Path| remote_list(r).unwrap().into_iter().find(|x| x.name == "other").unwrap();
+        assert_eq!(other(&r).push_urls, ["https://example.com/push3.git"]);
+        remote_set_url(&r, "other", "", true).unwrap();
+        assert!(other(&r).push_urls.is_empty());
+        remote_set_url(&r, "other", "https://example.com/y.git", false).unwrap();
+        assert_eq!(other(&r).urls, ["https://example.com/y.git"]);
+        assert!(remote_set_url(&r, "other", "", false).is_err());
+        assert!(remote_set_url(&r, "nope", "https://example.com/z.git", false).is_err());
+        assert!(remote_set_url(&r, "-x", "https://example.com/z.git", false).is_err());
+
+        // rename moves the remote-tracking branches; remove deletes them
+        sh(&r, &["fetch", "-q", "origin"]);
+        let remote_branches = |r: &Path| {
+            branches(r).unwrap().into_iter().filter(|b| b.kind == "remote").map(|b| b.name).collect::<Vec<_>>()
+        };
+        assert_eq!(remote_branches(&r), ["origin/main"]);
+        remote_rename(&r, "origin", "upstream").unwrap();
+        assert_eq!(remote_branches(&r), ["upstream/main"]);
+        assert!(remote_rename(&r, "upstream", "-x").is_err());
+        assert!(remote_rename(&r, "upstream", " ").is_err());
+        remote_remove(&r, "upstream").unwrap();
+        assert!(remote_branches(&r).is_empty());
+        assert!(remote_remove(&r, "upstream").is_err());
+        assert!(remote_remove(&r, "--all").is_err());
+        assert_eq!(remote_list(&r).unwrap().len(), 1);
+        fs::remove_dir_all(&up).ok();
+        fs::remove_dir_all(&r).ok();
     }
 
     #[test]

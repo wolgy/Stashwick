@@ -1,5 +1,5 @@
 import { open } from '@tauri-apps/plugin-dialog'
-import { api, type BranchInfo, type Commit, type Worktree, type WorktreeMode } from './api'
+import { api, type BranchInfo, type Commit, type Remote, type Worktree, type WorktreeMode } from './api'
 import {
   app, op, dialog, confirm, promptText, repo, short, toast, repoName, samePath, openWorktree, forgetRepoPath, saveConfig,
   addRepoPaths, workspace, type MenuItem,
@@ -78,7 +78,10 @@ export async function pushDialog(branch: string | null = null, presetForce = fal
   } else {
     const remotes = await api.remotes(r).catch(() => [] as string[])
     const remote = remotes.includes('origin') ? 'origin' : remotes[0]
-    if (!remote) return toast('error', 'No remote configured for this repository.')
+    if (!remote) {
+      if (await confirm('No Remote', 'This repository has no remote to push to. Add one?', 'Add Remote…')) await addRemote()
+      return
+    }
     message = `New branch: ${br} will be published to ${remote}/${br} and set as upstream.`
   }
   const res = await dialog({
@@ -428,6 +431,70 @@ export async function moveWorktree(w: Worktree) {
 
 export async function pruneWorktrees() {
   await op('Prune worktrees', (r) => api.worktreeAction(r, 'prune', ''), { success: 'Pruned stale worktree entries' })
+}
+
+// ───────── remotes ─────────
+
+export async function addRemote() {
+  const r = repo()
+  if (!r) return
+  const existing = await api.remotes(r).catch(() => [] as string[])
+  const res = await dialog({
+    title: 'Add Remote',
+    fields: [
+      { key: 'name', label: 'Name', type: 'text', value: existing.length ? '' : 'origin', placeholder: 'upstream' },
+      { key: 'url', label: 'URL', type: 'text', placeholder: 'https://github.com/org/project.git' },
+      { key: 'fetch', label: 'Fetch after adding', type: 'checkbox', value: true },
+    ],
+    ok: 'Add',
+  })
+  if (!res) return
+  const name = String(res.name ?? '').trim()
+  const url = String(res.url ?? '').trim()
+  if (!name || !url) return toast('error', 'Enter a name and a URL for the remote.')
+  const ok = await op(`Add remote ${name}`, (x) => api.remoteAdd(x, name, url), { success: res.fetch ? undefined : `Added remote ${name}` })
+  if (ok !== undefined && res.fetch) await fetchAll()
+}
+
+export async function renameRemote(rm: Remote) {
+  const n = await promptText(`Rename Remote ${rm.name}`, 'New name (remote-tracking branches and upstreams follow)', rm.name, 'Rename')
+  if (n && n !== rm.name) await op(`Rename remote ${rm.name}`, (x) => api.remoteRename(x, rm.name, n), { success: `Renamed ${rm.name} to ${n}` })
+}
+
+export async function removeRemote(rm: Remote) {
+  const msg = `Remove remote "${rm.name}"?\n\nIts remote-tracking branches are deleted and branches tracking it lose their upstream. Nothing on the server is changed.`
+  if (!(await confirm('Remove Remote', msg, 'Remove', true))) return
+  await op(`Remove remote ${rm.name}`, (x) => api.remoteRemove(x, rm.name), { success: `Removed remote ${rm.name}` })
+}
+
+/** Change the fetch and push URL of a remote; only the fields that were edited are written. */
+export async function editRemoteUrls(rm: Remote) {
+  const url0 = rm.urls[0] ?? ''
+  const push0 = rm.pushUrls[0] ?? ''
+  const extra = [
+    rm.urls.length > 1 ? `It has ${rm.urls.length} fetch URLs; this changes the first.` : '',
+    rm.pushUrls.length > 1 ? `It has ${rm.pushUrls.length} push URLs; a new push URL replaces all of them.` : '',
+  ].filter(Boolean).join('\n')
+  const res = await dialog({
+    title: `Change URL of ${rm.name}`,
+    message: extra || undefined,
+    fields: [
+      { key: 'url', label: 'URL', type: 'text', value: url0 },
+      { key: 'push', label: 'Push URL (empty = same as URL)', type: 'text', value: push0 },
+    ],
+    ok: 'Save',
+  })
+  if (!res) return
+  const url = String(res.url ?? '').trim()
+  const push = String(res.push ?? '').trim()
+  if (!url) return toast('error', 'The URL is empty.')
+  if (url === url0 && push === push0) return
+  await op(`Change URL of ${rm.name}`, async (x) => {
+    const out: string[] = []
+    if (url !== url0) out.push(await api.remoteSetUrl(x, rm.name, url, false))
+    if (push !== push0) out.push(await api.remoteSetUrl(x, rm.name, push, true))
+    return out.filter(Boolean).join('\n')
+  }, { success: `Updated ${rm.name}` })
 }
 
 // ───────── clone / init ─────────

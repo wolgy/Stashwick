@@ -24,6 +24,7 @@ Built with Tauri 2 (Rust) and Svelte 5. The installer is about 2–5 MB.
 | **Squash commits** | Select several commits in the Log (`Ctrl/⌘`-click, `Shift`-click), right-click → *Squash N Commits…*, and edit the combined message. They don't have to be adjacent: later ones move up to the oldest, and the commits in between are replayed after it. Uncommitted changes are stashed and restored automatically. If a conflict stops it, use the rebase banner as usual. |
 | **Branches popup** (`Ctrl/⌘+B`) | Fuzzy search; checkout (remote branches get a local tracking branch); new branch from…; merge; rebase; push; rename; delete. |
 | **Push dialog** (`Ctrl/⌘+Shift+K`) | Shows the outgoing commits first. Publishes new branches with upstream. Optional `--force-with-lease`. |
+| **Remotes** | *Remotes…* in a repo's right-click menu or the Branches popup lists each remote with its fetch and push URLs. Add a remote (and fetch it), rename it (its remote-tracking branches and upstreams follow), change its URL or set a separate push URL, or remove it. |
 | **Conflict resolver** | 3-way merge: Yours | Result | Theirs. Non-conflicting changes are applied automatically. For each conflict pick left, right, both (either order), base, or edit the text by hand. Handles binary files and modify/delete conflicts. |
 | **Merge / rebase / cherry-pick state** | A banner with *Resolve*, *Continue*, *Skip* and *Abort*. |
 | **Stash** | Stash (optionally including untracked files), then pop, apply or drop. |
@@ -71,7 +72,7 @@ To build it yourself, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Roadmap
 
-See [ROADMAP.md](ROADMAP.md). Next up: managing remotes, blame, and better tools for reviewing work in many worktrees.
+See [ROADMAP.md](ROADMAP.md). Next up: blame and better tools for reviewing work in many worktrees.
 
 ## License
 

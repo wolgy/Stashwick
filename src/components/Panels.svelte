@@ -1,7 +1,10 @@
 <script lang="ts">
-  import { api, type StashEntry, type Worktree } from '../lib/api'
+  import { api, type Remote, type StashEntry, type Worktree } from '../lib/api'
   import { app, repo, op, confirm, fmtDate, saveConfig, applyTheme, toast, showMenu, repoName, openWorktree, openInEditor, short } from '../lib/store.svelte'
-  import { stashChanges, newWorktree, removeWorktree, lockWorktree, moveWorktree, pruneWorktrees } from '../lib/actions'
+  import {
+    stashChanges, newWorktree, removeWorktree, lockWorktree, moveWorktree, pruneWorktrees,
+    addRemote, renameRemote, removeRemote, editRemoteUrls,
+  } from '../lib/actions'
 
   // ───── worktrees ─────
   let worktrees = $state<Worktree[]>([])
@@ -31,6 +34,27 @@
     ])
   }
   const stale = $derived(worktrees.some((w) => w.prunable !== null))
+
+  // ───── remotes ─────
+  let remoteList = $state<Remote[] | null>(null)
+  let remoteError = $state('')
+  $effect(() => {
+    if (app.remotesOpen && repo()) {
+      app.logToken
+      api.remoteList(repo()!)
+        .then((l) => ((remoteList = l), (remoteError = '')))
+        .catch((e) => ((remoteList = []), (remoteError = String(e))))
+    }
+  })
+  function remoteMenu(e: MouseEvent, rm: Remote) {
+    showMenu(e, [
+      { label: 'Change URL…', action: () => editRemoteUrls(rm) },
+      { label: 'Rename…', action: () => renameRemote(rm) },
+      { label: 'Copy URL', disabled: !rm.urls.length, action: () => navigator.clipboard.writeText(rm.urls[0]) },
+      '-',
+      { label: 'Remove…', danger: true, action: () => removeRemote(rm) },
+    ])
+  }
 
   // ───── stashes ─────
   let stashes = $state<StashEntry[]>([])
@@ -122,6 +146,38 @@
           {#if !wtError}<div class="empty">Loading…</div>{/if}
         {/each}
         <div class="dim small hintline">A branch can be checked out in only one worktree at a time. Double-click to open, right-click for more.</div>
+      </div>
+    </div>
+  </div>
+{/if}
+
+{#if app.remotesOpen}
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+  <div class="back" onclick={(e) => e.target === e.currentTarget && (app.remotesOpen = false)}>
+    <div class="panel wide">
+      <div class="head row">
+        <b class="grow">Remotes</b>
+        <button onclick={addRemote}>Add Remote…</button>
+        <button class="flat" onclick={() => (app.remotesOpen = false)}>✕</button>
+      </div>
+      <div class="body">
+        {#if remoteError}<div class="empty err">{remoteError}</div>{/if}
+        {#each remoteList ?? [] as rm (rm.name)}
+          <!-- svelte-ignore a11y_no_static_element_interactions -->
+          <div class="srow row wrow" oncontextmenu={(e) => remoteMenu(e, rm)} ondblclick={() => editRemoteUrls(rm)}>
+            <div class="grow wmain">
+              <b class="ellipsis">{rm.name}</b>
+              {#each rm.urls as u}<div class="small mono ellipsis selectable" title={u}><span class="dim">fetch</span> {u}</div>{/each}
+              {#each rm.pushUrls.length ? rm.pushUrls : rm.urls as u}<div class="small mono ellipsis selectable" title={u}><span class="dim">push&nbsp;</span> {u}</div>{/each}
+              {#if !rm.urls.length}<div class="small dim">no URL</div>{/if}
+            </div>
+            <button onclick={() => editRemoteUrls(rm)} title="Change the fetch / push URL">Edit…</button>
+            <button class="flat" onclick={(e) => remoteMenu(e, rm)} title="More">⋯</button>
+          </div>
+        {:else}
+          {#if !remoteError}<div class="empty">{remoteList ? 'No remotes. Add one to push and pull.' : 'Loading…'}</div>{/if}
+        {/each}
+        <div class="dim small hintline">Double-click to change the URL, right-click to rename or remove. Removing a remote never changes anything on the server.</div>
       </div>
     </div>
   </div>

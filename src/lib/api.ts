@@ -122,6 +122,13 @@ export interface Worktree {
   locked: string | null
   prunable: string | null
 }
+export interface Remote {
+  name: string
+  /** fetch URL(s); also used for push when there is no push URL */
+  urls: string[]
+  /** explicit push URL(s); empty = push to the fetch URL */
+  pushUrls: string[]
+}
 export type WorktreeMode = 'new' | 'existing' | 'remote' | 'detached'
 export interface StashEntry {
   ref: string
@@ -172,6 +179,11 @@ export const api = {
     call<FileDiff>('commit_file_diff', { repo, hash, path, origPath }),
   branches: (repo: string) => call<BranchInfo[]>('branches', { repo }),
   remotes: (repo: string) => call<string[]>('remotes', { repo }),
+  remoteList: (repo: string) => call<Remote[]>('remote_list', { repo }),
+  remoteAdd: (repo: string, name: string, url: string) => call<string>('remote_add', { repo, name, url }),
+  remoteRename: (repo: string, old: string, newName: string) => call<string>('remote_rename', { repo, old, new: newName }),
+  remoteRemove: (repo: string, name: string) => call<string>('remote_remove', { repo, name }),
+  remoteSetUrl: (repo: string, name: string, url: string, push: boolean) => call<string>('remote_set_url', { repo, name, url, push }),
   checkout: (repo: string, name: string, kind: string) => call<string>('checkout', { repo, name, kind }),
   createBranch: (repo: string, name: string, start: string, checkout: boolean) =>
     call<string>('create_branch', { repo, name, start, checkout }),

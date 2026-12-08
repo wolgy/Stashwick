@@ -185,6 +185,7 @@
       { label: 'Open in Editor', action: () => { selectRepo(path); openInEditor([path]) } },
       { label: 'Copy Path', action: () => navigator.clipboard.writeText(path) },
       { label: 'Worktrees…', action: () => { selectRepo(path); app.worktreesOpen = true } },
+      { label: 'Remotes…', action: () => { selectRepo(path); app.remotesOpen = true } },
       '-',
       ...others.map((w) => ({
         label: `Move to "${w.name}"`,
