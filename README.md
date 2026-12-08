@@ -1,8 +1,10 @@
 # Stashwick
 
-A small, fast desktop Git client modeled on the Git tooling in JetBrains IDEs, for when your editor (Zed, Helix, Neovim…) has only basic Git support.
+A free, open-source desktop Git client for working across many repositories and worktrees at once, with the Git tools from JetBrains IDEs. Use it alongside an editor with basic Git support (Zed, Helix, Neovim…).
 
-No account, no subscription, no telemetry. It runs your installed `git`, so your existing config, SSH keys, credential helpers, hooks and signing all work as usual.
+- **Many repos and worktrees in one window.** The sidebar lists every repo in your workspace with its linked worktrees under it, each showing its branch, changes and ahead/behind. Create, open, lock, move and remove worktrees from the app.
+- **JetBrains-style Git tools.** Stage single lines or hunks, browse the commit graph, resolve conflicts in a 3-way merge tool, squash commits (even non-adjacent ones), and switch branches from a searchable popup.
+- **No account, no subscription, no telemetry.** GPL-3.0. It runs your installed `git`, so your existing config, SSH keys, credential helpers, hooks and signing all work as usual.
 
 Built with Tauri 2 (Rust) and Svelte 5. The installer is about 2–5 MB.
 
@@ -11,6 +13,7 @@ Built with Tauri 2 (Rust) and Svelte 5. The installer is about 2–5 MB.
 | | |
 |---|---|
 | **Workspaces & repositories** | Group repos into workspaces. Switch from the sidebar or with `Ctrl/⌘+1…9`. Each repo shows its branch, ahead/behind, change count and merge/rebase state. *Scan Folder…* adds every repo it finds under a folder. Drag repos to reorder them, or sort by name, path or last modified (newest first) from the workspace menu. |
+| **Worktrees** | The ⧉ button before the branch in the toolbar shows the current worktree. Clicking it (or the Branches popup, or a repo's right-click menu) lists every worktree with its branch and whether it is locked or missing. From there you can create one (new branch, existing branch, remote branch or detached), open it in Stashwick or your editor, lock or unlock it, move it, remove it, or prune stale entries. A branch checked out in another worktree is marked ⧉. *Checkout* on that branch offers to switch to its worktree, and the right-click menu has *Checkout in New Worktree…*. In the sidebar, each repo's linked worktrees are listed under it with their branch, changes and ahead/behind; click one to open it, right-click for more, or fold them away with ▸. *Settings → Hide worktrees in these folders* keeps chosen folders' worktrees out of the sidebar. |
 | **Commit panel** | Staged / Changes / Unversioned / Conflicts groups. *🗀 Folders* shows the files as a directory tree (also in the Log's changed files); right-click or hover a folder to stage, unstage or roll back everything in it. Stage, unstage or roll back whole files, **single hunks, or individual lines** (click the line numbers, Shift-click for a range). Amend, sign-off, *Commit and Push…* |
 | **Diff viewer** | Side-by-side or unified. |
 | **Log** | Commit graph with lanes (commits already in `main`/`master`, locally or on a remote, are grey; unmerged work is coloured), branch/remote/tag labels, filters for branch, text, author and path, and a virtualized list that handles large histories. Details panel shows changed files; click one to see its diff. |
@@ -20,7 +23,6 @@ Built with Tauri 2 (Rust) and Svelte 5. The installer is about 2–5 MB.
 | **Push dialog** (`Ctrl/⌘+Shift+K`) | Shows the outgoing commits first. Publishes new branches with upstream. Optional `--force-with-lease`. |
 | **Conflict resolver** | 3-way merge: Yours | Result | Theirs. Non-conflicting changes are applied automatically. For each conflict pick left, right, both (either order), base, or edit the text by hand. Handles binary files and modify/delete conflicts. |
 | **Merge / rebase / cherry-pick state** | A banner with *Resolve*, *Continue*, *Skip* and *Abort*. |
-| **Worktrees** | The ⧉ button before the branch in the toolbar shows the current worktree. Clicking it (or the Branches popup, or a repo's right-click menu) lists every worktree with its branch and whether it is locked or missing. From there you can create one (new branch, existing branch, remote branch or detached), open it in Stashwick or your editor, lock or unlock it, move it, remove it, or prune stale entries. A branch checked out in another worktree is marked ⧉. *Checkout* on that branch offers to switch to its worktree, and the right-click menu has *Checkout in New Worktree…*. In the sidebar, each repo's linked worktrees are listed under it with their branch, changes and ahead/behind; click one to open it, right-click for more, or fold them away with ▸. *Settings → Hide worktrees in these folders* keeps chosen folders' worktrees out of the sidebar. |
 | **Stash** | Stash (optionally including untracked files), then pop, apply or drop. |
 | **Editor integration** | Double-click a file or use *Open in Editor* (`zed` by default; configurable). |
 | **Console** | Every git operation and its output, for when something goes wrong. |

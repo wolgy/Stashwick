@@ -36,7 +36,7 @@
       "icons/icon.ico"
     ],
     "category": "DeveloperTool",
-    "shortDescription": "IDEA-style Git client",
+    "shortDescription": "Multi-repo Git client with JetBrains-style tools",
     "macOS": {
       "signingIdentity": "-",
       "minimumSystemVersion": "11.0"
