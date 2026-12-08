@@ -1,5 +1,5 @@
 import { open } from '@tauri-apps/plugin-dialog'
-import { api, type BlameCommit, type BranchInfo, type Commit, type CompareMode, type Remote, type Worktree, type WorktreeMode } from './api'
+import { api, type BlameCommit, type BranchInfo, type Commit, type CompareMode, type RebaseStep, type Remote, type Worktree, type WorktreeMode } from './api'
 import {
   app, op, dialog, confirm, promptText, repo, short, toast, repoName, samePath, openWorktree, forgetRepoPath, saveConfig,
   addRepoPaths, workspace, openCompare, type MenuItem, type Field,
@@ -353,9 +353,18 @@ export async function resetTo(hash: string) {
 }
 
 /**
- * Squash commits of the current branch into one. `commits` newest first (Log order);
- * they don't have to be adjacent (later ones are moved up to the oldest, like IntelliJ).
+ * Which of `hashes` are already on the current branch's upstream (rewriting them needs a force push).
+ * null when there is no upstream or it can't be read.
  */
+async function pushedOf(r: string, hashes: string[]) {
+  const upstream = app.status?.upstream
+  if (!upstream) return null
+  const unpushed = await api.log(r, { branch: `${upstream}..HEAD`, skip: 0, limit: 0 }).catch(() => null)
+  if (!unpushed) return null
+  const set = new Set(unpushed.map((c) => c.hash))
+  return { upstream, pushed: hashes.filter((h) => !set.has(h)) }
+}
+
 /** Edit the message of a commit on the current branch (HEAD is amended, older ones rebased). */
 export async function rewordCommit(c: Commit) {
   const r = repo()
@@ -367,13 +376,8 @@ export async function rewordCommit(c: Commit) {
     return toast('error', String(e))
   }
   const isHead = app.status?.head === c.hash
-  let warning = ''
-  const st = app.status
-  if (st?.upstream) {
-    const unpushed = await api.log(r, { branch: `${st.upstream}..HEAD`, skip: 0, limit: 0 }).catch(() => null)
-    if (unpushed && !unpushed.some((x) => x.hash === c.hash))
-      warning = `⚠ This commit is already pushed to ${st.upstream}. After editing you'll need to force push.`
-  }
+  const p = await pushedOf(r, [c.hash])
+  const warning = p?.pushed.length ? `⚠ This commit is already pushed to ${p.upstream}. After editing you'll need to force push.` : ''
   const res = await dialog({
     title: `Edit Commit Message (${short(c.hash)})`,
     message: [isHead ? '' : 'The commits after it are rewritten (new hashes).', warning].filter(Boolean).join('\n') || undefined,
@@ -387,6 +391,10 @@ export async function rewordCommit(c: Commit) {
   await op(`Edit message of ${short(c.hash)}`, (x) => api.reword(x, c.hash, msg), { success: 'Commit message updated' })
 }
 
+/**
+ * Squash commits of the current branch into one. `commits` newest first (Log order);
+ * they don't have to be adjacent (later ones are moved up to the oldest, like IntelliJ).
+ */
 export async function squashCommits(commits: Commit[]) {
   const r = repo()
   if (!r || commits.length < 2) return
@@ -398,14 +406,8 @@ export async function squashCommits(commits: Commit[]) {
   } catch (e) {
     return toast('error', String(e))
   }
-  let warning = ''
-  const st = app.status
-  if (st?.upstream) {
-    const unpushed = await api.log(r, { branch: `${st.upstream}..HEAD`, skip: 0, limit: 0 }).catch(() => null)
-    const set = new Set(unpushed?.map((c) => c.hash))
-    if (unpushed && commits.some((c) => !set.has(c.hash)))
-      warning = `\n⚠ Some of these commits are already pushed to ${st.upstream}. After squashing you'll need to force push.`
-  }
+  const p = await pushedOf(r, commits.map((c) => c.hash))
+  const warning = p?.pushed.length ? `\n⚠ Some of these commits are already pushed to ${p.upstream}. After squashing you'll need to force push.` : ''
   const res = await dialog({
     title: `Squash ${commits.length} Commits`,
     message: `The commits are combined into one at the position of the oldest. Commits in between are replayed after it.${warning}`,
@@ -419,6 +421,39 @@ export async function squashCommits(commits: Commit[]) {
   await op(`Squash ${commits.length} commits`, (x) => api.squash(x, commits.map((c) => c.hash), message), {
     success: `Squashed ${commits.length} commits`,
   })
+}
+
+/** Open the Interactive Rebase dialog for the commits from `c` (inclusive) to HEAD. */
+export async function interactiveRebaseFrom(c: Commit) {
+  const r = repo()
+  if (!r) return
+  if (app.status?.state.kind) return toast('error', 'Finish or abort the current merge / rebase / cherry-pick first.')
+  let commits
+  try {
+    commits = await api.rebasePlan(r, c.hash)
+  } catch (e) {
+    return toast('error', String(e))
+  }
+  const p = await pushedOf(r, commits.map((x) => x.hash))
+  app.rebase = { repo: r, from: c.hash, commits, upstream: p?.upstream ?? null, pushed: p?.pushed ?? [] }
+}
+
+/**
+ * Run the interactive rebase planned in the dialog. Returns false when nothing happened
+ * (the dialog stays open to fix the plan); true when it ran, stopped at an `edit` line or a conflict.
+ */
+export async function runInteractiveRebase(from: string, steps: RebaseStep[]) {
+  const n = steps.length
+  let failed = false
+  const res = await op(`Interactive rebase of ${n} commit${n === 1 ? '' : 's'}`, (x) => api.interactiveRebase(x, from, steps), {
+    handled: () => ((failed = true), false),
+  })
+  const stopped = app.status?.state.kind === 'rebasing'
+  if (res !== undefined) {
+    if (stopped) toast('info', 'The rebase stopped at a commit marked edit. Change it (Commit panel, Amend), then click Continue in the banner.', 9000)
+    else toast('success', 'Rebase finished')
+  }
+  return !failed || stopped
 }
 
 export async function sequencer(action: 'continue' | 'abort' | 'skip') {

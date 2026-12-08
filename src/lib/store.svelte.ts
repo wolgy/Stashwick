@@ -1,4 +1,4 @@
-import { api, type BranchInfo, type CompareMode, type RepoStatus, type RepoSummary } from './api'
+import { api, type BranchInfo, type CompareMode, type RebaseCommit, type RepoStatus, type RepoSummary } from './api'
 
 export interface Workspace {
   id: string
@@ -88,6 +88,16 @@ export interface CompareTarget {
   mode: CompareMode
 }
 
+/** the Interactive Rebase dialog: `commits` from `from` (inclusive) to HEAD, oldest first */
+export interface RebaseTarget {
+  repo: string
+  from: string
+  commits: RebaseCommit[]
+  /** the upstream and which of `commits` are already on it (for the force-push warning) */
+  upstream: string | null
+  pushed: string[]
+}
+
 export interface MenuItem {
   label: string
   action?: () => void
@@ -127,6 +137,7 @@ export const app = $state({
   annotate: null as AnnotateTarget | null,
   annotateBack: [] as AnnotateTarget[],
   compare: null as CompareTarget | null,
+  rebase: null as RebaseTarget | null,
 })
 
 export const repo = () => app.config.activeRepo
@@ -306,6 +317,7 @@ export function selectRepo(path: string) {
   app.branches = []
   app.logFilter = { branch: null, path: '' }
   app.logReveal = null
+  app.rebase = null
   closeAnnotate()
   closeCompare()
   saveConfig()
@@ -355,6 +367,7 @@ export function selectWorkspace(id: string) {
   app.config.activeRepo = last && (ws.repos.includes(last) || (main && ws.repos.some((r) => samePath(r, main)))) ? last : (ws.repos[0] ?? null)
   app.status = null
   app.branches = []
+  app.rebase = null
   closeAnnotate()
   closeCompare()
   saveConfig()

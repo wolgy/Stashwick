@@ -2,7 +2,7 @@
   import { api, type BranchInfo, type Commit, type CommitDetail, type FileDiff, type ChangedFile } from '../lib/api'
   import { app, repo, op, fmtDate, short, showMenu, toast, mod, type MenuItem } from '../lib/store.svelte'
   import { layoutGraph, newGraphState, laneColor, MAIN, type GraphRow, type GraphState } from '../lib/graph'
-  import { branchMenuItems, tagMenuItems, annotate, compareWithCurrent, compareWithWorkingTree, compareTwoCommits, checkout, newBranch, newTag, resetTo, mergeInto, rebaseOnto, newWorktree, otherWorktree, squashCommits, rewordCommit } from '../lib/actions'
+  import { branchMenuItems, tagMenuItems, annotate, compareWithCurrent, compareWithWorkingTree, compareTwoCommits, checkout, newBranch, newTag, resetTo, mergeInto, rebaseOnto, newWorktree, otherWorktree, squashCommits, rewordCommit, interactiveRebaseFrom } from '../lib/actions'
   import { splitter, sizeStore, copyText } from '../lib/ui'
   import DiffView from './DiffView.svelte'
   import ChangedFiles from './ChangedFiles.svelte'
@@ -322,6 +322,7 @@
       { label: 'Copy Subject', action: () => copyText(c.subject) },
       '-',
       { label: 'Edit Commit Message…', shortcut: 'F2', action: () => rewordCommit(c) },
+      { label: 'Interactively Rebase from Here…', disabled: c.parents.length > 1 || !!app.status?.state.kind, action: () => interactiveRebaseFrom(c) },
       '-',
       { label: 'Checkout Revision', action: () => checkout({ name: c.hash, kind: 'commit' }) },
       ...(local ? [{ label: `Checkout '${local.name}'`, action: () => checkout(app.branches.find((b) => b.kind === 'local' && b.name === local.name) ?? { name: local.name, kind: 'local' }) }] : []),

@@ -90,6 +90,8 @@ cmd_mut!(revert(hash: String) -> String => |r| git::revert(r, &hash));
 cmd_mut!(reset(hash: String, mode: String) -> String => |r| git::reset(r, &hash, &mode));
 cmd_mut!(squash(hashes: Vec<String>, message: String) -> String => |r| git::squash(r, &hashes, &message));
 cmd_mut!(reword(hash: String, message: String) -> String => |r| git::reword(r, &hash, &message));
+cmd!(rebase_plan(from: String) -> Vec<git::RebaseCommit> => |r| git::rebase_plan(r, &from));
+cmd_mut!(interactive_rebase(from: String, steps: Vec<git::RebaseStep>) -> String => |r| git::interactive_rebase(r, &from, &steps));
 cmd_mut!(create_tag(name: String, rev: String, message: String) -> String => |r| git::create_tag(r, &name, &rev, &message));
 cmd!(tag_list() -> Vec<git::TagInfo> => |r| git::tag_list(r));
 cmd_mut!(push_tag(remote: String, name: String) -> String => |r| git::push_tag(r, &remote, &name));
@@ -247,7 +249,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             status, file_diff, apply_lines, stage, unstage, rollback, commit, last_message, add_to_ignore, ignore_patterns, log, commit_detail,
             commit_file_diff, blame, compare_commits, compare_files, compare_file_diff, branches, remotes, remote_list, remote_add, remote_rename, remote_remove, remote_set_url, checkout, create_branch, delete_branch, rename_branch, merge, rebase,
-            sequencer, cherry_pick, revert, reset, squash, reword, create_tag, tag_list, push_tag, delete_remote_tag, fetch, pull, pull_branch, push, stash_list, stash_push, stash_action,
+            sequencer, cherry_pick, revert, reset, squash, reword, rebase_plan, interactive_rebase, create_tag, tag_list, push_tag, delete_remote_tag, fetch, pull, pull_branch, push, stash_list, stash_push, stash_action,
             conflict_versions, resolve_conflict, accept_side, worktree_list, worktree_add, worktree_action, open_repo, summaries, scan_repos, clone_dir_name, clone_repo,
             init_repo, set_git_path,
             git_version, open_in_editor, load_config, save_config

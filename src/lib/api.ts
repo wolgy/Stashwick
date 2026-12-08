@@ -217,6 +217,22 @@ export interface ConflictVersions {
   oursLabel: string
   theirsLabel: string
 }
+export interface RebaseCommit {
+  hash: string
+  author: string
+  time: number
+  subject: string
+  /** full message */
+  message: string
+}
+export type RebaseAction = 'pick' | 'reword' | 'edit' | 'squash' | 'fixup' | 'drop'
+/** one row of the todo list; `message`: the final message of the group it starts (reword / squash) */
+export interface RebaseStep {
+  hash: string
+  action: RebaseAction
+  message: string | null
+}
+
 export interface LogQuery {
   branch?: string | null
   author?: string | null
@@ -280,6 +296,9 @@ export const api = {
   reset: (repo: string, hash: string, mode: string) => call<string>('reset', { repo, hash, mode }),
   squash: (repo: string, hashes: string[], message: string) => call<string>('squash', { repo, hashes, message }),
   reword: (repo: string, hash: string, message: string) => call<string>('reword', { repo, hash, message }),
+  /** commits from `from` (inclusive) to HEAD, oldest first, for the interactive rebase dialog */
+  rebasePlan: (repo: string, from: string) => call<RebaseCommit[]>('rebase_plan', { repo, from }),
+  interactiveRebase: (repo: string, from: string, steps: RebaseStep[]) => call<string>('interactive_rebase', { repo, from, steps }),
   createTag: (repo: string, name: string, rev: string, message: string) =>
     call<string>('create_tag', { repo, name, rev, message }),
   tagList: (repo: string) => call<TagInfo[]>('tag_list', { repo }),

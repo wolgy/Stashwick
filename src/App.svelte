@@ -15,6 +15,7 @@
   import MergeTool from './components/MergeTool.svelte'
   import Panels from './components/Panels.svelte'
   import Overlays from './components/Overlays.svelte'
+  import InteractiveRebase from './components/InteractiveRebase.svelte'
 
   const sideW = sizeStore('sidebar', 240)
   let side = $state(sideW.get())
@@ -40,7 +41,7 @@
   })
 
   function onKey(e: KeyboardEvent) {
-    if (app.dialog || app.mergeFile) return
+    if (app.dialog || app.mergeFile || app.rebase) return
     const k = e.key.toLowerCase()
     if (e.key === 'F5' || (mod(e) && k === 'r')) {
       e.preventDefault()
@@ -188,6 +189,7 @@
 <BranchesPopup />
 <MergeTool />
 <Panels />
+<InteractiveRebase />
 <Overlays />
 
 <style>
