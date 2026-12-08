@@ -1215,6 +1215,58 @@ pub fn create_tag(repo: &Path, name: &str, rev: &str, message: &str) -> R<String
     }
 }
 
+#[derive(Serialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct TagInfo {
+    pub name: String,
+    /// the commit (or other object) the tag points to, annotated tags peeled
+    pub target: String,
+    pub annotated: bool,
+    /// tagger date for annotated tags, commit date for lightweight ones
+    pub time: i64,
+    /// subject of the tag message (annotated) or of the commit (lightweight)
+    pub subject: String,
+}
+
+/// Tags, newest first.
+pub fn tag_list(repo: &Path) -> R<Vec<TagInfo>> {
+    let fmt = "--format=%(refname:strip=2)%1f%(objecttype)%1f%(if)%(*objectname)%(then)%(*objectname)%(else)%(objectname)%(end)%1f%(creatordate:unix)%1f%(contents:subject)";
+    let raw = run_s(repo, &["for-each-ref", "--sort=-creatordate", fmt, "refs/tags"])?;
+    Ok(raw
+        .lines()
+        .filter_map(|line| {
+            let f: Vec<&str> = line.splitn(5, '\x1f').collect();
+            (f.len() == 5).then(|| TagInfo {
+                name: f[0].into(),
+                annotated: f[1] == "tag",
+                target: f[2].into(),
+                time: f[3].parse().unwrap_or(0),
+                subject: f[4].into(),
+            })
+        })
+        .collect())
+}
+
+fn tag_args<'a>(remote: &'a str, name: &str) -> R<(&'a str, String)> {
+    let name = not_option("tag name", name.trim())?;
+    if name.is_empty() {
+        return Err("No tag name given.".into());
+    }
+    Ok((not_option("remote", remote)?, format!("refs/tags/{name}")))
+}
+
+/// `git push <remote> refs/tags/<name>`
+pub fn push_tag(repo: &Path, remote: &str, name: &str) -> R<String> {
+    let (remote, refspec) = tag_args(remote, name)?;
+    run_op(repo, &["push", remote, &refspec])
+}
+
+/// Delete the tag on the remote (`git push <remote> --delete refs/tags/<name>`); the local tag stays.
+pub fn delete_remote_tag(repo: &Path, remote: &str, name: &str) -> R<String> {
+    let (remote, refspec) = tag_args(remote, name)?;
+    run_op(repo, &["push", remote, "--delete", &refspec])
+}
+
 // ───────────────────────────── remote ops ─────────────────────────────
 
 pub fn fetch(repo: &Path) -> R<String> {
@@ -1864,6 +1916,70 @@ mod tests {
         assert!(!gi.exists());
         assert_eq!(untracked(&r), ["notes.txt"]);
         fs::remove_dir_all(&r).ok();
+    }
+
+    #[test]
+    fn manage_tags() {
+        let r = tmp_repo("tags");
+        fs::write(r.join("a.txt"), "a\n").unwrap();
+        stage(&r, &["a.txt".into()]).unwrap();
+        commit(&r, "first", false, false).unwrap();
+        let c1 = run_s(&r, &["rev-parse", "HEAD"]).unwrap().trim().to_string();
+        create_tag(&r, "light", "HEAD", "").unwrap();
+        create_tag(&r, "v1", "HEAD", "Release one\n\nNotes").unwrap();
+        fs::write(r.join("a.txt"), "b\n").unwrap();
+        stage(&r, &["a.txt".into()]).unwrap();
+        commit(&r, "second", false, false).unwrap();
+        let c2 = run_s(&r, &["rev-parse", "HEAD"]).unwrap().trim().to_string();
+        create_tag(&r, "rel/v2", "HEAD", "Release two").unwrap();
+
+        // lightweight vs annotated: the target is the commit, the subject the tag message or commit subject
+        let tags = tag_list(&r).unwrap();
+        let get = |l: &[TagInfo], n: &str| l.iter().find(|t| t.name == n).cloned();
+        let names = |l: &[TagInfo]| { let mut v: Vec<String> = l.iter().map(|t| t.name.clone()).collect(); v.sort(); v };
+        assert_eq!(names(&tags), ["light", "rel/v2", "v1"]);
+        let light = get(&tags, "light").unwrap();
+        assert!(!light.annotated);
+        assert_eq!((light.target.as_str(), light.subject.as_str()), (c1.as_str(), "first"));
+        assert!(light.time > 0);
+        let v1 = get(&tags, "v1").unwrap();
+        assert!(v1.annotated);
+        assert_eq!((v1.target.as_str(), v1.subject.as_str()), (c1.as_str(), "Release one"));
+        assert_eq!(get(&tags, "rel/v2").unwrap().target, c2);
+
+        // push to a bare remote: annotated tags stay annotated
+        let bare = std::env::temp_dir().join(format!("stashwick-test-tags-bare-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&bare);
+        fs::create_dir_all(&bare).unwrap();
+        sh(&bare, &["init", "-q", "--bare"]);
+        remote_add(&r, "origin", &bare.to_string_lossy()).unwrap();
+        push_tag(&r, "origin", "v1").unwrap();
+        push_tag(&r, "origin", "light").unwrap();
+        push_tag(&r, "origin", "rel/v2").unwrap();
+        let remote = tag_list(&bare).unwrap();
+        assert_eq!(names(&remote), ["light", "rel/v2", "v1"]);
+        assert_eq!(get(&remote, "v1").unwrap(), v1);
+        assert!(push_tag(&r, "origin", "missing").is_err());
+        assert!(push_tag(&r, "-x", "v1").is_err());
+        assert!(push_tag(&r, "origin", "--all").is_err());
+        assert!(push_tag(&r, "origin", " ").is_err());
+
+        // delete on the remote keeps the local tag; deleting it again is harmless (git only warns)
+        delete_remote_tag(&r, "origin", "v1").unwrap();
+        assert_eq!(names(&tag_list(&bare).unwrap()), ["light", "rel/v2"]);
+        assert!(get(&tag_list(&r).unwrap(), "v1").is_some());
+        delete_remote_tag(&r, "origin", "v1").unwrap();
+        assert!(get(&tag_list(&bare).unwrap(), "v1").is_none());
+        assert!(delete_remote_tag(&r, "nope", "light").is_err());
+        assert!(delete_remote_tag(&r, "--x", "light").is_err());
+
+        // delete locally keeps the remote tag
+        delete_branch(&r, "light", "tag", false).unwrap();
+        assert_eq!(names(&tag_list(&r).unwrap()), ["rel/v2", "v1"]);
+        assert!(get(&tag_list(&bare).unwrap(), "light").is_some());
+        assert!(delete_branch(&r, "light", "tag", false).is_err());
+        fs::remove_dir_all(&r).ok();
+        fs::remove_dir_all(&bare).ok();
     }
 
     #[test]

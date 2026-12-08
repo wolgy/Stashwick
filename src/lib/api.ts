@@ -111,6 +111,16 @@ export interface BranchInfo {
   subject: string
   worktree: string | null
 }
+export interface TagInfo {
+  name: string
+  /** commit the tag points to (annotated tags peeled) */
+  target: string
+  annotated: boolean
+  /** tagger date (annotated) or commit date (lightweight) */
+  time: number
+  /** tag message subject (annotated) or commit subject (lightweight) */
+  subject: string
+}
 export interface Worktree {
   path: string
   head: string | null
@@ -203,6 +213,9 @@ export const api = {
   reword: (repo: string, hash: string, message: string) => call<string>('reword', { repo, hash, message }),
   createTag: (repo: string, name: string, rev: string, message: string) =>
     call<string>('create_tag', { repo, name, rev, message }),
+  tagList: (repo: string) => call<TagInfo[]>('tag_list', { repo }),
+  pushTag: (repo: string, remote: string, name: string) => call<string>('push_tag', { repo, remote, name }),
+  deleteRemoteTag: (repo: string, remote: string, name: string) => call<string>('delete_remote_tag', { repo, remote, name }),
   fetch: (repo: string) => call<string>('fetch', { repo }),
   pull: (repo: string, rebase: boolean) => call<string>('pull', { repo, rebase }),
   pullBranch: (repo: string, name: string, kind: string, rebase: boolean) =>

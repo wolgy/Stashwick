@@ -1,12 +1,14 @@
 <script lang="ts">
-  import { app, showMenu, fmtDate } from '../lib/store.svelte'
-  import type { BranchInfo } from '../lib/api'
-  import { branchMenuItems, newBranch, checkoutRevision, checkout, newWorktree, otherWorktree } from '../lib/actions'
+  import { app, showMenu, fmtDate, repo, short } from '../lib/store.svelte'
+  import { api, type BranchInfo, type TagInfo } from '../lib/api'
+  import { branchMenuItems, tagMenuItems, newBranch, checkoutRevision, checkout, checkoutTag, newWorktree, otherWorktree } from '../lib/actions'
   import { tick } from 'svelte'
 
   let q = $state('')
   let input = $state<HTMLInputElement>()
   let active = $state(0)
+  let tagList = $state<TagInfo[]>([])
+  let tagRepo: string | null = null
 
   $effect(() => {
     if (app.branchesOpen) {
@@ -15,8 +17,16 @@
       tick().then(() => input?.focus())
     }
   })
+  $effect(() => {
+    const r = repo()
+    if (!app.branchesOpen || !r) return
+    app.logToken
+    if (tagRepo !== r) tagList = []
+    tagRepo = r
+    api.tagList(r).then((t) => repo() === r && (tagList = t)).catch(() => (tagList = []))
+  })
 
-  const match = (b: BranchInfo) => {
+  const match = (b: { name: string }) => {
     if (!q) return true
     // fuzzy-ish: all chars in order
     const s = b.name.toLowerCase()
@@ -34,14 +44,17 @@
       .sort((a, b) => Number(b.current) - Number(a.current) || b.time - a.time),
   )
   const remotes = $derived(app.branches.filter((b) => b.kind === 'remote' && match(b)).slice(0, q ? 200 : 40))
-  const all = $derived([...locals, ...remotes])
+  const tags = $derived(tagList.filter(match).slice(0, q ? 200 : 40))
+  const all = $derived([...locals, ...remotes, ...tags])
+  type Row = BranchInfo | TagInfo
+  const isTag = (x: Row): x is TagInfo => 'annotated' in x
 
   function close() {
     app.branchesOpen = false
   }
-  function openMenu(b: BranchInfo, e: MouseEvent) {
+  function openMenu(b: Row, e: MouseEvent) {
     close()
-    showMenu(e, branchMenuItems(b))
+    showMenu(e, isTag(b) ? tagMenuItems(b) : branchMenuItems(b))
   }
   function onKey(e: KeyboardEvent) {
     if (e.key === 'Escape') close()
@@ -54,7 +67,8 @@
     } else if (e.key === 'Enter' && all[active]) {
       const b = all[active]
       close()
-      if (!b.current) checkout(b)
+      if (isTag(b)) checkoutTag(b)
+      else if (!b.current) checkout(b)
     }
   }
   $effect(() => {
@@ -67,7 +81,7 @@
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div class="back" onclick={close}></div>
   <div class="popup">
-    <input bind:this={input} type="text" placeholder="Search branches  (Enter = checkout)" bind:value={q} onkeydown={onKey} spellcheck="false" />
+    <input bind:this={input} type="text" placeholder="Search branches and tags  (Enter = checkout)" bind:value={q} onkeydown={onKey} spellcheck="false" />
     <div class="list">
       {#if !q}
         <button class="item act" onclick={() => { close(); newBranch() }}>＋ New Branch…</button>
@@ -96,7 +110,25 @@
           <span class="chev">›</span>
         </button>
       {/each}
-      {#if !all.length}<div class="dim pad">No branches match “{q}”</div>{/if}
+      {#if tags.length}<div class="section-title">Tags</div>{/if}
+      {#each tags as t, i (t.name)}
+        {@const n = locals.length + remotes.length + i}
+        <button
+          class="item"
+          class:active={active === n}
+          onclick={(e) => openMenu(t, e)}
+          onmouseenter={() => (active = n)}
+          title="{t.annotated ? 'Annotated' : 'Lightweight'} tag on {short(t.target)}: {t.subject}"
+        >
+          <span class="star"></span>
+          <span class="name ellipsis grow">{t.name}</span>
+          {#if t.annotated}<span class="ab dim" title="Annotated tag">annotated</span>{/if}
+          <span class="dim mono ab">{short(t.target)}</span>
+          <span class="dim up ellipsis">{fmtDate(t.time)}</span>
+          <span class="chev">›</span>
+        </button>
+      {/each}
+      {#if !all.length}<div class="dim pad">No branches or tags match “{q}”</div>{/if}
     </div>
   </div>
 {/if}

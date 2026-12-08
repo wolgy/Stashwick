@@ -2,7 +2,7 @@
   import { api, type BranchInfo, type Commit, type CommitDetail, type FileDiff, type ChangedFile } from '../lib/api'
   import { app, repo, op, fmtDate, short, showMenu, toast, mod, saveConfig, type MenuItem } from '../lib/store.svelte'
   import { layoutGraph, newGraphState, laneColor, MAIN, type GraphRow, type GraphState } from '../lib/graph'
-  import { branchMenuItems, checkout, newBranch, newTag, resetTo, mergeInto, rebaseOnto, newWorktree, otherWorktree, squashCommits, rewordCommit } from '../lib/actions'
+  import { branchMenuItems, tagMenuItems, checkout, newBranch, newTag, resetTo, mergeInto, rebaseOnto, newWorktree, otherWorktree, squashCommits, rewordCommit } from '../lib/actions'
   import { splitter, sizeStore, copyText, splitPath } from '../lib/ui'
   import DiffView from './DiffView.svelte'
   import { fileTree, type TreeRow } from '../lib/filetree'
@@ -188,9 +188,27 @@
         graph = []
       }
     } finally {
-      if (id === reqId) loading = false
+      if (id === reqId) {
+        loading = false
+        if (reset) settled = true
+      }
     }
   }
+
+  // Show in Log: select the commit once the list for the current filters is loaded;
+  // if it isn't among the loaded commits, filter on its ref (it is then the first row)
+  let settled = $state(false)
+  $effect(() => {
+    const want = app.logReveal
+    if (!want || !settled || loading) return
+    const i = commits.findIndex((c) => c.hash === want.hash)
+    if (i >= 0) {
+      app.logReveal = null
+      select(want.hash)
+      if (scroller) scroller.scrollTop = Math.max(0, i * ROW - viewH / 2)
+    } else if (app.logFilter.branch !== want.ref && !error) app.logFilter.branch = want.ref
+    else app.logReveal = null
+  })
 
   let debounce: ReturnType<typeof setTimeout>
   let seenRefs = -1
@@ -205,6 +223,7 @@
     // only the refs changed (commit, fetch…): reload in place; otherwise start from the top
     const refsOnly = seenRefs !== -1 && refs !== seenRefs
     seenRefs = refs
+    settled = false
     clearTimeout(debounce)
     debounce = setTimeout(() => {
       keepLoaded = refsOnly
@@ -362,7 +381,8 @@
     app.logFilter.branch = b
   }
   function treeMenu(b: BranchInfo, e: MouseEvent) {
-    showMenu(e, branchMenuItems(b, ['-', { label: 'Show in Log Only', action: () => setBranch(b.name) }]))
+    const only: MenuItem = { label: 'Show in Log Only', action: () => setBranch(b.name) }
+    showMenu(e, b.kind === 'tag' ? tagMenuItems({ name: b.name, target: b.hash }, [only]) : branchMenuItems(b, ['-', only]))
   }
 
   const statusName: Record<string, string> = { A: 'Added', M: 'Modified', D: 'Deleted', R: 'Renamed', C: 'Copied', T: 'Type changed' }

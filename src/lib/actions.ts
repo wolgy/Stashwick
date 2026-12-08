@@ -2,8 +2,9 @@ import { open } from '@tauri-apps/plugin-dialog'
 import { api, type BranchInfo, type Commit, type Remote, type Worktree, type WorktreeMode } from './api'
 import {
   app, op, dialog, confirm, promptText, repo, short, toast, repoName, samePath, openWorktree, forgetRepoPath, saveConfig,
-  addRepoPaths, workspace, type MenuItem,
+  addRepoPaths, workspace, type MenuItem, type Field,
 } from './store.svelte'
+import { copyText } from './ui'
 
 export async function fetchAll() {
   await op('Fetch', (r) => api.fetch(r), { success: 'Fetched all remotes' })
@@ -170,16 +171,100 @@ export async function rebaseOnto(rev: string) {
 }
 
 export async function newTag(rev: string, label: string) {
-  const r = await dialog({
-    title: `New Tag on ${label}`,
-    fields: [
-      { key: 'name', label: 'Tag name', type: 'text', placeholder: 'v1.0.0' },
-      { key: 'message', label: 'Message (optional — makes an annotated tag)', type: 'text' },
-    ],
-    ok: 'Create Tag',
-  })
+  const remotes = await api.remotes(repo() ?? '').catch(() => [] as string[])
+  const def = remotes.includes('origin') ? 'origin' : remotes[0]
+  const fields: Field[] = [
+    { key: 'name', label: 'Tag name', type: 'text', placeholder: 'v1.0.0' },
+    { key: 'message', label: 'Message (optional — makes an annotated tag)', type: 'text' },
+  ]
+  if (remotes.length === 1) fields.push({ key: 'push', label: `Push the tag to ${def} after creating`, type: 'checkbox', value: false })
+  else if (remotes.length > 1)
+    fields.push({
+      key: 'push',
+      label: 'Push after creating',
+      type: 'select',
+      value: '',
+      options: [{ value: '', label: "Don't push" }, ...remotes.map((x) => ({ value: x, label: `Push to ${x}` }))],
+    })
+  const r = await dialog({ title: `New Tag on ${label}`, fields, ok: 'Create Tag' })
   const name = r?.name?.trim()
-  if (name) await op(`Tag ${name}`, (x) => api.createTag(x, name, rev, r!.message ?? ''))
+  if (!name) return
+  const ok = await op(`Tag ${name}`, (x) => api.createTag(x, name, rev, r!.message ?? ''))
+  const remote = remotes.length === 1 ? (r!.push ? def : '') : String(r!.push ?? '')
+  if (ok !== undefined && remote) await op(`Push tag ${name} to ${remote}`, (x) => api.pushTag(x, remote, name), { success: `Pushed ${name} to ${remote}` })
+}
+
+// ───────── tags ─────────
+
+type TagRef = { name: string; target: string }
+
+/** Ask for a remote (origin preselected); offers to add one when there is none. null = cancelled. */
+async function pickRemote(title: string, message: string, ok: string, danger = false) {
+  const remotes = await api.remotes(repo() ?? '').catch(() => [] as string[])
+  if (!remotes.length) {
+    if (await confirm('No Remote', 'This repository has no remote. Add one?', 'Add Remote…')) await addRemote()
+    return null
+  }
+  const value = remotes.includes('origin') ? 'origin' : remotes[0]
+  const res = await dialog({
+    title,
+    message,
+    fields: [{ key: 'remote', label: 'Remote', type: 'select', value, options: remotes.map((x) => ({ value: x, label: x })) }],
+    ok,
+    danger,
+  })
+  return res ? String(res.remote) : null
+}
+
+export async function checkoutTag(t: TagRef) {
+  const msg = `Check out tag "${t.name}" (${short(t.target)})?\n\nHEAD will be detached: commits you make there belong to no branch. To work on top of the tag, create a branch from it instead.`
+  if (!(await confirm('Checkout Tag', msg, 'Checkout'))) return
+  await op(`Checkout ${t.name}`, (r) => api.checkout(r, `refs/tags/${t.name}`, 'tag'), { success: `HEAD detached at ${t.name}` })
+}
+
+export async function pushTag(t: TagRef) {
+  const remote = await pickRemote(`Push Tag ${t.name}`, `Push tag "${t.name}" (${short(t.target)}) to the remote.`, 'Push')
+  if (remote) await op(`Push tag ${t.name} to ${remote}`, (r) => api.pushTag(r, remote, t.name), { success: `Pushed ${t.name} to ${remote}` })
+}
+
+export async function deleteTag(t: TagRef) {
+  const msg = `Delete tag "${t.name}" in this repository?\n\nIf it was pushed, it stays on the remote (use Delete on Remote for that).`
+  if (!(await confirm('Delete Tag', msg, 'Delete', true))) return
+  await op(`Delete tag ${t.name}`, (r) => api.deleteBranch(r, t.name, 'tag', false), { success: `Deleted tag ${t.name}` })
+}
+
+export async function deleteRemoteTag(t: TagRef) {
+  const msg = `Delete tag "${t.name}" on the remote? The local tag stays. Anyone who already fetched it keeps their copy.`
+  const remote = await pickRemote(`Delete Tag ${t.name} on Remote`, msg, 'Delete on Remote', true)
+  if (remote) await op(`Delete tag ${t.name} on ${remote}`, (r) => api.deleteRemoteTag(r, remote, t.name), { success: `Deleted ${t.name} on ${remote}` })
+}
+
+/** Switch to the Log and select the tagged commit (the Log filters on the tag if the commit isn't loaded). */
+export function showTagInLog(t: TagRef) {
+  app.logFilter = { branch: null, path: '' }
+  app.logReveal = { hash: t.target, ref: t.name }
+  app.view = 'log'
+}
+
+/** Context-menu items for a tag (Branches popup, Log branch tree). */
+export function tagMenuItems(t: TagRef, extra: (MenuItem | '-')[] = []): (MenuItem | '-')[] {
+  const cur = app.status?.branch
+  const items: (MenuItem | '-')[] = [
+    { label: 'Checkout…', action: () => checkoutTag(t) },
+    { label: `New Branch from '${t.name}'…`, action: () => newBranch(t.name, t.name) },
+  ]
+  if (cur) items.push({ label: `Merge '${t.name}' into '${cur}'`, action: () => mergeInto(t.name) })
+  items.push(
+    '-',
+    { label: 'Show in Log', action: () => showTagInLog(t) },
+    { label: 'Copy Name', action: () => copyText(t.name) },
+    { label: 'Push Tag…', action: () => pushTag(t) },
+    ...extra,
+    '-',
+    { label: 'Delete…', danger: true, action: () => deleteTag(t) },
+    { label: 'Delete on Remote…', danger: true, action: () => deleteRemoteTag(t) },
+  )
+  return items
 }
 
 export async function resetTo(hash: string) {

@@ -106,6 +106,8 @@ export const app = $state({
   worktreesOpen: false,
   remotesOpen: false,
   logFilter: { branch: null as string | null, path: '' as string },
+  /** commit for the Log to select once loaded (Show in Log); `ref` is filtered on if it isn't loaded */
+  logReveal: null as { hash: string; ref: string } | null,
 })
 
 export const repo = () => app.config.activeRepo
@@ -284,6 +286,7 @@ export function selectRepo(path: string) {
   app.status = null
   app.branches = []
   app.logFilter = { branch: null, path: '' }
+  app.logReveal = null
   saveConfig()
   refreshAll()
 }
