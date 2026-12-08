@@ -5,7 +5,7 @@
     saveConfig, showMenu, promptText, confirm, toast, openInEditor, modLabel, dialog, listedRepo, samePath, worktreeHidden,
   } from '../lib/store.svelte'
   import { api, type Worktree } from '../lib/api'
-  import { removeWorktree, lockWorktree } from '../lib/actions'
+  import { removeWorktree, lockWorktree, cloneRepository, initRepository } from '../lib/actions'
 
   let filter = $state('')
   const ws = $derived(workspace())
@@ -325,6 +325,8 @@
 
   <div class="actions">
     <button onclick={addRepo}>+ Add Repository</button>
+    <button class="flat" disabled={!!app.busy} onclick={cloneRepository} title="Clone Repository…">Clone…</button>
+    <button class="flat" disabled={!!app.busy} onclick={initRepository} title="Init Repository… (git init in a folder)">Init…</button>
     <button class="flat" onclick={scanFolder} title="Find all repositories inside a folder">Scan Folder…</button>
   </div>
 </aside>

@@ -127,6 +127,21 @@ async fn scan_repos(dir: String, depth: usize) -> R<Vec<String>> {
 }
 
 #[tauri::command]
+fn clone_dir_name(url: String) -> String {
+    git::clone_dir_name(&url)
+}
+
+#[tauri::command]
+async fn clone_repo(parent: String, url: String, name: String) -> R<String> {
+    bg(move || git::clone_repo(Path::new(&parent), &url, &name)).await
+}
+
+#[tauri::command]
+async fn init_repo(path: String, nested: bool) -> R<String> {
+    bg(move || git::init_repo(Path::new(&path), nested)).await
+}
+
+#[tauri::command]
 fn set_git_path(path: String) {
     git::set_git_exe(&path);
 }
@@ -212,7 +227,8 @@ pub fn run() {
             status, file_diff, apply_lines, stage, unstage, rollback, commit, last_message, log, commit_detail,
             commit_file_diff, branches, remotes, checkout, create_branch, delete_branch, rename_branch, merge, rebase,
             sequencer, cherry_pick, revert, reset, squash, reword, create_tag, fetch, pull, pull_branch, push, stash_list, stash_push, stash_action,
-            conflict_versions, resolve_conflict, accept_side, worktree_list, worktree_add, worktree_action, open_repo, summaries, scan_repos, set_git_path,
+            conflict_versions, resolve_conflict, accept_side, worktree_list, worktree_add, worktree_action, open_repo, summaries, scan_repos, clone_dir_name, clone_repo,
+            init_repo, set_git_path,
             git_version, open_in_editor, load_config, save_config
         ])
         .run(tauri::generate_context!())

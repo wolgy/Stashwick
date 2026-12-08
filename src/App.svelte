@@ -88,7 +88,7 @@
       <div class="empty welcome">
         <div>
           <h2>Stashwick</h2>
-          <p class="muted">Add a repository to the workspace on the left to get started.<br />Workspaces group related repositories; switch with the selector at the top-left.</p>
+          <p class="muted">Add, clone or init a repository with the buttons on the left to get started.<br />Workspaces group related repositories; switch with the selector at the top-left.</p>
           <p class="dim small">
             {modLabel}K commit · {modLabel}Shift+K push · {modLabel}T pull · {modLabel}B branches · {modLabel}L log · {modLabel}1–9 switch repo · F5 refresh
           </p>

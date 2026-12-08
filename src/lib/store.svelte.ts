@@ -27,6 +27,8 @@ export interface Config {
   lastRepoByWorkspace: Record<string, string>
   /** repos whose worktree rows are folded away in the sidebar */
   collapsedRepos: string[]
+  /** parent folder of the last clone, offered again next time */
+  cloneParent: string
   settings: Settings
 }
 
@@ -36,6 +38,7 @@ const defaultConfig = (): Config => ({
   activeRepo: null,
   lastRepoByWorkspace: {},
   collapsedRepos: [],
+  cloneParent: '',
   settings: { gitPath: '', editor: 'zed', pullRebase: false, logPageSize: 1000, theme: 'auto', groupByDir: false, hiddenWorktreeDirs: '' },
 })
 
@@ -54,6 +57,8 @@ export interface Toast {
 
 export type Field =
   | { key: string; label: string; type: 'text' | 'textarea'; value?: string; placeholder?: string }
+  /** text field with a Browse… button that opens a folder picker */
+  | { key: string; label: string; type: 'folder'; value?: string; placeholder?: string }
   | { key: string; label: string; type: 'checkbox'; value?: boolean }
   | { key: string; label: string; type: 'select'; value?: string; options: { value: string; label: string }[] }
 
@@ -244,17 +249,18 @@ export async function refreshAll() {
 /**
  * `handled`: called with the error text; return true when the caller deals with
  * this specific failure itself (no error toast), e.g. to offer a force variant.
+ * `global`: the operation doesn't need an active repository (clone, init); `fn` gets ''.
  */
 export async function op<T>(
   title: string,
   fn: (repo: string) => Promise<T>,
-  opts: { success?: string; quiet?: boolean; handled?: (err: string) => boolean } = {},
+  opts: { success?: string; quiet?: boolean; handled?: (err: string) => boolean; global?: boolean } = {},
 ) {
   const r = repo()
-  if (!r) return undefined
+  if (!r && !opts.global) return undefined
   app.busy = title
   try {
-    const res = await fn(r)
+    const res = await fn(r ?? '')
     log(title, typeof res === 'string' ? res : '', true)
     if (opts.success) toast('success', opts.success)
     return res
@@ -293,7 +299,7 @@ export function selectWorkspace(id: string) {
   refreshAll()
 }
 
-export async function addRepoPaths(paths: string[]) {
+export async function addRepoPaths(paths: string[], quiet = false) {
   const ws = workspace()
   let added = 0
   for (const p of paths) {
@@ -312,7 +318,7 @@ export async function addRepoPaths(paths: string[]) {
     }
   }
   saveConfig()
-  if (added) toast('success', `Added ${added} repositor${added === 1 ? 'y' : 'ies'} to ${ws.name}`)
+  if (added && !quiet) toast('success', `Added ${added} repositor${added === 1 ? 'y' : 'ies'} to ${ws.name}`)
   await refreshAll()
 }
 

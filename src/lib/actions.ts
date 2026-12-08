@@ -1,7 +1,8 @@
+import { open } from '@tauri-apps/plugin-dialog'
 import { api, type BranchInfo, type Commit, type Worktree, type WorktreeMode } from './api'
 import {
   app, op, dialog, confirm, promptText, repo, short, toast, repoName, samePath, openWorktree, forgetRepoPath, saveConfig,
-  type MenuItem,
+  addRepoPaths, workspace, type MenuItem,
 } from './store.svelte'
 
 export async function fetchAll() {
@@ -427,4 +428,52 @@ export async function moveWorktree(w: Worktree) {
 
 export async function pruneWorktrees() {
   await op('Prune worktrees', (r) => api.worktreeAction(r, 'prune', ''), { success: 'Pruned stale worktree entries' })
+}
+
+// ───────── clone / init ─────────
+
+/** Clone a repository into a folder, add it to the workspace and select it. */
+export async function cloneRepository() {
+  // default parent: the last one used, else the folder next to the active (or first) repo
+  const near = repo() ?? workspace().repos[0]
+  const res = await dialog({
+    title: 'Clone Repository',
+    message: 'HTTPS uses your credential helper and SSH your agent; Stashwick never asks for a password.',
+    fields: [
+      { key: 'url', label: 'Repository URL or path', type: 'text', placeholder: 'https://github.com/org/project.git' },
+      { key: 'parent', label: 'Clone into folder', type: 'folder', value: app.config.cloneParent || (near ? parentDir(near) : '') },
+      { key: 'name', label: 'Folder name (empty = from the URL)', type: 'text', placeholder: 'project' },
+    ],
+    ok: 'Clone',
+  })
+  if (!res) return
+  const url = String(res.url ?? '').trim()
+  const parent = String(res.parent ?? '').trim()
+  if (!url) return toast('error', 'Enter the URL or path of the repository to clone.')
+  if (!parent) return toast('error', 'Choose the folder to clone into.')
+  let name = String(res.name ?? '').trim()
+  if (!name) name = await api.cloneDirName(url)
+  const path = join(parent, name)
+  app.config.cloneParent = parent
+  saveConfig()
+  const out = await op(`Clone ${name}`, () => api.cloneRepo(parent, url, name), { global: true, success: `Cloned into ${path}` })
+  if (out === undefined) return
+  await addRepoPaths([path], true)
+  await openWorktree(path)
+}
+
+/** Run `git init` in a folder (or just add it if it already is a repository) and select it. */
+export async function initRepository() {
+  const dir = await open({ directory: true, title: 'Choose a folder for the new Git repository' })
+  if (!dir || Array.isArray(dir)) return
+  const title = `Init ${repoName(dir)}`
+  let inside = ''
+  let out = await op(title, () => api.initRepo(dir, false), { global: true, handled: (e) => !!(inside = /is inside the repository/.test(e) ? e : '') })
+  if (inside) {
+    if (!(await confirm('Folder is inside a repository', `${inside}.\n\nCreate a separate repository in this folder anyway?`, 'Create Repository'))) return
+    out = await op(title, () => api.initRepo(dir, true), { global: true })
+  }
+  if (out === undefined) return
+  await addRepoPaths([dir])
+  await openWorktree(dir)
 }

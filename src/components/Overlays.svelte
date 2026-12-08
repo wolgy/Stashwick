@@ -1,6 +1,7 @@
 <script lang="ts">
   import { app } from '../lib/store.svelte'
   import { tick } from 'svelte'
+  import { open } from '@tauri-apps/plugin-dialog'
 
   let values = $state<Record<string, any>>({})
   let dlgEl = $state<HTMLDivElement>()
@@ -33,6 +34,11 @@
       }
     })
   })
+
+  async function browse(key: string, title: string) {
+    const dir = await open({ directory: true, title, defaultPath: values[key] || undefined })
+    if (dir && !Array.isArray(dir)) values[key] = dir
+  }
 
   function close(ok: boolean) {
     const d = app.dialog
@@ -97,6 +103,11 @@
             <span class="lbl">{f.label}</span>
             {#if f.type === 'textarea'}
               <textarea rows="5" bind:value={values[f.key]} placeholder={f.placeholder}></textarea>
+            {:else if f.type === 'folder'}
+              <span class="row folder">
+                <input class="grow" type="text" bind:value={values[f.key]} placeholder={f.placeholder} spellcheck="false" />
+                <button type="button" onclick={(e) => { e.preventDefault(); browse(f.key, f.label) }}>Browse…</button>
+              </span>
             {:else if f.type === 'select'}
               <select bind:value={values[f.key]}>
                 {#each f.options as o}<option value={o.value}>{o.label}</option>{/each}
@@ -212,6 +223,9 @@
   .field.check {
     flex-direction: row;
     align-items: center;
+    gap: 6px;
+  }
+  .folder {
     gap: 6px;
   }
   .lbl {
