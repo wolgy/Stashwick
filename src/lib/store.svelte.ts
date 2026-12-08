@@ -1,4 +1,4 @@
-import { api, type BranchInfo, type BulkResult, type CompareMode, type RebaseCommit, type RepoStatus, type RepoSummary, type Worktree } from './api'
+import { api, type WatchFailure, type BranchInfo, type BulkResult, type CompareMode, type RebaseCommit, type RepoStatus, type RepoSummary, type Worktree } from './api'
 
 export interface Workspace {
   id: string
@@ -19,6 +19,8 @@ export interface Settings {
    * any folder of that name in the worktree's path.
    */
   hiddenWorktreeDirs: string
+  /** refresh on file system changes (see watch.rs) instead of polling every few seconds */
+  watchFiles: boolean
 }
 export interface Config {
   workspaces: Workspace[]
@@ -39,7 +41,7 @@ const defaultConfig = (): Config => ({
   lastRepoByWorkspace: {},
   collapsedRepos: [],
   cloneParent: '',
-  settings: { gitPath: '', editor: 'zed', pullRebase: false, logPageSize: 1000, theme: 'auto', groupByDir: false, hiddenWorktreeDirs: '' },
+  settings: { gitPath: '', editor: 'zed', pullRebase: false, logPageSize: 1000, theme: 'auto', groupByDir: false, hiddenWorktreeDirs: '', watchFiles: true },
 })
 
 export interface ConsoleEntry {
@@ -223,12 +225,17 @@ export function showMenu(e: MouseEvent, items: (MenuItem | '-')[]) {
 }
 
 // ───────── refresh ─────────
-// per repo, so switching repos mid-refresh doesn't skip the new repo's status
-const refreshing = new Set<string>()
+// per repo, so switching repos mid-refresh doesn't skip the new repo's status; a request while
+// one runs (a change it may have missed) runs it once more afterwards
+const refreshing = new Map<string, boolean>()
 export async function refreshStatus() {
   const r = repo()
-  if (!r || refreshing.has(r)) return
-  refreshing.add(r)
+  if (!r) return
+  if (refreshing.has(r)) {
+    refreshing.set(r, true)
+    return
+  }
+  refreshing.set(r, false)
   try {
     const st = await api.status(r)
     if (repo() === r) app.status = st
@@ -236,7 +243,9 @@ export async function refreshStatus() {
     if (repo() === r) app.status = null
     toast('error', String(e))
   } finally {
+    const again = refreshing.get(r)
     refreshing.delete(r)
+    if (again && repo() === r) refreshStatus()
   }
 }
 
@@ -284,14 +293,142 @@ export async function refreshSummaries() {
   }
 }
 
+/** One repository's or worktree's sidebar summary (after a change on disk), plus worktrees it lists that are new. */
+const summaryBusy = new Map<string, boolean>()
+export async function refreshSummary(path: string) {
+  if (summaryBusy.has(path)) {
+    summaryBusy.set(path, true)
+    return
+  }
+  summaryBusy.set(path, false)
+  try {
+    const [s] = await api.summaries([path])
+    if (!s) return
+    app.summaries[path] = s
+    const fresh = s.worktrees.filter((w) => w.prunable === null && !worktreeHidden(w.path) && !app.summaries[w.path]).map((w) => w.path)
+    if (fresh.length) for (const x of await api.summaries(fresh)) app.summaries[x.path] = x
+  } catch (e) {
+    console.error('summary:', e)
+  } finally {
+    const again = summaryBusy.get(path)
+    summaryBusy.delete(path)
+    if (again) refreshSummary(path)
+  }
+}
+
 let lastRefsKey = ''
-export async function refreshAll() {
-  await Promise.all([refreshStatus(), refreshBranches(), refreshSummaries()])
+/** after a refresh: the log, Compare and Annotate reload when HEAD or a branch moved */
+function bumpTokens() {
   app.logToken++
   const key = `${app.config.activeRepo}\0${app.status?.head ?? ''}\0${app.branches.map((b) => b.full + ':' + b.hash).join(',')}`
   if (key !== lastRefsKey) {
     lastRefsKey = key
     app.refsToken++
+  }
+}
+
+export async function refreshAll() {
+  await Promise.all([refreshStatus(), refreshBranches(), refreshSummaries()])
+  bumpTokens()
+}
+
+/**
+ * The active repository only: its status and summary and, with `refs` (HEAD or refs moved, or
+ * the window got focus), its branches and the views that follow them.
+ */
+export async function refreshActive(refs: boolean) {
+  const r = repo()
+  if (!r) return
+  if (!refs) {
+    await Promise.all([refreshStatus(), refreshSummary(r)])
+    return
+  }
+  await Promise.all([refreshStatus(), refreshBranches(), refreshSummary(r)])
+  bumpTokens()
+}
+
+// ───────── file watching ─────────
+// The backend watches every repository and visible worktree of the workspace (watch.rs) and sends
+// `repo-changed` for each change, debounced. Repositories it can't watch (inotify's limit on Linux)
+// are polled like before; see App.svelte for the timers.
+
+/** paths that can't be watched: polled instead */
+export const polled = new Set<string>()
+/** failures already noted in the Console */
+const noted = new Set<string>()
+/** changes that came in during an operation: handled once it is done */
+const pending = new Map<string, boolean>()
+
+export const watching = () => app.ready && app.config.settings.watchFiles
+
+/** What to watch: the workspace's repositories, their visible worktrees and the active repository. */
+export function watchPaths() {
+  const ws = workspace()
+  const a = app.config.activeRepo
+  const wts = ws.repos.flatMap((r) => visibleWorktrees(r, true).map((w) => w.path))
+  return [...new Set([...ws.repos, ...wts, ...(a ? [a] : [])])].sort()
+}
+
+let syncing = false
+let nextSync: string[] | null = null
+/** Make the backend watch exactly `paths` (empty = stop watching). */
+export async function syncWatch(paths: string[]) {
+  if (syncing) {
+    nextSync = paths
+    return
+  }
+  syncing = true
+  try {
+    const failed = await api.watchRepos(paths)
+    polled.clear()
+    watchFailed(failed)
+  } catch (e) {
+    polled.clear()
+    watchFailed(paths.map((path) => ({ path, error: String(e) })))
+  } finally {
+    syncing = false
+    const n = nextSync
+    nextSync = null
+    if (n) syncWatch(n)
+  }
+}
+
+export function watchFailed(list: WatchFailure[]) {
+  for (const { path, error } of list) {
+    polled.add(path)
+    if (noted.has(path)) continue
+    noted.add(path)
+    logConsole(`Not watching ${repoName(path)} for changes; checking it every few seconds instead`, error, true, path)
+  }
+}
+
+/** A watched path changed on disk (`refs`: HEAD or refs moved). */
+export function onRepoChanged(path: string, refs: boolean) {
+  if (app.busy || app.bulk) {
+    pending.set(path, (pending.get(path) ?? false) || refs)
+    return
+  }
+  const a = app.config.activeRepo
+  if (a && samePath(a, path)) refreshActive(refs)
+  else refreshSummary(path)
+}
+
+/** After an operation: the changes that came in meanwhile, once per path. */
+export function flushChanges() {
+  if (app.busy || app.bulk || !pending.size) return
+  const list = [...pending]
+  pending.clear()
+  for (const [p, refs] of list) onRepoChanged(p, refs)
+}
+
+/** Summaries of the paths that are polled because they can't be watched. */
+export async function refreshPolled() {
+  const paths = [...polled].filter((p) => !summaryBusy.has(p))
+  if (!paths.length) return
+  try {
+    for (const x of await api.summaries(paths)) app.summaries[x.path] = x
+  } catch (e) {
+    console.error('summaries:', e)
   }
 }
 

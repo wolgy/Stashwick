@@ -1,8 +1,11 @@
 <script lang="ts">
-  import { onMount } from 'svelte'
+  import { onMount, untrack } from 'svelte'
+  import { listen } from '@tauri-apps/api/event'
+  import type { RepoChanged, WatchFailure } from './lib/api'
   import {
     app, initApp, refreshAll, refreshStatus, refreshSummaries, repoName, workspace, selectRepo, mod, modLabel, short, closeAnnotate,
-    closeCompare, revLabel, closeOverview,
+    closeCompare, revLabel, closeOverview, watching, watchPaths, syncWatch, watchFailed, onRepoChanged, flushChanges, refreshActive,
+    refreshPolled, polled,
   } from './lib/store.svelte'
   import { fetchAll, pull, pullDialog, pushDialog, sequencer, stashChanges, fetchWorkspace, pullWorkspace, reviewWorktree, finishWorktree } from './lib/actions'
   import { splitter, sizeStore } from './lib/ui'
@@ -27,17 +30,45 @@
   const changeCount = $derived(st?.files.length ?? 0)
   const current = $derived(app.branches.find((b) => b.kind === 'local' && b.current))
 
+  // Watch the workspace's repositories and worktrees for changes (Settings → Watch files for
+  // changes); synced again whenever that set changes. Off: watch nothing and poll as before.
+  const watchKey = $derived(watching() ? watchPaths().join('\n') : '')
+  $effect(() => {
+    const k = watchKey
+    if (app.ready) untrack(() => syncWatch(k ? k.split('\n') : []))
+  })
+  // changes that came in during an operation or Fetch All / Pull All: once it is done
+  $effect(() => {
+    if (!app.busy && !app.bulk) untrack(flushChanges)
+  })
+
   onMount(() => {
     initApp()
-    const onFocus = () => refreshAll()
+    const onFocus = () => (watching() ? refreshActive(true) : refreshAll())
     window.addEventListener('focus', onFocus)
-    // light polling while focused, so edits made in your editor show up quickly
-    const t1 = setInterval(() => document.hasFocus() && !app.busy && refreshStatus(), 4000)
-    const t2 = setInterval(() => !app.busy && refreshSummaries(), 30000)
+    const off = [
+      listen<RepoChanged>('repo-changed', ({ payload: e }) => onRepoChanged(e.path, e.refs)),
+      listen<WatchFailure>('watch-failed', ({ payload: f }) => watchFailed([f])),
+    ]
+    // Watching: the active repository on focus, everything every 90 s as a safety net, and
+    // repositories that can't be watched like below. Not watching: the open repository every 4 s
+    // while focused, all summaries every 30 s.
+    const isPolled = (p: string | null) => !!p && polled.has(p)
+    const t1 = setInterval(() => {
+      if (document.hasFocus() && !app.busy && (!watching() || isPolled(app.config.activeRepo))) refreshStatus()
+    }, 4000)
+    const t2 = setInterval(() => {
+      if (app.busy) return
+      if (watching()) refreshPolled()
+      else refreshSummaries()
+    }, 30000)
+    const t3 = setInterval(() => watching() && !app.busy && refreshSummaries(), 90000)
     return () => {
       window.removeEventListener('focus', onFocus)
+      for (const u of off) u.then((f) => f())
       clearInterval(t1)
       clearInterval(t2)
+      clearInterval(t3)
     }
   })
 

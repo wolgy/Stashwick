@@ -48,12 +48,18 @@ fn run_full_env(repo: &Path, args: &[&str], input: Option<Vec<u8>>, envs: &[(&st
     cmd.arg("-C")
         .arg(repo)
         .args(["-c", "core.quotepath=false", "-c", "color.ui=never", "-c", "log.showSignature=false"])
+        // Read-only commands must not write: `git status` and `git diff` refresh the index's stat
+        // data when they can, and the file watcher would see that as a change (a refresh loop).
+        // `git diff` does it even with GIT_OPTIONAL_LOCKS=0; this setting stops it. Operations that
+        // change the repository still take their locks and refresh the index as usual.
+        .args(["-c", "diff.autoRefreshIndex=false"])
         .args(args)
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_EDITOR", "true")
         .env("GIT_SEQUENCE_EDITOR", "true")
         .env("GIT_MERGE_AUTOEDIT", "no")
         .env("GIT_PAGER", "cat")
+        .env("GIT_OPTIONAL_LOCKS", "0")
         .env("LANGUAGE", "C")
         .env("LC_MESSAGES", "C")
         .env_remove("LC_ALL") // would override LC_MESSAGES; we parse some git messages
@@ -1312,6 +1318,12 @@ pub fn compare_files(repo: &Path, a: &str, b: Option<&str>, mode: &str) -> R<Com
         // the new side is the working tree: hash what git didn't (modified or untracked files)
         let todo: Vec<String> = changes.iter().filter(|c| c.dst.is_none() && c.file.status != "D").map(|c| c.file.path.clone()).collect();
         let hashed = hash_worktree_files(repo, &todo);
+        // only the file's stat data changed (touched, or rewritten with the same content): with
+        // diff.autoRefreshIndex off (see run_full_env) git lists it, the content is the same
+        changes.retain(|c| {
+            let same = |(_, blob): &(String, String)| c.src == format!("{}:{}", c.dst_mode, &blob[..blob.len().min(16)]);
+            !(c.dst.is_none() && c.file.status == "M" && hashed.get(&c.file.path).is_some_and(same))
+        });
         for c in changes.iter_mut().filter(|c| c.dst.is_none()) {
             c.dst = Some(match hashed.get(&c.file.path) {
                 _ if c.file.status == "D" => "deleted".into(),
@@ -2127,6 +2139,7 @@ fn bulk(path: &str, outcome: &str, message: impl Into<String>) -> BulkResult {
 fn fetch_one(path: &str) -> BulkResult {
     let lock = repo_lock(path);
     let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+    let _own = crate::watch::own_op(path);
     let repo = Path::new(path);
     match remotes(repo) {
         Err(e) => bulk(path, "error", e),
@@ -2220,6 +2233,7 @@ pub fn pull_all(groups: &[PullGroup], done: impl Fn(&BulkResult) + Sync) -> Vec<
             } else {
                 let lock = repo_lock(p);
                 let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+                let _own = crate::watch::own_op(p);
                 pull_ff(Path::new(p))
             };
             done(&r);
@@ -2613,7 +2627,7 @@ pub fn worktree_action(repo: &Path, action: &str, path: &str, arg: &str) -> R<St
 /// Written next to SQUASH_MSG (`<branch>\n<target>`) when a squash merge started by Finish
 /// Worktree stops (conflicts or a failing commit hook): repo_state shows it as a merge and the
 /// banner's Continue commits it with the prepared message, Abort resets it.
-const SQUASH_MARKER: &str = "stashwick-squash";
+pub(crate) const SQUASH_MARKER: &str = "stashwick-squash";
 
 fn finish_squash_pending(git_dir: &Path) -> bool {
     !git_dir.join("MERGE_HEAD").exists() && git_dir.join("SQUASH_MSG").exists() && git_dir.join(SQUASH_MARKER).exists()
@@ -4142,6 +4156,31 @@ mod tests {
         let e = compare_files(&r, "no-such-branch", Some("main"), "direct").unwrap_err();
         assert!(e.contains("Unknown revision"), "{e}");
         fs::remove_dir_all(&r).ok();
+    }
+
+    /// The file watcher refreshes on index writes, so refreshing must not write the index.
+    #[test]
+    fn reads_leave_the_index_alone() {
+        let r = tmp_repo("reads-no-write");
+        fs::write(r.join("a.txt"), "a\n").unwrap();
+        fs::write(r.join("b.txt"), "b\n").unwrap();
+        sh(&r, &["add", "."]);
+        commit(&r, "base", false, false).unwrap();
+        // same content, newer stat data: git would like to refresh the index
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        fs::write(r.join("a.txt"), "a\n").unwrap();
+        fs::write(r.join("b.txt"), "b changed\n").unwrap();
+        let idx = r.join(".git/index");
+        let before = fs::metadata(&idx).unwrap().modified().unwrap();
+        assert_eq!(status(&r).unwrap().files.len(), 1);
+        summary(&r);
+        assert!(file_diff(&r, "a.txt", None, false, false).unwrap().hunks.is_empty());
+        assert!(!file_diff(&r, "b.txt", None, false, false).unwrap().hunks.is_empty());
+        let paths = |c: CompareFiles| c.files.into_iter().map(|f| f.path).collect::<Vec<_>>();
+        assert_eq!(paths(compare_files(&r, "HEAD", None, "direct").unwrap()), ["b.txt"]);
+        compare_file_diff(&r, "HEAD", None, "direct", "a.txt", None).unwrap();
+        changed_count(&r, true).unwrap();
+        assert_eq!(fs::metadata(&idx).unwrap().modified().unwrap(), before, "the index was rewritten");
     }
 
     #[test]

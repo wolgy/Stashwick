@@ -1,0 +1,864 @@
+//! File watching: tells the frontend when a repository or worktree changed on disk, so edits from an
+//! editor, a terminal or a coding agent show up without polling.
+//!
+//! Each watched checkout (a `Target`) covers its working tree, its git dir and, for a linked
+//! worktree, the shared refs in the common dir. Raw events go through `classify` (pure, tested):
+//! ignored, a working-tree change (status) or a ref change (HEAD, branches, tags: the log too).
+//! They are coalesced per checkout, DEBOUNCE after the last event and at most MAX_DELAY after the
+//! first, and handed to the `emit` callback (lib.rs turns it into a `repo-changed` event).
+//!
+//! Noise that never reaches the frontend:
+//! - `.git/objects`, `.git/logs`, `*.lock` in the git dir, FETCH_HEAD, ORIG_HEAD and the like;
+//! - top-level entries of the working tree that git ignores (one `git check-ignore` per checkout
+//!   when it starts being watched or a folder appears at its top level), and folders like
+//!   `node_modules` at any depth;
+//! - other watched checkouts nested in the working tree (they report their own changes);
+//! - changes made by Stashwick's own git operations (`own_op`): the frontend refreshes after them
+//!   anyway. Read-only git calls don't write at all (GIT_OPTIONAL_LOCKS=0 in git.rs), otherwise a
+//!   status refresh could rewrite the index and trigger itself again.
+//!
+//! macOS (FSEvents) and Windows watch each tree recursively with one OS handle. Linux (inotify)
+//! needs one watch per directory, so there the top of the working tree and the git dir are watched
+//! without recursion and only the folders git doesn't ignore recursively. When a watch can't be
+//! added (inotify's limit), that checkout is reported as failed and the frontend polls it instead.
+
+use crate::git;
+use notify::event::{AccessKind, AccessMode, MetadataKind, ModifyKind};
+use notify::{EventKind, RecursiveMode, Watcher};
+use serde::Serialize;
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
+use std::sync::{Arc, LazyLock, Mutex, mpsc};
+use std::time::{Duration, Instant};
+
+/// Quiet time after the last event of a checkout before it is reported.
+const DEBOUNCE: Duration = Duration::from_millis(400);
+/// A checkout that keeps changing (a build, a long agent run) is still reported this often.
+const MAX_DELAY: Duration = Duration::from_secs(2);
+/// Events this soon after one of Stashwick's own operations ended are still its own.
+const GRACE: Duration = Duration::from_millis(300);
+
+/// Folder (or file) names skipped at any depth of a working tree: practically never tracked, and
+/// busy during installs and test runs.
+const NOISE: [&str; 7] = [".git", "node_modules", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".DS_Store"];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Ignore,
+    /// files or the index: the status (and summary) need a refresh
+    WorkTree,
+    /// HEAD or refs moved: also branches and the log
+    Refs,
+}
+
+/// Where a checkout lives. Paths use `/` separators and have no trailing one (see `norm`).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Layout {
+    pub root: String,
+    /// its own git dir (`.git`, or `<common>/worktrees/<name>` for a linked worktree)
+    pub git_dir: String,
+    /// the shared git dir (refs, packed-refs, config); equal to `git_dir` for a main checkout
+    pub common_dir: String,
+    /// top-level entries of the working tree that git ignores
+    pub ignored: Vec<String>,
+    /// other watched checkouts inside this working tree, relative to it
+    pub nested: Vec<String>,
+}
+
+/// Path with `/` separators and without a trailing one, so Windows paths compare like the others.
+pub fn norm(p: &str) -> String {
+    let s = p.replace('\\', "/");
+    let t = s.trim_end_matches('/');
+    if t.is_empty() { s } else { t.to_string() }
+}
+
+/// `path` relative to `base` ("" for `base` itself), or None when it is outside.
+fn under<'a>(path: &'a str, base: &str) -> Option<&'a str> {
+    let rest = path.strip_prefix(base)?;
+    if rest.is_empty() { Some("") } else { rest.strip_prefix('/') }
+}
+
+/// What a change at `path` means for the checkout `l`.
+pub fn classify(l: &Layout, path: &str) -> Kind {
+    let p = norm(path);
+    let main = l.git_dir == l.common_dir;
+    if let Some(rel) = under(&p, &l.git_dir) {
+        return git_kind(rel, if main { Area::Main } else { Area::Own });
+    }
+    if !main && let Some(rel) = under(&p, &l.common_dir) {
+        return git_kind(rel, Area::Common);
+    }
+    match under(&p, &l.root) {
+        Some(rel) => tree_kind(rel, l),
+        None => Kind::Ignore,
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Area {
+    /// the git dir of a main checkout
+    Main,
+    /// the per-worktree git dir of a linked worktree
+    Own,
+    /// the main checkout's git dir seen from a linked worktree: only the shared parts count
+    Common,
+}
+
+fn git_kind(rel: &str, area: Area) -> Kind {
+    use Kind::*;
+    // git writes `<file>.lock` and renames it over the file: the rename is the change
+    if rel.split('/').any(|c| c.ends_with(".lock")) {
+        return Ignore;
+    }
+    let mut parts = rel.split('/');
+    let first = parts.next().unwrap_or("");
+    if matches!(area, Area::Common) && !matches!(first, "refs" | "packed-refs" | "config" | "info") {
+        return Ignore;
+    }
+    match first {
+        // the git dir itself appeared or went away
+        "" => Refs,
+        // config: upstreams and remotes
+        "HEAD" | "refs" | "packed-refs" | "config" => Refs,
+        // staged changes, info/exclude, and the merge / rebase / cherry-pick state for the banner
+        "index" | "info" | "MERGE_HEAD" | "CHERRY_PICK_HEAD" | "REVERT_HEAD" | "rebase-merge" | "rebase-apply" | "sequencer" => WorkTree,
+        f if f == git::SQUASH_MARKER => WorkTree,
+        // a main checkout lists its linked worktrees: added, removed, locked or moved
+        "worktrees" if matches!(area, Area::Main) => match parts.collect::<Vec<_>>().as_slice() {
+            [] | [_] | [_, "gitdir" | "locked"] => Refs,
+            _ => Ignore,
+        },
+        // objects, logs, FETCH_HEAD, ORIG_HEAD, COMMIT_EDITMSG, hooks…
+        _ => Ignore,
+    }
+}
+
+fn tree_kind(rel: &str, l: &Layout) -> Kind {
+    if rel.is_empty() {
+        return Kind::WorkTree;
+    }
+    let first = rel.split('/').next().unwrap_or("");
+    if l.ignored.iter().any(|i| i == first)
+        || l.nested.iter().any(|n| under(rel, n).is_some())
+        || rel.split('/').any(|c| NOISE.contains(&c))
+    {
+        return Kind::Ignore;
+    }
+    Kind::WorkTree
+}
+
+/// Event kinds that can change what git reports. Opening and reading files (inotify reports
+/// those) must not count: every status refresh reads the index and the files.
+pub fn relevant(kind: &EventKind) -> bool {
+    match kind {
+        EventKind::Access(AccessKind::Close(AccessMode::Write)) => true,
+        EventKind::Access(_) | EventKind::Other => false,
+        EventKind::Modify(ModifyKind::Metadata(MetadataKind::AccessTime)) => false,
+        _ => true,
+    }
+}
+
+/// Paths to watch for a checkout: (path, recursive). `dirs` are its top-level folders that git
+/// doesn't ignore; on Linux each gets its own recursive watch (see the module comment).
+fn specs(l: &Layout, dirs: &[String], linux: bool) -> Vec<(String, bool)> {
+    let main = l.git_dir == l.common_dir;
+    let mut v = Vec::new();
+    if !linux {
+        v.push((l.root.clone(), true));
+        for d in [&l.git_dir, &l.common_dir] {
+            if under(d, &l.root).is_none() {
+                v.push((d.clone(), true));
+            }
+        }
+        return v;
+    }
+    v.push((l.root.clone(), false));
+    for d in dirs {
+        // a folder holding another watched checkout: that one watches itself
+        if !l.nested.iter().any(|n| under(n, d).is_some()) {
+            v.push((format!("{}/{d}", l.root), true));
+        }
+    }
+    v.push((l.git_dir.clone(), false));
+    if !main {
+        v.push((l.common_dir.clone(), false));
+    } else if Path::new(&l.git_dir).join("worktrees").is_dir() {
+        v.push((format!("{}/worktrees", l.git_dir), false));
+    }
+    v.push((format!("{}/refs", l.common_dir), true));
+    v
+}
+
+/// Every checkout's watch paths merged: one entry per path (recursive wins), and nothing that a
+/// recursive watch already covers.
+fn union<'a>(all: impl Iterator<Item = &'a Vec<(String, bool)>>) -> HashMap<String, bool> {
+    let mut m: HashMap<String, bool> = HashMap::new();
+    for (p, r) in all.flatten() {
+        *m.entry(p.clone()).or_insert(*r) |= *r;
+    }
+    let rec: Vec<String> = m.iter().filter(|(_, r)| **r).map(|(p, _)| p.clone()).collect();
+    m.retain(|p, _| !rec.iter().any(|r| r != p && under(p, r).is_some()));
+    m
+}
+
+/// Canonical form of a path for watching and comparing with event paths (FSEvents reports
+/// resolved paths, e.g. /private/var for /var). Windows: without the `\\?\` prefix.
+fn canon(p: &str) -> String {
+    let c = std::fs::canonicalize(p).map(|c| c.to_string_lossy().into_owned()).unwrap_or_else(|_| p.to_string());
+    #[cfg(windows)]
+    let c = match c.strip_prefix(r"\\?\") {
+        Some(rest) if rest.as_bytes().get(1) == Some(&b':') => rest.to_string(),
+        _ => c.clone(),
+    };
+    norm(&c)
+}
+
+/// A checkout's layout and its top-level folders that git doesn't ignore.
+fn probe(key: &str) -> Result<(Layout, Vec<String>), String> {
+    let repo = Path::new(key);
+    let out = git::run_s(repo, &["rev-parse", "--path-format=absolute", "--show-toplevel", "--absolute-git-dir", "--git-common-dir"])?;
+    let mut lines = out.lines();
+    let (Some(top), Some(gd), Some(common)) = (lines.next(), lines.next(), lines.next()) else {
+        return Err(format!("{key}: not a working tree"));
+    };
+    let mut l = Layout { root: canon(top), git_dir: canon(gd), common_dir: canon(common), ..Default::default() };
+    // top-level entries, folders with a trailing `/` so patterns like `dist/` match
+    let mut names: Vec<(String, bool)> = Vec::new();
+    for e in std::fs::read_dir(&l.root).map_err(|e| format!("{}: {e}", l.root))?.flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        if name != ".git" {
+            names.push((name, e.file_type().is_ok_and(|t| t.is_dir())));
+        }
+    }
+    let input: Vec<u8> = names.iter().flat_map(|(n, d)| format!("{n}{}\0", if *d { "/" } else { "" }).into_bytes()).collect();
+    // exit code 1 = nothing ignored
+    let o = git::run_full(repo, &["check-ignore", "-z", "--stdin"], Some(input))?;
+    let ignored: HashSet<String> = o.stdout.split(|b| *b == 0).filter(|s| !s.is_empty()).map(|s| String::from_utf8_lossy(s).trim_end_matches('/').to_string()).collect();
+    let dirs = names.iter().filter(|(n, d)| *d && !ignored.contains(n)).map(|(n, _)| n.clone()).collect();
+    l.ignored = ignored.into_iter().collect();
+    l.ignored.sort();
+    Ok((l, dirs))
+}
+
+// ───────── Stashwick's own operations ─────────
+
+static OWN: LazyLock<Mutex<HashMap<String, (usize, Instant)>>> = LazyLock::new(Default::default);
+
+/// Marks a git operation of Stashwick's own on `repo` while it is alive: changes it makes are not
+/// reported (the frontend refreshes after every operation).
+pub struct OwnOp(String);
+
+pub fn own_op(repo: &str) -> OwnOp {
+    let k = norm(repo);
+    OWN.lock().unwrap_or_else(|e| e.into_inner()).entry(k.clone()).or_insert((0, Instant::now())).0 += 1;
+    OwnOp(k)
+}
+
+impl Drop for OwnOp {
+    fn drop(&mut self) {
+        if let Some(e) = OWN.lock().unwrap_or_else(|e| e.into_inner()).get_mut(&self.0) {
+            e.0 -= 1;
+            e.1 = Instant::now();
+        }
+    }
+}
+
+/// Was an operation of Stashwick's own running on `repo` when an event arrived at `at`?
+fn own_busy(repo: &str, at: Instant) -> bool {
+    OWN.lock().unwrap_or_else(|e| e.into_inner()).get(&norm(repo)).is_some_and(|(n, t)| *n > 0 || at < *t + GRACE)
+}
+
+// ───────── the watcher ─────────
+
+/// What the watcher reports.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Notice {
+    /// `path` (as passed to `sync`) changed; `refs`: HEAD or refs moved, not only files
+    Changed { path: String, refs: bool },
+    /// `path` can't be watched (any more); the frontend polls it instead
+    Failed(Failed),
+}
+
+#[derive(Serialize, Debug, Clone, PartialEq)]
+pub struct Failed {
+    pub path: String,
+    pub error: String,
+}
+
+struct Target {
+    /// the path as the frontend knows it
+    key: String,
+    layout: Layout,
+    dirs: Vec<String>,
+    specs: Vec<(String, bool)>,
+}
+
+struct Inner {
+    watcher: Option<notify::RecommendedWatcher>,
+    /// why the OS watcher could not be created
+    error: Option<String>,
+    targets: Vec<Target>,
+    /// what is being watched now: path → recursive
+    watched: HashMap<String, bool>,
+}
+
+struct Shared {
+    inner: Mutex<Inner>,
+    /// one sync or re-probe at a time (they run git outside `inner`)
+    sync: Mutex<()>,
+    emit: Box<dyn Fn(Notice) + Send + Sync>,
+}
+
+enum Msg {
+    /// an event and when the OS delivered it
+    Fs(notify::Result<notify::Event>, Instant),
+    Stop,
+}
+
+pub struct Watch {
+    shared: Arc<Shared>,
+    tx: mpsc::Sender<Msg>,
+}
+
+impl Drop for Watch {
+    fn drop(&mut self) {
+        let _ = self.tx.send(Msg::Stop);
+    }
+}
+
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+impl Watch {
+    pub fn new(emit: impl Fn(Notice) + Send + Sync + 'static) -> Watch {
+        let (tx, rx) = mpsc::channel();
+        let fs_tx = tx.clone();
+        let (watcher, error) = match notify::recommended_watcher(move |res| {
+            let _ = fs_tx.send(Msg::Fs(res, Instant::now()));
+        }) {
+            Ok(w) => (Some(w), None),
+            Err(e) => (None, Some(e.to_string())),
+        };
+        let shared = Arc::new(Shared {
+            inner: Mutex::new(Inner { watcher, error, targets: Vec::new(), watched: HashMap::new() }),
+            sync: Mutex::new(()),
+            emit: Box::new(emit),
+        });
+        let s = shared.clone();
+        std::thread::Builder::new().name("watch".into()).spawn(move || worker(s, rx)).expect("watch thread");
+        Watch { shared, tx }
+    }
+
+    /// Watch exactly these checkouts. New ones are probed (git rev-parse + check-ignore), the
+    /// others are kept as they are. Returns the ones that can't be watched; a later sync retries them.
+    pub fn sync(&self, keys: &[String]) -> Vec<Failed> {
+        let _s = lock(&self.shared.sync);
+        let mut want: Vec<String> = Vec::new();
+        for k in keys {
+            if !want.iter().any(|w| norm(w) == norm(k)) {
+                want.push(k.clone());
+            }
+        }
+        let (have, error): (HashSet<String>, Option<String>) = {
+            let i = lock(&self.shared.inner);
+            (i.targets.iter().map(|t| t.key.clone()).collect(), i.error.clone())
+        };
+        if let Some(e) = error {
+            return want.into_iter().map(|path| Failed { path, error: e.clone() }).collect();
+        }
+        let fresh: Vec<String> = want.iter().filter(|k| !have.contains(*k)).cloned().collect();
+        let probed = git::for_each_limited(&fresh, git::BULK_LIMIT, |k| probe(k));
+        let mut failed = Vec::new();
+        let mut i = lock(&self.shared.inner);
+        i.targets.retain(|t| want.contains(&t.key));
+        for (key, r) in fresh.into_iter().zip(probed) {
+            match r {
+                Ok((layout, dirs)) => i.targets.push(Target { key, layout, dirs, specs: Vec::new() }),
+                Err(error) => failed.push(Failed { path: key, error }),
+            }
+        }
+        failed.extend(apply(&mut i));
+        failed
+    }
+
+    /// Stop watching one checkout right away (before Stashwick removes or moves it: Windows
+    /// keeps a handle on watched folders). It is watched again if a later sync still lists it.
+    pub fn forget(&self, path: &str) {
+        let _s = lock(&self.shared.sync);
+        let mut i = lock(&self.shared.inner);
+        let root = canon(path);
+        i.targets.retain(|t| t.layout.root != root && norm(&t.key) != norm(path));
+        for f in apply(&mut i) {
+            (self.shared.emit)(Notice::Failed(f));
+        }
+    }
+}
+
+/// Recompute every checkout's watch paths and make the OS watcher match. Checkouts whose paths
+/// can't be watched are dropped and returned.
+fn apply(i: &mut Inner) -> Vec<Failed> {
+    let linux = cfg!(target_os = "linux");
+    let mut failed = Vec::new();
+    loop {
+        let roots: Vec<String> = i.targets.iter().map(|t| t.layout.root.clone()).collect();
+        for t in &mut i.targets {
+            t.layout.nested = roots.iter().filter_map(|r| under(r, &t.layout.root).filter(|rel| !rel.is_empty()).map(str::to_string)).collect();
+            t.specs = specs(&t.layout, &t.dirs, linux);
+        }
+        let want = union(i.targets.iter().map(|t| &t.specs));
+        // nothing to change: leave the OS watcher alone (FSEvents restarts its stream on any change)
+        if want == i.watched {
+            return failed;
+        }
+        let Some(w) = i.watcher.as_mut() else { return failed };
+        let mut bad: Vec<(String, String)> = Vec::new();
+        {
+            let mut paths = w.paths_mut();
+            for (p, r) in &i.watched {
+                if want.get(p) != Some(r) {
+                    let _ = paths.remove(Path::new(p));
+                }
+            }
+            let mut now = HashMap::new();
+            for (p, r) in &want {
+                if i.watched.get(p) == Some(r) {
+                    now.insert(p.clone(), *r);
+                    continue;
+                }
+                let mode = if *r { RecursiveMode::Recursive } else { RecursiveMode::NonRecursive };
+                match paths.add(Path::new(p), mode) {
+                    Ok(()) => {
+                        now.insert(p.clone(), *r);
+                    }
+                    // gone meanwhile (a removed worktree); the next sync drops it
+                    Err(e) if matches!(e.kind, notify::ErrorKind::PathNotFound) => {}
+                    Err(e) => bad.push((p.clone(), e.to_string())),
+                }
+            }
+            if let Err(e) = paths.commit() {
+                // the OS watcher didn't start: nothing is watched
+                failed.extend(i.targets.drain(..).map(|t| Failed { path: t.key, error: e.to_string() }));
+                i.watched.clear();
+                return failed;
+            }
+            i.watched = now;
+        }
+        if bad.is_empty() {
+            return failed;
+        }
+        for (p, error) in bad {
+            // inotify may have added part of a recursive watch before it failed
+            let _ = w.unwatch(Path::new(&p));
+            i.targets.retain(|t| {
+                let hit = t.specs.iter().any(|(s, _)| *s == p);
+                if hit {
+                    failed.push(Failed { path: t.key.clone(), error: error.clone() });
+                }
+                !hit
+            });
+        }
+    }
+}
+
+struct Pending {
+    first: Instant,
+    last: Instant,
+    refs: bool,
+    /// folders that appeared at the top of the working tree (or `worktrees` in the git dir): the
+    /// checkout is probed again and they get a watch if needed
+    created: Vec<String>,
+}
+
+fn worker(shared: Arc<Shared>, rx: mpsc::Receiver<Msg>) {
+    let mut pending: HashMap<String, Pending> = HashMap::new();
+    loop {
+        let due = |p: &Pending| (p.last + DEBOUNCE).min(p.first + MAX_DELAY);
+        let msg = match pending.values().map(due).min() {
+            Some(t) => rx.recv_timeout(t.saturating_duration_since(Instant::now())),
+            None => rx.recv().map_err(|_| mpsc::RecvTimeoutError::Disconnected),
+        };
+        match msg {
+            Ok(Msg::Stop) | Err(mpsc::RecvTimeoutError::Disconnected) => return,
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Ok(Msg::Fs(Ok(ev), at)) => note(&shared, &ev, at, &mut pending),
+            Ok(Msg::Fs(Err(e), _)) => watch_error(&shared, e),
+        }
+        let now = Instant::now();
+        let ready: Vec<String> = pending.iter().filter(|(_, p)| due(p) <= now).map(|(k, _)| k.clone()).collect();
+        for key in ready {
+            let Some(p) = pending.remove(&key) else { continue };
+            if !p.created.is_empty() {
+                reprobe(&shared, &key, &p.created);
+            }
+            (shared.emit)(Notice::Changed { path: key, refs: p.refs });
+        }
+    }
+}
+
+/// Classify one raw event for every checkout and add it to the pending changes.
+fn note(shared: &Shared, ev: &notify::Event, at: Instant, pending: &mut HashMap<String, Pending>) {
+    let rescan = ev.need_rescan();
+    // before taking the lock: inotify reports every file git opens
+    if !rescan && !relevant(&ev.kind) {
+        return;
+    }
+    let now = Instant::now();
+    let mut add = |key: &str, refs: bool, created: Option<&str>| {
+        let p = pending.entry(key.to_string()).or_insert(Pending { first: now, last: now, refs: false, created: Vec::new() });
+        p.last = now;
+        p.refs |= refs;
+        p.created.extend(created.map(str::to_string));
+    };
+    let i = lock(&shared.inner);
+    if rescan {
+        // the OS dropped events (queue overflow): everything may have changed
+        for t in &i.targets {
+            add(&t.key, true, None);
+        }
+        return;
+    }
+    // a checkout busy with an operation of Stashwick's own, and the ones sharing its refs
+    let busy: HashSet<&str> = i.targets.iter().filter(|t| own_busy(&t.key, at)).map(|t| t.layout.common_dir.as_str()).collect();
+    let created = matches!(ev.kind, EventKind::Create(_) | EventKind::Modify(ModifyKind::Name(_)));
+    for path in &ev.paths {
+        let p = norm(&path.to_string_lossy());
+        for t in &i.targets {
+            let kind = classify(&t.layout, &p);
+            if kind == Kind::Ignore || busy.contains(t.layout.common_dir.as_str()) {
+                continue;
+            }
+            let top = under(&p, &t.layout.root).is_some_and(|r| !r.is_empty() && !r.contains('/'))
+                || under(&p, &t.layout.git_dir) == Some("worktrees");
+            add(&t.key, kind == Kind::Refs, (created && top && path.is_dir()).then_some(p.as_str()));
+        }
+    }
+}
+
+/// Probe a checkout again (its ignored entries and top-level folders changed) and update the watches.
+fn reprobe(shared: &Shared, key: &str, created: &[String]) {
+    let _s = lock(&shared.sync);
+    if !lock(&shared.inner).targets.iter().any(|t| t.key == key) {
+        return;
+    }
+    let r = probe(key);
+    let mut i = lock(&shared.inner);
+    let failed = match r {
+        Ok((layout, dirs)) => {
+            if let Some(t) = i.targets.iter_mut().find(|t| t.key == key) {
+                t.layout = layout;
+                t.dirs = dirs;
+            }
+            // a folder deleted and created again: its old watch went with it, add it again
+            for c in created {
+                i.watched.remove(c);
+            }
+            apply(&mut i)
+        }
+        // gone (removed worktree): the next sync drops it; keep the old watches meanwhile
+        Err(_) => Vec::new(),
+    };
+    drop(i);
+    for f in failed {
+        (shared.emit)(Notice::Failed(f));
+    }
+}
+
+/// An error from the OS watcher, e.g. inotify's limit reached while adding a new folder: the
+/// checkouts it concerns are dropped and reported.
+fn watch_error(shared: &Shared, e: notify::Error) {
+    let _s = lock(&shared.sync);
+    let mut i = lock(&shared.inner);
+    let paths: Vec<String> = e.paths.iter().map(|p| norm(&p.to_string_lossy())).collect();
+    let mut failed = Vec::new();
+    i.targets.retain(|t| {
+        let l = &t.layout;
+        let hit = paths.iter().any(|p| [&l.root, &l.git_dir, &l.common_dir].iter().any(|b| under(p, b).is_some()));
+        if hit {
+            failed.push(Failed { path: t.key.clone(), error: e.to_string() });
+        }
+        !hit
+    });
+    if failed.is_empty() {
+        return;
+    }
+    failed.extend(apply(&mut i));
+    drop(i);
+    for f in failed {
+        (shared.emit)(Notice::Failed(f));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use notify::event::CreateKind;
+    use std::fs;
+    use std::path::PathBuf;
+
+    fn main_layout() -> Layout {
+        Layout {
+            root: "/r".into(),
+            git_dir: "/r/.git".into(),
+            common_dir: "/r/.git".into(),
+            ignored: vec!["node_modules".into(), "target".into(), ".env".into()],
+            nested: vec![".worktrees/a".into()],
+        }
+    }
+
+    #[test]
+    fn classify_main_checkout() {
+        use Kind::*;
+        let l = main_layout();
+        for (p, want) in [
+            ("/r/src/main.rs", WorkTree),
+            ("/r/README.md", WorkTree),
+            ("/r", WorkTree),
+            // lock files in the working tree are ordinary (tracked) files
+            ("/r/Cargo.lock", WorkTree),
+            ("/r/.git/objects/ab/cdef0123", Ignore),
+            ("/r/.git/objects/pack/pack-1.pack", Ignore),
+            ("/r/.git/logs/HEAD", Ignore),
+            ("/r/.git/logs/refs/heads/main", Ignore),
+            ("/r/.git/index.lock", Ignore),
+            ("/r/.git/HEAD.lock", Ignore),
+            ("/r/.git/refs/heads/main.lock", Ignore),
+            ("/r/.git/packed-refs.lock", Ignore),
+            ("/r/.git/index", WorkTree),
+            ("/r/.git/info/exclude", WorkTree),
+            ("/r/.git/MERGE_HEAD", WorkTree),
+            ("/r/.git/rebase-merge/msgnum", WorkTree),
+            ("/r/.git/stashwick-squash", WorkTree),
+            ("/r/.git/HEAD", Refs),
+            ("/r/.git/packed-refs", Refs),
+            ("/r/.git/config", Refs),
+            ("/r/.git/refs/heads/feature/deep/name", Refs),
+            ("/r/.git/refs/remotes/origin/main", Refs),
+            ("/r/.git/refs/stash", Refs),
+            ("/r/.git", Refs),
+            ("/r/.git/FETCH_HEAD", Ignore),
+            ("/r/.git/ORIG_HEAD", Ignore),
+            ("/r/.git/COMMIT_EDITMSG", Ignore),
+            ("/r/.git/index.stash.123", Ignore),
+            ("/r/.git/hooks/pre-commit", Ignore),
+            // linked worktrees: added, removed, locked; their own HEAD/index are theirs
+            ("/r/.git/worktrees", Refs),
+            ("/r/.git/worktrees/a", Refs),
+            ("/r/.git/worktrees/a/locked", Refs),
+            ("/r/.git/worktrees/a/HEAD", Ignore),
+            ("/r/.git/worktrees/a/index", Ignore),
+            ("/r/.git/worktrees/a/logs/HEAD", Ignore),
+            // ignored top-level entries, noise at any depth, nested checkouts
+            ("/r/node_modules/x/index.js", Ignore),
+            ("/r/target/debug/app", Ignore),
+            ("/r/target", Ignore),
+            ("/r/.env", Ignore),
+            ("/r/packages/p/node_modules/x.js", Ignore),
+            ("/r/src/__pycache__/a.pyc", Ignore),
+            ("/r/vendor/lib/.git/index", Ignore),
+            ("/r/.worktrees/a/src/x.rs", Ignore),
+            ("/r/.worktrees/a", Ignore),
+            ("/r/.worktrees/b.txt", WorkTree),
+            ("/r/.worktrees/ab/x", WorkTree),
+            ("/r/src/target/x", WorkTree),
+            // outside, or only sharing a prefix
+            ("/other/x", Ignore),
+            ("/rr/x", Ignore),
+            ("/r.git/HEAD", Ignore),
+        ] {
+            assert_eq!(classify(&l, p), want, "{p}");
+        }
+    }
+
+    #[test]
+    fn classify_linked_worktree() {
+        use Kind::*;
+        let l = Layout { root: "/wt/a".into(), git_dir: "/r/.git/worktrees/a".into(), common_dir: "/r/.git".into(), ..Default::default() };
+        for (p, want) in [
+            ("/r/.git/worktrees/a/HEAD", Refs),
+            ("/r/.git/worktrees/a/index", WorkTree),
+            ("/r/.git/worktrees/a/index.lock", Ignore),
+            ("/r/.git/worktrees/a/MERGE_HEAD", WorkTree),
+            ("/r/.git/worktrees/a/rebase-merge/done", WorkTree),
+            ("/r/.git/worktrees/a/logs/HEAD", Ignore),
+            ("/r/.git/worktrees/a/ORIG_HEAD", Ignore),
+            ("/r/.git/worktrees/a/gitdir", Ignore),
+            // shared refs count, the main checkout's own files don't
+            ("/r/.git/refs/heads/x", Refs),
+            ("/r/.git/refs/heads/x.lock", Ignore),
+            ("/r/.git/packed-refs", Refs),
+            ("/r/.git/config", Refs),
+            ("/r/.git/HEAD", Ignore),
+            ("/r/.git/index", Ignore),
+            ("/r/.git/MERGE_HEAD", Ignore),
+            ("/r/.git/objects/ab/cd", Ignore),
+            ("/r/.git/logs/refs/heads/x", Ignore),
+            ("/r/.git/worktrees/b/HEAD", Ignore),
+            ("/r/.git/worktrees/ab/HEAD", Ignore),
+            ("/r/.git", Ignore),
+            ("/r/src/main.rs", Ignore),
+            // its working tree; `.git` there is the gitfile
+            ("/wt/a/src/x.rs", WorkTree),
+            ("/wt/a/.git", Ignore),
+            ("/wt/ab/x", Ignore),
+        ] {
+            assert_eq!(classify(&l, p), want, "{p}");
+        }
+    }
+
+    #[test]
+    fn classify_windows_paths() {
+        use Kind::*;
+        let l = Layout { root: norm(r"C:\src\repo\"), git_dir: norm(r"C:\src\repo\.git"), common_dir: norm(r"C:\src\repo\.git"), ignored: vec!["dist".into()], nested: vec![] };
+        assert_eq!(l.root, "C:/src/repo");
+        for (p, want) in [
+            (r"C:\src\repo\src\main.rs", WorkTree),
+            (r"C:\src\repo\.git\objects\ab\cdef", Ignore),
+            (r"C:\src\repo\.git\index.lock", Ignore),
+            (r"C:\src\repo\.git\index", WorkTree),
+            (r"C:\src\repo\.git\refs\heads\main", Refs),
+            (r"C:\src\repo\dist\app.js", Ignore),
+            ("C:/src/repo/.git/HEAD", Refs),
+            (r"C:\src\repo2\x", Ignore),
+        ] {
+            assert_eq!(classify(&l, p), want, "{p}");
+        }
+    }
+
+    #[test]
+    fn relevant_event_kinds() {
+        use notify::event::{DataChange, RemoveKind, RenameMode};
+        assert!(!relevant(&EventKind::Access(AccessKind::Open(AccessMode::Any))));
+        assert!(!relevant(&EventKind::Access(AccessKind::Close(AccessMode::Read))));
+        assert!(!relevant(&EventKind::Access(AccessKind::Read)));
+        assert!(relevant(&EventKind::Access(AccessKind::Close(AccessMode::Write))));
+        assert!(relevant(&EventKind::Create(CreateKind::File)));
+        assert!(relevant(&EventKind::Modify(ModifyKind::Data(DataChange::Content))));
+        assert!(relevant(&EventKind::Modify(ModifyKind::Name(RenameMode::To))));
+        assert!(relevant(&EventKind::Modify(ModifyKind::Metadata(MetadataKind::WriteTime))));
+        assert!(!relevant(&EventKind::Modify(ModifyKind::Metadata(MetadataKind::AccessTime))));
+        assert!(relevant(&EventKind::Remove(RemoveKind::Any)));
+        assert!(relevant(&EventKind::Any));
+        assert!(!relevant(&EventKind::Other));
+    }
+
+    #[test]
+    fn watch_paths() {
+        let main = main_layout();
+        let linked = Layout { root: "/r/.worktrees/a".into(), git_dir: "/r/.git/worktrees/a".into(), common_dir: "/r/.git".into(), ..Default::default() };
+        let away = Layout { root: "/wt/b".into(), git_dir: "/r/.git/worktrees/b".into(), common_dir: "/r/.git".into(), ..Default::default() };
+        // recursive OS watching: the working tree, plus git dirs outside it
+        let s = |l: &Layout| specs(l, &["src".into(), ".worktrees".into()], false);
+        assert_eq!(s(&main), vec![("/r".to_string(), true)]);
+        assert_eq!(s(&away), vec![("/wt/b".to_string(), true), ("/r/.git/worktrees/b".to_string(), true), ("/r/.git".to_string(), true)]);
+        let u = union([s(&main), s(&linked), s(&away)].iter());
+        let mut u: Vec<_> = u.into_iter().collect();
+        u.sort();
+        assert_eq!(u, vec![("/r".to_string(), true), ("/wt/b".to_string(), true)]);
+        // Linux: top level and git dir without recursion, folders that hold another checkout skipped
+        let l = specs(&main, &["src".into(), ".worktrees".into()], true);
+        assert_eq!(
+            l,
+            vec![("/r".into(), false), ("/r/src".into(), true), ("/r/.git".into(), false), ("/r/.git/refs".into(), true)]
+        );
+        let l = specs(&away, &["src".into()], true);
+        assert_eq!(
+            l,
+            vec![("/wt/b".into(), false), ("/wt/b/src".into(), true), ("/r/.git/worktrees/b".into(), false), ("/r/.git".into(), false), ("/r/.git/refs".into(), true)]
+        );
+        // the same path from two checkouts once; recursive wins
+        let u = union([vec![("/r/.git".to_string(), false)], vec![("/r/.git".to_string(), true)]].iter());
+        assert_eq!(u.get("/r/.git"), Some(&true));
+        assert_eq!(u.len(), 1);
+    }
+
+    fn sh(repo: &Path, args: &[&str]) {
+        git::run(repo, args).unwrap_or_else(|e| panic!("git {args:?}: {e}"));
+    }
+
+    /// Wait for the next notice; None after `ms` without one.
+    fn next(rx: &mpsc::Receiver<Notice>, ms: u64) -> Option<Notice> {
+        rx.recv_timeout(Duration::from_millis(ms)).ok()
+    }
+
+    /// End to end with the OS watcher (FSEvents, inotify or ReadDirectoryChangesW): a change gives
+    /// exactly one debounced notice, Stashwick's own reads and operations none. Timeouts are generous
+    /// for slow CI machines; quiet periods are a few times the debounce.
+    #[test]
+    fn watcher_reports_one_debounced_change() {
+        let d: PathBuf = std::env::temp_dir().join(format!("stashwick-test-watch-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(d.join("src")).unwrap();
+        sh(&d, &["init", "-q", "-b", "main"]);
+        sh(&d, &["config", "user.name", "T"]);
+        sh(&d, &["config", "user.email", "t@example.com"]);
+        sh(&d, &["config", "commit.gpgsign", "false"]);
+        sh(&d, &["config", "core.autocrlf", "false"]);
+        fs::write(d.join(".gitignore"), "build/\n").unwrap();
+        fs::write(d.join("a.txt"), "a\n").unwrap();
+        fs::write(d.join("src/b.txt"), "b\n").unwrap();
+        fs::create_dir_all(d.join("build")).unwrap();
+        sh(&d, &["add", "."]);
+        sh(&d, &["commit", "-q", "-m", "first"]);
+
+        let (tx, rx) = mpsc::channel();
+        let tx = Mutex::new(tx);
+        let w = Watch::new(move |n| {
+            let _ = lock(&tx).send(n);
+        });
+        let key = d.to_string_lossy().into_owned();
+        assert_eq!(w.sync(std::slice::from_ref(&key)), vec![]);
+        // let the OS watcher settle and drop anything from before
+        std::thread::sleep(Duration::from_millis(500));
+        while next(&rx, 500).is_some() {}
+
+        // several writes (one unchanged in content, one in a subfolder): one notice
+        fs::write(d.join("a.txt"), "a\n").unwrap();
+        fs::write(d.join("src/b.txt"), "b2\n").unwrap();
+        fs::write(d.join("new.txt"), "n\n").unwrap();
+        assert_eq!(next(&rx, 20_000), Some(Notice::Changed { path: key.clone(), refs: false }));
+        assert_eq!(next(&rx, 2000), None, "a single debounced notice");
+
+        // ignored folders and git's object store are noise
+        fs::write(d.join("build/out.bin"), "x").unwrap();
+        sh(&d, &["hash-object", "-w", "a.txt"]);
+        assert_eq!(next(&rx, 2000), None, "ignored paths");
+
+        // the refresh itself writes nothing (a.txt is stat-dirty: plain `git diff` would rewrite the index)
+        git::status(&d).unwrap();
+        git::summary(&d);
+        git::file_diff(&d, "a.txt", None, false, false).unwrap();
+        git::file_diff(&d, "src/b.txt", None, false, false).unwrap();
+        assert_eq!(next(&rx, 2000), None, "Stashwick's reads must not trigger a refresh");
+
+        // a commit from outside moves HEAD's branch
+        sh(&d, &["add", "."]);
+        sh(&d, &["commit", "-q", "-m", "second"]);
+        let deadline = Instant::now() + Duration::from_secs(20);
+        let mut refs = false;
+        while !refs && Instant::now() < deadline {
+            if let Some(Notice::Changed { path, refs: r }) = next(&rx, 1000) {
+                assert_eq!(path, key);
+                refs = r;
+            }
+        }
+        assert!(refs, "a ref change");
+        while next(&rx, 2000).is_some() {}
+
+        // Stashwick's own operation: no notice
+        {
+            let _own = own_op(&key);
+            fs::write(d.join("a.txt"), "own\n").unwrap();
+            git::stage(&d, &["a.txt".into()]).unwrap();
+            git::commit(&d, "own", false, false).unwrap();
+        }
+        assert_eq!(next(&rx, 2000), None, "own operation");
+
+        // unwatched: nothing
+        assert_eq!(w.sync(&[]), vec![]);
+        fs::write(d.join("a.txt"), "after\n").unwrap();
+        assert_eq!(next(&rx, 1500), None, "not watched any more");
+        drop(w);
+        let _ = fs::remove_dir_all(&d);
+    }
+}

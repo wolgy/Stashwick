@@ -1,5 +1,6 @@
 mod git;
 mod patch;
+mod watch;
 
 use git::{FileStatus, LineSel, LogQuery};
 use std::path::{Path, PathBuf};
@@ -29,6 +30,8 @@ macro_rules! cmd_mut {
             bg(move || {
                 let lock = git::repo_lock(&repo);
                 let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+                // its own changes are not reported by the file watcher
+                let _own = watch::own_op(&repo);
                 let repo = PathBuf::from(repo);
                 let repo: &Path = &repo;
                 let f = $body;
@@ -98,7 +101,13 @@ cmd_mut!(resolve_conflict(path: String, content: String) -> String => |r| git::r
 cmd!(worktree_list() -> Vec<git::Worktree> => |r| git::worktree_list(r));
 cmd_mut!(worktree_add(path: String, mode: String, branch: String, start: String) -> String
     => |r| git::worktree_add(r, &path, &mode, &branch, &start));
-cmd_mut!(worktree_action(action: String, path: String, arg: String) -> String => |r| git::worktree_action(r, &action, &path, &arg));
+cmd_mut!(worktree_action(action: String, path: String, arg: String) -> String => |r| {
+    if matches!(action.as_str(), "remove" | "force-remove" | "move") {
+        // Windows can't delete or rename a folder that is being watched
+        unwatch(&path);
+    }
+    git::worktree_action(r, &action, &path, &arg)
+});
 cmd_mut!(accept_side(path: String, side: String) -> String => |r| git::accept_side(r, &path, &side));
 // Finish Worktree (see the finish section in git.rs); `repo` is the linked worktree.
 cmd!(finish_plan(target: Option<String>) -> git::FinishPlan => |r| git::finish_plan(r, target.as_deref()));
@@ -111,8 +120,10 @@ cmd_mut!(finish_delete_branch(branch: String, target: String, squashed: bool) ->
 async fn finish_worktree(repo: String, target: String, method: String, no_ff: bool, message: String) -> R<git::FinishResult> {
     bg(move || {
         let wt = PathBuf::from(&repo);
-        let locks: Vec<_> = git::finish_paths(&wt, &target).iter().map(|p| git::repo_lock(p)).collect();
+        let paths = git::finish_paths(&wt, &target);
+        let locks: Vec<_> = paths.iter().map(|p| git::repo_lock(p)).collect();
         let _guards: Vec<_> = locks.iter().map(|l| l.lock().unwrap_or_else(|e| e.into_inner())).collect();
+        let _own: Vec<_> = paths.iter().map(|p| watch::own_op(p)).collect();
         git::finish_worktree(&wt, &target, &method, no_ff, &message)
     })
     .await
@@ -173,6 +184,48 @@ async fn pull_repos(app: tauri::AppHandle, run: u32, groups: Vec<git::PullGroup>
         Ok(git::pull_all(&groups, bulk_progress(&app, run, &done, total)))
     })
     .await
+}
+
+// ───────── file watching (see watch.rs) ─────────
+
+/// The watcher, created on the first watch_repos and dropped when nothing is watched.
+static WATCH: std::sync::Mutex<Option<watch::Watch>> = std::sync::Mutex::new(None);
+
+/// `repo-changed`: a watched repository or worktree changed on disk.
+#[derive(Clone, serde::Serialize)]
+struct RepoChanged {
+    path: String,
+    /// HEAD or refs moved (not only files): branches and the log need a reload too
+    refs: bool,
+}
+
+/// Watch exactly these repositories and worktrees (empty = stop watching). Returns the ones that
+/// can't be watched; the frontend polls those. Later failures arrive as `watch-failed` events.
+#[tauri::command]
+async fn watch_repos(app: tauri::AppHandle, paths: Vec<String>) -> R<Vec<watch::Failed>> {
+    bg(move || {
+        let mut w = WATCH.lock().unwrap_or_else(|e| e.into_inner());
+        if paths.is_empty() {
+            *w = None;
+            return Ok(Vec::new());
+        }
+        let w = w.get_or_insert_with(|| {
+            watch::Watch::new(move |n| {
+                let _ = match n {
+                    watch::Notice::Changed { path, refs } => app.emit("repo-changed", RepoChanged { path, refs }),
+                    watch::Notice::Failed(f) => app.emit("watch-failed", f),
+                };
+            })
+        });
+        Ok(w.sync(&paths))
+    })
+    .await
+}
+
+fn unwatch(path: &str) {
+    if let Some(w) = WATCH.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+        w.forget(path);
+    }
 }
 
 #[tauri::command]
@@ -292,7 +345,7 @@ pub fn run() {
             status, file_diff, apply_lines, stage, unstage, rollback, commit, last_message, add_to_ignore, ignore_patterns, log, commit_detail,
             commit_file_diff, blame, compare_commits, compare_files, compare_file_diff, branches, remotes, remote_list, remote_add, remote_rename, remote_remove, remote_set_url, checkout, create_branch, delete_branch, rename_branch, merge, rebase,
             sequencer, cherry_pick, revert, reset, squash, reword, rebase_plan, interactive_rebase, create_tag, tag_list, push_tag, delete_remote_tag, fetch, pull, pull_branch, push, stash_list, stash_push, stash_action,
-            conflict_versions, resolve_conflict, accept_side, worktree_list, worktree_add, worktree_action, finish_plan, finish_worktree, finish_delete_branch, open_repo, summaries, repo_details, fetch_repos, pull_repos, scan_repos, existing_dirs, clone_dir_name, clone_repo,
+            conflict_versions, resolve_conflict, accept_side, worktree_list, worktree_add, worktree_action, finish_plan, finish_worktree, finish_delete_branch, open_repo, summaries, watch_repos, repo_details, fetch_repos, pull_repos, scan_repos, existing_dirs, clone_dir_name, clone_repo,
             init_repo, set_git_path,
             git_version, open_in_editor, load_config, save_config
         ])

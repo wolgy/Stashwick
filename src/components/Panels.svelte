@@ -228,6 +228,10 @@
           <textarea rows="3" bind:value={app.config.settings.hiddenWorktreeDirs} placeholder="/path/to/folder&#10;folder-name" spellcheck="false"></textarea>
           <span class="dim small">Hidden from the sidebar only; the Worktrees panel still lists them. A path hides that folder and everything in it; a bare name hides any folder with that name.</span>
         </label>
+        <div class="opt">
+          <label class="check"><input type="checkbox" bind:checked={app.config.settings.watchFiles} /> Watch files for changes</label>
+          <span class="dim small">Refresh as soon as files, branches or HEAD change on disk in any repository or worktree of the workspace. Off: check the open repository every 4 seconds while Stashwick is focused and the others every 30 seconds.</span>
+        </div>
         <label>
           <span>Theme</span>
           <select bind:value={app.config.settings.theme} onchange={applyTheme}>
@@ -367,6 +371,16 @@
     display: flex;
     flex-direction: column;
     gap: 4px;
+  }
+  .form .opt {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .form label.check {
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
   }
   .console {
     position: fixed;

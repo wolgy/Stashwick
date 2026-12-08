@@ -39,7 +39,7 @@ Built with Tauri 2 (Rust) and Svelte 5. The installer is about 2–5 MB.
 | **Editor integration** | Double-click a file or use *Open in Editor* (`zed` by default; configurable). |
 | **Console** | Every git operation and its output, for when something goes wrong. |
 
-The app refreshes automatically when you switch back to it and every few seconds while focused, so edits you make in Zed show up right away.
+The app watches every repository and worktree in the workspace and refreshes as soon as files, branches or HEAD change on disk, so edits from Zed, a terminal or a coding agent show up right away. Ignored folders at the top of a repository (`node_modules`, `target`…) and git's own housekeeping don't trigger a refresh. *Settings → Watch files for changes* turns this off; the app then refreshes when you switch back to it and every few seconds while focused.
 
 ### Keyboard shortcuts
 
@@ -78,6 +78,7 @@ To build it yourself, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 - **Credentials**: Stashwick never prompts for passwords. Fetch, pull and push over HTTPS use your credential helper (macOS Keychain, Git Credential Manager on Windows, `libsecret`/`store` on Linux). SSH uses your agent. If a push fails with an authentication error, run `git push` once in a terminal so the helper stores the credentials.
 - **PATH on macOS**: GUI apps don't inherit your shell's PATH. Stashwick adds `/opt/homebrew/bin`, `/usr/local/bin` and `~/.local/bin` itself. If `git` or `zed` lives somewhere else, set the full path in Settings.
+- **File watching on Linux** uses inotify, which limits how many folders can be watched (`fs.inotify.max_user_watches`). A repository that hits the limit is checked every few seconds instead, with a note in the Console; raise the limit and restart Stashwick to watch it again.
 - **Settings and workspaces** are stored in `config.json` in the OS config directory (`~/Library/Application Support/dev.stashwick.app/`, `%APPDATA%\dev.stashwick.app\`, `~/.config/dev.stashwick.app/`).
 
 ## Roadmap

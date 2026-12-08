@@ -57,6 +57,17 @@ export interface BulkProgress {
   total: number
   path: string
 }
+/** the `repo-changed` event: a watched repository or worktree changed on disk */
+export interface RepoChanged {
+  path: string
+  /** HEAD or refs moved (commit, checkout, fetch…), not only files */
+  refs: boolean
+}
+/** a repository or worktree that can't be watched (also the `watch-failed` event); it is polled instead */
+export interface WatchFailure {
+  path: string
+  error: string
+}
 /** Pull All: fetch `repo` once, then fast-forward it and each of `worktrees` */
 export interface PullGroup {
   repo: string
@@ -404,6 +415,8 @@ export const api = {
   openRepo: (path: string) => call<string>('open_repo', { path }),
   summaries: (paths: string[]) => call<RepoSummary[]>('summaries', { paths }),
   repoDetails: (paths: string[]) => call<RepoDetails[]>('repo_details', { paths }),
+  /** watch exactly these paths for changes (empty = stop); returns the ones that can't be watched */
+  watchRepos: (paths: string[]) => call<WatchFailure[]>('watch_repos', { paths }),
   /** Fetch All: `git fetch --all --prune` in each repo, 4 at a time; emits `bulk-progress` with `run` */
   fetchRepos: (run: number, paths: string[]) => call<BulkResult[]>('fetch_repos', { run, paths }),
   /** Pull All: per group fetch once, then fast-forward only where safe; emits `bulk-progress` with `run` */
