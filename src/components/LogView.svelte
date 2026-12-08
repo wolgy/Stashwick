@@ -1,11 +1,11 @@
 <script lang="ts">
   import { api, type BranchInfo, type Commit, type CommitDetail, type FileDiff, type ChangedFile } from '../lib/api'
-  import { app, repo, op, fmtDate, short, showMenu, toast, mod, saveConfig, type MenuItem } from '../lib/store.svelte'
+  import { app, repo, op, fmtDate, short, showMenu, toast, mod, type MenuItem } from '../lib/store.svelte'
   import { layoutGraph, newGraphState, laneColor, MAIN, type GraphRow, type GraphState } from '../lib/graph'
-  import { branchMenuItems, tagMenuItems, annotate, checkout, newBranch, newTag, resetTo, mergeInto, rebaseOnto, newWorktree, otherWorktree, squashCommits, rewordCommit } from '../lib/actions'
-  import { splitter, sizeStore, copyText, splitPath } from '../lib/ui'
+  import { branchMenuItems, tagMenuItems, annotate, compareWithCurrent, compareWithWorkingTree, compareTwoCommits, checkout, newBranch, newTag, resetTo, mergeInto, rebaseOnto, newWorktree, otherWorktree, squashCommits, rewordCommit } from '../lib/actions'
+  import { splitter, sizeStore, copyText } from '../lib/ui'
   import DiffView from './DiffView.svelte'
-  import { fileTree, type TreeRow } from '../lib/filetree'
+  import ChangedFiles from './ChangedFiles.svelte'
 
   const ROW = 24
   const LANE = 14
@@ -39,18 +39,7 @@
   let viewH = $state(600)
 
   let diffFile = $state<ChangedFile | null>(null)
-  let collapsedDirs = $state<Record<string, boolean>>({})
-  const grouped = $derived(app.config.settings.groupByDir)
-  const fileRows = $derived.by((): TreeRow<ChangedFile>[] => {
-    const fs = detail?.files ?? []
-    return grouped ? fileTree(fs, (f) => f.path, (k) => !!collapsedDirs[k]) : fs.map((f) => ({ kind: 'file', key: f.path, item: f, depth: 0 }))
-  })
-  // ◀ ▶ in the diff window follow the order on screen
-  const visibleFiles = $derived(fileRows.flatMap((r) => (r.kind === 'file' ? [r.item] : [])))
-  function toggleGrouping() {
-    app.config.settings.groupByDir = !grouped
-    saveConfig()
-  }
+  let fileList = $state<ChangedFiles>()
   let fileDiff = $state<FileDiff | null>(null)
 
   // ───── column widths ─────
@@ -279,10 +268,7 @@
     }
   }
   function stepFile(d: number) {
-    if (!detail || !diffFile) return
-    const i = visibleFiles.findIndex((f) => f.path === diffFile!.path)
-    const n = visibleFiles[i + d]
-    if (n) openFile(n)
+    if (detail && diffFile) fileList?.step(d)
   }
 
   // ───── virtual list ─────
@@ -349,6 +335,9 @@
       '-',
       { label: `Merge '${label}' into Current`, action: () => mergeInto(target) },
       { label: `Rebase Current onto '${label}'`, action: () => rebaseOnto(target) },
+      '-',
+      { label: 'Compare with Current', action: () => compareWithCurrent(c.hash, 'direct') },
+      { label: 'Compare with Working Tree', action: () => compareWithWorkingTree(c.hash) },
     ]
     showMenu(e, items)
   }
@@ -358,6 +347,7 @@
     const merges = list.some((c) => c.parents.length > 1)
     showMenu(e, [
       { label: 'Copy Revision Numbers', action: () => copyText(list.map((c) => c.hash).join('\n')) },
+      ...(list.length === 2 ? ['-' as const, { label: 'Compare These 2 Commits', action: () => compareTwoCommits(list[1].hash, list[0].hash) }] : []),
       '-',
       { label: `Squash ${list.length} Commits…${merges ? ' (no merge commits)' : ''}`, disabled: merges, action: () => squashCommits(list) },
     ])
@@ -396,8 +386,6 @@
       { label: 'Copy Path', action: () => copyText(f.path) },
     ])
   }
-
-  const statusName: Record<string, string> = { A: 'Added', M: 'Modified', D: 'Deleted', R: 'Renamed', C: 'Copied', T: 'Type changed' }
 </script>
 
 <div class="logview">
@@ -533,31 +521,7 @@
   <!-- details -->
   <div class="details" style="width:{details}px">
     {#if detail}
-      <div class="files-head section-title row">
-        <span class="grow">Changed files <span class="dim">{detail.files.length}</span></span>
-        <button class="flat tiny" class:on={grouped} title={grouped ? 'Grouped by directory — click for a flat list' : 'Group by directory'} onclick={toggleGrouping}>🗀 Folders</button>
-      </div>
-      <div class="cfiles">
-        {#each fileRows as row (row.key)}
-          {#if row.kind === 'dir'}
-            <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-            <div class="cfile row cdir" style="padding-left:{10 + row.depth * 16}px" title={row.dir} onclick={() => (collapsedDirs[row.key] = !collapsedDirs[row.key])}>
-              <span class="caret dim">{collapsedDirs[row.key] ? '▸' : '▾'}</span>
-              <span class="ellipsis">🗀 {row.name}</span>
-              <span class="dim small">{row.count}</span>
-            </div>
-          {:else}
-          {@const f = row.item}
-          {@const sp = splitPath(f.path)}
-          <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-          <div class="cfile row" style="padding-left:{10 + row.depth * 16 + (grouped ? 14 : 0)}px" class:on={diffFile?.path === f.path} onclick={() => openFile(f)} oncontextmenu={(e) => fileMenu(f, e)} title={(statusName[f.status] ?? f.status) + ': ' + (f.origPath ? `${f.origPath} → ` : '') + f.path}>
-            <span class="st st-{f.status}">{f.status}</span>
-            <span class="fname fname-{f.status} ellipsis">{sp.name}</span>
-            <span class="dim ellipsis grow small">{grouped ? '' : sp.dir}</span>
-          </div>
-          {/if}
-        {/each}
-      </div>
+      <ChangedFiles bind:this={fileList} files={detail.files} selected={diffFile?.path ?? null} onOpen={openFile} onMenu={fileMenu} />
       <div class="meta selectable">
         <div class="msg">{detail.message}</div>
         <div class="kv">
@@ -805,41 +769,6 @@
     flex-direction: column;
     background: var(--panel);
     min-width: 0;
-  }
-  .cfiles {
-    flex: 1;
-    overflow-y: auto;
-    min-height: 80px;
-  }
-  .cfile {
-    padding: 2px 10px;
-    gap: 6px;
-    height: 22px;
-    cursor: pointer;
-  }
-  .cfile:hover {
-    background: var(--hover);
-  }
-  .cfile.on {
-    background: var(--sel);
-  }
-  .cdir {
-    gap: 4px;
-  }
-  .caret {
-    width: 10px;
-  }
-  .files-head button {
-    text-transform: none;
-    letter-spacing: normal;
-    font-weight: normal;
-  }
-  .files-head .on {
-    background: var(--sel);
-  }
-  .fname {
-    flex: none;
-    max-width: 65%;
   }
   .meta {
     border-top: 1px solid var(--border);

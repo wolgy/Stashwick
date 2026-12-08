@@ -1,4 +1,4 @@
-import { api, type BranchInfo, type RepoStatus, type RepoSummary } from './api'
+import { api, type BranchInfo, type CompareMode, type RepoStatus, type RepoSummary } from './api'
 
 export interface Workspace {
   id: string
@@ -80,6 +80,14 @@ export interface AnnotateTarget {
   line?: number
 }
 
+/** the Compare tab: A ↔ B in `repo`; b null = the working tree (see openCompare) */
+export interface CompareTarget {
+  repo: string
+  a: string
+  b: string | null
+  mode: CompareMode
+}
+
 export interface MenuItem {
   label: string
   action?: () => void
@@ -98,7 +106,7 @@ export const app = $state({
   toasts: [] as Toast[],
   console: [] as ConsoleEntry[],
   consoleOpen: false,
-  view: 'commit' as 'commit' | 'log' | 'annotate',
+  view: 'commit' as 'commit' | 'log' | 'annotate' | 'compare',
   /** bump to make the log reload */
   /** bumped after every refresh (stash list, worktrees…) */
   logToken: 0,
@@ -118,6 +126,7 @@ export const app = $state({
   /** the Annotate tab's file; `annotateBack` holds the ones before "Annotate Previous Revision" */
   annotate: null as AnnotateTarget | null,
   annotateBack: [] as AnnotateTarget[],
+  compare: null as CompareTarget | null,
 })
 
 export const repo = () => app.config.activeRepo
@@ -298,6 +307,7 @@ export function selectRepo(path: string) {
   app.logFilter = { branch: null, path: '' }
   app.logReveal = null
   closeAnnotate()
+  closeCompare()
   saveConfig()
   refreshAll()
 }
@@ -309,6 +319,34 @@ export function closeAnnotate() {
   if (app.view === 'annotate') app.view = 'commit'
 }
 
+/**
+ * Open the Compare tab for A ↔ B in repository (or worktree) `r`, switching to it first if needed.
+ * b null = the working tree. mode 'merge-base' (default): what B adds since it forked from A, for
+ * reviewing a branch (e.g. a worktree's branch against its base); 'direct': the two trees.
+ * The tab calls api.compareCommits / compareFiles / compareFileDiff with these arguments.
+ */
+export async function openCompare(r: string, a: string, b: string | null, mode: CompareMode = 'merge-base') {
+  let cur = repo()
+  if (!cur || !samePath(r, cur)) {
+    try {
+      r = await api.openRepo(r)
+    } catch (e) {
+      return toast('error', String(e))
+    }
+    if (!cur || !samePath(r, cur)) await openWorktree(r)
+    cur = repo()
+    if (!cur || !samePath(r, cur)) return
+  }
+  app.compare = { repo: cur, a, b, mode }
+  app.view = 'compare'
+}
+
+/** Drop the Compare tab (it belongs to the previous repository, or was closed). */
+export function closeCompare() {
+  app.compare = null
+  if (app.view === 'compare') app.view = 'commit'
+}
+
 export function selectWorkspace(id: string) {
   app.config.activeWorkspace = id
   const ws = workspace()
@@ -318,6 +356,7 @@ export function selectWorkspace(id: string) {
   app.status = null
   app.branches = []
   closeAnnotate()
+  closeCompare()
   saveConfig()
   refreshAll()
 }
@@ -439,6 +478,8 @@ export function fmtDate(unix: number) {
   return d.toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' }) + ' ' + time
 }
 export const short = (h: string) => h.slice(0, 8)
+/** A compare side for display: the ref name, a short hash, or "Working tree" (null). */
+export const revLabel = (rev: string | null) => (rev === null ? 'Working tree' : /^[0-9a-f]{40}$/i.test(rev) ? short(rev) : rev)
 const isMac = navigator.platform.toLowerCase().includes('mac')
 export const mod = (e: KeyboardEvent | MouseEvent) => (isMac ? e.metaKey : e.ctrlKey)
 export const modLabel = isMac ? '⌘' : 'Ctrl+'

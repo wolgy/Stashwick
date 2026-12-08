@@ -1123,6 +1123,186 @@ pub fn commit_detail(repo: &Path, hash: &str) -> R<CommitDetail> {
     })
 }
 
+// ───────────────────────────── compare ─────────────────────────────
+//
+// Compare two revisions A and B, where B may be the working tree (`b` None: tracked changes plus
+// untracked files; its commits are HEAD's). Used by the Compare tab, and meant to be reused for
+// reviewing a worktree's branch against its base branch. Three read-only calls take the same A/B:
+// - `compare_commits(a, b)`: commits only in B (`A..B`) and only in A (`B..A`)
+// - `compare_files(a, b, mode)`: changed files. mode "merge-base" diffs merge-base(A, B) → B, i.e.
+//   what B adds since it forked from A (`git diff A...B`, for reviewing a branch); "direct" diffs
+//   the two trees (`git diff A B`). Without a common ancestor "merge-base" falls back to "direct".
+// - `compare_file_diff(a, b, mode, path, orig)`: one file's diff between the same two sides
+// Pass the resolved hashes from a previous result to keep the sides stable while refs move.
+
+/// Each commit list is capped here (`more_*` tells when there are more).
+const MAX_COMPARE_COMMITS: usize = 1000;
+
+/// Full hash of the commit a user-supplied revision (branch, tag, hash, `HEAD~2`…) points to.
+fn resolve_commit(repo: &Path, rev: &str) -> R<String> {
+    let rev = rev.trim();
+    if rev.is_empty() {
+        return Err("No revision given".into());
+    }
+    not_option("revision", rev)?;
+    match run_s(repo, &["rev-parse", "--verify", "--quiet", &format!("{rev}^{{commit}}")]) {
+        Ok(h) if !h.trim().is_empty() => Ok(h.trim().to_string()),
+        _ => Err(format!("Unknown revision \"{rev}\"")),
+    }
+}
+
+/// The best common ancestor of two commits, or None for unrelated histories.
+fn merge_base(repo: &Path, a: &str, b: &str) -> R<Option<String>> {
+    let o = run_full(repo, &["merge-base", a, b], None)?;
+    let s = String::from_utf8_lossy(&o.stdout).trim().to_string();
+    if o.ok && !s.is_empty() {
+        Ok(Some(s))
+    } else if o.stderr.trim().is_empty() {
+        Ok(None) // exit 1 without a message: no common ancestor
+    } else {
+        Err(err_of(&o))
+    }
+}
+
+/// B's commit: the revision itself, or HEAD for the working tree.
+fn compare_tip(repo: &Path, b: Option<&str>) -> R<String> {
+    match b {
+        Some(b) => resolve_commit(repo, b),
+        None => resolve_commit(repo, "HEAD").map_err(|_| "The current branch has no commits yet".to_string()),
+    }
+}
+
+#[derive(Serialize, Debug, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct CompareCommits {
+    pub a: String,
+    /// B's commit (HEAD when B is the working tree)
+    pub b: String,
+    pub merge_base: Option<String>,
+    /// commits in B that are not in A (newest first)
+    pub only_b: Vec<Commit>,
+    /// commits in A that are not in B (newest first)
+    pub only_a: Vec<Commit>,
+    pub more_b: bool,
+    pub more_a: bool,
+}
+
+fn range_commits(repo: &Path, from: &str, to: &str) -> R<(Vec<Commit>, bool)> {
+    if from == to {
+        return Ok((vec![], false));
+    }
+    let q = LogQuery { branch: Some(format!("{from}..{to}")), limit: MAX_COMPARE_COMMITS + 1, ..Default::default() };
+    let mut v = log(repo, &q)?;
+    let more = v.len() > MAX_COMPARE_COMMITS;
+    v.truncate(MAX_COMPARE_COMMITS);
+    Ok((v, more))
+}
+
+pub fn compare_commits(repo: &Path, a: &str, b: Option<&str>) -> R<CompareCommits> {
+    let a = resolve_commit(repo, a)?;
+    let b = compare_tip(repo, b)?;
+    let merge_base = merge_base(repo, &a, &b)?;
+    let (only_b, more_b) = range_commits(repo, &a, &b)?;
+    let (only_a, more_a) = range_commits(repo, &b, &a)?;
+    Ok(CompareCommits { a, b, merge_base, only_b, only_a, more_b, more_a })
+}
+
+/// The two sides of a comparison: the diff runs from `base` to `b` (None = working tree).
+#[derive(Serialize, Debug, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct CompareFiles {
+    pub a: String,
+    pub b: Option<String>,
+    /// old side of the diff: the merge base, or A itself in direct mode
+    pub base: String,
+    pub merge_base: Option<String>,
+    /// the mode actually used: "direct" when "merge-base" was asked for but there is no common ancestor
+    pub mode: String,
+    pub note: Option<String>,
+    pub files: Vec<ChangedFile>,
+}
+
+fn compare_sides(repo: &Path, a: &str, b: Option<&str>, mode: &str) -> R<CompareFiles> {
+    let direct = match mode {
+        "merge-base" => false,
+        "direct" => true,
+        _ => return Err(format!("Unknown compare mode \"{mode}\"")),
+    };
+    let a = resolve_commit(repo, a)?;
+    let b = b.map(|b| resolve_commit(repo, b)).transpose()?;
+    let side = |base: String, merge_base: Option<String>, mode: &str, note: Option<&str>| CompareFiles {
+        a: a.clone(),
+        b: b.clone(),
+        base,
+        merge_base,
+        mode: mode.into(),
+        note: note.map(String::from),
+        files: vec![],
+    };
+    if direct {
+        return Ok(side(a.clone(), None, "direct", None));
+    }
+    let Ok(tip) = compare_tip(repo, b.as_deref()) else {
+        return Ok(side(a.clone(), None, "direct", Some("The current branch has no commits yet: showing the direct diff")));
+    };
+    Ok(match merge_base(repo, &a, &tip)? {
+        Some(mb) => side(mb.clone(), Some(mb), "merge-base", None),
+        None => side(a.clone(), None, "direct", Some("No common ancestor (unrelated histories): showing the direct diff")),
+    })
+}
+
+pub fn compare_files(repo: &Path, a: &str, b: Option<&str>, mode: &str) -> R<CompareFiles> {
+    let mut s = compare_sides(repo, a, b, mode)?;
+    let mut args: Vec<&str> = vec!["diff", "--no-ext-diff", "-z", "--name-status", "-M", &s.base];
+    if let Some(b) = &s.b {
+        args.push(b);
+    }
+    args.push("--");
+    let mut files = parse_name_status(&run(repo, &args)?);
+    if s.b.is_none() {
+        let seen: HashSet<String> = files.iter().map(|f| f.path.clone()).collect();
+        let raw = run(repo, &["ls-files", "-z", "--others", "--exclude-standard"])?;
+        files.extend(
+            raw.split(|c| *c == 0)
+                .filter(|p| !p.is_empty())
+                .map(lossy)
+                .filter(|p| !seen.contains(p))
+                .map(|path| ChangedFile { status: "?".into(), path, orig_path: None }),
+        );
+        files.sort_by(|x, y| x.path.cmp(&y.path));
+    }
+    s.files = files;
+    Ok(s)
+}
+
+fn is_untracked(repo: &Path, path: &str) -> R<bool> {
+    let raw = run(repo, &["ls-files", "-z", "--others", "--exclude-standard", "--", path])?;
+    Ok(raw.split(|c| *c == 0).any(|p| p == path.as_bytes()))
+}
+
+pub fn compare_file_diff(repo: &Path, a: &str, b: Option<&str>, mode: &str, path: &str, orig: Option<&str>) -> R<FileDiff> {
+    let s = compare_sides(repo, a, b, mode)?;
+    let mut args: Vec<&str> = vec!["diff"];
+    args.extend_from_slice(&DIFF_OPTS[..5]);
+    args.extend(["-M", &s.base]);
+    if let Some(b) = &s.b {
+        args.push(b);
+    }
+    args.push("--");
+    if let Some(o) = orig.filter(|o| *o != path) {
+        args.push(o);
+    }
+    args.push(path);
+    let bytes = run(repo, &args)?;
+    if bytes.is_empty() && s.b.is_none() && is_untracked(repo, path)? {
+        return file_diff(repo, path, None, false, true);
+    }
+    if bytes.len() > MAX_DIFF_BYTES {
+        return Ok(FileDiff { too_large: true, ..Default::default() });
+    }
+    Ok(patch::parse(&bytes).to_view())
+}
+
 // ───────────────────────────── branches ─────────────────────────────
 
 #[derive(Serialize, Debug, Clone)]
@@ -2810,5 +2990,104 @@ mod tests {
         assert_eq!(in_main(&t), pairs(&[("t1", false)]));
         fs::remove_dir_all(&r).ok();
         fs::remove_dir_all(&t).ok();
+    }
+
+    #[test]
+    fn compare_refs() {
+        let r = tmp_repo("compare");
+        let commit_files = |r: &Path, files: &[(&str, &[u8])], msg: &str| {
+            for (p, c) in files {
+                fs::write(r.join(p), c).unwrap();
+            }
+            stage(r, &files.iter().map(|(p, _)| p.to_string()).collect::<Vec<_>>()).unwrap();
+            commit(r, msg, false, false).unwrap();
+            run_s(r, &["rev-parse", "HEAD"]).unwrap().trim().to_string()
+        };
+        let long = (1..=20).map(|i| format!("line {i}\n")).collect::<String>();
+        let base = commit_files(&r, &[("a.txt", b"a\n"), ("b.txt", b"b\n"), ("r.txt", long.as_bytes())], "base");
+
+        // feat: changes a.txt, adds new.txt, renames r.txt → s.txt, adds a binary file
+        create_branch(&r, "feat", "", true).unwrap();
+        commit_files(&r, &[("a.txt", b"a feat\n"), ("new.txt", b"new\n")], "f1");
+        sh(&r, &["mv", "r.txt", "s.txt"]);
+        fs::write(r.join("s.txt"), format!("{long}line 21\n")).unwrap();
+        commit_files(&r, &[("s.txt", format!("{long}line 21\n").as_bytes()), ("img.bin", b"\x00\x01\x02bin")], "f2");
+        // main moves on after the fork: changes b.txt
+        checkout(&r, "main", "local").unwrap();
+        commit_files(&r, &[("b.txt", b"b main\n")], "m1");
+
+        // commits ahead / behind
+        let c = compare_commits(&r, "main", Some("feat")).unwrap();
+        let subjects = |v: &[Commit]| v.iter().map(|c| c.subject.clone()).collect::<Vec<_>>();
+        assert_eq!(subjects(&c.only_b), ["f2", "f1"]);
+        assert_eq!(subjects(&c.only_a), ["m1"]);
+        assert_eq!(c.merge_base.as_deref(), Some(base.as_str()));
+        assert!(!c.more_a && !c.more_b);
+        let swapped = compare_commits(&r, "feat", Some("main")).unwrap();
+        assert_eq!((subjects(&swapped.only_b), subjects(&swapped.only_a)), (vec!["m1".to_string()], vec!["f2".to_string(), "f1".to_string()]));
+
+        // merge-base mode shows only what feat added; direct mode also shows main's b.txt change (reversed)
+        let list = |f: &CompareFiles| f.files.iter().map(|x| format!("{} {}{}", x.status, x.orig_path.as_deref().map(|o| format!("{o} → ")).unwrap_or_default(), x.path)).collect::<Vec<_>>();
+        let mb = compare_files(&r, "main", Some("feat"), "merge-base").unwrap();
+        assert_eq!((mb.mode.as_str(), mb.base.as_str(), mb.note.is_none()), ("merge-base", base.as_str(), true));
+        assert_eq!(list(&mb), ["M a.txt", "A img.bin", "A new.txt", "R r.txt → s.txt"]);
+        let direct = compare_files(&r, "main", Some("feat"), "direct").unwrap();
+        assert_eq!(direct.mode, "direct");
+        assert_eq!(list(&direct), ["M a.txt", "M b.txt", "A img.bin", "A new.txt", "R r.txt → s.txt"]);
+        let d = compare_file_diff(&r, "main", Some("feat"), "direct", "b.txt", None).unwrap();
+        let lines = |d: &FileDiff| d.hunks.iter().flat_map(|h| h.lines.iter().map(|l| format!("{}{}", l.kind, l.text))).collect::<Vec<_>>();
+        assert_eq!(lines(&d), ["-b main", "+b"]);
+        assert!(compare_file_diff(&r, "main", Some("feat"), "merge-base", "b.txt", None).unwrap().hunks.is_empty());
+        // a rename keeps its history and shows only the changed line; binary files are flagged
+        let d = compare_file_diff(&r, "main", Some("feat"), "merge-base", "s.txt", Some("r.txt")).unwrap();
+        assert!(d.header.iter().any(|h| h == "rename from r.txt"), "{:?}", d.header);
+        assert_eq!(lines(&d).iter().filter(|l| !l.starts_with(' ')).collect::<Vec<_>>(), ["+line 21"]);
+        assert!(compare_file_diff(&r, "main", Some("feat"), "merge-base", "img.bin", None).unwrap().binary);
+
+        // identical refs: nothing on either side
+        let same = compare_commits(&r, "feat", Some(&c.b)).unwrap();
+        assert!(same.a == same.b && same.only_a.is_empty() && same.only_b.is_empty());
+        assert!(compare_files(&r, "feat", Some("feat"), "merge-base").unwrap().files.is_empty());
+
+        // working tree (on main): a modification, a staged new file and an untracked one
+        fs::write(r.join("a.txt"), "a local\n").unwrap();
+        fs::write(r.join("staged.txt"), "s\n").unwrap();
+        stage(&r, &["staged.txt".into()]).unwrap();
+        fs::write(r.join("u.txt"), "u1\nu2\n").unwrap();
+        let wt = compare_files(&r, &base, None, "direct").unwrap();
+        assert_eq!(wt.b, None);
+        assert_eq!(list(&wt), ["M a.txt", "M b.txt", "A staged.txt", "? u.txt"]);
+        let d = compare_file_diff(&r, &base, None, "direct", "a.txt", None).unwrap();
+        assert_eq!(lines(&d), ["-a", "+a local"]);
+        let d = compare_file_diff(&r, &base, None, "direct", "u.txt", None).unwrap();
+        assert!(d.untracked);
+        assert_eq!(lines(&d), ["+u1", "+u2"]);
+        // feat vs the working tree since they forked: main's commit plus the local changes, not feat's
+        let wt = compare_files(&r, "feat", None, "merge-base").unwrap();
+        assert_eq!(wt.base, base);
+        assert_eq!(list(&wt), ["M a.txt", "M b.txt", "A staged.txt", "? u.txt"]);
+        let wc = compare_commits(&r, "feat", None).unwrap();
+        assert_eq!((subjects(&wc.only_b), wc.only_a.len()), (vec!["m1".to_string()], 2));
+
+        // unrelated histories: no merge base, falls back to the direct diff with a note
+        sh(&r, &["stash", "-u"]);
+        sh(&r, &["checkout", "-q", "--orphan", "other"]);
+        sh(&r, &["rm", "-rfq", "."]);
+        commit_files(&r, &[("o.txt", b"o\n")], "o1");
+        let u = compare_files(&r, "main", Some("other"), "merge-base").unwrap();
+        assert_eq!((u.mode.as_str(), u.merge_base.is_none(), u.note.is_some()), ("direct", true, true));
+        assert!(list(&u).contains(&"A o.txt".to_string()) && list(&u).contains(&"D a.txt".to_string()));
+        let uc = compare_commits(&r, "main", Some("other")).unwrap();
+        assert_eq!((uc.merge_base, subjects(&uc.only_b)), (None, vec!["o1".to_string()]));
+
+        // option-like or unknown refs and bad modes are rejected
+        assert!(compare_commits(&r, "--output=/tmp/x", Some("main")).is_err());
+        assert!(compare_commits(&r, "main", Some("-p")).is_err());
+        assert!(compare_files(&r, "main", Some("--no-index"), "direct").is_err());
+        assert!(compare_file_diff(&r, "-R", None, "direct", "a.txt", None).is_err());
+        assert!(compare_files(&r, "main", Some("feat"), "sideways").is_err());
+        let e = compare_files(&r, "no-such-branch", Some("main"), "direct").unwrap_err();
+        assert!(e.contains("Unknown revision"), "{e}");
+        fs::remove_dir_all(&r).ok();
     }
 }

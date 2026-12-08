@@ -131,6 +131,35 @@ export interface Blame {
   /** shown instead of the lines (binary, too large…) */
   note: string | null
 }
+/**
+ * Compare A with B (B null = the working tree). "merge-base": what B adds since it forked from A
+ * (`git diff A...B`); "direct": the two trees (`git diff A B`).
+ */
+export type CompareMode = 'merge-base' | 'direct'
+export interface CompareCommits {
+  /** resolved hashes; b is HEAD when B is the working tree */
+  a: string
+  b: string
+  mergeBase: string | null
+  /** commits in B not in A, and in A not in B (newest first, capped at 1000: see more*) */
+  onlyB: Commit[]
+  onlyA: Commit[]
+  moreB: boolean
+  moreA: boolean
+}
+export interface CompareFiles {
+  /** resolved hashes (b null = working tree): pass them to compareFileDiff */
+  a: string
+  b: string | null
+  /** old side of the diff: the merge base, or A in direct mode */
+  base: string
+  mergeBase: string | null
+  /** mode actually used: 'direct' when there is no common ancestor */
+  mode: CompareMode
+  note: string | null
+  /** status '?' = untracked file (working tree only) */
+  files: ChangedFile[]
+}
 export interface BranchInfo {
   name: string
   full: string
@@ -226,6 +255,10 @@ export const api = {
     call<FileDiff>('commit_file_diff', { repo, hash, path, origPath }),
   /** rev null = the working tree, with uncommitted lines */
   blame: (repo: string, path: string, rev: string | null) => call<Blame>('blame', { repo, path, rev }),
+  compareCommits: (repo: string, a: string, b: string | null) => call<CompareCommits>('compare_commits', { repo, a, b }),
+  compareFiles: (repo: string, a: string, b: string | null, mode: CompareMode) => call<CompareFiles>('compare_files', { repo, a, b, mode }),
+  compareFileDiff: (repo: string, a: string, b: string | null, mode: CompareMode, path: string, origPath: string | null) =>
+    call<FileDiff>('compare_file_diff', { repo, a, b, mode, path, origPath }),
   branches: (repo: string) => call<BranchInfo[]>('branches', { repo }),
   remotes: (repo: string) => call<string[]>('remotes', { repo }),
   remoteList: (repo: string) => call<Remote[]>('remote_list', { repo }),

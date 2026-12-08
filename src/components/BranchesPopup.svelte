@@ -1,7 +1,8 @@
 <script lang="ts">
   import { app, showMenu, fmtDate, repo, short } from '../lib/store.svelte'
   import { api, type BranchInfo, type TagInfo } from '../lib/api'
-  import { branchMenuItems, tagMenuItems, newBranch, checkoutRevision, checkout, checkoutTag, newWorktree, otherWorktree } from '../lib/actions'
+  import { branchMenuItems, tagMenuItems, newBranch, checkoutRevision, checkout, checkoutTag, newWorktree, otherWorktree, compareBranches } from '../lib/actions'
+  import { fuzzyMatch } from '../lib/ui'
   import { tick } from 'svelte'
 
   let q = $state('')
@@ -26,18 +27,7 @@
     api.tagList(r).then((t) => repo() === r && (tagList = t)).catch(() => (tagList = []))
   })
 
-  const match = (b: { name: string }) => {
-    if (!q) return true
-    // fuzzy-ish: all chars in order
-    const s = b.name.toLowerCase()
-    let i = 0
-    for (const ch of q.toLowerCase()) {
-      i = s.indexOf(ch, i)
-      if (i === -1) return false
-      i++
-    }
-    return true
-  }
+  const match = (b: { name: string }) => fuzzyMatch(q, b.name)
   const locals = $derived(
     app.branches
       .filter((b) => b.kind === 'local' && match(b))
@@ -86,6 +76,7 @@
       {#if !q}
         <button class="item act" onclick={() => { close(); newBranch() }}>＋ New Branch…</button>
         <button class="item act" onclick={() => { close(); checkoutRevision() }}>⎋ Checkout Tag or Revision…</button>
+        <button class="item act" onclick={() => { close(); compareBranches() }}>⇄ Compare Branches…</button>
         <button class="item act" onclick={() => { close(); newWorktree() }}>⧉ New Worktree…</button>
         <button class="item act" onclick={() => { close(); app.worktreesOpen = true }}>⧉ Manage Worktrees…</button>
         <button class="item act" onclick={() => { close(); app.remotesOpen = true }}>⇅ Manage Remotes…</button>

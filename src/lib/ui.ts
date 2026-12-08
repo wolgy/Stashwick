@@ -63,6 +63,19 @@ export async function copyText(t: string) {
   }
 }
 
+/** Fuzzy-ish match for pickers: every character of `q` appears in `s` in order (case-insensitive). */
+export function fuzzyMatch(q: string, s: string) {
+  if (!q) return true
+  const t = s.toLowerCase()
+  let i = 0
+  for (const ch of q.toLowerCase()) {
+    i = t.indexOf(ch, i)
+    if (i === -1) return false
+    i++
+  }
+  return true
+}
+
 export function splitPath(p: string) {
   const i = p.lastIndexOf('/')
   return i === -1 ? { dir: '', name: p } : { dir: p.slice(0, i), name: p.slice(i + 1) }

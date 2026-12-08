@@ -2,6 +2,7 @@
   import { onMount } from 'svelte'
   import {
     app, initApp, refreshAll, refreshStatus, refreshSummaries, repoName, workspace, selectRepo, mod, modLabel, short, closeAnnotate,
+    closeCompare, revLabel,
   } from './lib/store.svelte'
   import { fetchAll, pull, pullDialog, pushDialog, sequencer, stashChanges } from './lib/actions'
   import { splitter, sizeStore } from './lib/ui'
@@ -9,6 +10,7 @@
   import CommitView from './components/CommitView.svelte'
   import LogView from './components/LogView.svelte'
   import AnnotateView from './components/AnnotateView.svelte'
+  import CompareView from './components/CompareView.svelte'
   import BranchesPopup from './components/BranchesPopup.svelte'
   import MergeTool from './components/MergeTool.svelte'
   import Panels from './components/Panels.svelte'
@@ -121,6 +123,14 @@
               <span class="x" title="Close" onclick={(e) => { e.stopPropagation(); closeAnnotate() }}>×</span>
             </button>
           {/if}
+          {#if app.compare}
+            {@const cmp = `${revLabel(app.compare.a)} ↔ ${revLabel(app.compare.b)}`}
+            <button class="ann" class:on={app.view === 'compare'} onclick={() => (app.view = 'compare')} title="Compare {cmp}">
+              <span class="ellipsis">Compare: {cmp}</span>
+              <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+              <span class="x" title="Close" onclick={(e) => { e.stopPropagation(); closeCompare() }}>×</span>
+            </button>
+          {/if}
         </div>
 
         <span class="grow"></span>
@@ -158,6 +168,8 @@
           <CommitView />
         {:else if app.view === 'annotate' && app.annotate}
           <AnnotateView />
+        {:else if app.view === 'compare' && app.compare}
+          <CompareView />
         {:else}
           <LogView />
         {/if}

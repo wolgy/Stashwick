@@ -1,8 +1,8 @@
 import { open } from '@tauri-apps/plugin-dialog'
-import { api, type BlameCommit, type BranchInfo, type Commit, type Remote, type Worktree, type WorktreeMode } from './api'
+import { api, type BlameCommit, type BranchInfo, type Commit, type CompareMode, type Remote, type Worktree, type WorktreeMode } from './api'
 import {
   app, op, dialog, confirm, promptText, repo, short, toast, repoName, samePath, openWorktree, forgetRepoPath, saveConfig,
-  addRepoPaths, workspace, type MenuItem, type Field,
+  addRepoPaths, workspace, openCompare, type MenuItem, type Field,
 } from './store.svelte'
 import { copyText } from './ui'
 
@@ -272,6 +272,40 @@ export function annotateBack() {
   if (prev) app.annotate = prev
 }
 
+// ───────── compare ─────────
+
+/** The current branch, or HEAD's commit when detached. */
+const currentRev = () => app.status?.branch ?? app.status?.head ?? 'HEAD'
+
+/** Compare the current branch (A) with a branch, tag or commit (B): what B has that the current branch doesn't. */
+export function compareWithCurrent(rev: string, mode: CompareMode = 'merge-base') {
+  const r = repo()
+  if (r) openCompare(r, currentRev(), rev, mode)
+}
+
+/** Compare a revision (A) with the files in the working tree, uncommitted changes included. */
+export function compareWithWorkingTree(rev: string) {
+  const r = repo()
+  if (r) openCompare(r, rev, null, 'direct')
+}
+
+/** Compare two commits selected in the Log, older one as A. */
+export function compareTwoCommits(older: string, newer: string) {
+  const r = repo()
+  if (r) openCompare(r, older, newer, 'direct')
+}
+
+/** Compare… : the current branch against main/master (or its upstream); either side can be changed in the tab. */
+export function compareBranches() {
+  const r = repo()
+  if (!r) return
+  const cur = app.status?.branch ?? null
+  const has = (n: string) => app.branches.some((b) => b.kind !== 'tag' && b.name === n)
+  const upstream = app.branches.find((b) => b.kind === 'local' && b.current)?.upstream
+  const base = ['main', 'master', 'origin/main', 'origin/master'].find((n) => n !== cur && has(n)) ?? (upstream && has(upstream) ? upstream : currentRev())
+  openCompare(r, base, currentRev())
+}
+
 /** Context-menu items for a tag (Branches popup, Log branch tree). */
 export function tagMenuItems(t: TagRef, extra: (MenuItem | '-')[] = []): (MenuItem | '-')[] {
   const cur = app.status?.branch
@@ -283,6 +317,7 @@ export function tagMenuItems(t: TagRef, extra: (MenuItem | '-')[] = []): (MenuIt
   items.push(
     '-',
     { label: 'Show in Log', action: () => showTagInLog(t) },
+    { label: 'Compare with Current', action: () => compareWithCurrent(t.name) },
     { label: 'Copy Name', action: () => copyText(t.name) },
     { label: 'Push Tag…', action: () => pushTag(t) },
     ...extra,
@@ -432,6 +467,7 @@ export function branchMenuItems(b: BranchInfo, extra: (MenuItem | '-')[] = []): 
       items.push({ label: isCur || otherWorktree(b) ? 'Pull' : 'Pull (fast-forward only)', action: () => pullBranch(b) })
     items.push({ label: 'Push…', action: () => pushDialog(b.name) }, { label: 'Rename…', action: () => renameBranch(b) })
   }
+  if (!isCur) items.push('-', { label: 'Compare with Current', action: () => compareWithCurrent(b.name) })
   items.push(...extra)
   if (!isCur && !wt) items.push('-', { label: 'Delete', danger: true, action: () => deleteBranch(b) })
   return items
