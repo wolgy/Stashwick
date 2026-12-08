@@ -5,7 +5,7 @@
     app, workspace, repoName, selectRepo, showMenu, openInEditor, openCompare, fmtDate, closeOverview, visibleWorktrees, refreshSummaries,
     samePath,
   } from '../lib/store.svelte'
-  import { fetchWorkspace, pullWorkspace, fetchOne, pullOne } from '../lib/actions'
+  import { fetchWorkspace, pullWorkspace, fetchOne, pullOne, reviewWorktree } from '../lib/actions'
   import { copyText } from '../lib/ui'
 
   // The Overview tab: every repository of the workspace and each linked worktree the sidebar shows.
@@ -172,6 +172,7 @@
       { label: 'Pull (Fast-Forward Only)', disabled: !!app.bulk, action: () => pullOne(r.path) },
       '-',
       { label: base ? `Compare with ${base}` : 'Compare with Base', disabled: !base, action: () => compareRow(r) },
+      { label: 'Review Changes', disabled: !!r.s?.error, action: () => reviewWorktree(r.path) },
     ])
   }
 
@@ -267,6 +268,7 @@
               <button class="flat" disabled={!!app.bulk} onclick={() => fetchOne(r.path)} title="Fetch all remotes">Fetch</button>
               <button class="flat" disabled={!!app.bulk} onclick={() => pullOne(r.path)} title="Fetch, then fast-forward if that is safe">Pull</button>
               <button class="flat" disabled={!base} onclick={() => compareRow(r)} title={base ? `Compare ${r.branch ?? 'HEAD'} with ${base} (changes since the merge base)` : 'No main/master branch to compare with'}>Compare</button>
+              <button class="flat" disabled={!!s?.error} onclick={() => reviewWorktree(r.path)} title="Review Changes: everything since it forked from {r.d?.base ?? 'the base branch'}, uncommitted and untracked files included, with Viewed marks">Review</button>
               <button class="flat" onclick={() => openInEditor([r.path])} title="Open in Editor">Editor</button>
             </td>
           </tr>

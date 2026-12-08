@@ -395,6 +395,26 @@ export function compareBranches() {
   openCompare(r, base, currentRev())
 }
 
+// ───────── review a worktree ─────────
+
+/**
+ * Review Changes: the Compare tab for a worktree (or any checkout) with A = its base branch (the
+ * remote's default branch, else main/master: see repo_details) and B = its working tree, since the
+ * merge base: its commits plus uncommitted and untracked changes. A can be changed in the tab;
+ * files can be marked as viewed.
+ */
+export async function reviewWorktree(path: string) {
+  let base: string | null
+  try {
+    base = (await api.repoDetails([path]))[0]?.base ?? null
+  } catch (e) {
+    return toast('error', String(e))
+  }
+  if (!base) toast('info', 'No base branch found (no origin/HEAD, main or master): showing the uncommitted changes. Pick A to compare with another branch.', 7000)
+  app.worktreesOpen = false
+  await openCompare(path, base ?? 'HEAD', null, 'merge-base')
+}
+
 /** Context-menu items for a tag (Branches popup, Log branch tree). */
 export function tagMenuItems(t: TagRef, extra: (MenuItem | '-')[] = []): (MenuItem | '-')[] {
   const cur = app.status?.branch

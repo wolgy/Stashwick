@@ -113,6 +113,8 @@ export interface ChangedFile {
   status: string
   path: string
   origPath: string | null
+  /** compare only: identifies this file's change (both sides' mode and blob); see the viewed marks */
+  fingerprint?: string
 }
 export interface CommitDetail {
   hash: string
@@ -358,6 +360,8 @@ export const api = {
   /** Pull All: per group fetch once, then fast-forward only where safe; emits `bulk-progress` with `run` */
   pullRepos: (run: number, groups: PullGroup[]) => call<BulkResult[]>('pull_repos', { run, groups }),
   scanRepos: (dir: string, depth: number) => call<string[]>('scan_repos', { dir, depth }),
+  /** the paths that are existing folders */
+  existingDirs: (paths: string[]) => call<string[]>('existing_dirs', { paths }),
   cloneDirName: (url: string) => call<string>('clone_dir_name', { url }),
   cloneRepo: (parent: string, url: string, name: string) => call<string>('clone_repo', { parent, url, name }),
   initRepo: (path: string, nested: boolean) => call<string>('init_repo', { path, nested }),

@@ -2,7 +2,7 @@
   import { api, type Remote, type StashEntry, type Worktree } from '../lib/api'
   import { app, repo, op, confirm, fmtDate, saveConfig, applyTheme, toast, showMenu, repoName, openWorktree, openInEditor, short } from '../lib/store.svelte'
   import {
-    stashChanges, newWorktree, removeWorktree, lockWorktree, moveWorktree, pruneWorktrees,
+    stashChanges, newWorktree, removeWorktree, lockWorktree, moveWorktree, pruneWorktrees, reviewWorktree,
     addRemote, renameRemote, removeRemote, editRemoteUrls,
   } from '../lib/actions'
 
@@ -26,6 +26,8 @@
       { label: 'Open in Stashwick', disabled: w.current || w.bare || w.prunable !== null, action: () => openWt(w) },
       { label: 'Open in Editor', disabled: w.bare || w.prunable !== null, action: () => openInEditor([w.path]) },
       { label: 'Copy Path', action: () => navigator.clipboard.writeText(w.path) },
+      '-',
+      { label: 'Review Changes', disabled: w.bare || w.prunable !== null, action: () => reviewWorktree(w.path) },
       '-',
       { label: w.locked !== null ? 'Unlock' : 'Lock…', disabled: w.main, action: () => lockWorktree(w) },
       { label: 'Move…', disabled: w.main || w.locked !== null, action: () => moveWorktree(w) },

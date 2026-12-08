@@ -1,14 +1,15 @@
 <script lang="ts">
   import { untrack } from 'svelte'
   import { api, type ChangedFile, type Commit, type CompareCommits, type CompareFiles, type CompareMode, type FileDiff } from '../lib/api'
-  import { app, short, fmtDate, showMenu, revLabel, closeCompare, type CompareTarget } from '../lib/store.svelte'
-  import { showInLog, annotate } from '../lib/actions'
+  import { app, short, fmtDate, showMenu, revLabel, closeCompare, toast, viewedKey, loadViewed, saveViewed, type CompareTarget } from '../lib/store.svelte'
+  import { showInLog, annotate, reviewWorktree } from '../lib/actions'
   import { splitter, sizeStore, copyText } from '../lib/ui'
   import DiffView from './DiffView.svelte'
   import ChangedFiles from './ChangedFiles.svelte'
   import RefPicker from './RefPicker.svelte'
 
-  // The Compare tab: A ↔ B from app.compare (see openCompare). Read-only.
+  // The Compare tab: A ↔ B from app.compare (see openCompare). Read-only. Files can be marked as
+  // viewed (Review Changes): n / p open the next / previous file not viewed yet, v toggles the mark.
 
   const leftW = sizeStore('compare.left', 400)
   const topH = sizeStore('compare.commits', 220)
@@ -102,6 +103,7 @@
   const identical = $derived(!!t && t.b !== null && !!commits && commits.a === commits.b)
   const notes = $derived.by(() => {
     const n: string[] = []
+    if (ownBase) n.push(ownBase)
     if (identical) n.push(`${aName} and ${bName} point to the same commit (${short(commits!.a)}): there is nothing to compare.`)
     if (files?.note) n.push(files.note)
     if (!identical && t?.mode === 'merge-base' && files?.mode === 'merge-base' && commits && !commits.onlyB.length && commits.onlyA.length && t.b !== null)
@@ -126,6 +128,55 @@
     ])
   }
 
+  // ───── viewed marks (see loadViewed) ─────
+  let changesList = $state<ChangedFiles>()
+  const vKey = $derived(t ? viewedKey(t.repo, t.a, t.b) : '')
+  let marks = $state.raw<Record<string, string>>({})
+  $effect(() => {
+    const k = vKey
+    untrack(() => (marks = k ? loadViewed(k) : {}))
+  })
+  // a mark counts while the file's change is still the one that was marked
+  const viewed = $derived(new Set((files?.files ?? []).filter((f) => f.fingerprint !== undefined && marks[f.path] === f.fingerprint).map((f) => f.path)))
+  function setViewed(f: ChangedFile, on: boolean) {
+    const c = app.compare
+    if (!c || !files) return
+    const next: Record<string, string> = {}
+    for (const x of files.files) if (viewed.has(x.path)) next[x.path] = x.fingerprint ?? ''
+    if (on) next[f.path] = f.fingerprint ?? ''
+    else delete next[f.path]
+    marks = next
+    saveViewed(viewedKey(c.repo, c.a, c.b), c.repo, next)
+  }
+  function onKey(e: KeyboardEvent) {
+    if (app.view !== 'compare' || app.dialog || app.menu || app.mergeFile || app.rebase || app.branchesOpen) return
+    if (e.metaKey || e.ctrlKey || e.altKey) return
+    const el = e.target as HTMLElement | null
+    const typing = el instanceof HTMLInputElement ? el.type !== 'checkbox' : !!el && (el.isContentEditable || ['TEXTAREA', 'SELECT'].includes(el.tagName))
+    if (typing) return
+    const k = e.key.toLowerCase()
+    if (k === 'n' || k === 'p') {
+      e.preventDefault()
+      if (!changesList?.step(k === 'n' ? 1 : -1, true) && files?.files.length)
+        toast('info', viewed.size === files.files.length ? 'All files are viewed' : `No unviewed file ${k === 'n' ? 'after' : 'before'} this one`)
+    } else if (k === 'v' && file) {
+      e.preventDefault()
+      setViewed(file, !viewed.has(file.path))
+    }
+  }
+
+  // the branch checked out here is A itself (or A is its remote counterpart): only its own new work shows
+  const ownBase = $derived.by(() => {
+    const br = app.status?.branch
+    if (!t || t.b !== null || !br) return null
+    const remote = app.branches.some((b) => b.kind === 'remote' && b.name === t.a)
+    const local = remote ? t.a.split('/').slice(1).join('/') : t.a
+    if (local !== br) return null
+    return remote
+      ? `${br} is the base branch itself: this shows what it has that ${t.a} doesn't (unpushed commits) and its uncommitted changes.`
+      : `${br} is the base branch itself: this shows only its uncommitted changes.`
+  })
+
   // ───── files ─────
   function annotateFile(f: ChangedFile) {
     // B's version of the file: at B's commit, or the working tree
@@ -146,6 +197,8 @@
   }
 </script>
 
+<svelte:window onkeydown={onKey} />
+
 {#if t}
   <div class="compare">
     <div class="bar row">
@@ -161,6 +214,7 @@
       {#if files?.mergeBase && files.mode === 'merge-base'}
         <span class="dim small" title="Merge base (common ancestor) of A and B: {files.mergeBase}">merge base <span class="mono">{short(files.mergeBase)}</span></span>
       {/if}
+      <button class="flat" onclick={() => reviewWorktree(t.repo)} title="Review Changes: the base branch (A) against this checkout's working tree (B), since the merge base">Review</button>
       <button class="flat" onclick={closeCompare} title="Close">✕</button>
     </div>
     {#each notes as n}<div class="note">{n}</div>{/each}
@@ -201,7 +255,10 @@
             <div class="empty">{filesError}</div>
           {:else}
             <ChangedFiles
+              bind:this={changesList}
               files={files?.files ?? []}
+              {viewed}
+              onViewed={setViewed}
               selected={file?.path ?? null}
               onOpen={(f) => openFile(f)}
               onMenu={fileMenu}

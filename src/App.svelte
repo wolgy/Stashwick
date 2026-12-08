@@ -4,7 +4,7 @@
     app, initApp, refreshAll, refreshStatus, refreshSummaries, repoName, workspace, selectRepo, mod, modLabel, short, closeAnnotate,
     closeCompare, revLabel, closeOverview,
   } from './lib/store.svelte'
-  import { fetchAll, pull, pullDialog, pushDialog, sequencer, stashChanges, fetchWorkspace, pullWorkspace } from './lib/actions'
+  import { fetchAll, pull, pullDialog, pushDialog, sequencer, stashChanges, fetchWorkspace, pullWorkspace, reviewWorktree } from './lib/actions'
   import { splitter, sizeStore } from './lib/ui'
   import Sidebar from './components/Sidebar.svelte'
   import CommitView from './components/CommitView.svelte'
@@ -150,6 +150,8 @@
 
         <span class="grow"></span>
 
+        <button class="flat" onclick={() => app.config.activeRepo && reviewWorktree(app.config.activeRepo)} title="Review Changes: this checkout against its base branch since the merge base, uncommitted and untracked files included">Review</button>
+        <span class="vsep"></span>
         <button class="flat" disabled={!!app.busy} onclick={fetchAll} title="Fetch all remotes">⇣ Fetch</button>
         <button class="flat" disabled={!!app.busy} onclick={pull} oncontextmenu={(e) => { e.preventDefault(); pullDialog() }} title="Pull ({modLabel}T) — right-click for options">⤓ Pull</button>
         <button class="flat" disabled={!!app.busy} onclick={() => pushDialog()} title="Push ({modLabel}Shift+K)">⤒ Push</button>

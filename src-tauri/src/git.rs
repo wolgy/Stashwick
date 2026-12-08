@@ -1074,6 +1074,10 @@ pub struct ChangedFile {
     pub status: String,
     pub path: String,
     pub orig_path: Option<String>,
+    /// compare only: identifies this file's change (both sides' mode and blob), so a review can
+    /// tell when a file marked as viewed changed since
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fingerprint: Option<String>,
 }
 
 #[derive(Serialize, Debug, Clone)]
@@ -1105,11 +1109,11 @@ fn parse_name_status(raw: &[u8]) -> Vec<ChangedFile> {
         if code == 'R' || code == 'C' {
             let (o, n) = (recs.get(i).cloned().unwrap_or_default(), recs.get(i + 1).cloned().unwrap_or_default());
             i += 2;
-            out.push(ChangedFile { status: code.to_string(), path: n, orig_path: Some(o) });
+            out.push(ChangedFile { status: code.to_string(), path: n, orig_path: Some(o), fingerprint: None });
         } else {
             let p = recs.get(i).cloned().unwrap_or_default();
             i += 1;
-            out.push(ChangedFile { status: code.to_string(), path: p, orig_path: None });
+            out.push(ChangedFile { status: code.to_string(), path: p, orig_path: None, fingerprint: None });
         }
     }
     out
@@ -1270,26 +1274,139 @@ fn compare_sides(repo: &Path, a: &str, b: Option<&str>, mode: &str) -> R<Compare
 
 pub fn compare_files(repo: &Path, a: &str, b: Option<&str>, mode: &str) -> R<CompareFiles> {
     let mut s = compare_sides(repo, a, b, mode)?;
-    let mut args: Vec<&str> = vec!["diff", "--no-ext-diff", "-z", "--name-status", "-M", &s.base];
+    let mut args: Vec<&str> = vec!["diff", "--no-ext-diff", "-z", "--raw", "--no-abbrev", "-M", &s.base];
     if let Some(b) = &s.b {
         args.push(b);
     }
     args.push("--");
-    let mut files = parse_name_status(&run(repo, &args)?);
+    let mut changes = parse_raw(&run(repo, &args)?);
     if s.b.is_none() {
-        let seen: HashSet<String> = files.iter().map(|f| f.path.clone()).collect();
+        let seen: HashSet<String> = changes.iter().map(|c| c.file.path.clone()).collect();
         let raw = run(repo, &["ls-files", "-z", "--others", "--exclude-standard"])?;
-        files.extend(
-            raw.split(|c| *c == 0)
-                .filter(|p| !p.is_empty())
-                .map(lossy)
-                .filter(|p| !seen.contains(p))
-                .map(|path| ChangedFile { status: "?".into(), path, orig_path: None }),
-        );
-        files.sort_by(|x, y| x.path.cmp(&y.path));
+        changes.extend(raw.split(|c| *c == 0).filter(|p| !p.is_empty()).map(lossy).filter(|p| !seen.contains(p)).map(|path| RawChange {
+            file: ChangedFile { status: "?".into(), path, orig_path: None, fingerprint: None },
+            src: "untracked".into(),
+            dst: None,
+            dst_mode: String::new(),
+        }));
+        changes.sort_by(|x, y| x.file.path.cmp(&y.file.path));
+        // the new side is the working tree: hash what git didn't (modified or untracked files)
+        let todo: Vec<String> = changes.iter().filter(|c| c.dst.is_none() && c.file.status != "D").map(|c| c.file.path.clone()).collect();
+        let hashed = hash_worktree_files(repo, &todo);
+        for c in changes.iter_mut().filter(|c| c.dst.is_none()) {
+            c.dst = Some(match hashed.get(&c.file.path) {
+                _ if c.file.status == "D" => "deleted".into(),
+                // tracked: the mode git reported for the working tree file
+                Some((mode, blob)) => format!("{}:{blob}", if c.dst_mode.is_empty() { mode } else { &c.dst_mode }),
+                None => "missing".into(),
+            });
+        }
     }
-    s.files = files;
+    s.files = changes
+        .into_iter()
+        .map(|c| ChangedFile { fingerprint: Some(format!("{}>{}", c.src, c.dst.unwrap_or_default())), ..c.file })
+        .collect();
     Ok(s)
+}
+
+/// A file from `git diff --raw`, with its old side (`mode:blob`) and new side;
+/// `dst` None = not known yet (a working tree file git didn't hash, or untracked).
+struct RawChange {
+    file: ChangedFile,
+    src: String,
+    dst: Option<String>,
+    /// new side's mode (empty for untracked files)
+    dst_mode: String,
+}
+
+/// Parse `git diff --raw -z --no-abbrev`: `:<mode> <mode> <blob> <blob> <status>\0<path>\0` (two paths for R/C).
+fn parse_raw(raw: &[u8]) -> Vec<RawChange> {
+    let recs: Vec<String> = raw.split(|b| *b == 0).map(lossy).collect();
+    let side = |mode: &str, blob: &str| format!("{mode}:{}", &blob[..blob.len().min(16)]);
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < recs.len() {
+        let rec = &recs[i];
+        i += 1;
+        let Some(meta) = rec.strip_prefix(':') else { continue };
+        let f: Vec<&str> = meta.split(' ').collect();
+        if f.len() < 5 {
+            continue;
+        }
+        let code = f[4].chars().next().unwrap_or('M');
+        let (orig, path) = if code == 'R' || code == 'C' {
+            i += 2;
+            (recs.get(i - 2).cloned(), recs.get(i - 1).cloned().unwrap_or_default())
+        } else {
+            i += 1;
+            (None, recs.get(i - 1).cloned().unwrap_or_default())
+        };
+        // all zeros on the new side: a deleted file, or a working tree file that differs from the index
+        let dst = (!f[3].bytes().all(|c| c == b'0')).then(|| side(f[1], f[3]));
+        out.push(RawChange {
+            file: ChangedFile { status: code.to_string(), path, orig_path: orig, fingerprint: None },
+            src: side(f[0], f[2]),
+            dst,
+            dst_mode: f[1].to_string(),
+        });
+    }
+    out
+}
+
+/// `(mode, blob id)` of working tree files, the blob as `git add` would store it (clean filters and
+/// line endings applied, so a file reads the same whether or not its index entry is fresh; 16 hex
+/// digits like `parse_raw`). Symlinks hash their target, folders (nested repositories) get a
+/// constant; files that vanished are left out.
+fn hash_worktree_files(repo: &Path, paths: &[String]) -> HashMap<String, (String, String)> {
+    let mut out = HashMap::new();
+    let mut files = Vec::new();
+    for p in paths {
+        let Ok(full) = in_repo(repo, p) else { continue };
+        match std::fs::symlink_metadata(&full) {
+            Ok(m) if m.file_type().is_symlink() => {
+                let target = std::fs::read_link(&full).map(|t| t.to_string_lossy().into_owned()).unwrap_or_default();
+                out.insert(p.clone(), ("120000".into(), format!("link-{}", patch::fingerprint(target.as_bytes()))));
+            }
+            Ok(m) if m.is_file() => files.push((p.clone(), file_mode(&m))),
+            Ok(_) => {
+                out.insert(p.clone(), ("160000".into(), "dir".into()));
+            }
+            Err(_) => {}
+        }
+    }
+    // one hash-object for all; it reads a path per line, so odd names are hashed here instead
+    let (batch, mut rest): (Vec<_>, Vec<_>) = files.into_iter().partition(|(p, _)| !p.contains('\n') && !p.starts_with('"'));
+    if !batch.is_empty() {
+        let input = batch.iter().map(|(p, _)| format!("{p}\n")).collect::<String>().into_bytes();
+        match run_full(repo, &["hash-object", "--stdin-paths"], Some(input)) {
+            Ok(o) if o.ok && String::from_utf8_lossy(&o.stdout).lines().count() == batch.len() => {
+                for ((p, mode), h) in batch.iter().zip(String::from_utf8_lossy(&o.stdout).lines()) {
+                    out.insert(p.clone(), (mode.clone(), h[..h.len().min(16)].to_string()));
+                }
+            }
+            // e.g. a file vanished meanwhile: fall back to hashing the bytes here
+            _ => rest.extend(batch),
+        }
+    }
+    for (p, mode) in rest {
+        if let Some(c) = in_repo(repo, &p).ok().and_then(|f| std::fs::read(f).ok()) {
+            out.insert(p, (mode, format!("bytes-{}", patch::fingerprint(&c))));
+        }
+    }
+    out
+}
+
+/// The mode git would record for a regular file (no executable bit on Windows).
+fn file_mode(m: &std::fs::Metadata) -> String {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if m.permissions().mode() & 0o111 != 0 {
+            return "100755".into();
+        }
+    }
+    let _ = m;
+    "100644".into()
 }
 
 fn is_untracked(repo: &Path, path: &str) -> R<bool> {
@@ -3639,6 +3756,65 @@ mod tests {
         assert!(compare_files(&r, "main", Some("feat"), "sideways").is_err());
         let e = compare_files(&r, "no-such-branch", Some("main"), "direct").unwrap_err();
         assert!(e.contains("Unknown revision"), "{e}");
+        fs::remove_dir_all(&r).ok();
+    }
+
+    #[test]
+    fn compare_fingerprints_follow_file_changes() {
+        let r = tmp_repo("fingerprint");
+        for (p, c) in [("a.txt", "a\n"), ("b.txt", "b\n"), ("gone.txt", "g\n")] {
+            fs::write(r.join(p), c).unwrap();
+        }
+        sh(&r, &["add", "."]);
+        commit(&r, "base", false, false).unwrap();
+        // an agent's worktree: one commit, then uncommitted, deleted and untracked files
+        let wt = r.with_file_name(format!("{}-agent", r.file_name().unwrap().to_string_lossy()));
+        let _ = fs::remove_dir_all(&wt);
+        worktree_add(&r, &wt.to_string_lossy(), "new", "agent", "main").unwrap();
+        fs::write(wt.join("a.txt"), "a agent\n").unwrap();
+        sh(&wt, &["commit", "-qam", "agent a"]);
+        fs::write(wt.join("b.txt"), "b local\n").unwrap();
+        fs::remove_file(wt.join("gone.txt")).unwrap();
+        fs::write(wt.join("new.txt"), "n1\n").unwrap();
+        let fps = |wt: &Path| -> HashMap<String, String> {
+            let f = compare_files(wt, "main", None, "merge-base").unwrap();
+            f.files.into_iter().map(|f| (format!("{} {}", f.status, f.path), f.fingerprint.expect("compare files have a fingerprint"))).collect()
+        };
+        let first = fps(&wt);
+        let mut keys: Vec<_> = first.keys().cloned().collect();
+        keys.sort();
+        assert_eq!(keys, ["? new.txt", "D gone.txt", "M a.txt", "M b.txt"]);
+        // stable while nothing changes
+        assert_eq!(fps(&wt), first);
+        // an untracked file changes: only its fingerprint changes
+        fs::write(wt.join("new.txt"), "n1\nn2\n").unwrap();
+        let second = fps(&wt);
+        assert_ne!(second["? new.txt"], first["? new.txt"]);
+        assert_eq!((&second["M a.txt"], &second["M b.txt"], &second["D gone.txt"]), (&first["M a.txt"], &first["M b.txt"], &first["D gone.txt"]));
+        // a modified tracked file changes; staging it (same content) keeps its fingerprint
+        fs::write(wt.join("b.txt"), "b local 2\n").unwrap();
+        let third = fps(&wt);
+        assert_ne!(third["M b.txt"], second["M b.txt"]);
+        sh(&wt, &["add", "b.txt"]);
+        assert_eq!(fps(&wt)["M b.txt"], third["M b.txt"]);
+        // committing a change keeps the fingerprint (same content), a new commit to a.txt changes it
+        sh(&wt, &["commit", "-qm", "b"]);
+        assert_eq!(fps(&wt)["M b.txt"], third["M b.txt"]);
+        fs::write(wt.join("a.txt"), "a agent 2\n").unwrap();
+        sh(&wt, &["commit", "-qam", "agent a 2"]);
+        let fourth = fps(&wt);
+        assert_ne!(fourth["M a.txt"], first["M a.txt"]);
+        assert_eq!(fourth["? new.txt"], second["? new.txt"]);
+        // the same file content compared as a branch (committed side) matches across calls too
+        let committed = |r: &Path| compare_files(r, "main", Some("agent"), "merge-base").unwrap().files.into_iter().map(|f| (f.path, f.fingerprint.unwrap())).collect::<HashMap<_, _>>();
+        assert_eq!(committed(&r), committed(&r));
+        let before = committed(&r)["a.txt"].clone();
+        fs::write(wt.join("a.txt"), "a agent 3\n").unwrap();
+        sh(&wt, &["commit", "-qam", "agent a 3"]);
+        assert_ne!(committed(&r)["a.txt"], before);
+        // name-status users don't get one
+        assert!(commit_detail(&r, "main").unwrap().files.iter().all(|f| f.fingerprint.is_none()));
+        worktree_action(&r, "force-remove", &wt.to_string_lossy(), "").unwrap();
         fs::remove_dir_all(&r).ok();
     }
 

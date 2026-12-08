@@ -168,6 +168,12 @@ fn ignore_patterns(paths: Vec<String>, kind: String) -> Vec<String> {
     git::ignore_patterns(&paths, &kind)
 }
 
+/// Which of `paths` are existing folders (review state of deleted worktrees is forgotten).
+#[tauri::command]
+fn existing_dirs(paths: Vec<String>) -> Vec<String> {
+    paths.into_iter().filter(|p| Path::new(p).is_dir()).collect()
+}
+
 #[tauri::command]
 fn clone_dir_name(url: String) -> String {
     git::clone_dir_name(&url)
@@ -269,7 +275,7 @@ pub fn run() {
             status, file_diff, apply_lines, stage, unstage, rollback, commit, last_message, add_to_ignore, ignore_patterns, log, commit_detail,
             commit_file_diff, blame, compare_commits, compare_files, compare_file_diff, branches, remotes, remote_list, remote_add, remote_rename, remote_remove, remote_set_url, checkout, create_branch, delete_branch, rename_branch, merge, rebase,
             sequencer, cherry_pick, revert, reset, squash, reword, rebase_plan, interactive_rebase, create_tag, tag_list, push_tag, delete_remote_tag, fetch, pull, pull_branch, push, stash_list, stash_push, stash_action,
-            conflict_versions, resolve_conflict, accept_side, worktree_list, worktree_add, worktree_action, open_repo, summaries, repo_details, fetch_repos, pull_repos, scan_repos, clone_dir_name, clone_repo,
+            conflict_versions, resolve_conflict, accept_side, worktree_list, worktree_add, worktree_action, open_repo, summaries, repo_details, fetch_repos, pull_repos, scan_repos, existing_dirs, clone_dir_name, clone_repo,
             init_repo, set_git_path,
             git_version, open_in_editor, load_config, save_config
         ])

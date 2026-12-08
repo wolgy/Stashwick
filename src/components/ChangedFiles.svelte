@@ -1,11 +1,14 @@
 <script lang="ts">
+  import { tick } from 'svelte'
   import type { ChangedFile } from '../lib/api'
   import { app, saveConfig } from '../lib/store.svelte'
   import { splitPath } from '../lib/ui'
   import { fileTree, type TreeRow } from '../lib/filetree'
 
   // Read-only list of changed files (status letter, rename, 🗀 Folders tree toggle), used by the
-  // Log details and the Compare tab. Status '?' is an untracked file.
+  // Log details and the Compare tab. Status '?' is an untracked file. With `viewed` (Compare: review)
+  // each file gets a Viewed checkbox, the header a progress count and a "Hide viewed" toggle.
+  // ↑/↓ move through the list; Space marks the selected file as viewed.
   let {
     files,
     selected = null,
@@ -13,6 +16,8 @@
     onMenu,
     title = 'Changed files',
     empty = '',
+    viewed = null,
+    onViewed,
   }: {
     files: ChangedFile[]
     /** path of the file whose diff is shown */
@@ -22,12 +27,25 @@
     title?: string
     /** shown when there are no files */
     empty?: string
+    /** paths of the files marked as viewed; null = no checkboxes */
+    viewed?: Set<string> | null
+    onViewed?: (f: ChangedFile, on: boolean) => void
   } = $props()
+
+  let hideViewed = $state(localStorage.getItem('stashwick.hideViewed') === '1')
+  function toggleHide() {
+    hideViewed = !hideViewed
+    localStorage.setItem('stashwick.hideViewed', hideViewed ? '1' : '0')
+  }
+  const nViewed = $derived(viewed ? files.filter((f) => viewed.has(f.path)).length : 0)
+  // hidden once viewed, except the file being shown (it goes when you move on)
+  const shown = $derived(viewed && hideViewed ? files.filter((f) => !viewed.has(f.path) || f.path === selected) : files)
+  let listEl = $state<HTMLDivElement>()
 
   let collapsedDirs = $state<Record<string, boolean>>({})
   const grouped = $derived(app.config.settings.groupByDir)
   const rows = $derived.by((): TreeRow<ChangedFile>[] =>
-    grouped ? fileTree(files, (f) => f.path, (k) => !!collapsedDirs[k]) : files.map((f) => ({ kind: 'file', key: f.path, item: f, depth: 0 })),
+    grouped ? fileTree(shown, (f) => f.path, (k) => !!collapsedDirs[k]) : shown.map((f) => ({ kind: 'file', key: f.path, item: f, depth: 0 })),
   )
   // ◀ ▶ in a diff window follow the order on screen
   const visible = $derived(rows.flatMap((r) => (r.kind === 'file' ? [r.item] : [])))
@@ -37,11 +55,31 @@
     saveConfig()
   }
 
-  /** Open the previous (-1) or next (1) visible file after the selected one. */
-  export function step(d: number) {
+  /** Open the previous (-1) or next (1) visible file after the selected one; `unviewed`: skip viewed files. */
+  export function step(d: number, unviewed = false) {
     const i = visible.findIndex((f) => f.path === selected)
-    const n = visible[i < 0 ? (d > 0 ? 0 : visible.length - 1) : i + d]
-    if (n) onOpen(n)
+    for (let k = 1; k <= visible.length; k++) {
+      const n = visible[i < 0 ? (d > 0 ? k - 1 : visible.length - k) : i + d * k]
+      if (!n) return false
+      if (unviewed && viewed?.has(n.path)) continue
+      onOpen(n)
+      tick().then(() => listEl?.querySelector('.cfile.on')?.scrollIntoView({ block: 'nearest' }))
+      return true
+    }
+    return false
+  }
+
+  function onKey(e: KeyboardEvent) {
+    // a focused Viewed checkbox handles Space itself
+    if (e.metaKey || e.ctrlKey || e.altKey || e.target instanceof HTMLInputElement) return
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault()
+      step(e.key === 'ArrowDown' ? 1 : -1)
+    } else if (e.key === ' ' && viewed && onViewed && selected) {
+      e.preventDefault()
+      const f = files.find((x) => x.path === selected)
+      if (f) onViewed(f, !viewed.has(f.path))
+    }
   }
 
   const statusName: Record<string, string> = { A: 'Added', M: 'Modified', D: 'Deleted', R: 'Renamed', C: 'Copied', T: 'Type changed', '?': 'Untracked' }
@@ -51,11 +89,17 @@
 
 <div class="changed">
   <div class="files-head section-title row">
-    <span class="grow">{title} <span class="dim">{files.length}</span></span>
+    <span class="grow ellipsis">{title} <span class="dim">{files.length}</span></span>
+    {#if viewed && files.length}
+      <span class="progress" class:done={nViewed === files.length} title="Files marked as viewed. A file whose change differs from when you marked it is unmarked again.">{nViewed}/{files.length} viewed</span>
+      <button class="flat tiny" class:on={hideViewed} title={hideViewed ? 'Show viewed files' : 'Hide viewed files'} onclick={toggleHide}>Hide viewed</button>
+    {/if}
     <button class="flat tiny" class:on={grouped} title={grouped ? 'Grouped by directory — click for a flat list' : 'Group by directory'} onclick={toggleGrouping}>🗀 Folders</button>
   </div>
-  <div class="cfiles">
-    {#if !files.length && empty}<div class="empty">{empty}</div>{/if}
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+  <div class="cfiles" bind:this={listEl} tabindex="0" onkeydown={onKey} role="listbox">
+    {#if !files.length && empty}<div class="empty">{empty}</div>
+    {:else if !shown.length && files.length}<div class="empty">All {files.length} files viewed</div>{/if}
     {#each rows as row (row.key)}
       {#if row.kind === 'dir'}
         <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
@@ -72,10 +116,23 @@
           class="cfile row"
           style="padding-left:{10 + row.depth * 16 + (grouped ? 14 : 0)}px"
           class:on={selected === f.path}
+          class:viewed={viewed?.has(f.path)}
           onclick={() => onOpen(f)}
           oncontextmenu={(e) => onMenu?.(f, e)}
           title={(statusName[f.status] ?? f.status) + ': ' + (f.origPath ? `${f.origPath} → ` : '') + f.path}
         >
+          {#if viewed}
+            <input
+              type="checkbox"
+              class="vbox"
+              checked={viewed.has(f.path)}
+              title="Viewed (Space)"
+              onclick={(e) => {
+                e.stopPropagation()
+                onViewed?.(f, !viewed.has(f.path))
+              }}
+            />
+          {/if}
           <span class="st st-{cls(f.status)}">{letter(f.status)}</span>
           <span class="fname fname-{cls(f.status)} ellipsis">{sp.name}</span>
           <span class="dim ellipsis grow small">{grouped ? '' : sp.dir}</span>
@@ -108,6 +165,28 @@
   }
   .cfile.on {
     background: var(--sel);
+  }
+  .cfiles:focus {
+    outline: none;
+  }
+  .cfile.viewed .fname,
+  .cfile.viewed .st {
+    opacity: 0.55;
+  }
+  .vbox {
+    margin: 0;
+    flex: none;
+  }
+  .progress {
+    flex: none;
+    font-size: 11px;
+    text-transform: none;
+    letter-spacing: normal;
+    font-weight: normal;
+    color: var(--fg2);
+  }
+  .progress.done {
+    color: var(--ok);
   }
   .cdir {
     gap: 4px;
