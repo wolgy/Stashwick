@@ -100,6 +100,23 @@ cmd_mut!(worktree_add(path: String, mode: String, branch: String, start: String)
     => |r| git::worktree_add(r, &path, &mode, &branch, &start));
 cmd_mut!(worktree_action(action: String, path: String, arg: String) -> String => |r| git::worktree_action(r, &action, &path, &arg));
 cmd_mut!(accept_side(path: String, side: String) -> String => |r| git::accept_side(r, &path, &side));
+// Finish Worktree (see the finish section in git.rs); `repo` is the linked worktree.
+cmd!(finish_plan(target: Option<String>) -> git::FinishPlan => |r| git::finish_plan(r, target.as_deref()));
+cmd_mut!(finish_delete_branch(branch: String, target: String, squashed: bool) -> String
+    => |r| git::finish_delete_branch(r, &branch, &target, squashed));
+
+/// Integrate a worktree's branch into `target`. It may change the worktree, the target's checkout
+/// and the main worktree, so all three are locked (in a fixed order).
+#[tauri::command]
+async fn finish_worktree(repo: String, target: String, method: String, no_ff: bool, message: String) -> R<git::FinishResult> {
+    bg(move || {
+        let wt = PathBuf::from(&repo);
+        let locks: Vec<_> = git::finish_paths(&wt, &target).iter().map(|p| git::repo_lock(p)).collect();
+        let _guards: Vec<_> = locks.iter().map(|l| l.lock().unwrap_or_else(|e| e.into_inner())).collect();
+        git::finish_worktree(&wt, &target, &method, no_ff, &message)
+    })
+    .await
+}
 
 #[tauri::command]
 async fn open_repo(path: String) -> R<String> {
@@ -275,7 +292,7 @@ pub fn run() {
             status, file_diff, apply_lines, stage, unstage, rollback, commit, last_message, add_to_ignore, ignore_patterns, log, commit_detail,
             commit_file_diff, blame, compare_commits, compare_files, compare_file_diff, branches, remotes, remote_list, remote_add, remote_rename, remote_remove, remote_set_url, checkout, create_branch, delete_branch, rename_branch, merge, rebase,
             sequencer, cherry_pick, revert, reset, squash, reword, rebase_plan, interactive_rebase, create_tag, tag_list, push_tag, delete_remote_tag, fetch, pull, pull_branch, push, stash_list, stash_push, stash_action,
-            conflict_versions, resolve_conflict, accept_side, worktree_list, worktree_add, worktree_action, open_repo, summaries, repo_details, fetch_repos, pull_repos, scan_repos, existing_dirs, clone_dir_name, clone_repo,
+            conflict_versions, resolve_conflict, accept_side, worktree_list, worktree_add, worktree_action, finish_plan, finish_worktree, finish_delete_branch, open_repo, summaries, repo_details, fetch_repos, pull_repos, scan_repos, existing_dirs, clone_dir_name, clone_repo,
             init_repo, set_git_path,
             git_version, open_in_editor, load_config, save_config
         ])

@@ -5,7 +5,7 @@
     saveConfig, showMenu, promptText, confirm, toast, openInEditor, modLabel, dialog, listedRepo, samePath, visibleWorktrees,
   } from '../lib/store.svelte'
   import { api, type Worktree } from '../lib/api'
-  import { removeWorktree, lockWorktree, cloneRepository, initRepository, fetchWorkspace, pullWorkspace, reviewWorktree } from '../lib/actions'
+  import { removeWorktree, lockWorktree, cloneRepository, initRepository, fetchWorkspace, pullWorkspace, reviewWorktree, finishWorktree } from '../lib/actions'
 
   let filter = $state('')
   const ws = $derived(workspace())
@@ -45,6 +45,7 @@
       { label: 'Copy Path', action: () => navigator.clipboard.writeText(w.path) },
       '-',
       { label: 'Review Changes', disabled: gone, action: () => reviewWorktree(w.path) },
+      { label: 'Finish Worktree…', disabled: gone, action: () => finishWorktree(w.path) },
       '-',
       // the worktree actions run against the active repo; make it this repo first
       { label: w.locked !== null ? 'Unlock' : 'Lock…', action: () => { if (!isActive(w.path)) selectRepo(main); lockWorktree(w) } },

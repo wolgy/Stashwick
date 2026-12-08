@@ -229,8 +229,27 @@ pub fn repo_state(repo: &Path) -> R<RepoState> {
         let h = read("REVERT_HEAD").unwrap_or_default();
         st.detail = Some(format!("Reverting {}", &h[..h.len().min(8)]));
         st.theirs_label = "Reverted commit (inverse)".into();
+    } else if finish_squash_pending(&gd) {
+        // shown as a merge: Continue commits with the prepared message, Abort resets (see sequencer)
+        st.kind = "merging".into();
+        let m = read(SQUASH_MARKER).unwrap_or_default();
+        let mut l = m.lines();
+        let (b, t) = (l.next().unwrap_or("the branch").to_string(), l.next().unwrap_or("the target").to_string());
+        st.detail = Some(format!("Squash merge of {b} into {t} (Finish Worktree): resolve the conflicts, then Continue to commit"));
+        st.theirs_label = format!("Theirs ({b})");
     }
     Ok(st)
+}
+
+/// The words for a repo_state kind in messages: "merging" → "merge".
+fn state_op(kind: &str) -> &str {
+    match kind {
+        "merging" => "merge",
+        "rebasing" => "rebase",
+        "cherry-picking" => "cherry-pick",
+        "reverting" => "revert",
+        k => k,
+    }
 }
 
 // ───────────────────────────── status ─────────────────────────────
@@ -1564,11 +1583,20 @@ pub fn rebase(repo: &Path, onto: &str) -> R<String> {
 /// op: merge | rebase | cherry-pick | revert ; action: continue | abort | skip
 pub fn sequencer(repo: &Path, op: &str, action: &str) -> R<String> {
     if op == "merge" {
-        return match action {
+        // a squash merge stopped by Finish Worktree has no MERGE_HEAD: commit it with
+        // SQUASH_MSG (MERGE_MSG was removed), or reset it like `merge --abort` would
+        let gd = git_dir(repo)?;
+        let squash = finish_squash_pending(&gd);
+        let res = match action {
+            "abort" if squash => run_op(repo, &["reset", "--merge"]),
             "abort" => run_op(repo, &["merge", "--abort"]),
             "continue" => run_op(repo, &["commit", "--no-edit"]),
             _ => Err(format!("unknown merge action: {action}")),
         };
+        if squash && res.is_ok() {
+            let _ = std::fs::remove_file(gd.join(SQUASH_MARKER));
+        }
+        return res;
     }
     if !["rebase", "cherry-pick", "revert"].contains(&op) || !["continue", "abort", "skip"].contains(&action) {
         return Err(format!("unknown sequencer operation: {op} {action}"));
@@ -2127,16 +2155,7 @@ pub fn pull_ff(repo: &Path) -> BulkResult {
     let path = &repo.to_string_lossy();
     match repo_state(repo) {
         Err(e) => return bulk(path, "error", e),
-        Ok(s) if !s.kind.is_empty() => {
-            let what = match s.kind.as_str() {
-                "merging" => "merge",
-                "rebasing" => "rebase",
-                "cherry-picking" => "cherry-pick",
-                "reverting" => "revert",
-                k => k,
-            };
-            return bulk(path, "skipped", format!("{what} in progress"));
-        }
+        Ok(s) if !s.kind.is_empty() => return bulk(path, "skipped", format!("{} in progress", state_op(&s.kind))),
         Ok(_) => {}
     }
     let Ok(branch) = run_s(repo, &["symbolic-ref", "--short", "-q", "HEAD"]).map(|s| s.trim().to_string()) else {
@@ -2227,11 +2246,27 @@ pub struct RepoDetails {
 /// Two cheap git calls: HEAD's time and a filtered `for-each-ref`.
 pub fn repo_details(repo: &Path) -> RepoDetails {
     let last_commit = run_s(repo, &["log", "-1", "--format=%ct"]).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(0);
+    RepoDetails { path: repo.to_string_lossy().into_owned(), last_commit, base: base_branch(repo) }
+}
+
+/// The branch work is compared with and merged into (short name, e.g. `origin/main`; see pick_base).
+fn base_branch(repo: &Path) -> Option<String> {
     let pats = ["refs/remotes/*/HEAD", "refs/remotes/*/main", "refs/remotes/*/master", "refs/heads/main", "refs/heads/master"];
     let mut args = vec!["for-each-ref", "--format=%(refname)%00%(symref)"];
     args.extend(pats);
-    let base = run_s(repo, &args).ok().and_then(|raw| pick_base(&raw));
-    RepoDetails { path: repo.to_string_lossy().into_owned(), last_commit, base }
+    run_s(repo, &args).ok().and_then(|raw| pick_base(&raw))
+}
+
+/// The local branch of the base branch (`origin/main` → `main`), when there is one; else local main/master.
+fn local_base(repo: &Path) -> Option<String> {
+    let exists = |b: &str| run(repo, &["rev-parse", "--verify", "-q", &format!("refs/heads/{b}")]).is_ok();
+    let base = base_branch(repo)?;
+    let remotes = remotes(repo).unwrap_or_default();
+    let local = remotes.iter().find_map(|r| base.strip_prefix(&format!("{r}/"))).unwrap_or(&base).to_string();
+    if exists(&local) {
+        return Some(local);
+    }
+    ["main", "master"].into_iter().find(|b| exists(b)).map(String::from)
 }
 
 /// From `refname\0symref` lines: origin's default branch (`origin/HEAD`), another remote's,
@@ -2557,6 +2592,356 @@ pub fn worktree_action(repo: &Path, action: &str, path: &str, arg: &str) -> R<St
         "move" => run_op(repo, &["worktree", "move", path, not_option("destination", arg)?]),
         "prune" => run_op(repo, &["worktree", "prune", "-v"]),
         _ => Err("unknown worktree action".into()),
+    }
+}
+
+// ───────────────────────────── finish a worktree ─────────────────────────────
+//
+// Land a linked worktree's branch B on a target branch T (by default the local base branch); the
+// frontend then removes the worktree, deletes B and pushes T as chosen. `finish_plan` checks
+// everything first (read-only), `finish_worktree` checks again under the locks and integrates:
+// - "merge": `git merge [--no-ff] B` in T's checkout
+// - "squash": `git merge --squash B` in T's checkout, committed as one commit with the given message
+// - "rebase": `git rebase T` in the worktree, then T is fast-forwarded to B
+// T is updated in the worktree that has it checked out (main or linked; it must be clean). When no
+// worktree has T, a fast-forward (rebase, or a merge without --no-ff that can fast-forward) moves
+// the ref with `update-ref <new> <old>` (refused if T moved meanwhile) without touching any
+// checkout; a merge or squash commit needs a checkout, so T is checked out in the main worktree,
+// which must be clean (the dialog says so first). A conflict stops there: that checkout is left in
+// its merge / rebase state for the banner and the resolver, and nothing else is done.
+
+/// Written next to SQUASH_MSG (`<branch>\n<target>`) when a squash merge started by Finish
+/// Worktree stops (conflicts or a failing commit hook): repo_state shows it as a merge and the
+/// banner's Continue commits it with the prepared message, Abort resets it.
+const SQUASH_MARKER: &str = "stashwick-squash";
+
+fn finish_squash_pending(git_dir: &Path) -> bool {
+    !git_dir.join("MERGE_HEAD").exists() && git_dir.join("SQUASH_MSG").exists() && git_dir.join(SQUASH_MARKER).exists()
+}
+
+#[derive(Serialize, Debug, Clone, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct FinishPlan {
+    pub worktree: String,
+    /// the main working tree (None for a bare repository)
+    pub main: Option<String>,
+    /// the worktree's branch (None when detached)
+    pub branch: Option<String>,
+    /// the default target: the local branch of the base branch
+    pub base: Option<String>,
+    /// the target the rest is about (the one asked for, else `base`)
+    pub target: Option<String>,
+    /// local branch names, to pick another target
+    pub branches: Vec<String>,
+    /// the worktree that has the target checked out
+    pub target_checkout: Option<String>,
+    /// the main worktree's branch, when the target isn't checked out anywhere
+    pub main_branch: Option<String>,
+    /// commits on the branch that the target doesn't have, and the other way round
+    pub ahead: usize,
+    pub behind: usize,
+    /// subjects of the `ahead` commits, oldest first
+    pub subjects: Vec<String>,
+    /// the worktree has uncommitted or untracked files
+    pub dirty: bool,
+    pub locked: bool,
+    /// why the worktree can't be finished now (uncommitted changes, detached…)
+    pub problems: Vec<String>,
+    /// why it can't go into this target now (unknown, the branch itself, its checkout is busy…)
+    pub target_problems: Vec<String>,
+    /// when the target isn't checked out anywhere: why the main worktree can't check it out
+    /// (matters only for a merge commit or a squash)
+    pub main_problem: Option<String>,
+}
+
+fn current_branch(repo: &Path) -> Option<String> {
+    run_s(repo, &["symbolic-ref", "--short", "-q", "HEAD"]).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+}
+
+/// Files `git status` lists: tracked changes, plus untracked files with `untracked`.
+fn changed_count(repo: &Path, untracked: bool) -> R<usize> {
+    let mode = if untracked { "--untracked-files=normal" } else { "--untracked-files=no" };
+    let raw = run(repo, &["status", "--porcelain", "-z", mode])?;
+    let mut recs = raw.split(|b| *b == 0).filter(|r| !r.is_empty());
+    let mut n = 0;
+    while let Some(r) = recs.next() {
+        n += 1;
+        if matches!(r.first(), Some(b'R' | b'C')) {
+            recs.next(); // the old path of a rename / copy
+        }
+    }
+    Ok(n)
+}
+
+fn n_files(n: usize) -> String {
+    format!("{n} file{}", if n == 1 { "" } else { "s" })
+}
+
+/// Why a checkout can't take a merge now: an operation in progress or changes to tracked files.
+/// Untracked files are fine: git itself refuses a merge that would overwrite one.
+fn checkout_problem(repo: &Path) -> R<Option<String>> {
+    let st = repo_state(repo)?;
+    if !st.kind.is_empty() {
+        return Ok(Some(format!("has a {} in progress", state_op(&st.kind))));
+    }
+    let n = changed_count(repo, false)?;
+    Ok((n > 0).then(|| format!("has uncommitted changes ({})", n_files(n))))
+}
+
+fn is_ancestor(repo: &Path, a: &str, b: &str) -> R<bool> {
+    Ok(run_full(repo, &["merge-base", "--is-ancestor", a, b], None)?.ok)
+}
+
+/// Everything Finish Worktree needs to know about worktree `wt` and target `target` (None = the base).
+pub fn finish_plan(wt: &Path, target: Option<&str>) -> R<FinishPlan> {
+    let wts = worktree_list(wt)?;
+    let me = wts.iter().find(|w| w.current);
+    let mut p = FinishPlan {
+        worktree: wt.to_string_lossy().into_owned(),
+        main: wts.iter().find(|w| w.main && !w.bare).map(|w| w.path.clone()),
+        branch: current_branch(wt),
+        base: local_base(wt),
+        branches: run_s(wt, &["for-each-ref", "--format=%(refname:short)", "refs/heads"])?.lines().map(String::from).collect(),
+        locked: me.is_some_and(|w| w.locked.is_some()),
+        ..Default::default()
+    };
+    p.target = target.map(str::trim).filter(|t| !t.is_empty()).map(String::from).or_else(|| p.base.clone());
+    if me.is_none_or(|w| w.main) {
+        p.problems.push("This is the main worktree: Finish Worktree lands a linked worktree's branch.".into());
+    }
+    if p.branch.is_none() {
+        p.problems.push("The worktree is on a detached HEAD: create a branch for its commits first.".into());
+    }
+    let st = repo_state(wt)?;
+    if !st.kind.is_empty() {
+        p.problems.push(format!("A {} is in progress in the worktree: finish or abort it first.", state_op(&st.kind)));
+    }
+    let n = changed_count(wt, true)?;
+    if n > 0 {
+        p.dirty = true;
+        p.problems.push(format!("The worktree has uncommitted changes ({}): commit or discard them first.", n_files(n)));
+    }
+    let Some(t) = p.target.clone() else {
+        p.target_problems.push("No target branch: there is no local main or master (or local branch of the remote's default branch).".into());
+        return Ok(p);
+    };
+    if t.starts_with('-') || !p.branches.contains(&t) {
+        p.target_problems.push(format!("There is no local branch \"{t}\" to merge into."));
+        return Ok(p);
+    }
+    if let Some(b) = &p.branch {
+        if *b == t {
+            p.target_problems.push(format!("The worktree is on {t}, the target branch itself."));
+        } else {
+            let range = format!("refs/heads/{t}...refs/heads/{b}");
+            let counts = run_s(wt, &["rev-list", "--left-right", "--count", &range])?;
+            let mut c = counts.split_whitespace().map(|x| x.parse::<usize>().unwrap_or(0));
+            (p.behind, p.ahead) = (c.next().unwrap_or(0), c.next().unwrap_or(0));
+            let only_b = format!("refs/heads/{t}..refs/heads/{b}");
+            p.subjects = run_s(wt, &["log", "--reverse", "--format=%s", &only_b, "--"])?.lines().map(String::from).collect();
+        }
+    }
+    match wts.iter().find(|w| w.branch.as_deref() == Some(t.as_str()) && !w.bare) {
+        Some(w) if w.prunable.is_some() => {
+            p.target_problems.push(format!("{t} is checked out in {}, whose folder is missing: prune the worktrees first.", w.path));
+        }
+        Some(w) => {
+            p.target_checkout = Some(w.path.clone());
+            if let Some(why) = checkout_problem(Path::new(&w.path))? {
+                p.target_problems.push(format!("{t} is checked out in {}, which {why}.", w.path));
+            }
+        }
+        None => {
+            p.main_branch = p.main.as_deref().and_then(|m| current_branch(Path::new(m)));
+            p.main_problem = match &p.main {
+                None => Some("the repository has no main worktree".into()),
+                Some(m) => checkout_problem(Path::new(m))?.map(|why| format!("the main worktree {m} {why}")),
+            };
+        }
+    }
+    Ok(p)
+}
+
+/// The checkouts `finish_worktree` may change, to lock them first (sorted, so two runs can't deadlock).
+pub fn finish_paths(wt: &Path, target: &str) -> Vec<String> {
+    let mut v = vec![wt.to_string_lossy().into_owned()];
+    for w in worktree_list(wt).unwrap_or_default() {
+        if (w.main && !w.bare) || w.branch.as_deref() == Some(target) {
+            v.push(w.path);
+        }
+    }
+    v.sort();
+    v.dedup();
+    v
+}
+
+#[derive(Serialize, Debug, Clone, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct FinishResult {
+    /// each git command run, where, and its output
+    pub log: String,
+    /// the checkout left mid-merge / mid-rebase (conflicts, or the squash commit failed); nothing else was done
+    pub stopped: Option<String>,
+    /// the worktree that has the target checked out now (None: only the ref was moved)
+    pub checkout: Option<String>,
+}
+
+/// Runs git commands for Finish Worktree and keeps a log of them.
+#[derive(Default)]
+struct Steps {
+    log: String,
+}
+
+impl Steps {
+    fn run(&mut self, repo: &Path, args: &[&str], input: Option<&str>) -> R<String> {
+        self.log.push_str(&format!("$ git {}    ({})\n", args.join(" "), repo.display()));
+        let res = run_op_in(repo, args, input.map(|s| s.as_bytes().to_vec()));
+        let out = match &res {
+            Ok(o) | Err(o) => o.trim(),
+        };
+        if !out.is_empty() {
+            self.log.push_str(out);
+            self.log.push('\n');
+        }
+        res
+    }
+    fn note(&mut self, s: &str) {
+        self.log.push_str(&format!("# {s}\n"));
+    }
+    /// the error to return: the log so far (it ends with git's message)
+    fn fail(&self) -> String {
+        self.log.trim_end().to_string()
+    }
+}
+
+/// Integrate the worktree's branch into `target` with `method` ("merge", "squash", "rebase"); see above.
+pub fn finish_worktree(wt: &Path, target: &str, method: &str, no_ff: bool, message: &str) -> R<FinishResult> {
+    if !["merge", "squash", "rebase"].contains(&method) {
+        return Err(format!("Unknown method \"{method}\""));
+    }
+    let plan = finish_plan(wt, Some(target))?;
+    if !plan.problems.is_empty() || !plan.target_problems.is_empty() {
+        return Err([plan.problems.as_slice(), &plan.target_problems].concat().join("\n"));
+    }
+    let (Some(b), Some(t)) = (plan.branch.clone(), plan.target.clone()) else {
+        return Err("No branch or target".into());
+    };
+    let wt_s = wt.to_string_lossy().into_owned();
+    let mut s = Steps::default();
+    let mut res = FinishResult { checkout: plan.target_checkout.clone(), ..Default::default() };
+    if plan.ahead == 0 {
+        s.note(&format!("{t} already has every commit of {b}: nothing to merge"));
+        res.log = s.log;
+        return Ok(res);
+    }
+    if method == "squash" && message.trim().is_empty() {
+        return Err("The commit message is empty.".into());
+    }
+    if method == "rebase" {
+        if plan.behind == 0 {
+            s.note(&format!("{b} is already based on {t}: no rebase needed"));
+        } else if s.run(wt, &["rebase", &t], None).is_err() {
+            if repo_state(wt)?.kind == "rebasing" {
+                res.stopped = Some(wt_s);
+                res.log = s.log;
+                return Ok(res);
+            }
+            return Err(s.fail());
+        }
+    }
+    let fast_forward = method == "rebase" || (method == "merge" && !no_ff && plan.behind == 0);
+    let checkout = match &plan.target_checkout {
+        Some(c) => Some(PathBuf::from(c)),
+        None if fast_forward => None,
+        None => {
+            let Some(main) = plan.main.clone().filter(|_| plan.main_problem.is_none()) else {
+                let why = plan.main_problem.unwrap_or_default();
+                return Err(format!("{t} is not checked out anywhere, and it can't be checked out in the main worktree: {why}."));
+            };
+            s.note(&format!("{t} is not checked out anywhere: checking it out in the main worktree"));
+            if s.run(Path::new(&main), &["checkout", &t, "--"], None).is_err() {
+                return Err(s.fail());
+            }
+            Some(PathBuf::from(main))
+        }
+    };
+    res.checkout = checkout.as_ref().map(|c| c.to_string_lossy().into_owned());
+    let Some(c) = checkout else {
+        // nobody has the target checked out: move the ref, if it is still where it was
+        let new = resolve_commit(wt, &format!("refs/heads/{b}"))?;
+        let old = resolve_commit(wt, &format!("refs/heads/{t}"))?;
+        if !is_ancestor(wt, &old, &new)? {
+            return Err(format!("{t} can't be fast-forwarded to {b}."));
+        }
+        s.note(&format!("{t} is not checked out anywhere: fast-forwarding the branch itself"));
+        let msg = format!("finish worktree: fast-forward to {b}");
+        if s.run(wt, &["update-ref", "-m", &msg, &format!("refs/heads/{t}"), &new, &old], None).is_err() {
+            return Err(s.fail());
+        }
+        s.note(&format!("{t} is now at {}", &new[..8]));
+        res.log = s.log;
+        return Ok(res);
+    };
+    match method {
+        "rebase" => {
+            if s.run(&c, &["merge", "--ff-only", &b], None).is_err() {
+                return Err(s.fail());
+            }
+        }
+        "merge" => {
+            let mut args = vec!["merge", "--no-edit"];
+            if no_ff {
+                args.push("--no-ff");
+            }
+            args.push(&b);
+            if s.run(&c, &args, None).is_err() {
+                if repo_state(&c)?.kind != "merging" {
+                    return Err(s.fail());
+                }
+                res.stopped = res.checkout.clone();
+            }
+        }
+        _ => {
+            let gd = git_dir(&c)?;
+            let _ = std::fs::remove_file(gd.join(SQUASH_MARKER));
+            let merged = s.run(&c, &["merge", "--squash", &b], None).is_ok();
+            let unmerged = !run(&c, &["ls-files", "-u"])?.is_empty();
+            if !merged && !unmerged {
+                return Err(s.fail());
+            }
+            if !unmerged && run_full(&c, &["diff", "--cached", "--quiet"], None)?.ok {
+                s.note(&format!("{t} already has all the changes of {b}: nothing to commit"));
+                let _ = std::fs::remove_file(gd.join("SQUASH_MSG"));
+            } else if unmerged || s.run(&c, &["commit", "--cleanup=whitespace", "-F", "-"], Some(message)).is_err() {
+                // leave it for the banner: Continue commits with this message
+                std::fs::write(gd.join("SQUASH_MSG"), format!("{}\n", message.trim_end())).map_err(|e| e.to_string())?;
+                let _ = std::fs::remove_file(gd.join("MERGE_MSG"));
+                std::fs::write(gd.join(SQUASH_MARKER), format!("{b}\n{t}\n")).map_err(|e| e.to_string())?;
+                res.stopped = res.checkout.clone();
+            }
+        }
+    }
+    res.log = s.log;
+    Ok(res)
+}
+
+/// Delete the finished branch (after its worktree was removed). After a merge or fast-forward
+/// it must be merged into `target`; git's own `-d` check uses the branch's upstream when it has
+/// one (e.g. pushed before a rebase), so `-D` is used when `-d` refuses a branch that `target`
+/// contains. After a squash the branch's commits are not in `target`, so it needs `-D`.
+pub fn finish_delete_branch(repo: &Path, branch: &str, target: &str, squashed: bool) -> R<String> {
+    not_option("branch", branch)?;
+    not_option("target", target)?;
+    if squashed {
+        return run_op(repo, &["branch", "-D", "--", branch]);
+    }
+    if !is_ancestor(repo, &format!("refs/heads/{branch}"), &format!("refs/heads/{target}"))? {
+        return Err(format!("{branch} is not merged into {target}, so it was kept."));
+    }
+    match run_op(repo, &["branch", "-d", "--", branch]) {
+        Ok(o) => Ok(o),
+        Err(e) => run_op(repo, &["branch", "-D", "--", branch])
+            .map(|o| format!("{e}\n{branch} is merged into {target}: deleted with -D\n{o}")),
     }
 }
 
@@ -3816,6 +4201,217 @@ mod tests {
         assert!(commit_detail(&r, "main").unwrap().files.iter().all(|f| f.fingerprint.is_none()));
         worktree_action(&r, "force-remove", &wt.to_string_lossy(), "").unwrap();
         fs::remove_dir_all(&r).ok();
+    }
+
+    /// A repository on main (a.txt, b.txt) with a linked worktree on `agent`: a1 changes a.txt, a2 adds n.txt.
+    fn finish_setup(name: &str) -> (PathBuf, PathBuf, String) {
+        let r = tmp_repo(name);
+        commit_with(&r, &[("a.txt", "a\n"), ("b.txt", "b\n")], "base");
+        let wt = r.with_file_name(format!("{}-agent", r.file_name().unwrap().to_string_lossy()));
+        let _ = fs::remove_dir_all(&wt);
+        let wts = wt.to_string_lossy().into_owned();
+        worktree_add(&r, &wts, "new", "agent", "main").unwrap();
+        commit_with(&wt, &[("a.txt", "a agent\n")], "a1");
+        commit_with(&wt, &[("n.txt", "n\n")], "a2");
+        (r, wt, wts)
+    }
+
+    fn all_problems(p: &FinishPlan) -> Vec<String> {
+        [p.problems.as_slice(), &p.target_problems].concat()
+    }
+
+    fn finish_cleanup(r: &Path, wt: &Path) {
+        let _ = worktree_action(r, "force-remove", &wt.to_string_lossy(), "");
+        let _ = fs::remove_dir_all(wt);
+        fs::remove_dir_all(r).ok();
+    }
+
+    fn rev(r: &Path, rev: &str) -> String {
+        run_s(r, &["rev-parse", rev]).unwrap().trim().to_string()
+    }
+
+    fn parents(r: &Path, rev: &str) -> usize {
+        commit_parents(r, &self::tests::rev(r, rev)).unwrap().len()
+    }
+
+    #[test]
+    fn finish_worktree_merge() {
+        let (r, wt, wts) = finish_setup("finish-merge");
+        commit_with(&r, &[("b.txt", "b main\n")], "m1");
+        let p = finish_plan(&wt, None).unwrap();
+        assert!(all_problems(&p).is_empty(), "{:?}", all_problems(&p));
+        assert_eq!((p.branch.as_deref(), p.base.as_deref(), p.target.as_deref()), (Some("agent"), Some("main"), Some("main")));
+        assert_eq!((p.ahead, p.behind, p.subjects.clone()), (2, 1, vec!["a1".to_string(), "a2".to_string()]));
+        assert!(same_path(p.target_checkout.as_deref().unwrap(), &r.to_string_lossy()));
+        let res = finish_worktree(&wt, "main", "merge", true, "").unwrap();
+        assert!(res.stopped.is_none(), "{}", res.log);
+        assert!(res.log.contains("git merge --no-edit --no-ff agent"), "{}", res.log);
+        assert_eq!(parents(&r, "main"), 2);
+        assert_eq!(fs::read_to_string(r.join("a.txt")).unwrap(), "a agent\n");
+        // then the frontend removes the worktree and deletes the branch (-d: it is merged)
+        worktree_action(&r, "remove", &wts, "").unwrap();
+        finish_delete_branch(&r, "agent", "main", false).unwrap();
+        assert!(run(&r, &["rev-parse", "--verify", "-q", "refs/heads/agent"]).is_err());
+        assert!(!wt.exists());
+        fs::remove_dir_all(&r).ok();
+
+        // without --no-ff main just moves when it can; with it there is a merge commit anyway
+        let (r, wt, _) = finish_setup("finish-merge-ff");
+        let res = finish_worktree(&wt, "main", "merge", false, "").unwrap();
+        assert!(res.stopped.is_none());
+        assert_eq!(rev(&r, "main"), rev(&wt, "HEAD"));
+        commit_with(&wt, &[("n.txt", "n2\n")], "a3");
+        finish_worktree(&wt, "main", "merge", true, "").unwrap();
+        assert_eq!(parents(&r, "main"), 2);
+        // nothing left to merge: no-op, still fine to clean up
+        let again = finish_worktree(&wt, "main", "merge", true, "").unwrap();
+        assert!(again.log.contains("nothing to merge"), "{}", again.log);
+        assert!(finish_worktree(&wt, "main", "squash", false, "").unwrap().log.contains("nothing to merge"));
+        assert!(is_ancestor(&r, "agent", "main").unwrap());
+        finish_cleanup(&r, &wt);
+    }
+
+    #[test]
+    fn finish_worktree_squash() {
+        let (r, wt, wts) = finish_setup("finish-squash");
+        let main_before = rev(&r, "main");
+        let msg = "Agent work\n\n* a1\n* a2";
+        assert!(finish_worktree(&wt, "main", "squash", false, " ").unwrap_err().contains("empty"));
+        let res = finish_worktree(&wt, "main", "squash", false, msg).unwrap();
+        assert!(res.stopped.is_none(), "{}", res.log);
+        // one new commit with the message, the branch's changes, a single parent
+        assert_eq!(commit_parents(&r, &rev(&r, "main")).unwrap(), [main_before]);
+        assert_eq!(run_s(&r, &["log", "-1", "--format=%B"]).unwrap().trim_end(), msg);
+        assert_eq!(fs::read_to_string(r.join("n.txt")).unwrap(), "n\n");
+        assert!(!git_dir(&r).unwrap().join("SQUASH_MSG").exists());
+        // the branch isn't merged as far as git can tell: deleting it needs -D
+        worktree_action(&r, "remove", &wts, "").unwrap();
+        assert!(finish_delete_branch(&r, "agent", "main", false).unwrap_err().contains("not merged"));
+        finish_delete_branch(&r, "agent", "main", true).unwrap();
+        assert!(run(&r, &["rev-parse", "--verify", "-q", "refs/heads/agent"]).is_err());
+        finish_cleanup(&r, &wt);
+    }
+
+    #[test]
+    fn finish_worktree_rebase_then_fast_forward() {
+        let (r, wt, wts) = finish_setup("finish-rebase");
+        let m1 = commit_with(&r, &[("b.txt", "b main\n")], "m1");
+        let res = finish_worktree(&wt, "main", "rebase", false, "").unwrap();
+        assert!(res.stopped.is_none(), "{}", res.log);
+        assert_eq!(rev(&r, "main"), rev(&wt, "HEAD"));
+        assert_eq!(subjects_of(&r), ["a2", "a1", "m1", "base"]);
+        assert!(is_ancestor(&r, &m1, "main").unwrap() && parents(&r, "main") == 1);
+        assert_eq!(fs::read_to_string(r.join("n.txt")).unwrap(), "n\n");
+        // a rebased branch that was pushed before: -d checks the stale upstream, so -D is used
+        worktree_action(&r, "remove", &wts, "").unwrap();
+        sh(&r, &["remote", "add", "origin", "https://example.invalid/repo.git"]);
+        sh(&r, &["update-ref", "refs/remotes/origin/agent", "refs/heads/main~3"]);
+        sh(&r, &["config", "branch.agent.remote", "origin"]);
+        sh(&r, &["config", "branch.agent.merge", "refs/heads/agent"]);
+        let out = finish_delete_branch(&r, "agent", "main", false).unwrap();
+        assert!(out.contains("deleted with -D"), "{out}");
+        assert!(run(&r, &["rev-parse", "--verify", "-q", "refs/heads/agent"]).is_err());
+        finish_cleanup(&r, &wt);
+    }
+
+    #[test]
+    fn finish_worktree_refuses_dirty_checkouts() {
+        let (r, wt, _) = finish_setup("finish-dirty");
+        let main_before = rev(&r, "main");
+        // an untracked file in the worktree counts as uncommitted
+        fs::write(wt.join("notes.txt"), "x").unwrap();
+        let p = finish_plan(&wt, None).unwrap();
+        assert!(p.dirty && all_problems(&p).iter().any(|e| e.contains("uncommitted changes (1 file)")), "{:?}", all_problems(&p));
+        assert!(finish_worktree(&wt, "main", "merge", true, "").unwrap_err().contains("uncommitted"));
+        fs::remove_file(wt.join("notes.txt")).unwrap();
+        // the main checkout (where main is checked out) has a modified tracked file
+        fs::write(r.join("b.txt"), "local edit\n").unwrap();
+        let p = finish_plan(&wt, Some("main")).unwrap();
+        assert!(!p.dirty && all_problems(&p).iter().any(|e| e.contains("which has uncommitted changes")), "{:?}", all_problems(&p));
+        assert!(finish_worktree(&wt, "main", "squash", false, "m").is_err());
+        // untracked files there are fine (git refuses itself if the merge would overwrite one)
+        sh(&r, &["checkout", "--", "b.txt"]);
+        fs::write(r.join("scratch.txt"), "x").unwrap();
+        assert!(all_problems(&finish_plan(&wt, None).unwrap()).is_empty());
+        assert_eq!(rev(&r, "main"), main_before);
+        // other refusals: detached HEAD, the target itself, the main worktree, an unknown target, an operation in progress
+        assert!(all_problems(&finish_plan(&r, None).unwrap()).iter().any(|e| e.contains("main worktree")));
+        assert!(finish_plan(&wt, Some("nope")).unwrap().target_problems.iter().any(|e| e.contains("no local branch")));
+        assert!(finish_plan(&wt, Some("agent")).unwrap().target_problems.iter().any(|e| e.contains("target branch itself")));
+        sh(&wt, &["checkout", "-q", "--detach"]);
+        assert!(all_problems(&finish_plan(&wt, None).unwrap()).iter().any(|e| e.contains("detached")));
+        finish_cleanup(&r, &wt);
+    }
+
+    #[test]
+    fn finish_worktree_conflicts_stop_and_keep_everything() {
+        // merge: main is left merging, the worktree and branch stay
+        let (r, wt, _) = finish_setup("finish-conflict");
+        commit_with(&r, &[("a.txt", "a main\n")], "m1");
+        let res = finish_worktree(&wt, "main", "merge", true, "").unwrap();
+        assert!(same_path(res.stopped.as_deref().unwrap(), &r.to_string_lossy()), "{}", res.log);
+        assert_eq!(repo_state(&r).unwrap().kind, "merging");
+        assert!(status(&r).unwrap().files.iter().any(|f| f.conflict));
+        assert!(wt.exists() && run(&r, &["rev-parse", "--verify", "-q", "refs/heads/agent"]).is_ok());
+        // busy now: a second finish is refused
+        assert!(all_problems(&finish_plan(&wt, None).unwrap()).iter().any(|e| e.contains("merge in progress")));
+        sequencer(&r, "merge", "abort").unwrap();
+
+        // squash: shown as a merge with the prepared message; Abort resets, Continue commits it
+        let msg = "Agent squashed";
+        let res = finish_worktree(&wt, "main", "squash", false, msg).unwrap();
+        assert!(res.stopped.is_some(), "{}", res.log);
+        let st = repo_state(&r).unwrap();
+        assert!(st.kind == "merging" && st.detail.as_deref().unwrap().contains("Squash merge of agent into main"), "{st:?}");
+        sequencer(&r, "merge", "abort").unwrap();
+        assert!(repo_state(&r).unwrap().kind.is_empty() && status(&r).unwrap().files.is_empty());
+        finish_worktree(&wt, "main", "squash", false, msg).unwrap();
+        fs::write(r.join("a.txt"), "a resolved\n").unwrap();
+        stage(&r, &["a.txt".into()]).unwrap();
+        sequencer(&r, "merge", "continue").unwrap();
+        assert_eq!(run_s(&r, &["log", "-1", "--format=%B"]).unwrap().trim_end(), msg);
+        assert_eq!(parents(&r, "main"), 1);
+        assert!(repo_state(&r).unwrap().kind.is_empty() && !git_dir(&r).unwrap().join(SQUASH_MARKER).exists());
+        finish_cleanup(&r, &wt);
+
+        // rebase: the worktree is left rebasing, main doesn't move
+        let (r, wt, _) = finish_setup("finish-conflict-rebase");
+        let m1 = commit_with(&r, &[("a.txt", "a main\n")], "m1");
+        let res = finish_worktree(&wt, "main", "rebase", false, "").unwrap();
+        assert!(same_path(res.stopped.as_deref().unwrap(), &wt.to_string_lossy()), "{}", res.log);
+        assert_eq!(repo_state(&wt).unwrap().kind, "rebasing");
+        assert_eq!(rev(&r, "main"), m1);
+        sequencer(&wt, "rebase", "abort").unwrap();
+        finish_cleanup(&r, &wt);
+    }
+
+    #[test]
+    fn finish_worktree_target_not_checked_out() {
+        // the main worktree is on another branch: a fast-forward only moves the ref
+        let (r, wt, _) = finish_setup("finish-nowhere");
+        sh(&r, &["checkout", "-q", "-b", "other"]);
+        commit_with(&r, &[("o.txt", "o\n")], "o1");
+        let other = rev(&r, "HEAD");
+        fs::write(r.join("b.txt"), "dirty main checkout\n").unwrap();
+        let p = finish_plan(&wt, None).unwrap();
+        assert!(all_problems(&p).is_empty() && p.target_checkout.is_none(), "{:?}", all_problems(&p));
+        assert_eq!(p.main_branch.as_deref(), Some("other"));
+        assert!(p.main_problem.as_deref().unwrap().contains("uncommitted"));
+        let res = finish_worktree(&wt, "main", "rebase", false, "").unwrap();
+        assert!(res.stopped.is_none() && res.checkout.is_none(), "{}", res.log);
+        assert_eq!(rev(&r, "main"), rev(&wt, "HEAD"));
+        assert_eq!((rev(&r, "HEAD"), current_branch(&r).unwrap()), (other.clone(), "other".to_string()));
+        // a merge commit needs a checkout: refused while the main worktree is dirty...
+        commit_with(&wt, &[("n.txt", "n2\n")], "a3");
+        let e = finish_worktree(&wt, "main", "merge", true, "").unwrap_err();
+        assert!(e.contains("main worktree") && e.contains("uncommitted"), "{e}");
+        // ...and done there once it is clean (main is checked out in it)
+        sh(&r, &["checkout", "--", "b.txt"]);
+        let res = finish_worktree(&wt, "main", "merge", true, "").unwrap();
+        assert!(same_path(res.checkout.as_deref().unwrap(), &r.to_string_lossy()), "{}", res.log);
+        assert_eq!(current_branch(&r).as_deref(), Some("main"));
+        assert_eq!(parents(&r, "main"), 2);
+        finish_cleanup(&r, &wt);
     }
 
     #[test]

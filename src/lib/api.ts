@@ -234,6 +234,48 @@ export interface Remote {
   pushUrls: string[]
 }
 export type WorktreeMode = 'new' | 'existing' | 'remote' | 'detached'
+/** Finish Worktree: how the worktree's branch lands on the target */
+export type FinishMethod = 'merge' | 'squash' | 'rebase'
+/** what Finish Worktree found for a linked worktree and a target branch */
+export interface FinishPlan {
+  worktree: string
+  /** the main working tree (null for a bare repository) */
+  main: string | null
+  /** the worktree's branch (null when detached) */
+  branch: string | null
+  /** default target: the local branch of the base branch */
+  base: string | null
+  /** the target the rest is about */
+  target: string | null
+  /** local branch names */
+  branches: string[]
+  /** the worktree that has the target checked out */
+  targetCheckout: string | null
+  /** the main worktree's branch, when the target isn't checked out anywhere */
+  mainBranch: string | null
+  /** commits on the branch the target doesn't have, and the other way round */
+  ahead: number
+  behind: number
+  /** subjects of the `ahead` commits, oldest first */
+  subjects: string[]
+  /** uncommitted or untracked files in the worktree */
+  dirty: boolean
+  locked: boolean
+  /** why the worktree can't be finished now */
+  problems: string[]
+  /** why it can't go into this target now */
+  targetProblems: string[]
+  /** target not checked out anywhere: why the main worktree can't check it out (for a merge commit or squash) */
+  mainProblem: string | null
+}
+export interface FinishResult {
+  /** each git command run, where, and its output */
+  log: string
+  /** the checkout left mid-merge / mid-rebase; nothing else was done */
+  stopped: string | null
+  /** the worktree that has the target checked out now (null: only the ref moved) */
+  checkout: string | null
+}
 export interface StashEntry {
   ref: string
   time: number
@@ -352,6 +394,13 @@ export const api = {
     call<string>('worktree_add', { repo, path, mode, branch, start }),
   worktreeAction: (repo: string, action: 'remove' | 'force-remove' | 'lock' | 'unlock' | 'move' | 'prune', path: string, arg = '') =>
     call<string>('worktree_action', { repo, action, path, arg }),
+  /** Finish Worktree: `repo` is the linked worktree; target null = its base branch */
+  finishPlan: (repo: string, target: string | null) => call<FinishPlan>('finish_plan', { repo, target }),
+  finishWorktree: (repo: string, target: string, method: FinishMethod, noFf: boolean, message: string) =>
+    call<FinishResult>('finish_worktree', { repo, target, method, noFf, message }),
+  /** delete the finished branch: it must be merged into `target`, unless `squashed` (then -D) */
+  finishDeleteBranch: (repo: string, branch: string, target: string, squashed: boolean) =>
+    call<string>('finish_delete_branch', { repo, branch, target, squashed }),
   openRepo: (path: string) => call<string>('open_repo', { path }),
   summaries: (paths: string[]) => call<RepoSummary[]>('summaries', { paths }),
   repoDetails: (paths: string[]) => call<RepoDetails[]>('repo_details', { paths }),

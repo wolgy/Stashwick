@@ -1,6 +1,6 @@
 import { open } from '@tauri-apps/plugin-dialog'
 import { listen } from '@tauri-apps/api/event'
-import { api, type BulkProgress, type BulkResult, type PullGroup, type BlameCommit, type BranchInfo, type Commit, type CompareMode, type RebaseStep, type Remote, type Worktree, type WorktreeMode } from './api'
+import { api, type BulkProgress, type BulkResult, type PullGroup, type BlameCommit, type BranchInfo, type Commit, type CompareMode, type FinishMethod, type FinishPlan, type FinishResult, type RebaseStep, type Remote, type Worktree, type WorktreeMode } from './api'
 import {
   app, op, dialog, confirm, promptText, repo, short, toast, repoName, samePath, openWorktree, forgetRepoPath, saveConfig,
   addRepoPaths, workspace, openCompare, logConsole, refreshAll, visibleWorktrees, type MenuItem, type Field,
@@ -413,6 +413,182 @@ export async function reviewWorktree(path: string) {
   if (!base) toast('info', 'No base branch found (no origin/HEAD, main or master): showing the uncommitted changes. Pick A to compare with another branch.', 7000)
   app.worktreesOpen = false
   await openCompare(path, base ?? 'HEAD', null, 'merge-base')
+}
+
+// ───────── finish a worktree ─────────
+
+const methodLabel: Record<FinishMethod, string> = { merge: 'Merge', squash: 'Squash', rebase: 'Rebase then fast-forward' }
+const methodDone: Record<FinishMethod, string> = { merge: 'Merged', squash: 'Squashed', rebase: 'Rebased and fast-forwarded' }
+const commits = (n: number) => `${n} commit${n === 1 ? '' : 's'}`
+
+/** Squash message offered: the only subject, or the oldest as the title with every subject listed. */
+function squashMessage(branch: string, subjects: string[]) {
+  if (subjects.length <= 1) return subjects[0] ?? branch
+  return `${subjects[0]}\n\n${subjects.map((x) => `* ${x}`).join('\n')}`
+}
+
+/** Where the target is updated, for the dialogs. */
+function finishWhere(p: FinishPlan) {
+  const t = p.target
+  if (p.targetCheckout) return `${t} is checked out in ${repoName(p.targetCheckout)}: it is updated there.`
+  const main = `the main worktree (now on ${p.mainBranch ?? 'a detached HEAD'})`
+  return (
+    `${t} is not checked out anywhere. Rebase, and a Merge that can fast-forward, move it directly without touching a checkout; ` +
+    (p.mainProblem
+      ? `a merge commit or Squash would need to check it out in the main worktree, which is not possible now: ${p.mainProblem}.`
+      : `a merge commit or Squash checks it out in ${main} first.`)
+  )
+}
+
+/** Show why a worktree can't be finished; with uncommitted changes, offer to open it to commit. */
+async function finishRefused(path: string, p: FinishPlan, reasons: string[]) {
+  const message = `${repoName(path)} can't be finished now:\n\n${reasons.map((r) => `• ${r}`).join('\n')}`
+  if (p.dirty && p.problems.length === 1) {
+    if (await confirm('Finish Worktree', message, 'Open Worktree to Commit')) {
+      await openWorktree(path)
+      app.view = 'commit'
+    }
+  } else await dialog({ title: 'Finish Worktree', message, ok: 'OK', cancel: null })
+}
+
+/**
+ * Finish Worktree: land a linked worktree's branch on a target branch (default: the local base
+ * branch) by merge, squash or rebase + fast-forward, then remove the worktree, delete the branch
+ * and push the target as chosen. Everything is checked first (see finish_plan); a conflict stops
+ * with the checkout left in its merge / rebase state for the banner, keeping worktree and branch.
+ */
+export async function finishWorktree(path: string) {
+  let plan: FinishPlan
+  try {
+    plan = await api.finishPlan(path, null)
+  } catch (e) {
+    return toast('error', String(e))
+  }
+  if (plan.problems.length) return finishRefused(path, plan, plan.problems)
+  const branch = plan.branch!
+  const targets = plan.branches.filter((b) => b !== branch)
+  if (!targets.length) return finishRefused(path, plan, [`There is no other local branch to merge ${branch} into.`])
+  const warn = plan.targetProblems.length ? `\n\n⚠ ${plan.targetProblems.join('\n⚠ ')}` : ''
+  const res = await dialog({
+    title: `Finish Worktree ${repoName(path)}`,
+    message:
+      `Land ${branch} (${commits(plan.ahead)} not on ${plan.target ?? 'the target'}) on the target branch:\n` +
+      `• Merge: git merge ${branch} where the target is checked out.\n` +
+      `• Squash: one new commit on the target with all of ${branch}'s changes; you edit its message next. ` +
+      `${branch}'s own commits are not in the target then, so deleting ${branch} needs -D (force).\n` +
+      `• Rebase then fast-forward: rebase ${branch} onto the target in this worktree, then move the target to it.\n\n` +
+      (plan.target ? finishWhere(plan) + '\n' : '') +
+      `On a conflict it stops there for you to resolve (banner); the worktree and branch are kept.${warn}`,
+    detail: plan.subjects.length ? plan.subjects.join('\n') : undefined,
+    fields: [
+      { key: 'target', label: 'Target branch', type: 'select', value: plan.target && targets.includes(plan.target) ? plan.target : targets[0], options: targets.map((b) => ({ value: b, label: b === plan.base ? `${b} (base branch)` : b })) },
+      {
+        key: 'method',
+        label: 'Method',
+        type: 'select',
+        value: 'merge',
+        options: (['merge', 'squash', 'rebase'] as FinishMethod[]).map((m) => ({ value: m, label: methodLabel[m] })),
+      },
+      { key: 'noFf', label: 'Merge: always create a merge commit (--no-ff)', type: 'checkbox', value: true },
+      { key: 'remove', label: 'Then remove the worktree (git worktree remove)', type: 'checkbox', value: true },
+      { key: 'deleteBranch', label: `Then delete branch ${branch} (-d; -D after Squash)`, type: 'checkbox', value: true },
+      { key: 'push', label: 'Then push the target branch', type: 'checkbox', value: false },
+    ],
+    ok: 'Continue…',
+  })
+  if (!res) return
+  const target = String(res.target)
+  const method = res.method as FinishMethod
+  const noFf = !!res.noFf
+  let deleteBranch = !!res.deleteBranch
+  if (target !== plan.target) {
+    try {
+      plan = await api.finishPlan(path, target)
+    } catch (e) {
+      return toast('error', String(e))
+    }
+  }
+  const reasons = [...plan.problems, ...plan.targetProblems]
+  if (reasons.length) return finishRefused(path, plan, reasons)
+  if (res.remove && plan.locked) return toast('error', `${repoName(path)} is locked: unlock it first, or untick "remove the worktree".`)
+  if (deleteBranch && !res.remove) {
+    deleteBranch = false
+    toast('info', `${branch} is kept: it can't be deleted while the worktree has it checked out.`)
+  }
+  const fastForward = method === 'rebase' || (method === 'merge' && !noFf && plan.behind === 0)
+  const checkoutMain = !plan.targetCheckout && !fastForward && plan.ahead > 0
+  if (checkoutMain && plan.mainProblem) return finishRefused(path, plan, [`${target} is not checked out anywhere, and the main worktree can't check it out: ${plan.mainProblem}.`])
+  let message = ''
+  if (method === 'squash' && plan.ahead > 0) {
+    const m = await dialog({
+      title: `Squash ${branch} into ${target}`,
+      message:
+        `One new commit on ${target} with the changes of ${commits(plan.ahead)}. ${finishWhere(plan)}` +
+        (deleteBranch ? `\n${branch} is then deleted with -D: its own commits are not part of ${target}.` : ''),
+      fields: [{ key: 'message', label: 'Commit message', type: 'textarea', value: squashMessage(branch, plan.subjects) }],
+      ok: 'Squash and Finish',
+    })
+    if (!m) return
+    message = String(m.message ?? '')
+    if (!message.trim()) return toast('error', 'The commit message is empty.')
+  } else if (checkoutMain && target !== plan.base) {
+    if (!(await confirm('Finish Worktree', `${target} is not checked out anywhere: it will be checked out in the main worktree (now on ${plan.mainBranch ?? 'a detached HEAD'}) for the merge commit.`, 'Continue'))) return
+  }
+
+  // run the branch and worktree commands from the target's checkout (or the main worktree), never from the worktree itself
+  const home = plan.targetCheckout ?? plan.main
+  const cur = repo()
+  if (res.remove && home && cur && samePath(cur, path)) await openWorktree(home)
+  const name = repoName(path)
+  let result: FinishResult | undefined
+  await op(`Finish ${name}: ${methodLabel[method]} ${branch} into ${target}`, async () => {
+    result = await api.finishWorktree(path, target, method, noFf, message)
+    return result.log
+  })
+  if (!result) return
+  if (result.stopped) {
+    const where = result.stopped
+    if (!samePath(repo() ?? '', where)) await openWorktree(where)
+    app.view = 'commit'
+    const again = method === 'rebase' ? `fast-forward ${target} and finish` : 'finish'
+    await dialog({
+      title: 'Finish Worktree stopped',
+      message:
+        `The ${method === 'rebase' ? 'rebase' : method === 'squash' ? 'squash merge' : 'merge'} stopped in ${repoName(where)} ` +
+        `(conflicts${method === 'squash' ? ', or the commit failed' : ''}: details in the Console). ` +
+        `Resolve them with the banner (Resolve Conflicts…, then Continue), or Abort.\n\n` +
+        `The worktree and ${branch} are kept. Afterwards, run Finish Worktree again to ${again}.`,
+      ok: 'OK',
+      cancel: null,
+    })
+    return
+  }
+  const at = result.checkout ?? plan.main
+  const done = [plan.ahead ? `${methodDone[method]} ${branch} into ${target}` : `${target} already had ${branch}`]
+  if (res.remove && at) {
+    let dirty = false
+    let ok = await op(`Remove worktree ${name}`, () => api.worktreeAction(at, 'remove', path), {
+      handled: (e) => (dirty = /modified or untracked files/i.test(e)),
+    })
+    if (dirty && (await confirm('Worktree has local changes', `"${name}" has modified or untracked files. Remove it anyway? Those changes will be lost.`, 'Force Remove', true)))
+      ok = await op(`Force remove worktree ${name}`, () => api.worktreeAction(at, 'force-remove', path))
+    if (ok === undefined) {
+      deleteBranch = false
+      done.push(`the worktree and ${branch} were kept`)
+    } else {
+      forgetRepoPath(path, at)
+      done.push('removed the worktree')
+    }
+  }
+  if (deleteBranch && at) {
+    const ok = await op(`Delete branch ${branch}`, () => api.finishDeleteBranch(at, branch, target, method === 'squash' && plan.ahead > 0))
+    if (ok !== undefined) done.push(`deleted ${branch}`)
+  }
+  if (res.push) {
+    const ok = await op(`Push ${target}`, () => api.push(at ?? path, target, false, false))
+    if (ok !== undefined) done.push(`pushed ${target}`)
+  }
+  toast('success', done.join(', '))
 }
 
 /** Context-menu items for a tag (Branches popup, Log branch tree). */

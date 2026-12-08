@@ -5,7 +5,7 @@
     app, workspace, repoName, selectRepo, showMenu, openInEditor, openCompare, fmtDate, closeOverview, visibleWorktrees, refreshSummaries,
     samePath,
   } from '../lib/store.svelte'
-  import { fetchWorkspace, pullWorkspace, fetchOne, pullOne, reviewWorktree } from '../lib/actions'
+  import { fetchWorkspace, pullWorkspace, fetchOne, pullOne, reviewWorktree, finishWorktree } from '../lib/actions'
   import { copyText } from '../lib/ui'
 
   // The Overview tab: every repository of the workspace and each linked worktree the sidebar shows.
@@ -173,6 +173,7 @@
       '-',
       { label: base ? `Compare with ${base}` : 'Compare with Base', disabled: !base, action: () => compareRow(r) },
       { label: 'Review Changes', disabled: !!r.s?.error, action: () => reviewWorktree(r.path) },
+      { label: 'Finish Worktree…', disabled: !r.linked || !!r.s?.error, action: () => finishWorktree(r.path) },
     ])
   }
 
@@ -270,6 +271,7 @@
               <button class="flat" disabled={!base} onclick={() => compareRow(r)} title={base ? `Compare ${r.branch ?? 'HEAD'} with ${base} (changes since the merge base)` : 'No main/master branch to compare with'}>Compare</button>
               <button class="flat" disabled={!!s?.error} onclick={() => reviewWorktree(r.path)} title="Review Changes: everything since it forked from {r.d?.base ?? 'the base branch'}, uncommitted and untracked files included, with Viewed marks">Review</button>
               <button class="flat" onclick={() => openInEditor([r.path])} title="Open in Editor">Editor</button>
+              {#if r.linked}<button class="flat" disabled={!!s?.error} onclick={() => finishWorktree(r.path)} title="Finish Worktree: merge, squash or rebase its branch into the base branch, then remove the worktree and delete the branch">Finish…</button>{/if}
             </td>
           </tr>
         {:else}
