@@ -27,6 +27,8 @@ export interface RepoStatus {
 export interface RepoSummary {
   path: string
   branch: string | null
+  /** the current branch's upstream, e.g. origin/main */
+  upstream: string | null
   ahead: number
   behind: number
   changes: number
@@ -40,6 +42,33 @@ export interface RepoSummary {
   lastActivity: number
   /** for a main checkout: its linked worktrees */
   worktrees: Worktree[]
+}
+/** what Fetch All / Pull All did in one repository or worktree */
+export interface BulkResult {
+  path: string
+  outcome: 'fetched' | 'updated' | 'up-to-date' | 'skipped' | 'error'
+  /** git's output, or why it was skipped or failed */
+  message: string
+}
+/** the `bulk-progress` event, sent as each repository of a Fetch All / Pull All finishes */
+export interface BulkProgress {
+  run: number
+  done: number
+  total: number
+  path: string
+}
+/** Pull All: fetch `repo` once, then fast-forward it and each of `worktrees` */
+export interface PullGroup {
+  repo: string
+  worktrees: string[]
+}
+/** workspace overview columns */
+export interface RepoDetails {
+  path: string
+  /** committer time of HEAD (0 = no commits) */
+  lastCommit: number
+  /** branch to compare work against: the remote's default branch, else main/master */
+  base: string | null
 }
 export interface DiffLine {
   kind: ' ' | '+' | '-' | '\\'
@@ -323,6 +352,11 @@ export const api = {
     call<string>('worktree_action', { repo, action, path, arg }),
   openRepo: (path: string) => call<string>('open_repo', { path }),
   summaries: (paths: string[]) => call<RepoSummary[]>('summaries', { paths }),
+  repoDetails: (paths: string[]) => call<RepoDetails[]>('repo_details', { paths }),
+  /** Fetch All: `git fetch --all --prune` in each repo, 4 at a time; emits `bulk-progress` with `run` */
+  fetchRepos: (run: number, paths: string[]) => call<BulkResult[]>('fetch_repos', { run, paths }),
+  /** Pull All: per group fetch once, then fast-forward only where safe; emits `bulk-progress` with `run` */
+  pullRepos: (run: number, groups: PullGroup[]) => call<BulkResult[]>('pull_repos', { run, groups }),
   scanRepos: (dir: string, depth: number) => call<string[]>('scan_repos', { dir, depth }),
   cloneDirName: (url: string) => call<string>('clone_dir_name', { url }),
   cloneRepo: (parent: string, url: string, name: string) => call<string>('clone_repo', { parent, url, name }),

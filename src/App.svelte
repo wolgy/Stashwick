@@ -2,9 +2,9 @@
   import { onMount } from 'svelte'
   import {
     app, initApp, refreshAll, refreshStatus, refreshSummaries, repoName, workspace, selectRepo, mod, modLabel, short, closeAnnotate,
-    closeCompare, revLabel,
+    closeCompare, revLabel, closeOverview,
   } from './lib/store.svelte'
-  import { fetchAll, pull, pullDialog, pushDialog, sequencer, stashChanges } from './lib/actions'
+  import { fetchAll, pull, pullDialog, pushDialog, sequencer, stashChanges, fetchWorkspace, pullWorkspace } from './lib/actions'
   import { splitter, sizeStore } from './lib/ui'
   import Sidebar from './components/Sidebar.svelte'
   import CommitView from './components/CommitView.svelte'
@@ -16,6 +16,7 @@
   import Panels from './components/Panels.svelte'
   import Overlays from './components/Overlays.svelte'
   import InteractiveRebase from './components/InteractiveRebase.svelte'
+  import WorkspaceOverview from './components/WorkspaceOverview.svelte'
 
   const sideW = sizeStore('sidebar', 240)
   let side = $state(sideW.get())
@@ -53,6 +54,12 @@
       e.preventDefault()
       app.view = 'commit'
       setTimeout(() => document.querySelector<HTMLTextAreaElement>('.commitbox textarea')?.focus())
+    } else if (mod(e) && e.shiftKey && k === 't') {
+      e.preventDefault()
+      pullWorkspace()
+    } else if (mod(e) && e.shiftKey && k === 'f') {
+      e.preventDefault()
+      fetchWorkspace()
     } else if (mod(e) && k === 't') {
       e.preventDefault()
       pull()
@@ -94,7 +101,7 @@
           <h2>Stashwick</h2>
           <p class="muted">Add, clone or init a repository with the buttons on the left to get started.<br />Workspaces group related repositories; switch with the selector at the top-left.</p>
           <p class="dim small">
-            {modLabel}K commit · {modLabel}Shift+K push · {modLabel}T pull · {modLabel}B branches · {modLabel}L log · {modLabel}1–9 switch repo · F5 refresh
+            {modLabel}K commit · {modLabel}Shift+K push · {modLabel}T pull · {modLabel}Shift+F / {modLabel}Shift+T fetch / pull all · {modLabel}B branches · {modLabel}L log · {modLabel}1–9 switch repo · F5 refresh
           </p>
         </div>
       </div>
@@ -130,6 +137,13 @@
               <span class="ellipsis">Compare: {cmp}</span>
               <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
               <span class="x" title="Close" onclick={(e) => { e.stopPropagation(); closeCompare() }}>×</span>
+            </button>
+          {/if}
+          {#if app.overview}
+            <button class="ann" class:on={app.view === 'overview'} onclick={() => (app.view = 'overview')} title="Workspace overview: every repository and worktree">
+              <span class="ellipsis">Overview</span>
+              <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+              <span class="x" title="Close" onclick={(e) => { e.stopPropagation(); closeOverview() }}>×</span>
             </button>
           {/if}
         </div>
@@ -171,6 +185,8 @@
           <AnnotateView />
         {:else if app.view === 'compare' && app.compare}
           <CompareView />
+        {:else if app.view === 'overview' && app.overview}
+          <WorkspaceOverview />
         {:else}
           <LogView />
         {/if}
@@ -178,7 +194,8 @@
     {/if}
 
     <footer class="statusbar row">
-      {#if app.busy}<span class="spin">◐</span><span>{app.busy}…</span>{:else}<span class="dim">Ready</span>{/if}
+      {#if app.busy}<span class="spin">◐</span><span>{app.busy}…</span>{:else if !app.bulk}<span class="dim">Ready</span>{/if}
+      {#if app.bulk}<span class="spin">◐</span><span>{app.bulk.title}… {app.bulk.done}/{app.bulk.total}</span>{/if}
       <span class="grow"></span>
       {#if current?.upstream}<span class="dim">tracking {current.upstream}{current.gone ? ' (gone)' : ''}</span>{/if}
       <button class="flat sb" onclick={() => (app.consoleOpen = !app.consoleOpen)}>Console{app.console.some((c) => !c.ok) ? ' •' : ''}</button>

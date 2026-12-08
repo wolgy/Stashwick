@@ -2,24 +2,14 @@ mod git;
 mod patch;
 
 use git::{FileStatus, LineSel, LogQuery};
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, LazyLock, Mutex};
-use tauri::Manager;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use tauri::{Emitter, Manager};
 
 type R<T> = Result<T, String>;
 
 async fn bg<T: Send + 'static>(f: impl FnOnce() -> R<T> + Send + 'static) -> R<T> {
     tauri::async_runtime::spawn_blocking(f).await.map_err(|e| e.to_string())?
-}
-
-/// One lock per repository path: mutating git commands on the same repo run
-/// one at a time instead of racing for `index.lock`. Read-only commands
-/// (status, diff, log…) don't take it, so polling never waits on a push.
-static REPO_LOCKS: LazyLock<Mutex<HashMap<String, Arc<Mutex<()>>>>> = LazyLock::new(Default::default);
-
-fn repo_lock(repo: &str) -> Arc<Mutex<()>> {
-    REPO_LOCKS.lock().unwrap_or_else(|e| e.into_inner()).entry(repo.to_string()).or_default().clone()
 }
 
 /// Declares an async Tauri command that runs a blocking git function off the main thread.
@@ -37,7 +27,7 @@ macro_rules! cmd_mut {
         #[tauri::command]
         async fn $name(repo: String, $($arg: $ty),*) -> R<$ret> {
             bg(move || {
-                let lock = repo_lock(&repo);
+                let lock = git::repo_lock(&repo);
                 let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
                 let repo = PathBuf::from(repo);
                 let repo: &Path = &repo;
@@ -120,21 +110,50 @@ async fn open_repo(path: String) -> R<String> {
 async fn summaries(paths: Vec<String>) -> R<Vec<git::RepoSummary>> {
     // A few workers rather than a thread per repo: each summary spawns several
     // git processes, and big workspaces would otherwise hit the disk all at once.
+    bg(move || Ok(git::for_each_limited(&paths, git::BULK_LIMIT, |p| git::summary(Path::new(p))))).await
+}
+
+/// Workspace overview columns (last commit time, base branch); only loaded while it is open.
+#[tauri::command]
+async fn repo_details(paths: Vec<String>) -> R<Vec<git::RepoDetails>> {
+    bg(move || Ok(git::for_each_limited(&paths, git::BULK_LIMIT, |p| git::repo_details(Path::new(p))))).await
+}
+
+/// Sent as each repository of a Fetch All / Pull All finishes; `run` tells runs apart.
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct BulkProgress {
+    run: u32,
+    done: usize,
+    total: usize,
+    path: String,
+}
+
+fn bulk_progress(app: &tauri::AppHandle, run: u32, done: &AtomicUsize, total: usize) -> impl Fn(&git::BulkResult) + Sync {
+    move |r| {
+        let done = done.fetch_add(1, Ordering::Relaxed) + 1;
+        let _ = app.emit("bulk-progress", BulkProgress { run, done, total, path: r.path.clone() });
+    }
+}
+
+/// Fetch All for a workspace: the whole run happens here on a few threads (see git::fetch_all),
+/// with a `bulk-progress` event per repository.
+#[tauri::command]
+async fn fetch_repos(app: tauri::AppHandle, run: u32, paths: Vec<String>) -> R<Vec<git::BulkResult>> {
     bg(move || {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-        let next = AtomicUsize::new(0);
-        let out = Mutex::new(Vec::with_capacity(paths.len()));
-        std::thread::scope(|s| {
-            for _ in 0..paths.len().min(4) {
-                s.spawn(|| {
-                    while let Some(p) = paths.get(next.fetch_add(1, Ordering::Relaxed)) {
-                        let r = git::summary(Path::new(p));
-                        out.lock().unwrap_or_else(|e| e.into_inner()).push(r);
-                    }
-                });
-            }
-        });
-        Ok(out.into_inner().unwrap_or_else(|e| e.into_inner()))
+        let done = AtomicUsize::new(0);
+        Ok(git::fetch_all(&paths, bulk_progress(&app, run, &done, paths.len())))
+    })
+    .await
+}
+
+/// Pull All (fast-forward only) for a workspace; see git::pull_all.
+#[tauri::command]
+async fn pull_repos(app: tauri::AppHandle, run: u32, groups: Vec<git::PullGroup>) -> R<Vec<git::BulkResult>> {
+    bg(move || {
+        let done = AtomicUsize::new(0);
+        let total = groups.iter().map(|g| 1 + g.worktrees.len()).sum();
+        Ok(git::pull_all(&groups, bulk_progress(&app, run, &done, total)))
     })
     .await
 }
@@ -250,7 +269,7 @@ pub fn run() {
             status, file_diff, apply_lines, stage, unstage, rollback, commit, last_message, add_to_ignore, ignore_patterns, log, commit_detail,
             commit_file_diff, blame, compare_commits, compare_files, compare_file_diff, branches, remotes, remote_list, remote_add, remote_rename, remote_remove, remote_set_url, checkout, create_branch, delete_branch, rename_branch, merge, rebase,
             sequencer, cherry_pick, revert, reset, squash, reword, rebase_plan, interactive_rebase, create_tag, tag_list, push_tag, delete_remote_tag, fetch, pull, pull_branch, push, stash_list, stash_push, stash_action,
-            conflict_versions, resolve_conflict, accept_side, worktree_list, worktree_add, worktree_action, open_repo, summaries, scan_repos, clone_dir_name, clone_repo,
+            conflict_versions, resolve_conflict, accept_side, worktree_list, worktree_add, worktree_action, open_repo, summaries, repo_details, fetch_repos, pull_repos, scan_repos, clone_dir_name, clone_repo,
             init_repo, set_git_path,
             git_version, open_in_editor, load_config, save_config
         ])

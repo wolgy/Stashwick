@@ -1,4 +1,4 @@
-import { api, type BranchInfo, type CompareMode, type RebaseCommit, type RepoStatus, type RepoSummary } from './api'
+import { api, type BranchInfo, type BulkResult, type CompareMode, type RebaseCommit, type RepoStatus, type RepoSummary, type Worktree } from './api'
 
 export interface Workspace {
   id: string
@@ -98,6 +98,14 @@ export interface RebaseTarget {
   pushed: string[]
 }
 
+/** a Fetch All / Pull All in progress; `pending` = paths not finished yet */
+export interface BulkRun {
+  title: string
+  done: number
+  total: number
+  pending: string[]
+}
+
 export interface MenuItem {
   label: string
   action?: () => void
@@ -116,7 +124,7 @@ export const app = $state({
   toasts: [] as Toast[],
   console: [] as ConsoleEntry[],
   consoleOpen: false,
-  view: 'commit' as 'commit' | 'log' | 'annotate' | 'compare',
+  view: 'commit' as 'commit' | 'log' | 'annotate' | 'compare' | 'overview',
   /** bump to make the log reload */
   /** bumped after every refresh (stash list, worktrees…) */
   logToken: 0,
@@ -138,6 +146,11 @@ export const app = $state({
   annotateBack: [] as AnnotateTarget[],
   compare: null as CompareTarget | null,
   rebase: null as RebaseTarget | null,
+  /** the workspace Overview tab is open */
+  overview: false,
+  bulk: null as BulkRun | null,
+  /** last Fetch All / Pull All result per path that was skipped or failed (flagged on the repo row) */
+  bulkNotes: {} as Record<string, BulkResult>,
 })
 
 export const repo = () => app.config.activeRepo
@@ -181,7 +194,11 @@ export function toast(kind: Toast['kind'], text: string, ms = kind === 'error' ?
 }
 
 function log(title: string, output: string, ok: boolean) {
-  app.console.unshift({ time: Date.now(), title, output, ok, repo: repo() ?? '' })
+  logConsole(title, output, ok, repo() ?? '')
+}
+/** Add a Console entry for any repository (not only the active one). */
+export function logConsole(title: string, output: string, ok: boolean, repoPath: string) {
+  app.console.unshift({ time: Date.now(), title, output, ok, repo: repoPath })
   if (app.console.length > 200) app.console.length = 200
 }
 
@@ -353,6 +370,12 @@ export async function openCompare(r: string, a: string, b: string | null, mode: 
   app.view = 'compare'
 }
 
+/** Close the workspace Overview tab. */
+export function closeOverview() {
+  app.overview = false
+  if (app.view === 'overview') app.view = 'commit'
+}
+
 /** Drop the Compare tab (it belongs to the previous repository, or was closed). */
 export function closeCompare() {
   app.compare = null
@@ -416,6 +439,17 @@ export function worktreeHidden(path: string) {
     if (!e) return false
     return e.includes('/') ? p === e || p.startsWith(e + '/') : segs.includes(e)
   })
+}
+
+/**
+ * Linked worktrees of a listed repo as the sidebar shows them: not in a hidden folder
+ * (the active one always is). `existing`: leave out worktrees whose folder is missing.
+ */
+export function visibleWorktrees(r: string, existing = false): Worktree[] {
+  const a = app.config.activeRepo
+  return (app.summaries[r]?.worktrees ?? []).filter(
+    (w) => ((a && samePath(a, w.path)) || !worktreeHidden(w.path)) && (!existing || w.prunable === null),
+  )
 }
 
 /** Same path, ignoring trailing separators and separator style. */

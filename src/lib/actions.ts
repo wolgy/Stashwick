@@ -1,8 +1,9 @@
 import { open } from '@tauri-apps/plugin-dialog'
-import { api, type BlameCommit, type BranchInfo, type Commit, type CompareMode, type RebaseStep, type Remote, type Worktree, type WorktreeMode } from './api'
+import { listen } from '@tauri-apps/api/event'
+import { api, type BulkProgress, type BulkResult, type PullGroup, type BlameCommit, type BranchInfo, type Commit, type CompareMode, type RebaseStep, type Remote, type Worktree, type WorktreeMode } from './api'
 import {
   app, op, dialog, confirm, promptText, repo, short, toast, repoName, samePath, openWorktree, forgetRepoPath, saveConfig,
-  addRepoPaths, workspace, openCompare, type MenuItem, type Field,
+  addRepoPaths, workspace, openCompare, logConsole, refreshAll, visibleWorktrees, type MenuItem, type Field,
 } from './store.svelte'
 import { copyText } from './ui'
 
@@ -52,6 +53,94 @@ export async function pullBranch(b: BranchInfo) {
   const wt = otherWorktree(b)
   if (wt) return op(`Pull ${b.name} in ${repoName(wt)} (${how})`, () => api.pull(wt, rebase), { success: `Pulled ${b.name}` })
   await op(`Update ${b.name}`, (r) => api.pullBranch(r, b.name, 'local', rebase), { success: `Updated ${b.name} from ${b.upstream}` })
+}
+
+// ───────── workspace: Fetch All / Pull All ─────────
+// The run itself happens in the backend (fetch_repos / pull_repos: Rust threads, 4 repos at a time,
+// each under its repo lock); this side only shows progress from `bulk-progress` events and the results.
+// app.busy is left alone, so the rest of the app stays usable meanwhile.
+
+let bulkRun = 0
+
+async function runBulk(title: string, paths: string[], call: (run: number) => Promise<BulkResult[]>) {
+  if (app.bulk) {
+    toast('info', `${app.bulk.title} is still running`)
+    return null
+  }
+  const run = ++bulkRun
+  app.bulk = { title, done: 0, total: paths.length, pending: [...paths] }
+  for (const p of paths) delete app.bulkNotes[p]
+  const unlisten = await listen<BulkProgress>('bulk-progress', ({ payload: e }) => {
+    if (e.run !== run || !app.bulk) return
+    app.bulk.done = e.done
+    app.bulk.total = e.total
+    app.bulk.pending = app.bulk.pending.filter((p) => p !== e.path)
+  })
+  try {
+    const res = await call(run)
+    report(title, res)
+    return res
+  } catch (e) {
+    logConsole(title, String(e), false, '')
+    toast('error', `${title} failed:\n${e}`)
+    return null
+  } finally {
+    unlisten()
+    app.bulk = null
+    await refreshAll()
+  }
+}
+
+const outcomeLabel: Record<BulkResult['outcome'], string> = {
+  fetched: 'fetched',
+  updated: 'updated',
+  'up-to-date': 'up to date',
+  skipped: 'skipped',
+  error: 'failed',
+}
+
+/** One Console entry per repository that did something worth reading, flags on skipped/failed rows, one toast. */
+function report(title: string, res: BulkResult[]) {
+  const n = (o: BulkResult['outcome']) => res.filter((r) => r.outcome === o).length
+  for (const r of res) {
+    if (r.outcome === 'error' || r.outcome === 'skipped') app.bulkNotes[r.path] = r
+    if (r.outcome === 'up-to-date' || (r.outcome === 'fetched' && !r.message)) continue
+    logConsole(`${title}: ${repoName(r.path)} ${outcomeLabel[r.outcome]}`, r.message, r.outcome !== 'error', r.path)
+  }
+  const quiet = res.filter((r) => r.outcome === 'up-to-date' || (r.outcome === 'fetched' && !r.message))
+  if (quiet.length) logConsole(`${title}: ${quiet.length} ${quiet[0].outcome === 'fetched' ? 'fetched, no changes' : 'up to date'}`, quiet.map((r) => `${repoName(r.path)}  ${r.message}`.trim()).join('\n'), true, '')
+  const parts = (['updated', 'fetched', 'up-to-date', 'skipped', 'error'] as const).filter((o) => n(o)).map((o) => `${n(o)} ${outcomeLabel[o]}`)
+  const failed = n('error')
+  const hint = failed || n('skipped') ? ' (details in the Console)' : ''
+  toast(failed ? 'error' : 'success', `${title}: ${parts.join(' · ') || 'nothing to do'}${hint}`)
+}
+
+/** Fetch All: every repository of the workspace (once per repo; its worktrees share the refs). */
+export async function fetchWorkspace() {
+  const ws = workspace()
+  if (!ws.repos.length) return
+  await runBulk('Fetch All', ws.repos, (run) => api.fetchRepos(run, ws.repos))
+}
+
+/**
+ * Pull All: fetch each repository once, then fast-forward it and each linked worktree the sidebar
+ * shows (each has its own branch). Skipped: detached, no upstream, merge/rebase in progress, diverged.
+ */
+export async function pullWorkspace() {
+  const ws = workspace()
+  if (!ws.repos.length) return
+  const groups: PullGroup[] = ws.repos.map((r) => ({ repo: r, worktrees: visibleWorktrees(r, true).map((w) => w.path) }))
+  await runBulk('Pull All', groups.flatMap((g) => [g.repo, ...g.worktrees]), (run) => api.pullRepos(run, groups))
+}
+
+/** Fetch one repository or worktree (Overview row). */
+export async function fetchOne(path: string) {
+  await runBulk(`Fetch ${repoName(path)}`, [path], (run) => api.fetchRepos(run, [path]))
+}
+
+/** Fast-forward one repository or worktree when safe, like Pull All (Overview row). */
+export async function pullOne(path: string) {
+  await runBulk(`Pull ${repoName(path)}`, [path], (run) => api.pullRepos(run, [{ repo: path, worktrees: [] }]))
 }
 
 /** IDEA-style push dialog: shows outgoing commits before pushing. */

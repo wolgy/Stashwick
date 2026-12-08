@@ -2,16 +2,18 @@
   import { open } from '@tauri-apps/plugin-dialog'
   import {
     app, workspace, repoName, selectRepo, selectWorkspace, addRepoPaths, removeRepo, newWorkspace,
-    saveConfig, showMenu, promptText, confirm, toast, openInEditor, modLabel, dialog, listedRepo, samePath, worktreeHidden,
+    saveConfig, showMenu, promptText, confirm, toast, openInEditor, modLabel, dialog, listedRepo, samePath, visibleWorktrees,
   } from '../lib/store.svelte'
   import { api, type Worktree } from '../lib/api'
-  import { removeWorktree, lockWorktree, cloneRepository, initRepository } from '../lib/actions'
+  import { removeWorktree, lockWorktree, cloneRepository, initRepository, fetchWorkspace, pullWorkspace } from '../lib/actions'
 
   let filter = $state('')
   const ws = $derived(workspace())
   const matches = (p: string) => repoName(p).toLowerCase().includes(filter.toLowerCase())
   // the active worktree is always shown, even inside a hidden folder
-  const worktreesOf = (r: string) => (app.summaries[r]?.worktrees ?? []).filter((w) => isActive(w.path) || !worktreeHidden(w.path))
+  const worktreesOf = (r: string) => visibleWorktrees(r)
+  /** last Fetch All / Pull All failed here */
+  const bulkError = (p: string) => (app.bulkNotes[p]?.outcome === 'error' ? app.bulkNotes[p].message : null)
   // a repo matches the filter by its own name or one of its worktrees'
   const repos = $derived(ws.repos.filter((r) => !filter || matches(r) || worktreesOf(r).some((w) => matches(w.path))))
   const active = $derived(app.config.activeRepo)
@@ -145,6 +147,10 @@
         action: () => selectWorkspace(w.id),
       })),
       '-',
+      { label: 'Workspace Overview', disabled: !ws.repos.length, action: () => { app.overview = true; app.view = 'overview' } },
+      { label: 'Fetch All Repositories', shortcut: `${modLabel}Shift+F`, disabled: !ws.repos.length || !!app.bulk, action: fetchWorkspace },
+      { label: 'Pull All (Fast-Forward Only)', shortcut: `${modLabel}Shift+T`, disabled: !ws.repos.length || !!app.bulk, action: pullWorkspace },
+      '-',
       {
         label: 'New Workspace…',
         action: async () => {
@@ -228,6 +234,11 @@
     <span class="ws-label dim">WORKSPACE</span>
     <span class="row"><span class="grow ellipsis ws-name">{ws.name}</span><span class="dim">▾</span></span>
   </button>
+  {#if app.bulk}
+    <div class="bulk row dim" title="{app.bulk.title}: {app.bulk.done} of {app.bulk.total} done">
+      <span class="ellipsis grow">{app.bulk.title}…</span><span>{app.bulk.done}/{app.bulk.total}</span>
+    </div>
+  {/if}
 
   <div class="search">
     <input type="text" placeholder="Filter repositories" bind:value={filter} spellcheck="false" />
@@ -272,6 +283,8 @@
           <span class="name grow ellipsis">{repoName(path)}</span>
           {#if folded && nWt}<span class="wt dim" title="{nWt} linked worktree{nWt === 1 ? '' : 's'}">⧉{nWt}</span>{/if}
           {#if s?.linked}<span class="wt" title="Linked worktree">⧉</span>{/if}
+          {#if app.bulk?.pending.includes(path)}<span class="dim" title="{app.bulk.title}…">⋯</span>{/if}
+          {#if bulkError(path)}<span class="err" title={`Fetch / Pull failed (details in the Console):\n${bulkError(path)}`}>⚠</span>{/if}
           {#if s?.conflicts}<span class="badge conflict" title="Conflicts">!{s.conflicts}</span>
           {:else if s?.changes}<span class="badge" title="Changed files">{s.changes}</span>{/if}
         </div>
@@ -301,6 +314,8 @@
             <span class="wt">⧉</span>
             <span class="name ellipsis grow">{repoName(w.path)}</span>
             {#if w.locked !== null}<span class="dim" title="Locked">🔒</span>{/if}
+            {#if app.bulk?.pending.includes(w.path)}<span class="dim" title="{app.bulk.title}…">⋯</span>{/if}
+            {#if bulkError(w.path)}<span class="err" title={`Pull failed (details in the Console):\n${bulkError(w.path)}`}>⚠</span>{/if}
             {#if ws_?.conflicts}<span class="badge conflict" title="Conflicts">!{ws_.conflicts}</span>
             {:else if ws_?.changes}<span class="badge" title="Changed files">{ws_.changes}</span>{/if}
           </div>
@@ -359,6 +374,10 @@
   }
   .search {
     padding: 0 8px 6px;
+  }
+  .bulk {
+    margin: -4px 14px 6px;
+    font-size: 11.5px;
   }
   .search input {
     width: 100%;
