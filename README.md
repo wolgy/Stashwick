@@ -1,5 +1,7 @@
 # Stashwick
 
+[![CI](https://github.com/wolgy/Stashwick/actions/workflows/ci.yml/badge.svg)](https://github.com/wolgy/Stashwick/actions/workflows/ci.yml)
+
 A free, open-source desktop Git client for working across many repositories and worktrees at once, with the Git tools from JetBrains IDEs. Use it alongside an editor with basic Git support (Zed, Helix, Neovim…).
 
 - **Many repos and worktrees in one window.** The sidebar lists every repo in your workspace with its linked worktrees under it, each showing its branch, changes and ahead/behind. Create, open, lock, move and remove worktrees from the app.
@@ -68,7 +70,7 @@ To build it yourself, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Roadmap
 
-Ideas for later: more interactive rebase (reorder, reword, drop), file history and blame view, a shelf, syntax highlighting in diffs, submodule support.
+See [ROADMAP.md](ROADMAP.md). Next up: clone and init, managing remotes, blame, and better tools for reviewing work in many worktrees.
 
 ## License
 
