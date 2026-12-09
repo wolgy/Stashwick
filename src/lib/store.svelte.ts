@@ -1,5 +1,6 @@
 import { api, type Launch, type WatchFailure, type BranchInfo, type BulkResult, type CompareMode, type RebaseCommit, type RepoStatus, type RepoSummary, type Worktree } from './api'
 import { singleFlight } from './singleFlight'
+import { normPath, samePath, plural } from './ui'
 
 export interface Workspace {
   id: string
@@ -109,6 +110,9 @@ export interface BulkRun {
   pending: string[]
 }
 
+/** The git command of each in-progress state (RepoState.kind), e.g. for the banner and Continue / Abort. */
+export const stateOp: Record<string, string> = { merging: 'merge', rebasing: 'rebase', 'cherry-picking': 'cherry-pick', reverting: 'revert' }
+
 export interface MenuItem {
   label: string
   action?: () => void
@@ -197,6 +201,11 @@ function listMainCheckouts() {
     ws.repos = fixed
     saveConfig()
   }
+}
+
+export function toggleGroupByDir() {
+  app.config.settings.groupByDir = !app.config.settings.groupByDir
+  saveConfig()
 }
 
 export function applyTheme() {
@@ -310,7 +319,7 @@ export const refreshSummaries = singleFlight(async () => {
 })
 
 /** One repository's or worktree's sidebar summary (after a change on disk), plus worktrees it lists that are new. */
-export const refreshSummary = singleFlight(async (path: string) => {
+const refreshSummary = singleFlight(async (path: string) => {
   try {
     await loadSummaries([path])
     await loadSummaries(visibleWorktrees(path, true).map((w) => w.path).filter((p) => !app.summaries[p]))
@@ -442,8 +451,8 @@ export function refreshPolled() {
 }
 
 // ───────── operations ─────────
-/** Run a git operation with busy indicator, console log, toast on error and refresh. */
 /**
+ * Run a git operation with busy indicator, console log, toast on error and refresh.
  * `handled`: called with the error text; return true when the caller deals with
  * this specific failure itself (no error toast), e.g. to offer a force variant.
  * `global`: the operation doesn't need an active repository (clone, init); `fn` gets ''.
@@ -452,7 +461,7 @@ export function refreshPolled() {
 export async function op<T>(
   title: string,
   fn: (repo: string) => Promise<T>,
-  opts: { success?: string; quiet?: boolean; handled?: (err: string) => boolean; global?: boolean; affects?: string[] } = {},
+  opts: { success?: string; handled?: (err: string) => boolean; global?: boolean; affects?: string[] } = {},
 ) {
   const r = repo()
   if (!r && !opts.global) return undefined
@@ -488,17 +497,20 @@ export function setActiveRepo(path: string | null, refresh = true) {
   app.logReveal = null
   app.rebase = null
   app.mergeFile = null
-  closeAnnotate()
-  closeCompare()
+  closeTab('annotate')
+  closeTab('compare')
   saveConfig()
   if (refresh) refreshAffected()
 }
 
-/** Drop the Annotate tab (it belongs to the previous repository, or was closed). */
-export function closeAnnotate() {
-  app.annotate = null
-  app.annotateBack = []
-  if (app.view === 'annotate') app.view = 'commit'
+/** Close the Annotate, Compare or Overview tab, switching to Commit if it was shown. */
+export function closeTab(view: 'annotate' | 'compare' | 'overview') {
+  if (view === 'annotate') {
+    app.annotate = null
+    app.annotateBack = []
+  } else if (view === 'compare') app.compare = null
+  else app.overview = false
+  if (app.view === view) app.view = 'commit'
 }
 
 /**
@@ -551,7 +563,6 @@ function writeViewed(s: ViewedStore) {
     /* storage full or unavailable */
   }
 }
-const normPath = (p: string) => p.replace(/[\\/]+$/, '').replace(/\\/g, '/')
 export const viewedKey = (repoPath: string, a: string, b: string | null) => JSON.stringify([normPath(repoPath), a, b ?? ''])
 
 /** Files marked as viewed in a comparison: path → fingerprint of its change when marked. */
@@ -570,7 +581,7 @@ export function saveViewed(key: string, repoPath: string, files: Record<string, 
  * Forget the viewed marks of `gone` (a removed worktree), or of every repository or worktree
  * folder that no longer exists; also drops comparisons not opened for 90 days.
  */
-export async function pruneViewed(gone?: string) {
+async function pruneViewed(gone?: string) {
   const repos = [...new Set(Object.values(readViewed()).map((e) => e.repo))]
   let dead: Set<string>
   if (gone) dead = new Set([normPath(gone)])
@@ -593,18 +604,6 @@ export async function pruneViewed(gone?: string) {
     }
   }
   if (changed) writeViewed(s)
-}
-
-/** Close the workspace Overview tab. */
-export function closeOverview() {
-  app.overview = false
-  if (app.view === 'overview') app.view = 'commit'
-}
-
-/** Drop the Compare tab (it belongs to the previous repository, or was closed). */
-export function closeCompare() {
-  app.compare = null
-  if (app.view === 'compare') app.view = 'commit'
 }
 
 export function selectWorkspace(id: string) {
@@ -638,7 +637,7 @@ export async function addRepoPaths(paths: string[], quiet = false) {
   }
   saveConfig()
   const n = added.length
-  if (n && !quiet) toast('success', `Added ${n} repositor${n === 1 ? 'y' : 'ies'} to ${ws.name}`)
+  if (n && !quiet) toast('success', `Added ${plural(n, 'repository', 'repositories')} to ${ws.name}`)
   await Promise.all(added.map(refreshSummary))
   if (!app.config.activeRepo) setActiveRepo(first)
 }
@@ -652,8 +651,8 @@ export function removeRepo(path: string) {
 }
 
 /** Is a linked worktree excluded from the sidebar by the "hidden worktree folders" setting? */
-export function worktreeHidden(path: string) {
-  const norm = (p: string) => p.trim().replace(/\\/g, '/').replace(/\/+$/, '')
+function worktreeHidden(path: string) {
+  const norm = (p: string) => normPath(p.trim())
   const p = norm(path)
   const segs = p.split('/')
   return app.config.settings.hiddenWorktreeDirs.split('\n').some((raw) => {
@@ -672,12 +671,6 @@ export function visibleWorktrees(r: string, existing = false): Worktree[] {
   return (app.summaries[r]?.worktrees ?? []).filter(
     (w) => ((a && samePath(a, w.path)) || !worktreeHidden(w.path)) && (!existing || w.prunable === null),
   )
-}
-
-/** Same path, ignoring trailing separators and separator style. */
-export const samePath = (a: string, b: string) => {
-  const n = (p: string) => p.replace(/[\\/]+$/, '').replace(/\\/g, '/')
-  return n(a) === n(b)
 }
 
 /**

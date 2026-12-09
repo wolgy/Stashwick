@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { api, type FileDiff, type FileStatus } from '../lib/api'
-  import { app, op, repo, confirm, toast, showMenu, openInEditor, mod, modLabel, refreshStatus, saveConfig, type MenuItem } from '../lib/store.svelte'
+  import { api, noteDiff, type FileDiff, type FileStatus } from '../lib/api'
+  import { app, op, repo, confirm, toast, showMenu, openInEditor, mod, modLabel, refreshStatus, toggleGroupByDir, type MenuItem } from '../lib/store.svelte'
   import { pushDialog, addToGitignore, annotate } from '../lib/actions'
-  import { splitter, sizeStore, copyText, splitPath } from '../lib/ui'
+  import { splitter, sizeStore, copyText, splitPath, plural, statusLetter, statusClass } from '../lib/ui'
   import { fileTree, inDir, type TreeRow } from '../lib/filetree'
   import DiffView from './DiffView.svelte'
 
@@ -64,10 +64,6 @@
       collapsed[g] ? [] : rows[g].flatMap((row) => (row.kind === 'file' ? [row.item] : [])),
     ),
   )
-  function toggleGrouping() {
-    app.config.settings.groupByDir = !grouped
-    saveConfig()
-  }
   const selectedEntry = $derived(ordered.find((e) => entryKey(e) === selectedKey) ?? null)
 
   // keep commit message per repository
@@ -94,7 +90,7 @@
       return
     }
     if (e.group === 'conflicts') {
-      diff = { header: [], hunks: [], binary: false, tooLarge: false, untracked: false, fingerprint: '', note: 'This file has merge conflicts. Double-click it or press "Resolve" to open the merge tool.' }
+      diff = noteDiff('This file has merge conflicts. Double-click it or press "Resolve" to open the merge tool.')
       return
     }
     const id = ++diffReq
@@ -106,7 +102,7 @@
         if (diff && d.fingerprint && d.fingerprint === diff.fingerprint && d.hunks.length === diff.hunks.length) return
         diff = d
       })
-      .catch((err) => id === diffReq && (diff = { header: [], hunks: [], binary: false, tooLarge: false, untracked: false, fingerprint: '', note: String(err) }))
+      .catch((err) => id === diffReq && (diff = noteDiff(String(err))))
   })
 
   function click(e: Entry, ev: MouseEvent) {
@@ -288,8 +284,8 @@
         <button class="icon" title="Stage all" disabled={!groups.changes.length && !groups.untracked.length} onclick={() => stage([...groups.changes, ...groups.untracked])}>＋ Stage All</button>
         <button class="icon" title="Unstage all" disabled={!groups.staged.length} onclick={() => unstage(groups.staged)}>－ Unstage All</button>
         <span class="grow"></span>
-        <button class="icon" class:on={grouped} title={grouped ? 'Grouped by directory — click for a flat list' : 'Group by directory'} onclick={toggleGrouping}>🗀 Folders</button>
-        <span class="dim small">{files.length} file{files.length === 1 ? '' : 's'}</span>
+        <button class="icon" class:on={grouped} title={grouped ? 'Grouped by directory — click for a flat list' : 'Group by directory'} onclick={toggleGroupByDir}>🗀 Folders</button>
+        <span class="dim small">{plural(files.length, 'file')}</span>
       </div>
       {#if !app.status}
         <div class="empty">Loading…</div>
@@ -335,7 +331,7 @@
               {@const e = row.item}
               {@const k = row.key}
               {@const sp = splitPath(e.f.path)}
-              {@const cls = e.code === '?' ? 'Q' : e.code}
+              {@const cls = statusClass(e.code)}
               <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
               <div
                 class="file row"
@@ -348,7 +344,7 @@
                 oncontextmenu={(ev) => menu(e, ev)}
                 title={e.f.origPath ? `${e.f.origPath} → ${e.f.path}` : e.f.path}
               >
-                <span class="st st-{cls}">{e.code === '?' ? 'U' : e.code}</span>
+                <span class="st st-{cls}">{statusLetter(e.code)}</span>
                 <span class="fname fname-{cls}">{sp.name}</span>
                 <span class="dir dim ellipsis grow">{e.f.origPath && e.group === 'staged' ? `← ${e.f.origPath}` : grouped ? '' : sp.dir}</span>
                 <span class="acts">

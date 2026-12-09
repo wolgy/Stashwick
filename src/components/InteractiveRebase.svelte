@@ -3,6 +3,7 @@
   import type { RebaseAction, RebaseCommit, RebaseStep } from '../lib/api'
   import { app, fmtDate, short, mod, modLabel } from '../lib/store.svelte'
   import { runInteractiveRebase } from '../lib/actions'
+  import { plural } from '../lib/ui'
 
   interface Row {
     c: RebaseCommit
@@ -200,7 +201,7 @@
   <div class="back">
     <div class="panel" role="dialog" aria-modal="true">
       <div class="head row">
-        <b class="grow ellipsis">Interactively Rebase from {short(t.from)} <span class="dim">({t.commits.length} commit{t.commits.length === 1 ? '' : 's'})</span></b>
+        <b class="grow ellipsis">Interactively Rebase from {short(t.from)} <span class="dim">({plural(t.commits.length, 'commit')})</span></b>
         <button class="flat" disabled={running} onclick={close}>✕</button>
       </div>
       <div class="hint dim small">
@@ -266,7 +267,7 @@
               <span class="row lbl">
                 <span class="grow ellipsis">
                   Combined message for <span class="mono">{short(h)}</span>
-                  + {g.members.length} commit{g.members.length === 1 ? '' : 's'}
+                  + {plural(g.members.length, 'commit')}
                   ({g.members.map((m) => short(rows[m].c.hash)).join(', ')})
                 </span>
                 {#if combined[h] !== undefined}
@@ -289,7 +290,7 @@
         {#if edits}<div class="dim small">The rebase stops after each commit marked edit: amend it, then click Continue in the banner.</div>{/if}
         <div class="row buttons">
           <span class="dim small grow">
-            Result: {groups.length} commit{groups.length === 1 ? '' : 's'} (now {rows.length}). Uncommitted changes are stashed and restored.
+            Result: {plural(groups.length, 'commit')} (now {rows.length}). Uncommitted changes are stashed and restored.
           </span>
           <button disabled={running} onclick={startOver} title="Undo all changes to the list">Start Over</button>
           <button disabled={running} onclick={close}>Cancel</button>

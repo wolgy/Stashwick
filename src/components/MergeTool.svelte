@@ -1,6 +1,7 @@
 <script lang="ts">
   import { api, type ConflictVersions } from '../lib/api'
   import { app, repo, op, confirm, toast, openInEditor } from '../lib/store.svelte'
+  import { plural } from '../lib/ui'
   import { merge3, buildResult, resolvedLines, type Chunk, type Resolution } from '../lib/diff3'
 
   let v = $state<ConflictVersions | null>(null)
@@ -85,7 +86,7 @@
           {#if app.status?.state.detail}<div class="dim small">{app.status.state.detail}</div>{/if}
         </div>
         {#if chunks.length}
-          <span class="muted small">{conflicts.length} conflict{conflicts.length === 1 ? '' : 's'}, {unresolved} unresolved · {autoCount} change{autoCount === 1 ? '' : 's'} merged automatically</span>
+          <span class="muted small">{plural(conflicts.length, 'conflict')}, {unresolved} unresolved · {plural(autoCount, 'change')} merged automatically</span>
         {/if}
         <button class="flat" onclick={() => openInEditor([app.mergeFile!])} title="Open the file (with conflict markers) in your editor">Open in Editor</button>
         <button class="flat" onclick={close}>✕</button>

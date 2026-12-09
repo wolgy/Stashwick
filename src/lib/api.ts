@@ -122,6 +122,8 @@ export interface FileDiff {
   fingerprint: string
   note: string | null
 }
+/** A diff that only shows a message (a conflicted file, an error). */
+export const noteDiff = (note: string): FileDiff => ({ header: [], hunks: [], binary: false, tooLarge: false, untracked: false, fingerprint: '', note })
 export interface RefLabel {
   name: string
   kind: 'head' | 'local' | 'remote' | 'tag'

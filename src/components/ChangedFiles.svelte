@@ -1,8 +1,8 @@
 <script lang="ts">
   import { tick } from 'svelte'
   import type { ChangedFile } from '../lib/api'
-  import { app, saveConfig } from '../lib/store.svelte'
-  import { splitPath } from '../lib/ui'
+  import { app, toggleGroupByDir } from '../lib/store.svelte'
+  import { splitPath, statusLetter, statusClass } from '../lib/ui'
   import { fileTree, type TreeRow } from '../lib/filetree'
 
   // Read-only list of changed files (status letter, rename, 🗀 Folders tree toggle), used by the
@@ -50,11 +50,6 @@
   // ◀ ▶ in a diff window follow the order on screen
   const visible = $derived(rows.flatMap((r) => (r.kind === 'file' ? [r.item] : [])))
 
-  function toggleGrouping() {
-    app.config.settings.groupByDir = !grouped
-    saveConfig()
-  }
-
   /** Open the previous (-1) or next (1) visible file after the selected one; `unviewed`: skip viewed files. */
   export function step(d: number, unviewed = false) {
     const i = visible.findIndex((f) => f.path === selected)
@@ -83,8 +78,6 @@
   }
 
   const statusName: Record<string, string> = { A: 'Added', M: 'Modified', D: 'Deleted', R: 'Renamed', C: 'Copied', T: 'Type changed', '?': 'Untracked' }
-  const letter = (s: string) => (s === '?' ? 'U' : s)
-  const cls = (s: string) => (s === '?' ? 'Q' : s)
 </script>
 
 <div class="changed">
@@ -94,7 +87,7 @@
       <span class="progress" class:done={nViewed === files.length} title="Files marked as viewed. A file whose change differs from when you marked it is unmarked again.">{nViewed}/{files.length} viewed</span>
       <button class="flat tiny" class:on={hideViewed} title={hideViewed ? 'Show viewed files' : 'Hide viewed files'} onclick={toggleHide}>Hide viewed</button>
     {/if}
-    <button class="flat tiny" class:on={grouped} title={grouped ? 'Grouped by directory — click for a flat list' : 'Group by directory'} onclick={toggleGrouping}>🗀 Folders</button>
+    <button class="flat tiny" class:on={grouped} title={grouped ? 'Grouped by directory — click for a flat list' : 'Group by directory'} onclick={toggleGroupByDir}>🗀 Folders</button>
   </div>
   <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
   <div class="cfiles" bind:this={listEl} tabindex="0" onkeydown={onKey} role="listbox">
@@ -133,8 +126,8 @@
               }}
             />
           {/if}
-          <span class="st st-{cls(f.status)}">{letter(f.status)}</span>
-          <span class="fname fname-{cls(f.status)} ellipsis">{sp.name}</span>
+          <span class="st st-{statusClass(f.status)}">{statusLetter(f.status)}</span>
+          <span class="fname fname-{statusClass(f.status)} ellipsis">{sp.name}</span>
           <span class="dim ellipsis grow small">{grouped ? '' : sp.dir}</span>
         </div>
       {/if}

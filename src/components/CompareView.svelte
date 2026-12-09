@@ -1,9 +1,9 @@
 <script lang="ts">
   import { untrack } from 'svelte'
-  import { api, type ChangedFile, type Commit, type CompareCommits, type CompareFiles, type CompareMode, type FileDiff } from '../lib/api'
-  import { app, short, fmtDate, showMenu, revLabel, closeCompare, toast, viewedKey, loadViewed, saveViewed, type CompareTarget } from '../lib/store.svelte'
+  import { api, type ChangedFile, type Commit, type CompareCommits, type CompareFiles, type CompareMode, type FileDiff, noteDiff } from '../lib/api'
+  import { app, short, fmtDate, showMenu, revLabel, closeTab, toast, viewedKey, loadViewed, saveViewed, type CompareTarget } from '../lib/store.svelte'
   import { showInLog, annotate, reviewWorktree } from '../lib/actions'
-  import { splitter, sizeStore, copyText } from '../lib/ui'
+  import { splitter, sizeStore, copyText, splitRemote } from '../lib/ui'
   import DiffView from './DiffView.svelte'
   import ChangedFiles from './ChangedFiles.svelte'
   import RefPicker from './RefPicker.svelte'
@@ -93,7 +93,7 @@
       const d = await api.compareFileDiff(c.repo, fs.base, fs.b, f.path, f.origPath)
       if (id === diffReq) diff = d
     } catch (e) {
-      if (id === diffReq) diff = { header: [], hunks: [], binary: false, tooLarge: false, untracked: false, fingerprint: '', note: String(e) }
+      if (id === diffReq) diff = noteDiff(String(e))
     }
   }
 
@@ -179,8 +179,8 @@
   const ownBase = $derived.by(() => {
     const br = app.status?.branch
     if (!t || t.b !== null || !br) return null
-    const remote = app.branches.some((b) => b.kind === 'remote' && b.name === t.a)
-    const local = remote ? t.a.split('/').slice(1).join('/') : t.a
+    const remote = app.branches.find((b) => b.kind === 'remote' && b.name === t.a)
+    const local = remote ? splitRemote(remote).branch : t.a
     if (local !== br) return null
     return remote
       ? `${br} is the base branch itself: this shows what it has that ${t.a} doesn't (unpushed commits) and its uncommitted changes.`
@@ -225,7 +225,7 @@
         <span class="dim small" title="Merge base (common ancestor) of A and B: {files.mergeBase}">merge base <span class="mono">{short(files.mergeBase)}</span></span>
       {/if}
       <button class="flat" onclick={() => reviewWorktree(t.repo)} title="Review Changes: the base branch (A) against this checkout's working tree (B), since the merge base">Review</button>
-      <button class="flat" onclick={closeCompare} title="Close">✕</button>
+      <button class="flat" onclick={() => closeTab('compare')} title="Close">✕</button>
     </div>
     {#each notes as n}<div class="note">{n}</div>{/each}
 

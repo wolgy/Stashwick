@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte'
   import { api, type Blame, type BlameCommit, type CommitDetail } from '../lib/api'
-  import { app, repo, short, fmtDate, showMenu, openInEditor, closeAnnotate, type AnnotateTarget, type MenuItem } from '../lib/store.svelte'
+  import { app, repo, short, fmtDate, showMenu, openInEditor, closeTab, type AnnotateTarget, type MenuItem } from '../lib/store.svelte'
   import { annotatePrevious, annotateBack, showInLog } from '../lib/actions'
   import { copyText } from '../lib/ui'
 
@@ -178,7 +178,7 @@
     {#if t && !t.rev}
       <button class="flat" onclick={() => openInEditor([t.path])} title="Open in Editor">Open in Editor</button>
     {/if}
-    <button class="flat" onclick={closeAnnotate} title="Close">✕</button>
+    <button class="flat" onclick={() => closeTab('annotate')} title="Close">✕</button>
   </div>
 
   {#if error}

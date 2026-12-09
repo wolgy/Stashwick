@@ -2,10 +2,10 @@ import { open } from '@tauri-apps/plugin-dialog'
 import { listen } from '@tauri-apps/api/event'
 import { api, type BulkProgress, type BulkResult, type PullGroup, type BlameCommit, type BranchInfo, type Commit, type CompareMode, type FinishMethod, type FinishPlan, type FinishResult, type RebaseStep, type Remote, type Worktree, type WorktreeMode } from './api'
 import {
-  app, op, dialog, confirm, promptText, repo, short, toast, repoName, samePath, openWorktree, forgetRepoPath, saveConfig,
-  addRepoPaths, workspace, openCompare, logConsole, refreshAll, visibleWorktrees, type MenuItem, type Field,
+  app, op, dialog, confirm, promptText, repo, short, toast, repoName, openWorktree, forgetRepoPath, saveConfig,
+  addRepoPaths, workspace, openCompare, logConsole, refreshAll, visibleWorktrees, stateOp, type MenuItem, type Field,
 } from './store.svelte'
-import { copyText } from './ui'
+import { copyText, plural, samePath, joinPath, parentDir, splitRemote } from './ui'
 
 export async function fetchAll() {
   await op('Fetch', (r) => api.fetch(r), { success: 'Fetched all remotes' })
@@ -158,7 +158,7 @@ export async function pushDialog(branch: string | null = null, presetForce = fal
       const commits: Commit[] = await api.log(r, { branch: `${info.upstream}..${br}`, skip: 0, limit: 200 })
       if (!commits.length) message = `Nothing to push — ${br} is up to date with ${info.upstream}.`
       else {
-        message = `${commits.length} commit${commits.length > 1 ? 's' : ''}: ${br} → ${info.upstream}`
+        message = `${plural(commits.length, 'commit')}: ${br} → ${info.upstream}`
         detail = commits.map((c) => `${short(c.hash)}  ${c.subject}`).join('\n')
       }
       if (info.behind) message += `\n⚠ The remote has ${info.behind} commit(s) you don't have. Pull first, or force push.`
@@ -195,9 +195,9 @@ export function otherWorktree(b: { kind: string; worktree?: string | null }) {
   return b.kind === 'local' && b.worktree && r && !samePath(b.worktree, r) ? b.worktree : null
 }
 
-export async function checkout(b: { name: string; kind: string; worktree?: string | null }) {
+export async function checkout(b: { name: string; kind: string; worktree?: string | null; remote?: string | null }) {
   if (b.kind === 'remote') {
-    const local = app.branches.find((x) => x.kind === 'local' && x.name === b.name.split('/').slice(1).join('/'))
+    const local = app.branches.find((x) => x.kind === 'local' && x.name === splitRemote(b).branch)
     if (local && otherWorktree(local)) return checkout(local)
   }
   const wt = otherWorktree(b)
@@ -419,7 +419,6 @@ export async function reviewWorktree(path: string) {
 
 const methodLabel: Record<FinishMethod, string> = { merge: 'Merge', squash: 'Squash', rebase: 'Rebase then fast-forward' }
 const methodDone: Record<FinishMethod, string> = { merge: 'Merged', squash: 'Squashed', rebase: 'Rebased and fast-forwarded' }
-const commits = (n: number) => `${n} commit${n === 1 ? '' : 's'}`
 
 /** Squash message offered: the only subject, or the oldest as the title with every subject listed. */
 function squashMessage(branch: string, subjects: string[]) {
@@ -472,7 +471,7 @@ export async function finishWorktree(path: string) {
   const res = await dialog({
     title: `Finish Worktree ${repoName(path)}`,
     message:
-      `Land ${branch} (${commits(plan.ahead)} not on ${plan.target ?? 'the target'}) on the target branch:\n` +
+      `Land ${branch} (${plural(plan.ahead, 'commit')} not on ${plan.target ?? 'the target'}) on the target branch:\n` +
       `• Merge: git merge ${branch} where the target is checked out.\n` +
       `• Squash: one new commit on the target with all of ${branch}'s changes; you edit its message next. ` +
       `${branch}'s own commits are not in the target then, so deleting ${branch} needs -D (force).\n` +
@@ -523,7 +522,7 @@ export async function finishWorktree(path: string) {
     const m = await dialog({
       title: `Squash ${branch} into ${target}`,
       message:
-        `One new commit on ${target} with the changes of ${commits(plan.ahead)}. ${finishWhere(plan)}` +
+        `One new commit on ${target} with the changes of ${plural(plan.ahead, 'commit')}. ${finishWhere(plan)}` +
         (deleteBranch ? `\n${branch} is then deleted with -D: its own commits are not part of ${target}.` : ''),
       fields: [{ key: 'message', label: 'Commit message', type: 'textarea', value: squashMessage(branch, plan.subjects) }],
       ok: 'Squash and Finish',
@@ -732,7 +731,7 @@ export async function interactiveRebaseFrom(c: Commit) {
 export async function runInteractiveRebase(from: string, steps: RebaseStep[]) {
   const n = steps.length
   let failed = false
-  const res = await op(`Interactive rebase of ${n} commit${n === 1 ? '' : 's'}`, (x) => api.interactiveRebase(x, from, steps), {
+  const res = await op(`Interactive rebase of ${plural(n, 'commit')}`, (x) => api.interactiveRebase(x, from, steps), {
     handled: () => ((failed = true), false),
   })
   const stopped = app.status?.state.kind === 'rebasing'
@@ -745,7 +744,7 @@ export async function runInteractiveRebase(from: string, steps: RebaseStep[]) {
 
 export async function sequencer(action: 'continue' | 'abort' | 'skip') {
   const kind = app.status?.state.kind
-  const opName = kind === 'rebasing' ? 'rebase' : kind === 'merging' ? 'merge' : kind === 'cherry-picking' ? 'cherry-pick' : kind === 'reverting' ? 'revert' : ''
+  const opName = kind && stateOp[kind]
   if (!opName) return
   if (action === 'abort' && !(await confirm(`Abort ${opName}`, `Abort the ${opName} and return to the state before it started?`, 'Abort', true))) return
   await op(`${opName} --${action}`, (r) => api.sequencer(r, opName, action))
@@ -851,8 +850,6 @@ export async function addToGitignore(files: string[], dirs: string[] = []) {
 
 // ───────── worktrees ─────────
 
-const join = (dir: string, name: string) => dir.replace(/[\\/]+$/, '') + (dir.includes('\\') && !dir.includes('/') ? '\\' : '/') + name
-const parentDir = (p: string) => p.replace(/[\\/]+$/, '').replace(/[\\/][^\\/]*$/, '')
 const slug = (s: string) => s.replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '')
 
 async function mainWorktree(r: string) {
@@ -864,14 +861,14 @@ async function mainWorktree(r: string) {
  * New worktree dialog. With `from` (a branch or tag) the matching mode is preselected;
  * a commit hash can be passed as `{ name: hash, kind: 'commit' }`.
  */
-export async function newWorktree(from?: { name: string; kind: string }) {
+export async function newWorktree(from?: { name: string; kind: string; remote?: string | null }) {
   const r = repo()
   if (!r) return
   const main = await mainWorktree(r)
   const base = repoName(main)
   const kind = from?.kind
   const mode: WorktreeMode = !from ? 'new' : kind === 'local' ? 'existing' : kind === 'remote' ? 'remote' : 'detached'
-  const local = kind === 'remote' ? from!.name.split('/').slice(1).join('/') : (from?.name ?? '')
+  const local = kind === 'remote' ? splitRemote(from!).branch : (from?.name ?? '')
   const branchExists = (n: string) => app.branches.some((b) => b.kind === 'local' && b.name === n)
   const res = await dialog({
     title: from ? `New Worktree from ${kind === 'commit' ? short(from.name) : from.name}` : 'New Worktree',
@@ -891,7 +888,7 @@ export async function newWorktree(from?: { name: string; kind: string }) {
       },
       { key: 'branch', label: 'Branch name (new / existing / local tracking branch)', type: 'text', value: mode === 'detached' ? '' : local, placeholder: 'feature/…' },
       { key: 'start', label: 'Start point (for new / remote / detached; empty = HEAD)', type: 'text', value: mode === 'existing' ? '' : (from?.name ?? '') },
-      { key: 'path', label: 'Folder (empty = next to the main worktree, named after the branch)', type: 'text', placeholder: join(parentDir(main), `${base}-…`) },
+      { key: 'path', label: 'Folder (empty = next to the main worktree, named after the branch)', type: 'text', placeholder: joinPath(parentDir(main), `${base}-…`) },
       { key: 'open', label: 'Open the new worktree in Stashwick', type: 'checkbox', value: true },
     ],
     ok: 'Create Worktree',
@@ -903,7 +900,7 @@ export async function newWorktree(from?: { name: string; kind: string }) {
   if (m !== 'detached' && !branch) return toast('error', 'Enter a branch name.')
   if (m === 'remote' && !start) return toast('error', 'Enter the remote branch (e.g. origin/feature) as start point.')
   const tail = slug(m === 'detached' ? (start ? short(start) : 'detached') : branch) || 'worktree'
-  const path = String(res.path ?? '').trim() || join(parentDir(main), `${base}-${tail}`)
+  const path = String(res.path ?? '').trim() || joinPath(parentDir(main), `${base}-${tail}`)
   const out = await op(`Add worktree ${repoName(path)}`, (x) => api.worktreeAdd(x, path, m, branch, start), { success: `Worktree created: ${path}` })
   if (out !== undefined && res.open) await openWorktree(path)
 }
@@ -1043,7 +1040,7 @@ export async function cloneRepository() {
   if (!parent) return toast('error', 'Choose the folder to clone into.')
   let name = String(res.name ?? '').trim()
   if (!name) name = await api.cloneDirName(url)
-  const path = join(parent, name)
+  const path = joinPath(parent, name)
   app.config.cloneParent = parent
   saveConfig()
   const out = await op(`Clone ${name}`, () => api.cloneRepo(parent, url, name), { global: true, success: `Cloned into ${path}` })

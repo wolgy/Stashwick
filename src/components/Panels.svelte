@@ -5,6 +5,7 @@
     stashChanges, newWorktree, removeWorktree, lockWorktree, moveWorktree, pruneWorktrees, reviewWorktree, finishWorktree,
     addRemote, renameRemote, removeRemote, editRemoteUrls,
   } from '../lib/actions'
+  import { copyText, parentDir } from '../lib/ui'
 
   // ───── worktrees ─────
   let worktrees = $state<Worktree[]>([])
@@ -71,7 +72,7 @@
     showMenu(e, [
       { label: 'Change URL…', action: () => edited(editRemoteUrls(rm)) },
       { label: 'Rename…', action: () => edited(renameRemote(rm)) },
-      { label: 'Copy URL', disabled: !rm.urls.length, action: () => navigator.clipboard.writeText(rm.urls[0]) },
+      { label: 'Copy URL', disabled: !rm.urls.length, action: () => copyText(rm.urls[0]) },
       '-',
       { label: 'Remove…', danger: true, action: () => edited(removeRemote(rm)) },
     ])
@@ -107,7 +108,7 @@
   })
   /** the command's name: the executable without folder and .exe (stashwick) */
   const cliName = $derived((cli?.exe.split(/[\\/]/).pop() ?? 'stashwick').replace(/\.exe$/i, '') || 'stashwick')
-  const cliDir = $derived(cli ? cli.exe.replace(/[\\/][^\\/]*$/, '') : '')
+  const cliDir = $derived(cli ? parentDir(cli.exe) : '')
   const shQuote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`
   async function installCli() {
     installing = true
@@ -122,14 +123,13 @@
           ok: 'Copy Command',
           cancel: 'Close',
         })
-        if (ok) navigator.clipboard.writeText(r.command)
+        if (ok) copyText(r.command)
       } else {
-        const dir = r.path.replace(/\/[^/]*$/, '')
         await dialog({
           title,
           message:
             `Installed ${r.path}. Run “stashwick .” in a terminal to open the repository you are in, or “stashwick path/to/repo”.` +
-            (r.onPath ? '' : ` If the command is not found, add ${dir} to your PATH.`),
+            (r.onPath ? '' : ` If the command is not found, add ${parentDir(r.path)} to your PATH.`),
           ok: 'OK',
           cancel: null,
         })

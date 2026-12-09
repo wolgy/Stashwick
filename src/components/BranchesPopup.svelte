@@ -2,7 +2,7 @@
   import { app, showMenu, fmtDate, repo, short } from '../lib/store.svelte'
   import { api, type BranchInfo, type TagInfo } from '../lib/api'
   import { branchMenuItems, tagMenuItems, newBranch, checkoutRevision, checkout, checkoutTag, newWorktree, otherWorktree, compareBranches } from '../lib/actions'
-  import { fuzzyMatch } from '../lib/ui'
+  import { filterRefs, listNav } from '../lib/ui'
   import { tick } from 'svelte'
 
   let q = $state('')
@@ -27,14 +27,7 @@
     api.tagList(r).then((t) => repo() === r && (tagList = t)).catch(() => (tagList = []))
   })
 
-  const match = (b: { name: string }) => fuzzyMatch(q, b.name)
-  const locals = $derived(
-    app.branches
-      .filter((b) => b.kind === 'local' && match(b))
-      .sort((a, b) => Number(b.current) - Number(a.current) || b.time - a.time),
-  )
-  const remotes = $derived(app.branches.filter((b) => b.kind === 'remote' && match(b)).slice(0, q ? 200 : 40))
-  const tags = $derived(tagList.filter(match).slice(0, q ? 200 : 40))
+  const { locals, remotes, tags } = $derived(filterRefs(app.branches, q, tagList))
   const all = $derived([...locals, ...remotes, ...tags])
   type Row = BranchInfo | TagInfo
   const isTag = (x: Row): x is TagInfo => 'annotated' in x
@@ -47,14 +40,10 @@
     showMenu(e, isTag(b) ? tagMenuItems(b) : branchMenuItems(b))
   }
   function onKey(e: KeyboardEvent) {
-    if (e.key === 'Escape') close()
-    else if (e.key === 'ArrowDown') {
-      active = Math.min(all.length - 1, active + 1)
-      e.preventDefault()
-    } else if (e.key === 'ArrowUp') {
-      active = Math.max(0, active - 1)
-      e.preventDefault()
-    } else if (e.key === 'Enter' && all[active]) {
+    const n = listNav(e, active, all.length)
+    if (n !== null) active = n
+    else if (e.key === 'Escape') close()
+    else if (e.key === 'Enter' && all[active]) {
       const b = all[active]
       close()
       if (isTag(b)) checkoutTag(b)

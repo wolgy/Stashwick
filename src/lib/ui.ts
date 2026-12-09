@@ -1,3 +1,5 @@
+import type { BranchInfo } from './api'
+
 /** Svelte action: drag a splitter. Calls onDelta with pixel movement since drag start. */
 export function splitter(node: HTMLElement, params: { onStart: () => void; onDelta: (dx: number, dy: number) => void }) {
   let p = params
@@ -76,7 +78,52 @@ export function fuzzyMatch(q: string, s: string) {
   return true
 }
 
+/** Branches and tags matching `q` for the pickers: local ones (current first, then newest), then remote ones and tags (40 each, 200 when searching). */
+export function filterRefs<T extends { name: string }>(branches: BranchInfo[], q: string, tags: T[]) {
+  const lim = q ? 200 : 40
+  const match = (b: { name: string }) => fuzzyMatch(q, b.name)
+  return {
+    locals: branches.filter((b) => b.kind === 'local' && match(b)).sort((a, b) => Number(b.current) - Number(a.current) || b.time - a.time),
+    remotes: branches.filter((b) => b.kind === 'remote' && match(b)).slice(0, lim),
+    tags: tags.filter(match).slice(0, lim),
+  }
+}
+
+/** ↑ / ↓ in a picker list: the new active index (the key is consumed), or null for any other key. */
+export function listNav(e: KeyboardEvent, active: number, count: number) {
+  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return null
+  e.preventDefault()
+  return Math.max(0, Math.min(count - 1, active + (e.key === 'ArrowDown' ? 1 : -1)))
+}
+
+/** "1 file", "2 files"; `many` for other plurals. */
+export const plural = (n: number, one: string, many = one + 's') => `${n} ${n === 1 ? one : many}`
+
+/** A file status letter for display: untracked ('?') shows as U. */
+export const statusLetter = (s: string) => (s === '?' ? 'U' : s)
+/** The suffix of a status's CSS classes (st-…, fname-…): Q for untracked. */
+export const statusClass = (s: string) => (s === '?' ? 'Q' : s)
+
+/**
+ * A remote branch's remote and its name there (`origin/feature/x` → origin, feature/x). Remote
+ * names may contain '/': BranchInfo.remote has the real one; without it, the first segment.
+ */
+export function splitRemote(b: { name: string; remote?: string | null }) {
+  const remote = b.remote ?? b.name.split('/')[0]
+  return { remote, branch: b.name.slice(remote.length + 1) }
+}
+
+// ───────── paths ─────────
+
 export function splitPath(p: string) {
   const i = p.lastIndexOf('/')
   return i === -1 ? { dir: '', name: p } : { dir: p.slice(0, i), name: p.slice(i + 1) }
 }
+/** A path without trailing separators and with / as separator, for comparing. */
+export const normPath = (p: string) => p.replace(/[\\/]+$/, '').replace(/\\/g, '/')
+/** Same path, ignoring trailing separators and separator style. */
+export const samePath = (a: string, b: string) => normPath(a) === normPath(b)
+/** `name` inside `dir`, with the separator `dir` uses. */
+export const joinPath = (dir: string, name: string) => dir.replace(/[\\/]+$/, '') + (dir.includes('\\') && !dir.includes('/') ? '\\' : '/') + name
+/** The folder `p` is in. */
+export const parentDir = (p: string) => p.replace(/[\\/]+$/, '').replace(/[\\/][^\\/]*$/, '')

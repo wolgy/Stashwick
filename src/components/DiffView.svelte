@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { FileDiff, DiffLine } from '../lib/api'
+  import { plural } from '../lib/ui'
 
   type Mode = 'unstaged' | 'staged' | 'readonly'
   type Action = 'stage' | 'unstage' | 'discard'
@@ -120,7 +121,7 @@
       <span class="add">+{stats.a}</span><span class="del">−{stats.d}</span>
     {/if}
     {#if selectable && selected.size}
-      <span class="muted">{selected.size} line{selected.size > 1 ? 's' : ''} selected</span>
+      <span class="muted">{plural(selected.size, 'line')} selected</span>
       {#if mode === 'unstaged'}
         <button class="primary" onclick={() => onApply?.('stage', selection())}>Stage Selected</button>
         <button onclick={() => onApply?.('discard', selection())}>Rollback Selected</button>

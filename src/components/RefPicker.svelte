@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick } from 'svelte'
   import { app, revLabel } from '../lib/store.svelte'
-  import { fuzzyMatch } from '../lib/ui'
+  import { fuzzyMatch, filterRefs, listNav } from '../lib/ui'
 
   // Pick a branch, tag or any revision for one side of a comparison (same fuzzy search as the
   // Branches popup). With `worktree`, "Working tree" (null) can be picked too.
@@ -25,14 +25,12 @@
 
   type Item = { key: string; value: string | null; text: string; hint: string }
   const items = $derived.by((): Item[] => {
-    const lim = q ? 200 : 40
-    const bs = app.branches.filter((b) => fuzzyMatch(q, b.name))
+    const refs = filterRefs(app.branches, q, app.branches.filter((b) => b.kind === 'tag'))
     const out: Item[] = []
     if (worktree && fuzzyMatch(q, 'working tree')) out.push({ key: 'wt', value: null, text: 'Working tree', hint: 'uncommitted changes' })
-    const locals = bs.filter((b) => b.kind === 'local').sort((a, b) => Number(b.current) - Number(a.current) || b.time - a.time)
-    for (const b of locals) out.push({ key: b.full, value: b.name, text: b.name, hint: b.current ? 'current' : 'local' })
-    for (const b of bs.filter((b) => b.kind === 'remote').slice(0, lim)) out.push({ key: b.full, value: b.name, text: b.name, hint: 'remote' })
-    for (const b of bs.filter((b) => b.kind === 'tag').slice(0, lim)) out.push({ key: b.full, value: b.name, text: b.name, hint: 'tag' })
+    for (const b of refs.locals) out.push({ key: b.full, value: b.name, text: b.name, hint: b.current ? 'current' : 'local' })
+    for (const b of refs.remotes) out.push({ key: b.full, value: b.name, text: b.name, hint: 'remote' })
+    for (const b of refs.tags) out.push({ key: b.full, value: b.name, text: b.name, hint: 'tag' })
     // anything else git understands: a hash, HEAD~3, a stash…
     const rev = q.trim()
     if (rev && !out.some((i) => i.value === rev)) {
@@ -56,13 +54,13 @@
     if (i.value !== value) onPick(i.value)
   }
   function onKey(e: KeyboardEvent) {
-    if (e.key === 'Escape') {
+    const n = listNav(e, active, items.length)
+    if (n !== null) {
+      active = n
+      tick().then(() => list?.querySelector('.active')?.scrollIntoView({ block: 'nearest' }))
+    } else if (e.key === 'Escape') {
       e.stopPropagation()
       open = false
-    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      e.preventDefault()
-      active = Math.max(0, Math.min(items.length - 1, active + (e.key === 'ArrowDown' ? 1 : -1)))
-      tick().then(() => list?.querySelector('.active')?.scrollIntoView({ block: 'nearest' }))
     } else if (e.key === 'Enter') {
       e.preventDefault()
       pick(items[active])

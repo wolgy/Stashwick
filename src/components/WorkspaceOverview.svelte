@@ -2,11 +2,10 @@
   import { untrack } from 'svelte'
   import { api, type BulkResult, type RepoDetails, type RepoSummary } from '../lib/api'
   import {
-    app, workspace, repoName, setActiveRepo, showMenu, openInEditor, openCompare, fmtDate, closeOverview, visibleWorktrees, refreshSummaries,
-    samePath,
+    app, workspace, repoName, setActiveRepo, showMenu, openInEditor, openCompare, fmtDate, closeTab, visibleWorktrees, refreshSummaries, stateOp,
   } from '../lib/store.svelte'
   import { fetchWorkspace, pullWorkspace, fetchOne, pullOne, reviewWorktree, finishWorktree } from '../lib/actions'
-  import { copyText } from '../lib/ui'
+  import { copyText, plural, samePath } from '../lib/ui'
   import { singleFlight } from '../lib/singleFlight'
 
   // The Overview tab: every repository of the workspace and each linked worktree the sidebar shows.
@@ -34,26 +33,18 @@
   const ws = $derived(workspace())
   let details = $state.raw<Record<string, { key: string; d: RepoDetails }>>({})
 
-  const stateLabel: Record<string, string> = {
-    merging: 'merge in progress',
-    rebasing: 'rebase in progress',
-    'cherry-picking': 'cherry-pick in progress',
-    reverting: 'revert in progress',
-  }
-  const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`
-
   function makeRow(path: string, main: string, linked: boolean, order: number, wtBranch: string | null): Row {
     const s = app.summaries[path]
     const note = app.bulkNotes[path]
     const r: [number, string][] = []
     if (s?.error) r.push([4, s.error])
     if (s?.conflicts) r.push([4, plural(s.conflicts, 'conflicted file')])
-    if (s?.state) r.push([4, stateLabel[s.state] ?? s.state])
+    if (s?.state) r.push([4, stateOp[s.state] ? `${stateOp[s.state]} in progress` : s.state])
     if (note?.outcome === 'error') r.push([3, `last fetch / pull failed: ${note.message.split('\n')[0]}`])
     if (s?.ahead && s.behind) r.push([3, `diverged from ${s.upstream ?? 'upstream'} (↑${s.ahead} ↓${s.behind})`])
     else if (s?.behind) r.push([2, `${s.behind} behind ${s.upstream ?? 'upstream'}`])
     const uncommitted = (s?.changes ?? 0) - (s?.conflicts ?? 0)
-    if (uncommitted > 0) r.push([1, `${plural(uncommitted, 'uncommitted change')}`])
+    if (uncommitted > 0) r.push([1, plural(uncommitted, 'uncommitted change')])
     const branch = s ? (s.branch && !s.branch.startsWith('(') ? s.branch : null) : wtBranch
     return {
       path, main, linked, order, s, branch, note,
@@ -185,15 +176,15 @@
   <div class="bar row">
     <b class="ellipsis">{ws.name}</b>
     <span class="dim small">
-      {counts.repos} {counts.repos === 1 ? 'repository' : 'repositories'}{#if counts.worktrees} · {plural(counts.worktrees, 'worktree')}{/if}
-      {#if counts.attention} · <span class="warn">{counts.attention} need{counts.attention === 1 ? 's' : ''} attention</span>{/if}
+      {plural(counts.repos, 'repository', 'repositories')}{#if counts.worktrees} · {plural(counts.worktrees, 'worktree')}{/if}
+      {#if counts.attention} · <span class="warn">{plural(counts.attention, 'needs', 'need')} attention</span>{/if}
     </span>
     <span class="grow"></span>
     {#if app.bulk}<span class="dim small">{app.bulk.title}… {app.bulk.done}/{app.bulk.total}</span>{:else if loading}<span class="dim small">Loading…</span>{/if}
     <button class="flat" disabled={!!app.bulk || !ws.repos.length} onclick={fetchWorkspace} title="git fetch --all --prune in every repository">⇣ Fetch All</button>
     <button class="flat" disabled={!!app.bulk || !ws.repos.length} onclick={pullWorkspace} title="Fetch, then fast-forward every repository and worktree where that is safe">⤓ Pull All</button>
     <button class="flat" onclick={reload} title="Refresh">⟳</button>
-    <button class="flat" onclick={closeOverview} title="Close">✕</button>
+    <button class="flat" onclick={() => closeTab('overview')} title="Close">✕</button>
   </div>
 
   <div class="scroll">

@@ -2,10 +2,11 @@
   import { open } from '@tauri-apps/plugin-dialog'
   import {
     app, workspace, repoName, setActiveRepo, selectWorkspace, addRepoPaths, removeRepo, newWorkspace,
-    saveConfig, showMenu, promptText, confirm, toast, openInEditor, modLabel, dialog, listedRepo, samePath, visibleWorktrees,
+    saveConfig, showMenu, promptText, confirm, toast, openInEditor, modLabel, dialog, listedRepo, visibleWorktrees,
     refreshSummaries,
   } from '../lib/store.svelte'
   import { api, type Worktree } from '../lib/api'
+  import { copyText, plural, samePath } from '../lib/ui'
   import { removeWorktree, lockWorktree, cloneRepository, initRepository, fetchWorkspace, pullWorkspace, reviewWorktree, finishWorktree } from '../lib/actions'
 
   let filter = $state('')
@@ -188,7 +189,7 @@
     const others = app.config.workspaces.filter((w) => w.id !== ws.id)
     showMenu(e, [
       { label: 'Open in Editor', action: () => { setActiveRepo(path); openInEditor([path]) } },
-      { label: 'Copy Path', action: () => navigator.clipboard.writeText(path) },
+      { label: 'Copy Path', action: () => copyText(path) },
       { label: 'Worktrees…', action: () => { setActiveRepo(path); app.worktreesOpen = true } },
       { label: 'Remotes…', action: () => { setActiveRepo(path); app.remotesOpen = true } },
       '-',
@@ -273,14 +274,14 @@
               class="fold"
               role="button"
               tabindex="-1"
-              title={folded ? `Show ${nWt} worktree${nWt === 1 ? '' : 's'}` : 'Hide worktrees'}
+              title={folded ? `Show ${plural(nWt, 'worktree')}` : 'Hide worktrees'}
               onclick={(e) => toggleCollapsed(e, path)}
               onpointerdown={(e) => e.stopPropagation()}
               onkeydown={() => {}}
             >{folded ? '▸' : '▾'}</span>
           {/if}
           <span class="name grow ellipsis">{repoName(path)}</span>
-          {#if folded && nWt}<span class="wt dim" title="{nWt} linked worktree{nWt === 1 ? '' : 's'}">⧉{nWt}</span>{/if}
+          {#if folded && nWt}<span class="wt dim" title={plural(nWt, 'linked worktree')}>⧉{nWt}</span>{/if}
           {#if s?.linked}<span class="wt" title="Linked worktree">⧉</span>{/if}
           {#if app.bulk?.pending.includes(path)}<span class="dim" title="{app.bulk.title}…">⋯</span>{/if}
           {#if bulkError(path)}<span class="err" title={`Fetch / Pull failed (details in the Console):\n${bulkError(path)}`}>⚠</span>{/if}

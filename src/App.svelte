@@ -3,12 +3,12 @@
   import { listen } from '@tauri-apps/api/event'
   import type { RepoChanged, WatchFailure } from './lib/api'
   import {
-    app, initApp, refreshAll, refreshStatus, refreshSummaries, repoName, workspace, setActiveRepo, mod, modLabel, short, closeAnnotate,
-    closeCompare, revLabel, closeOverview, watching, watchPaths, syncWatch, watchFailed, onRepoChanged, refreshActive,
+    app, initApp, refreshAll, refreshStatus, refreshSummaries, repoName, workspace, setActiveRepo, mod, modLabel, short, closeTab,
+    revLabel, stateOp, watching, watchPaths, syncWatch, watchFailed, onRepoChanged, refreshActive,
     refreshPolled, polled, openLaunches,
   } from './lib/store.svelte'
   import { fetchAll, pull, pullDialog, pushDialog, sequencer, stashChanges, fetchWorkspace, pullWorkspace, reviewWorktree, finishWorktree } from './lib/actions'
-  import { splitter, sizeStore } from './lib/ui'
+  import { splitter, sizeStore, plural } from './lib/ui'
   import Sidebar from './components/Sidebar.svelte'
   import CommitView from './components/CommitView.svelte'
   import LogView from './components/LogView.svelte'
@@ -107,13 +107,6 @@
       }
     }
   }
-
-  const stateLabel: Record<string, string> = {
-    merging: 'Merge in progress',
-    rebasing: 'Rebase in progress',
-    'cherry-picking': 'Cherry-pick in progress',
-    reverting: 'Revert in progress',
-  }
 </script>
 
 <svelte:window onkeydown={onKey} />
@@ -154,28 +147,19 @@
             Commit {#if changeCount}<span class="badge">{changeCount}</span>{/if}
           </button>
           <button class:on={app.view === 'log'} onclick={() => (app.view = 'log')} title="{modLabel}L">Log</button>
-          {#if app.annotate}
-            <button class="ann" class:on={app.view === 'annotate'} onclick={() => (app.view = 'annotate')} title="Annotate {app.annotate.path}">
-              <span class="ellipsis">Annotate: {app.annotate.path.split('/').pop()}</span>
+          {#snippet tab(view: 'annotate' | 'compare' | 'overview', label: string, title: string)}
+            <button class="ann" class:on={app.view === view} onclick={() => (app.view = view)} {title}>
+              <span class="ellipsis">{label}</span>
               <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-              <span class="x" title="Close" onclick={(e) => { e.stopPropagation(); closeAnnotate() }}>×</span>
+              <span class="x" title="Close" onclick={(e) => { e.stopPropagation(); closeTab(view) }}>×</span>
             </button>
-          {/if}
+          {/snippet}
+          {#if app.annotate}{@render tab('annotate', `Annotate: ${app.annotate.path.split('/').pop()}`, `Annotate ${app.annotate.path}`)}{/if}
           {#if app.compare}
             {@const cmp = `${revLabel(app.compare.a)} ↔ ${revLabel(app.compare.b)}`}
-            <button class="ann" class:on={app.view === 'compare'} onclick={() => (app.view = 'compare')} title="Compare {cmp}">
-              <span class="ellipsis">Compare: {cmp}</span>
-              <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-              <span class="x" title="Close" onclick={(e) => { e.stopPropagation(); closeCompare() }}>×</span>
-            </button>
+            {@render tab('compare', `Compare: ${cmp}`, `Compare ${cmp}`)}
           {/if}
-          {#if app.overview}
-            <button class="ann" class:on={app.view === 'overview'} onclick={() => (app.view = 'overview')} title="Workspace overview: every repository and worktree">
-              <span class="ellipsis">Overview</span>
-              <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-              <span class="x" title="Close" onclick={(e) => { e.stopPropagation(); closeOverview() }}>×</span>
-            </button>
-          {/if}
+          {#if app.overview}{@render tab('overview', 'Overview', 'Workspace overview: every repository and worktree')}{/if}
         </div>
 
         <span class="grow"></span>
@@ -198,10 +182,10 @@
 
       {#if st?.state.kind}
         <div class="banner row">
-          <b>{stateLabel[st.state.kind]}</b>
+          <b>{stateOp[st.state.kind].replace(/^./, (c) => c.toUpperCase())} in progress</b>
           <span class="muted ellipsis grow">{st.state.detail ?? ''}</span>
           {#if conflictCount}
-            <span class="conf">{conflictCount} conflicted file{conflictCount > 1 ? 's' : ''}</span>
+            <span class="conf">{plural(conflictCount, 'conflicted file')}</span>
             <button class="primary" onclick={() => (app.mergeFile = st.files.find((f) => f.conflict)!.path)}>Resolve Conflicts…</button>
           {:else}
             <button class="primary" disabled={!!app.busy} onclick={() => sequencer('continue')}>Continue</button>

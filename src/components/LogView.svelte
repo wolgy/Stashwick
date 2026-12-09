@@ -3,7 +3,7 @@
   import { app, repo, op, fmtDate, short, showMenu, toast, mod, type MenuItem } from '../lib/store.svelte'
   import { layoutGraph, newGraphState, laneColor, MAIN, type GraphRow, type GraphState } from '../lib/graph'
   import { branchMenuItems, tagMenuItems, annotate, compareWithCurrent, compareWithWorkingTree, compareTwoCommits, checkout, newBranch, newTag, resetTo, mergeInto, rebaseOnto, newWorktree, otherWorktree, squashCommits, rewordCommit, interactiveRebaseFrom } from '../lib/actions'
-  import { splitter, sizeStore, copyText } from '../lib/ui'
+  import { splitter, sizeStore, copyText, splitRemote } from '../lib/ui'
   import DiffView from './DiffView.svelte'
   import ChangedFiles from './ChangedFiles.svelte'
 
@@ -362,7 +362,7 @@
     const m: Record<string, BranchInfo[]> = {}
     for (const b of app.branches) {
       if (b.kind !== 'remote' || !b.name.toLowerCase().includes(tf)) continue
-      const r = b.name.split('/')[0]
+      const r = splitRemote(b).remote
       ;(m[r] ??= []).push(b)
     }
     return m
