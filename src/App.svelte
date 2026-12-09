@@ -28,6 +28,10 @@
   const conflictCount = $derived(st?.files.filter((f) => f.conflict).length ?? 0)
   const changeCount = $derived(st?.files.length ?? 0)
   const current = $derived(app.branches.find((b) => b.kind === 'local' && b.current))
+  // the tab shown: a closed Annotate, Compare or Overview tab shows the Log
+  const shown = $derived(
+    (app.view === 'annotate' && !app.annotate) || (app.view === 'compare' && !app.compare) || (app.view === 'overview' && !app.overview) ? 'log' : app.view,
+  )
 
   // Watch the workspace's repositories and worktrees for changes (Settings → Watch files for
   // changes); synced again whenever that set changes. Off: watch nothing and poll as before.
@@ -197,17 +201,19 @@
       {/if}
 
       <div class="content">
-        {#if app.view === 'commit'}
+        {#if shown === 'commit'}
           <CommitView />
-        {:else if app.view === 'annotate' && app.annotate}
+        {:else if shown === 'annotate'}
           <AnnotateView />
-        {:else if app.view === 'compare' && app.compare}
+        {:else if shown === 'compare'}
           <CompareView />
-        {:else if app.view === 'overview' && app.overview}
+        {:else if shown === 'overview'}
           <WorkspaceOverview />
-        {:else}
-          <LogView />
         {/if}
+        <!-- kept mounted while another tab is shown: coming back keeps its commits, selection and scroll position -->
+        <div class="pane" hidden={shown !== 'log'}>
+          <LogView active={shown === 'log'} />
+        </div>
       </div>
     {/if}
 
@@ -329,6 +335,12 @@
   .content {
     flex: 1;
     min-height: 0;
+  }
+  .pane {
+    height: 100%;
+  }
+  .pane[hidden] {
+    display: none;
   }
   .statusbar {
     height: 24px;

@@ -121,6 +121,11 @@ export interface MenuItem {
   shortcut?: string
 }
 
+/** the Log's filters: a branch (null = all), a path, an author and message text ('' = any) */
+export function logFilter(path = '') {
+  return { branch: null as string | null, path, author: '', text: '' }
+}
+
 export const app = $state({
   config: defaultConfig(),
   ready: false,
@@ -144,7 +149,7 @@ export const app = $state({
   stashOpen: false,
   worktreesOpen: false,
   remotesOpen: false,
-  logFilter: { branch: null as string | null, path: '' as string },
+  logFilter: logFilter(),
   /** commit for the Log to select once loaded (Show in Log); `ref` is filtered on if it isn't loaded */
   logReveal: null as { hash: string; ref: string } | null,
   /** the Annotate tab's file; `annotateBack` holds the ones before "Annotate Previous Revision" */
@@ -493,7 +498,7 @@ export function setActiveRepo(path: string | null, refresh = true) {
   if (path) app.config.lastRepoByWorkspace[app.config.activeWorkspace] = path
   app.status = null
   app.branches = []
-  app.logFilter = { branch: null, path: '' }
+  app.logFilter = logFilter()
   app.logReveal = null
   app.rebase = null
   app.mergeFile = null

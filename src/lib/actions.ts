@@ -3,7 +3,7 @@ import { listen } from '@tauri-apps/api/event'
 import { api, type BulkProgress, type BulkResult, type PullGroup, type BlameCommit, type BranchInfo, type Commit, type CompareMode, type FinishMethod, type FinishPlan, type FinishResult, type RebaseStep, type Remote, type Worktree, type WorktreeMode } from './api'
 import {
   app, op, dialog, confirm, promptText, repo, short, toast, repoName, openWorktree, forgetRepoPath, saveConfig,
-  addRepoPaths, workspace, openCompare, logConsole, refreshAll, visibleWorktrees, stateOp, openInEditor, type MenuItem, type Field,
+  addRepoPaths, workspace, openCompare, logConsole, refreshAll, visibleWorktrees, stateOp, openInEditor, logFilter, type MenuItem, type Field,
 } from './store.svelte'
 import { copyText, plural, samePath, joinPath, parentDir, splitRemote } from './ui'
 
@@ -333,14 +333,14 @@ export async function deleteRemoteTag(t: TagRef) {
 
 /** Switch to the Log and select a commit; if it isn't loaded, the Log filters on `ref` (default: the commit itself). */
 export function showInLog(hash: string, ref = hash) {
-  app.logFilter = { branch: null, path: '' }
+  app.logFilter = logFilter()
   app.logReveal = { hash, ref }
   app.view = 'log'
 }
 
 /** Switch to the Log filtered on a file's history (all branches). */
 export function showHistory(path: string) {
-  app.logFilter = { branch: null, path }
+  app.logFilter = logFilter(path)
   app.view = 'log'
 }
 

@@ -5,8 +5,12 @@
   import { branchMenuItems, tagMenuItems, annotate, compareWithCurrent, compareWithWorkingTree, compareTwoCommits, checkout, newBranch, newTag, resetTo, mergeInto, rebaseOnto, newWorktree, otherWorktree, squashCommits, rewordCommit, interactiveRebaseFrom } from '../lib/actions'
   import { splitter, sizeStore, copyText, splitRemote } from '../lib/ui'
   import { resizable } from '../lib/resizable.svelte'
+  import { untrack } from 'svelte'
   import DiffView from './DiffView.svelte'
   import ChangedFiles from './ChangedFiles.svelte'
+
+  // false while another tab is shown: the Log stays mounted (hidden) so coming back doesn't load it again
+  let { active }: { active: boolean } = $props()
 
   const ROW = 24
   const LANE = 14
@@ -28,8 +32,6 @@
   let anchor: string | null = null
   const markedSet = $derived(new Set(marked))
   let detail = $state<CommitDetail | null>(null)
-  let author = $state('')
-  let text = $state('')
   let treeFilter = $state('')
   let collapsed = $state<Record<string, boolean>>({ tags: true })
 
@@ -132,7 +134,7 @@
     colStores[col].set(0)
   }
 
-  const filtered = $derived(!!(author.trim() || text.trim() || app.logFilter.path.trim()))
+  const filtered = $derived(!!(app.logFilter.author.trim() || app.logFilter.text.trim() || app.logFilter.path.trim()))
   const graphW = $derived(filtered ? 18 : Math.min(Math.max(...graph.slice(0, 2000).map((g) => g.width), 1) * LANE + 8, 260))
 
   // ───── loading ─────
@@ -161,8 +163,8 @@
     try {
       const page = await api.log(r, {
         branch: app.logFilter.branch,
-        author: author || null,
-        text: text || null,
+        author: app.logFilter.author || null,
+        text: app.logFilter.text || null,
         path: app.logFilter.path || null,
         skip: reset ? 0 : commits.length,
         limit,
@@ -203,36 +205,74 @@
   let settled = $state(false)
   $effect(() => {
     const want = app.logReveal
-    if (!want || !settled || loading) return
+    if (!want || !active || !settled || loading) return
     const i = commits.findIndex((c) => c.hash === want.hash)
     if (i >= 0) {
       app.logReveal = null
       select(want.hash)
-      if (scroller) scroller.scrollTop = Math.max(0, i * ROW - viewH / 2)
+      if (scroller) scroller.scrollTop = Math.max(0, i * ROW - scroller.clientHeight / 2)
     } else if (app.logFilter.branch !== want.ref && !error) app.logFilter.branch = want.ref
     else app.logReveal = null
   })
 
-  let debounce: ReturnType<typeof setTimeout>
+  // Another repository or other filters: start from the top; only the refs moved (commit, fetch…):
+  // reload in place (see load). Hidden, the Log only notes that a reload is due and runs it when shown.
+  let due: 'filters' | 'refs' | null = null
+  let seenKey = ''
   let seenRefs = -1
+  let seenRepo: string | null = null
+  let debounce: ReturnType<typeof setTimeout>
+  function reload() {
+    clearTimeout(debounce)
+    if (!due) return
+    keepLoaded = due === 'refs'
+    due = null
+    load(true)
+  }
   $effect(() => {
-    // dependencies
     const refs = app.refsToken
-    app.config.activeRepo
-    app.logFilter.branch
-    app.logFilter.path
-    author
-    text
-    // only the refs changed (commit, fetch…): reload in place; otherwise start from the top
-    const refsOnly = seenRefs !== -1 && refs !== seenRefs
+    const r = app.config.activeRepo
+    const f = app.logFilter
+    const key = JSON.stringify([r, f.branch, f.path, f.author, f.text])
+    if (key !== seenKey) due = 'filters'
+    else if (refs !== seenRefs) due ??= 'refs'
+    else return // the same filters again (Show in Log, Show History)
+    seenKey = key
     seenRefs = refs
+    if (r !== seenRepo) {
+      seenRepo = r
+      untrack(clear)
+    }
     settled = false
     clearTimeout(debounce)
-    debounce = setTimeout(() => {
-      keepLoaded = refsOnly
-      load(true)
-    }, 200)
+    if (untrack(() => active)) debounce = setTimeout(reload, 200)
   })
+  // shown again: put back the scroll position (hiding may reset it) and run the reload that came due meanwhile
+  $effect(() => {
+    if (!active) return
+    untrack(() => {
+      if (scroller && scroller.scrollTop !== scrollTop) scroller.scrollTop = scrollTop
+      reload()
+    })
+  })
+
+  /** Another repository: drop the previous one's commits right away instead of showing them until the load. */
+  function clear() {
+    reqId++
+    detailReq++
+    commits = []
+    graph = []
+    exhausted = false
+    error = null
+    loading = true
+    selected = null
+    marked = []
+    anchor = null
+    detail = null
+    diffFile = null
+    scrollTop = 0
+    if (scroller) scroller.scrollTop = 0
+  }
 
   let detailReq = 0
   async function select(hash: string, keepMarked = false) {
@@ -289,6 +329,7 @@
   const start = $derived(Math.max(0, Math.floor(scrollTop / ROW) - 10))
   const end = $derived(Math.min(commits.length, Math.ceil((scrollTop + viewH) / ROW) + 10))
   function onScroll() {
+    if (!active) return
     scrollTop = scroller!.scrollTop
     if (!exhausted && !loading && scrollTop + viewH > commits.length * ROW - ROW * 30) load(false)
   }
@@ -461,13 +502,13 @@
   <!-- commit table -->
   <div class="center" style={colStyle} bind:clientWidth={centerW}>
     <div class="filters row">
-      <input type="text" class="grow" placeholder="Text or hash in message" bind:value={text} spellcheck="false" />
-      <input type="text" style="width:130px" placeholder="User" bind:value={author} spellcheck="false" />
+      <input type="text" class="grow" placeholder="Text or hash in message" bind:value={app.logFilter.text} spellcheck="false" />
+      <input type="text" style="width:130px" placeholder="User" bind:value={app.logFilter.author} spellcheck="false" />
       <input type="text" style="width:170px" placeholder="Path" bind:value={app.logFilter.path} spellcheck="false" />
       {#if app.logFilter.branch}
         <span class="chip">⎇ {app.logFilter.branch} <button class="flat x" onclick={() => setBranch(null)}>×</button></span>
       {/if}
-      {#if filtered}<button class="flat" onclick={() => { text = ''; author = ''; app.logFilter.path = '' }}>Clear</button>{/if}
+      {#if filtered}<button class="flat" onclick={() => Object.assign(app.logFilter, { text: '', author: '', path: '' })}>Clear</button>{/if}
     </div>
     <div class="thead row">
       <span class="th-graph" style="width:{layout.graph}px"></span>
@@ -583,7 +624,7 @@
   </div>
 {/if}
 
-<svelte:window onkeydown={(e) => diffFile && e.key === 'Escape' && (diffFile = null)} />
+<svelte:window onkeydown={(e) => active && diffFile && e.key === 'Escape' && (diffFile = null)} />
 
 <style>
   .wt {
