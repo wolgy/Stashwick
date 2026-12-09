@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { app, showMenu, fmtDate, repo, short } from '../lib/store.svelte'
-  import { api, type BranchInfo, type TagInfo } from '../lib/api'
+  import { app, showMenu, fmtDate, short } from '../lib/store.svelte'
+  import type { BranchInfo } from '../lib/api'
   import { branchMenuItems, tagMenuItems, newBranch, checkoutRevision, checkout, checkoutTag, newWorktree, otherWorktree, compareBranches } from '../lib/actions'
   import { filterRefs, listNav } from '../lib/ui'
   import { tick } from 'svelte'
@@ -8,8 +8,6 @@
   let q = $state('')
   let input = $state<HTMLInputElement>()
   let active = $state(0)
-  let tagList = $state<TagInfo[]>([])
-  let tagRepo: string | null = null
 
   $effect(() => {
     if (app.branchesOpen) {
@@ -18,24 +16,17 @@
       tick().then(() => input?.focus())
     }
   })
-  $effect(() => {
-    const r = repo()
-    if (!app.branchesOpen || !r) return
-    app.refsToken
-    if (tagRepo !== r) tagList = []
-    tagRepo = r
-    api.tagList(r).then((t) => repo() === r && (tagList = t)).catch(() => (tagList = []))
-  })
-
+  // tags come with the branches (newest first), as tag refs for the tag actions (target = the peeled commit)
+  const tagList = $derived(app.branches.filter((b) => b.kind === 'tag').map((t) => ({ ...t, target: t.hash })))
   const { locals, remotes, tags } = $derived(filterRefs(app.branches, q, tagList))
   const all = $derived([...locals, ...remotes, ...tags])
-  type Row = BranchInfo | TagInfo
-  const isTag = (x: Row): x is TagInfo => 'annotated' in x
+  type Tag = (typeof tagList)[number]
+  const isTag = (x: BranchInfo | Tag): x is Tag => x.kind === 'tag'
 
   function close() {
     app.branchesOpen = false
   }
-  function openMenu(b: Row, e: MouseEvent) {
+  function openMenu(b: BranchInfo | Tag, e: MouseEvent) {
     close()
     showMenu(e, isTag(b) ? tagMenuItems(b) : branchMenuItems(b))
   }
@@ -98,7 +89,7 @@
           class:active={active === n}
           onclick={(e) => openMenu(t, e)}
           onmouseenter={() => (active = n)}
-          title="{t.annotated ? 'Annotated' : 'Lightweight'} tag on {short(t.target)}: {t.subject}"
+          title="{t.annotated ? 'Annotated' : 'Lightweight'} tag on {short(t.target)}: {t.subject ?? ''}"
         >
           <span class="star"></span>
           <span class="name ellipsis grow">{t.name}</span>

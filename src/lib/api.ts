@@ -234,18 +234,13 @@ export interface BranchInfo {
   behind: number
   gone: boolean
   current: boolean
+  /** the creator date: tagger date (annotated tag) or commit date */
   time: number
   worktree: string | null
-}
-export interface TagInfo {
-  name: string
-  /** commit the tag points to (annotated tags peeled) */
-  target: string
-  annotated: boolean
-  /** tagger date (annotated) or commit date (lightweight) */
-  time: number
-  /** tag message subject (annotated) or commit subject (lightweight) */
-  subject: string
+  /** tags only: an annotated tag (absent = lightweight) */
+  annotated?: boolean
+  /** tags only: tag message subject (annotated) or commit subject (lightweight) */
+  subject?: string
 }
 export interface Worktree {
   path: string
@@ -410,7 +405,6 @@ export const api = {
   interactiveRebase: (repo: string, from: string, steps: RebaseStep[]) => call<string>('interactive_rebase', { repo, from, steps }),
   createTag: (repo: string, name: string, rev: string, message: string) =>
     call<string>('create_tag', { repo, name, rev, message }),
-  tagList: (repo: string) => call<TagInfo[]>('tag_list', { repo }),
   pushTag: (repo: string, remote: string, name: string) => call<string>('push_tag', { repo, remote, name }),
   deleteRemoteTag: (repo: string, remote: string, name: string) => call<string>('delete_remote_tag', { repo, remote, name }),
   fetch: (repo: string) => call<string>('fetch', { repo }),

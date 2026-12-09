@@ -1608,19 +1608,26 @@ pub struct BranchInfo {
     pub behind: i64,
     pub gone: bool,
     pub current: bool,
+    /// the creator date: the tagger's for an annotated tag, else the commit's
     pub time: i64,
     /// Path of the worktree that has this branch checked out (local branches only).
     pub worktree: Option<String>,
+    /// tags only: an annotated tag (vs a lightweight one)
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub annotated: bool,
+    /// tags only: subject of the tag message (annotated) or of the commit (lightweight)
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub subject: String,
 }
 
 pub fn branches(repo: &Path) -> R<Vec<BranchInfo>> {
-    let fmt = "--format=%(refname)%1f%(if)%(*objectname)%(then)%(*objectname)%(else)%(objectname)%(end)%1f%(upstream:short)%1f%(upstream:track,nobracket)%1f%(HEAD)%1f%(creatordate:unix)%1f%(worktreepath)";
+    let fmt = "--format=%(refname)%1f%(if)%(*objectname)%(then)%(*objectname)%(else)%(objectname)%(end)%1f%(upstream:short)%1f%(upstream:track,nobracket)%1f%(HEAD)%1f%(creatordate:unix)%1f%(worktreepath)%1f%(objecttype)%1f%(if:equals=refs/tags)%(refname:rstrip=-2)%(then)%(contents:subject)%(end)";
     let raw = run_s(repo, &["for-each-ref", "--sort=-creatordate", fmt, "refs/heads", "refs/remotes", "refs/tags", "refs/stash"])?;
     let remotes = if raw.lines().any(|l| l.starts_with("refs/remotes/")) { remotes(repo)? } else { Vec::new() };
     let mut out = Vec::new();
     for line in raw.lines() {
-        let f: Vec<&str> = line.splitn(7, '\x1f').collect();
-        if f.len() < 7 {
+        let f: Vec<&str> = line.splitn(9, '\x1f').collect();
+        if f.len() < 9 {
             continue;
         }
         let full = f[0];
@@ -1659,6 +1666,8 @@ pub fn branches(repo: &Path) -> R<Vec<BranchInfo>> {
             current: f[4] == "*",
             time: f[5].parse().unwrap_or(0),
             worktree: if f[6].is_empty() { None } else { Some(f[6].into()) },
+            annotated: kind == "tag" && f[7] == "tag",
+            subject: f[8].into(),
         });
     }
     Ok(out)
@@ -2063,38 +2072,6 @@ pub fn create_tag(repo: &Path, name: &str, rev: &str, message: &str) -> R<String
     } else {
         run_op(repo, &["tag", "-a", name, "-m", message, rev])
     }
-}
-
-#[derive(Serialize, Debug, Clone, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct TagInfo {
-    pub name: String,
-    /// the commit (or other object) the tag points to, annotated tags peeled
-    pub target: String,
-    pub annotated: bool,
-    /// tagger date for annotated tags, commit date for lightweight ones
-    pub time: i64,
-    /// subject of the tag message (annotated) or of the commit (lightweight)
-    pub subject: String,
-}
-
-/// Tags, newest first.
-pub fn tag_list(repo: &Path) -> R<Vec<TagInfo>> {
-    let fmt = "--format=%(refname:strip=2)%1f%(objecttype)%1f%(if)%(*objectname)%(then)%(*objectname)%(else)%(objectname)%(end)%1f%(creatordate:unix)%1f%(contents:subject)";
-    let raw = run_s(repo, &["for-each-ref", "--sort=-creatordate", fmt, "refs/tags"])?;
-    Ok(raw
-        .lines()
-        .filter_map(|line| {
-            let f: Vec<&str> = line.splitn(5, '\x1f').collect();
-            (f.len() == 5).then(|| TagInfo {
-                name: f[0].into(),
-                annotated: f[1] == "tag",
-                target: f[2].into(),
-                time: f[3].parse().unwrap_or(0),
-                subject: f[4].into(),
-            })
-        })
-        .collect())
 }
 
 fn tag_args<'a>(remote: &'a str, name: &str) -> R<(&'a str, String)> {
@@ -3437,19 +3414,21 @@ mod tests {
         let c2 = run_s(&r, &["rev-parse", "HEAD"]).unwrap().trim().to_string();
         create_tag(&r, "rel/v2", "HEAD", "Release two").unwrap();
 
-        // lightweight vs annotated: the target is the commit, the subject the tag message or commit subject
-        let tags = tag_list(&r).unwrap();
-        let get = |l: &[TagInfo], n: &str| l.iter().find(|t| t.name == n).cloned();
-        let names = |l: &[TagInfo]| { let mut v: Vec<String> = l.iter().map(|t| t.name.clone()).collect(); v.sort(); v };
+        // lightweight vs annotated: the hash is the commit, the subject the tag message or commit subject
+        let tag_list = |r: &Path| branches(r).unwrap().into_iter().filter(|b| b.kind == "tag").collect::<Vec<_>>();
+        let tags = tag_list(&r);
+        let get = |l: &[BranchInfo], n: &str| l.iter().find(|t| t.name == n).map(|t| (t.hash.clone(), t.annotated, t.time, t.subject.clone()));
+        let names = |l: &[BranchInfo]| { let mut v: Vec<String> = l.iter().map(|t| t.name.clone()).collect(); v.sort(); v };
         assert_eq!(names(&tags), ["light", "rel/v2", "v1"]);
         let light = get(&tags, "light").unwrap();
-        assert!(!light.annotated);
-        assert_eq!((light.target.as_str(), light.subject.as_str()), (c1.as_str(), "first"));
-        assert!(light.time > 0);
+        assert_eq!((light.0.as_str(), light.1, light.3.as_str()), (c1.as_str(), false, "first"));
+        assert!(light.2 > 0);
         let v1 = get(&tags, "v1").unwrap();
-        assert!(v1.annotated);
-        assert_eq!((v1.target.as_str(), v1.subject.as_str()), (c1.as_str(), "Release one"));
-        assert_eq!(get(&tags, "rel/v2").unwrap().target, c2);
+        assert_eq!((v1.0.as_str(), v1.1, v1.3.as_str()), (c1.as_str(), true, "Release one"));
+        assert_eq!(get(&tags, "rel/v2").unwrap().0, c2);
+        // branches get neither
+        let main = branches(&r).unwrap().into_iter().find(|b| b.kind == "local").unwrap();
+        assert!(!main.annotated && main.subject.is_empty());
 
         // push to a bare remote: annotated tags stay annotated
         let bare = std::env::temp_dir().join(format!("stashwick-test-tags-bare-{}", std::process::id()));
@@ -3460,7 +3439,7 @@ mod tests {
         push_tag(&r, "origin", "v1").unwrap();
         push_tag(&r, "origin", "light").unwrap();
         push_tag(&r, "origin", "rel/v2").unwrap();
-        let remote = tag_list(&bare).unwrap();
+        let remote = tag_list(&bare);
         assert_eq!(names(&remote), ["light", "rel/v2", "v1"]);
         assert_eq!(get(&remote, "v1").unwrap(), v1);
         assert!(push_tag(&r, "origin", "missing").is_err());
@@ -3470,17 +3449,17 @@ mod tests {
 
         // delete on the remote keeps the local tag; deleting it again is harmless (git only warns)
         delete_remote_tag(&r, "origin", "v1").unwrap();
-        assert_eq!(names(&tag_list(&bare).unwrap()), ["light", "rel/v2"]);
-        assert!(get(&tag_list(&r).unwrap(), "v1").is_some());
+        assert_eq!(names(&tag_list(&bare)), ["light", "rel/v2"]);
+        assert!(get(&tag_list(&r), "v1").is_some());
         delete_remote_tag(&r, "origin", "v1").unwrap();
-        assert!(get(&tag_list(&bare).unwrap(), "v1").is_none());
+        assert!(get(&tag_list(&bare), "v1").is_none());
         assert!(delete_remote_tag(&r, "nope", "light").is_err());
         assert!(delete_remote_tag(&r, "--x", "light").is_err());
 
         // delete locally keeps the remote tag
         delete_branch(&r, "light", "tag", false).unwrap();
-        assert_eq!(names(&tag_list(&r).unwrap()), ["rel/v2", "v1"]);
-        assert!(get(&tag_list(&bare).unwrap(), "light").is_some());
+        assert_eq!(names(&tag_list(&r)), ["rel/v2", "v1"]);
+        assert!(get(&tag_list(&bare), "light").is_some());
         assert!(delete_branch(&r, "light", "tag", false).is_err());
         fs::remove_dir_all(&r).ok();
         fs::remove_dir_all(&bare).ok();
