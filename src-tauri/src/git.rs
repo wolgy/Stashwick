@@ -1,6 +1,7 @@
 //! Thin layer over the user's installed `git` executable.
 //! Every function is synchronous; lib.rs runs them on a blocking thread pool.
 
+use crate::lock;
 use crate::patch::{self, FileDiff};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -28,8 +29,16 @@ fn exe() -> String {
 /// (status, diff, log…) don't take it, so polling never waits on a push.
 static REPO_LOCKS: LazyLock<Mutex<HashMap<String, Arc<Mutex<()>>>>> = LazyLock::new(Default::default);
 
-pub fn repo_lock(repo: &str) -> Arc<Mutex<()>> {
-    REPO_LOCKS.lock().unwrap_or_else(|e| e.into_inner()).entry(repo.to_string()).or_default().clone()
+/// Run `f` holding the locks of the repositories `paths` (taken in sorted order, so two callers
+/// can't deadlock) and marked as Stashwick's own operation: the file watcher doesn't report it.
+pub fn with_repo_locks<S: AsRef<str>, T>(paths: &[S], f: impl FnOnce() -> T) -> T {
+    let mut paths: Vec<&str> = paths.iter().map(|p| p.as_ref()).collect();
+    paths.sort_unstable();
+    paths.dedup();
+    let locks: Vec<Arc<Mutex<()>>> = paths.iter().map(|p| lock(&REPO_LOCKS).entry(p.to_string()).or_default().clone()).collect();
+    let _guards: Vec<_> = locks.iter().map(|l| lock(l)).collect();
+    let _own: Vec<_> = paths.iter().map(|p| crate::watch::own_op(p)).collect();
+    f()
 }
 
 pub struct Out {
@@ -156,6 +165,16 @@ fn not_option<'a>(what: &str, v: &'a str) -> R<&'a str> {
     if v.starts_with('-') { Err(format!("Invalid {what} \"{v}\": must not start with '-'")) } else { Ok(v) }
 }
 
+/// A hash shortened to 8 characters for messages.
+fn short(h: &str) -> &str {
+    h.char_indices().nth(8).map_or(h, |(i, _)| &h[..i])
+}
+
+/// `n word` or `n words`.
+fn plural(n: usize, word: &str) -> String {
+    format!("{n} {word}{}", if n == 1 { "" } else { "s" })
+}
+
 // ───────────────────────────── repository ─────────────────────────────
 
 pub fn toplevel(path: &Path) -> R<String> {
@@ -184,7 +203,7 @@ pub struct RepoState {
 pub fn repo_state(repo: &Path) -> R<RepoState> {
     let gd = git_dir(repo)?;
     let read = |p: &str| std::fs::read_to_string(gd.join(p)).ok().map(|s| s.trim().to_string());
-    let short = |s: String| s.trim_start_matches("refs/heads/").to_string();
+    let branch = |s: String| s.trim_start_matches("refs/heads/").to_string();
     let mut st = RepoState {
         ours_label: "Yours (HEAD)".into(),
         theirs_label: "Theirs".into(),
@@ -193,8 +212,8 @@ pub fn repo_state(repo: &Path) -> R<RepoState> {
     for dir in ["rebase-merge", "rebase-apply"] {
         if gd.join(dir).is_dir() && (dir == "rebase-merge" || !gd.join(dir).join("applying").exists()) {
             st.kind = "rebasing".into();
-            let head = read(&format!("{dir}/head-name")).map(short).unwrap_or_else(|| "detached".into());
-            let onto = read(&format!("{dir}/onto")).map(|s| s.chars().take(8).collect::<String>()).unwrap_or_default();
+            let head = read(&format!("{dir}/head-name")).map(branch).unwrap_or_else(|| "detached".into());
+            let onto = read(&format!("{dir}/onto")).map(|s| short(&s).to_string()).unwrap_or_default();
             let (n, e) = if dir == "rebase-merge" {
                 (read("rebase-merge/msgnum"), read("rebase-merge/end"))
             } else {
@@ -207,7 +226,7 @@ pub fn repo_state(repo: &Path) -> R<RepoState> {
             // an `edit` line stopped it (git writes `amend` with the commit to amend)
             let edit = read("rebase-merge/amend")
                 .filter(|_| dir == "rebase-merge")
-                .map(|h| format!(" — stopped to edit {}: amend it, then Continue", h.chars().take(8).collect::<String>()))
+                .map(|h| format!(" — stopped to edit {}: amend it, then Continue", short(&h)))
                 .unwrap_or_default();
             st.detail = Some(format!("Rebasing {head} onto {onto}{step}{edit}"));
             st.ours_label = "Upstream (rebasing onto)".into();
@@ -228,12 +247,12 @@ pub fn repo_state(repo: &Path) -> R<RepoState> {
     } else if gd.join("CHERRY_PICK_HEAD").exists() {
         st.kind = "cherry-picking".into();
         let h = read("CHERRY_PICK_HEAD").unwrap_or_default();
-        st.detail = Some(format!("Cherry-picking {}", &h[..h.len().min(8)]));
+        st.detail = Some(format!("Cherry-picking {}", short(&h)));
         st.theirs_label = "Cherry-picked commit".into();
     } else if gd.join("REVERT_HEAD").exists() {
         st.kind = "reverting".into();
         let h = read("REVERT_HEAD").unwrap_or_default();
-        st.detail = Some(format!("Reverting {}", &h[..h.len().min(8)]));
+        st.detail = Some(format!("Reverting {}", short(&h)));
         st.theirs_label = "Reverted commit (inverse)".into();
     } else if finish_squash_pending(&gd) {
         // shown as a merge: Continue commits with the prepared message, Abort resets (see sequencer)
@@ -408,7 +427,7 @@ pub fn summary(repo: &Path) -> RepoSummary {
     match run(repo, &[POLL_SAFE[0], POLL_SAFE[1], "--no-optional-locks", "status", "--porcelain=v2", "-z", "--branch", "--untracked-files=normal"]) {
         Ok(raw) => {
             let st = parse_status(&raw);
-            s.branch = st.branch.or(st.head.map(|h| format!("({})", &h[..8.min(h.len())])));
+            s.branch = st.branch.or(st.head.map(|h| format!("({})", short(&h))));
             s.upstream = st.upstream;
             s.ahead = st.ahead;
             s.behind = st.behind;
@@ -502,30 +521,38 @@ pub fn apply_lines(repo: &Path, path: &str, orig: Option<&str>, mode: &str, fing
     run_op_in(repo, &args, Some(p))
 }
 
-pub fn commit_file_diff(repo: &Path, hash: &str, path: &str, orig: Option<&str>) -> R<FileDiff> {
-    let parents = commit_parents(repo, hash)?;
-    let mut args: Vec<String> = Vec::new();
-    if let Some(p) = parents.first() {
-        args.push("diff".into());
-        args.extend(DIFF_OPTS.iter().take(5).map(|s| s.to_string()));
-        args.push("-M".into());
-        args.push(p.clone());
-        args.push(hash.into());
-    } else {
-        args.extend(["diff-tree", "--root", "-p", "--no-commit-id", "-M", "--no-color", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/"].map(String::from));
-        args.push(hash.into());
-    }
-    args.push("--".into());
-    if let Some(o) = orig {
-        args.push(o.into());
-    }
-    args.push(path.into());
-    let a: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
+/// `git diff` between two commits (`new` None = the working tree), with renames.
+fn tree_diff<'a>(old: &'a str, new: Option<&'a str>) -> Vec<&'a str> {
+    let mut a = vec!["diff"];
+    a.extend_from_slice(&DIFF_OPTS[..5]);
+    a.extend(["-M", old]);
+    a.extend(new);
+    a
+}
+
+/// One file's diff (`orig`: its path on the old side after a rename) from the diff command `args`.
+fn diff_view(repo: &Path, args: &[&str], path: &str, orig: Option<&str>) -> R<FileDiff> {
+    let mut a = args.to_vec();
+    a.push("--");
+    a.extend(orig.filter(|o| *o != path));
+    a.push(path);
     let bytes = run(repo, &a)?;
     if bytes.len() > MAX_DIFF_BYTES {
         return Ok(FileDiff { too_large: true, ..Default::default() });
     }
     Ok(patch::parse(&bytes).to_view())
+}
+
+pub fn commit_file_diff(repo: &Path, hash: &str, path: &str, orig: Option<&str>) -> R<FileDiff> {
+    not_option("commit", hash)?;
+    let parents = commit_parents(repo, hash)?;
+    match parents.first() {
+        Some(p) => diff_view(repo, &tree_diff(p, Some(hash)), path, orig),
+        None => {
+            let root = ["diff-tree", "--root", "-p", "--no-commit-id", "-M", "--no-color", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", hash];
+            diff_view(repo, &root, path, orig)
+        }
+    }
 }
 
 // ───────────────────────────── blame ─────────────────────────────
@@ -924,7 +951,7 @@ pub fn add_to_ignore(repo: &Path, patterns: &[String], local: bool) -> R<String>
     };
     Ok(match append_ignore_lines(&file, patterns)? {
         0 => format!("Already in {label}"),
-        n => format!("Added {n} line{} to {label}", if n == 1 { "" } else { "s" }),
+        n => format!("Added {} to {label}", plural(n, "line")),
     })
 }
 
@@ -1447,25 +1474,12 @@ fn is_untracked(repo: &Path, path: &str) -> R<bool> {
 
 pub fn compare_file_diff(repo: &Path, a: &str, b: Option<&str>, mode: &str, path: &str, orig: Option<&str>) -> R<FileDiff> {
     let s = compare_sides(repo, a, b, mode)?;
-    let mut args: Vec<&str> = vec!["diff"];
-    args.extend_from_slice(&DIFF_OPTS[..5]);
-    args.extend(["-M", &s.base]);
-    if let Some(b) = &s.b {
-        args.push(b);
-    }
-    args.push("--");
-    if let Some(o) = orig.filter(|o| *o != path) {
-        args.push(o);
-    }
-    args.push(path);
-    let bytes = run(repo, &args)?;
-    if bytes.is_empty() && s.b.is_none() && is_untracked(repo, path)? {
+    let d = diff_view(repo, &tree_diff(&s.base, s.b.as_deref()), path, orig)?;
+    // no output at all: maybe an untracked file of the working tree
+    if s.b.is_none() && !d.too_large && d.header.is_empty() && is_untracked(repo, path)? {
         return file_diff(repo, path, None, false, true);
     }
-    if bytes.len() > MAX_DIFF_BYTES {
-        return Ok(FileDiff { too_large: true, ..Default::default() });
-    }
-    Ok(patch::parse(&bytes).to_view())
+    Ok(d)
 }
 
 // ───────────────────────────── branches ─────────────────────────────
@@ -1478,6 +1492,8 @@ pub struct BranchInfo {
     pub kind: String, // local | remote | tag
     pub hash: String,
     pub upstream: Option<String>,
+    /// a remote-tracking branch's remote (names may contain '/', so don't split `name` at the first one)
+    pub remote: Option<String>,
     pub ahead: i64,
     pub behind: i64,
     pub gone: bool,
@@ -1491,6 +1507,7 @@ pub struct BranchInfo {
 pub fn branches(repo: &Path) -> R<Vec<BranchInfo>> {
     let fmt = "--format=%(refname)%1f%(if)%(*objectname)%(then)%(*objectname)%(else)%(objectname)%(end)%1f%(upstream:short)%1f%(upstream:track,nobracket)%1f%(HEAD)%1f%(creatordate:unix)%1f%(worktreepath)%1f%(contents:subject)";
     let raw = run_s(repo, &["for-each-ref", "--sort=-creatordate", fmt, "refs/heads", "refs/remotes", "refs/tags"])?;
+    let remotes = if raw.lines().any(|l| l.starts_with("refs/remotes/")) { remotes(repo)? } else { Vec::new() };
     let mut out = Vec::new();
     for line in raw.lines() {
         let f: Vec<&str> = line.splitn(8, '\x1f').collect();
@@ -1524,6 +1541,7 @@ pub fn branches(repo: &Path) -> R<Vec<BranchInfo>> {
             kind: kind.into(),
             hash: f[1].into(),
             upstream: if f[2].is_empty() { None } else { Some(f[2].into()) },
+            remote: if kind == "remote" { split_remote(&remotes, name).map(|(r, _)| r.to_string()) } else { None },
             ahead,
             behind,
             gone: f[3] == "gone",
@@ -1543,11 +1561,11 @@ pub fn remotes(repo: &Path) -> R<Vec<String>> {
 pub fn checkout(repo: &Path, name: &str, kind: &str) -> R<String> {
     not_option("branch", name)?;
     if kind == "remote" {
-        let local = name.splitn(2, '/').nth(1).unwrap_or(name);
+        let (_, local) = split_remote_ref(repo, name)?;
         if run(repo, &["rev-parse", "--verify", "-q", &format!("refs/heads/{local}")]).is_ok() {
-            return run_op(repo, &["checkout", local]);
+            return run_op(repo, &["checkout", &local]);
         }
-        return run_op(repo, &["checkout", "-b", local, "--track", name]);
+        return run_op(repo, &["checkout", "-b", &local, "--track", name]);
     }
     if kind == "tag" || kind == "commit" {
         return run_op(repo, &["checkout", "--detach", name]);
@@ -1568,12 +1586,8 @@ pub fn create_branch(repo: &Path, name: &str, start: &str, do_checkout: bool) ->
 pub fn delete_branch(repo: &Path, name: &str, kind: &str, force: bool) -> R<String> {
     match kind {
         "remote" => {
-            let mut it = name.splitn(2, '/');
-            let (r, b) = (not_option("remote", it.next().unwrap_or(""))?, it.next().unwrap_or(""));
-            if b.is_empty() {
-                return Err(format!("{name}: not a remote branch"));
-            }
-            run_op(repo, &["push", r, "--delete", &format!("refs/heads/{b}")])
+            let (r, b) = split_remote_ref(repo, name).map_err(|_| format!("{name}: not a remote branch"))?;
+            run_op(repo, &["push", not_option("remote", &r)?, "--delete", &format!("refs/heads/{b}")])
         }
         "tag" => run_op(repo, &["tag", "-d", "--", name]),
         _ => run_op(repo, &["branch", if force { "-D" } else { "-d" }, "--", name]),
@@ -1645,10 +1659,27 @@ pub fn reset(repo: &Path, hash: &str, mode: &str) -> R<String> {
     run_op(repo, &["reset", m, not_option("commit", hash)?, "--"])
 }
 
-/// Quote for the POSIX shell git uses for editors and `exec` lines (also on Windows).
+/// Quote for the POSIX shell git uses for editors and `exec` lines (also on Windows, with `/`).
 fn sh_quote(s: &str) -> String {
-    let s = if cfg!(windows) { s.replace('\\', "/") } else { s.to_string() };
-    format!("'{}'", s.replace('\'', r"'\''"))
+    crate::cli::sh_quote(&if cfg!(windows) { s.replace('\\', "/") } else { s.to_string() })
+}
+
+/// Refuse to rewrite history while a merge / rebase / cherry-pick / revert is in progress.
+fn ensure_idle(repo: &Path) -> R<()> {
+    if !repo_state(repo)?.kind.is_empty() {
+        return Err("Finish or abort the current merge / rebase / cherry-pick first.".into());
+    }
+    Ok(())
+}
+
+/// Full hash of commit `rev`, which must be on the current branch (an ancestor of HEAD).
+fn commit_on_head(repo: &Path, rev: &str) -> R<String> {
+    not_option("commit", rev)?;
+    let full = resolve_commit(repo, rev).map_err(|_| format!("Unknown commit {rev}"))?;
+    if !is_ancestor(repo, &full, "HEAD")? {
+        return Err(format!("Commit {} is not on the current branch.", short(&full)));
+    }
+    Ok(full)
 }
 
 /// Squash commits of the current branch into one, with `message`.
@@ -1661,20 +1692,10 @@ pub fn squash(repo: &Path, hashes: &[String], message: &str) -> R<String> {
     if message.trim().is_empty() {
         return Err("The commit message is empty.".into());
     }
-    if !repo_state(repo)?.kind.is_empty() {
-        return Err("Finish or abort the current merge / rebase / cherry-pick first.".into());
-    }
-    let short = |h: &str| h.chars().take(8).collect::<String>();
+    ensure_idle(repo)?;
     let mut sel: Vec<String> = Vec::new();
     for h in hashes {
-        not_option("commit", h)?;
-        let full = run_s(repo, &["rev-parse", "--verify", "-q", &format!("{h}^{{commit}}")])
-            .map_err(|_| format!("Unknown commit {h}"))?
-            .trim()
-            .to_string();
-        if !run_full(repo, &["merge-base", "--is-ancestor", &full, "HEAD"], None)?.ok {
-            return Err(format!("Commit {} is not on the current branch.", short(&full)));
-        }
+        let full = commit_on_head(repo, h)?;
         if !sel.contains(&full) {
             sel.push(full);
         }
@@ -1691,25 +1712,15 @@ pub fn reword(repo: &Path, hash: &str, message: &str) -> R<String> {
     if message.trim().is_empty() {
         return Err("The commit message is empty.".into());
     }
-    if !repo_state(repo)?.kind.is_empty() {
-        return Err("Finish or abort the current merge / rebase / cherry-pick first.".into());
-    }
-    not_option("commit", hash)?;
-    let full = run_s(repo, &["rev-parse", "--verify", "-q", &format!("{hash}^{{commit}}")])
-        .map_err(|_| format!("Unknown commit {hash}"))?
-        .trim()
-        .to_string();
-    let head = run_s(repo, &["rev-parse", "--verify", "-q", "HEAD"]).unwrap_or_default().trim().to_string();
-    if full == head {
+    ensure_idle(repo)?;
+    let full = commit_on_head(repo, hash)?;
+    if resolve_commit(repo, "HEAD").is_ok_and(|head| head == full) {
         // --only with no paths: amend just the message, leave the index alone
         return run_op_in(
             repo,
             &["commit", "--amend", "--only", "--no-verify", "--allow-empty", "--cleanup=whitespace", "-F", "-"],
             Some(message.as_bytes().to_vec()),
         );
-    }
-    if !run_full(repo, &["merge-base", "--is-ancestor", &full, "HEAD"], None)?.ok {
-        return Err(format!("Commit {} is not on the current branch.", &full[..8.min(full.len())]));
     }
     rewrite_commits(repo, &[full], message, "reworded")
 }
@@ -1718,15 +1729,7 @@ pub fn reword(repo: &Path, hash: &str, message: &str) -> R<String> {
 /// the base it replays them onto (None: `from` is a root commit, use `--root`).
 /// `what` completes "merge commits can't be …" in the errors.
 fn rebase_range(repo: &Path, from: &str, what: &str) -> R<(Option<String>, Vec<String>)> {
-    let short = |h: &str| h.chars().take(8).collect::<String>();
-    not_option("commit", from)?;
-    let full = run_s(repo, &["rev-parse", "--verify", "-q", &format!("{from}^{{commit}}")])
-        .map_err(|_| format!("Unknown commit {from}"))?
-        .trim()
-        .to_string();
-    if !run_full(repo, &["merge-base", "--is-ancestor", &full, "HEAD"], None)?.ok {
-        return Err(format!("Commit {} is not on the current branch.", short(&full)));
-    }
+    let full = commit_on_head(repo, from)?;
     let base = commit_parents(repo, &full)?;
     if base.len() > 1 {
         return Err(format!("{} is a merge commit; merge commits can't be {what}.", short(&full)));
@@ -1811,7 +1814,6 @@ fn run_rebase_todo(repo: &Path, base: Option<&str>, todo: &[Todo]) -> R<String> 
 /// them with `message`, replaying the other commits after it. With a single
 /// commit this just rewords it.
 fn rewrite_commits(repo: &Path, sel: &[String], message: &str, what: &str) -> R<String> {
-    let short = |h: &str| h.chars().take(8).collect::<String>();
     // the oldest selected commit is the one furthest from HEAD
     let mut oldest = (0usize, String::new());
     for h in sel {
@@ -1893,10 +1895,7 @@ pub struct RebaseStep {
 /// they behave the same with any `core.editor`. `edit` stops the rebase after
 /// that commit; conflicts stop it as usual. Uncommitted changes are autostashed.
 pub fn interactive_rebase(repo: &Path, from: &str, steps: &[RebaseStep]) -> R<String> {
-    if !repo_state(repo)?.kind.is_empty() {
-        return Err("Finish or abort the current merge / rebase / cherry-pick first.".into());
-    }
-    let short = |h: &str| h.chars().take(8).collect::<String>();
+    ensure_idle(repo)?;
     for s in steps {
         not_option("commit", &s.hash)?;
     }
@@ -2014,12 +2013,42 @@ pub fn fetch(repo: &Path) -> R<String> {
     run_op(repo, &["fetch", "--all", "--prune", "--progress"])
 }
 
+/// `git pull` merging or rebasing, whatever `pull.rebase` says.
+fn pull_args(rebase: bool) -> &'static [&'static str] {
+    if rebase { &["pull", "--rebase"] } else { &["pull", "--no-rebase", "--no-edit"] }
+}
+
 pub fn pull(repo: &Path, rebase: bool) -> R<String> {
-    if rebase {
-        run_op(repo, &["pull", "--rebase"])
-    } else {
-        run_op(repo, &["pull", "--no-rebase", "--no-edit"])
-    }
+    run_op(repo, pull_args(rebase))
+}
+
+/// `branch.<branch>.<key>` from the config (None when unset or empty).
+fn branch_config(repo: &Path, branch: &str, key: &str) -> Option<String> {
+    run_s(repo, &["config", "--get", &format!("branch.{branch}.{key}")]).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+}
+
+/// Split `<remote>/<branch>` at the longest configured remote that prefixes it (remote names may
+/// contain '/'), or None when no remote does.
+fn split_remote<'a>(remotes: &[String], name: &'a str) -> Option<(&'a str, &'a str)> {
+    let r = remotes
+        .iter()
+        .filter(|r| name.len() > r.len() + 1 && name.starts_with(r.as_str()) && name.as_bytes()[r.len()] == b'/')
+        .max_by_key(|r| r.len())?;
+    Some((&name[..r.len()], &name[r.len() + 1..]))
+}
+
+/// A remote-tracking branch's remote and branch name: `origin/feature/x` → (`origin`, `feature/x`).
+fn split_remote_ref(repo: &Path, name: &str) -> R<(String, String)> {
+    let rs = remotes(repo)?;
+    let (r, b) = split_remote(&rs, name).ok_or_else(|| format!("No remote found for {name}"))?;
+    Ok((r.to_string(), b.to_string()))
+}
+
+/// Commits only on the left and only on the right of `range` (`A...B`).
+fn left_right(repo: &Path, range: &str) -> R<(usize, usize)> {
+    let counts = run_s(repo, &["rev-list", "--left-right", "--count", range])?;
+    let mut n = counts.split_whitespace().map(|x| x.parse::<usize>().unwrap_or(0));
+    Ok((n.next().unwrap_or(0), n.next().unwrap_or(0)))
 }
 
 /// Pull from the branch context menu.
@@ -2028,28 +2057,18 @@ pub fn pull(repo: &Path, rebase: bool) -> R<String> {
 /// - current branch: plain `pull`.
 pub fn pull_branch(repo: &Path, name: &str, kind: &str, rebase: bool) -> R<String> {
     not_option("branch", name)?;
-    let mode: &[&str] = if rebase { &["pull", "--rebase"] } else { &["pull", "--no-rebase", "--no-edit"] };
     match kind {
         "remote" => {
-            // Remote names may contain '/': pick the longest configured remote that prefixes the name.
-            let rs = remotes(repo)?;
-            let remote = rs
-                .iter()
-                .filter(|r| name.len() > r.len() + 1 && name.starts_with(r.as_str()) && name.as_bytes()[r.len()] == b'/')
-                .max_by_key(|r| r.len())
-                .ok_or_else(|| format!("No remote found for {name}"))?;
-            let branch = &name[remote.len() + 1..];
-            let mut a = mode.to_vec();
-            a.extend([remote.as_str(), branch]);
+            let (remote, branch) = split_remote_ref(repo, name)?;
+            let mut a = pull_args(rebase).to_vec();
+            a.extend([remote.as_str(), &branch]);
             run_op(repo, &a)
         }
         "local" => {
-            let current = run_s(repo, &["symbolic-ref", "--short", "-q", "HEAD"]).ok().map(|s| s.trim().to_string());
-            if current.as_deref() == Some(name) {
+            if current_branch(repo).as_deref() == Some(name) {
                 return pull(repo, rebase);
             }
-            let cfg = |k: &str| run_s(repo, &["config", "--get", &format!("branch.{name}.{k}")]).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
-            let (Some(remote), Some(merge)) = (cfg("remote"), cfg("merge")) else {
+            let (Some(remote), Some(merge)) = (branch_config(repo, name, "remote"), branch_config(repo, name, "merge")) else {
                 return Err(format!("{name} has no upstream branch to pull from."));
             };
             // No leading '+': git refuses anything but a fast-forward.
@@ -2061,13 +2080,11 @@ pub fn pull_branch(repo: &Path, name: &str, kind: &str, rebase: bool) -> R<Strin
 
 /// Push `branch` (None = current). Sets upstream when missing.
 pub fn push(repo: &Path, branch: Option<&str>, force: bool, tags: bool) -> R<String> {
-    let current = run_s(repo, &["symbolic-ref", "--short", "-q", "HEAD"]).ok().map(|s| s.trim().to_string());
-    let br = match branch.map(String::from).or(current) {
+    let br = match branch.map(String::from).or_else(|| current_branch(repo)) {
         Some(b) if !b.is_empty() => b,
         _ => return Err("HEAD is detached — create a branch first.".into()),
     };
-    let cfg = |k: &str| run_s(repo, &["config", "--get", &format!("branch.{br}.{k}")]).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
-    let (up_remote, up_merge) = (cfg("remote"), cfg("merge"));
+    let (up_remote, up_merge) = (branch_config(repo, &br, "remote"), branch_config(repo, &br, "merge"));
     let mut a: Vec<String> = vec!["push".into(), "--porcelain".into()];
     if force {
         a.push("--force-with-lease".into());
@@ -2113,7 +2130,7 @@ pub fn for_each_limited<T: Sync, U: Send>(items: &[T], limit: usize, f: impl Fn(
                 let i = next.fetch_add(1, Ordering::Relaxed);
                 let Some(item) = items.get(i) else { break };
                 let r = f(item);
-                out.lock().unwrap_or_else(|e| e.into_inner())[i] = Some(r);
+                lock(&out)[i] = Some(r);
             });
         }
     });
@@ -2137,18 +2154,17 @@ fn bulk(path: &str, outcome: &str, message: impl Into<String>) -> BulkResult {
 
 /// `git fetch --all --prune` (like the toolbar's Fetch) under the repository's lock.
 fn fetch_one(path: &str) -> BulkResult {
-    let lock = repo_lock(path);
-    let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
-    let _own = crate::watch::own_op(path);
-    let repo = Path::new(path);
-    match remotes(repo) {
-        Err(e) => bulk(path, "error", e),
-        Ok(r) if r.is_empty() => bulk(path, "skipped", "no remotes"),
-        Ok(_) => match run_op(repo, &["fetch", "--all", "--prune"]) {
-            Ok(out) => bulk(path, "fetched", out),
+    with_repo_locks(&[path], || {
+        let repo = Path::new(path);
+        match remotes(repo) {
             Err(e) => bulk(path, "error", e),
-        },
-    }
+            Ok(r) if r.is_empty() => bulk(path, "skipped", "no remotes"),
+            Ok(_) => match run_op(repo, &["fetch", "--all", "--prune"]) {
+                Ok(out) => bulk(path, "fetched", out),
+                Err(e) => bulk(path, "error", e),
+            },
+        }
+    })
 }
 
 /// Fetch every repository, `BULK_LIMIT` at a time; `done` is called as each one finishes.
@@ -2171,7 +2187,7 @@ pub fn pull_ff(repo: &Path) -> BulkResult {
         Ok(s) if !s.kind.is_empty() => return bulk(path, "skipped", format!("{} in progress", state_op(&s.kind))),
         Ok(_) => {}
     }
-    let Ok(branch) = run_s(repo, &["symbolic-ref", "--short", "-q", "HEAD"]).map(|s| s.trim().to_string()) else {
+    let Some(branch) = current_branch(repo) else {
         return bulk(path, "skipped", "detached HEAD");
     };
     if !has_head(repo) {
@@ -2180,20 +2196,17 @@ pub fn pull_ff(repo: &Path) -> BulkResult {
     let upstream = match run_s(repo, &["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"]) {
         Ok(u) => u.trim().to_string(),
         Err(_) => {
-            let tracking = run_s(repo, &["config", "--get", &format!("branch.{branch}.merge")]).is_ok();
+            let tracking = branch_config(repo, &branch, "merge").is_some();
             let why = if tracking { "its upstream branch is gone" } else { "no upstream branch" };
             return bulk(path, "skipped", format!("{branch}: {why}"));
         }
     };
-    let counts = match run_s(repo, &["rev-list", "--left-right", "--count", "HEAD...@{u}"]) {
+    let (ahead, behind) = match left_right(repo, "HEAD...@{u}") {
         Ok(c) => c,
         Err(e) => return bulk(path, "error", e),
     };
-    let mut n = counts.split_whitespace().map(|x| x.parse::<u64>().unwrap_or(0));
-    let (ahead, behind) = (n.next().unwrap_or(0), n.next().unwrap_or(0));
-    let commits = |k: u64| format!("{k} commit{}", if k == 1 { "" } else { "s" });
     if behind == 0 {
-        let push = if ahead > 0 { format!(" ({} to push)", commits(ahead)) } else { String::new() };
+        let push = if ahead > 0 { format!(" ({} to push)", plural(ahead, "commit")) } else { String::new() };
         return bulk(path, "up-to-date", format!("{branch} is up to date with {upstream}{push}"));
     }
     if ahead > 0 {
@@ -2204,7 +2217,7 @@ pub fn pull_ff(repo: &Path) -> BulkResult {
         );
     }
     match run_op(repo, &["merge", "--ff-only", "@{u}"]) {
-        Ok(out) => bulk(path, "updated", format!("{branch}: fast-forwarded {} from {upstream}\n{out}", commits(behind))),
+        Ok(out) => bulk(path, "updated", format!("{branch}: fast-forwarded {} from {upstream}\n{out}", plural(behind, "commit"))),
         Err(e) => bulk(path, "error", e),
     }
 }
@@ -2231,10 +2244,7 @@ pub fn pull_all(groups: &[PullGroup], done: impl Fn(&BulkResult) + Sync) -> Vec<
                     bulk(p, "skipped", format!("fetch failed in {}", g.repo))
                 }
             } else {
-                let lock = repo_lock(p);
-                let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
-                let _own = crate::watch::own_op(p);
-                pull_ff(Path::new(p))
+                with_repo_locks(&[p], || pull_ff(Path::new(p)))
             };
             done(&r);
             out.push(r);
@@ -2275,8 +2285,7 @@ fn base_branch(repo: &Path) -> Option<String> {
 fn local_base(repo: &Path) -> Option<String> {
     let exists = |b: &str| run(repo, &["rev-parse", "--verify", "-q", &format!("refs/heads/{b}")]).is_ok();
     let base = base_branch(repo)?;
-    let remotes = remotes(repo).unwrap_or_default();
-    let local = remotes.iter().find_map(|r| base.strip_prefix(&format!("{r}/"))).unwrap_or(&base).to_string();
+    let local = split_remote_ref(repo, &base).map_or(base, |(_, b)| b);
     if exists(&local) {
         return Some(local);
     }
@@ -2287,11 +2296,11 @@ fn local_base(repo: &Path) -> Option<String> {
 /// origin/main|master, another remote's main|master, then local main|master.
 fn pick_base(raw: &str) -> Option<String> {
     let refs: Vec<(&str, &str)> = raw.lines().filter_map(|l| l.split_once('\0')).collect();
-    let short = |r: &str| r.strip_prefix("refs/remotes/").or_else(|| r.strip_prefix("refs/heads/")).unwrap_or(r).to_string();
+    let name = |r: &str| r.strip_prefix("refs/remotes/").or_else(|| r.strip_prefix("refs/heads/")).unwrap_or(r).to_string();
     let is_origin = |r: &str| r == "refs/remotes/origin/HEAD";
-    let head = |origin: bool| refs.iter().find(|(r, sym)| r.ends_with("/HEAD") && !sym.is_empty() && is_origin(r) == origin).map(|(_, sym)| short(sym));
-    let exact = |name: &str| refs.iter().any(|(r, _)| *r == name).then(|| short(name));
-    let remote = |b: &str| refs.iter().find(|(r, _)| r.starts_with("refs/remotes/") && r.ends_with(&format!("/{b}"))).map(|(r, _)| short(r));
+    let head = |origin: bool| refs.iter().find(|(r, sym)| r.ends_with("/HEAD") && !sym.is_empty() && is_origin(r) == origin).map(|(_, sym)| name(sym));
+    let exact = |full: &str| refs.iter().any(|(r, _)| *r == full).then(|| name(full));
+    let remote = |b: &str| refs.iter().find(|(r, _)| r.starts_with("refs/remotes/") && r.ends_with(&format!("/{b}"))).map(|(r, _)| name(r));
     head(true)
         .or_else(|| head(false))
         .or_else(|| exact("refs/remotes/origin/main"))
@@ -2530,12 +2539,7 @@ pub fn last_activity(repo: &Path) -> i64 {
 
 /// Path of the main working tree of the repository `repo` belongs to (None for a bare repo).
 pub fn main_worktree(repo: &Path) -> Option<String> {
-    let raw = run(repo, &["worktree", "list", "--porcelain", "-z"]).ok()?;
-    let first = raw.split(|&b| b == 0).next()?;
-    let line = lossy(first);
-    let path = line.strip_prefix("worktree ")?;
-    let bare = raw.split(|&b| b == 0).take_while(|l| !l.is_empty()).any(|l| l == b"bare");
-    (!bare).then(|| path.to_string())
+    worktree_list(repo).ok()?.into_iter().find(|w| w.main && !w.bare).map(|w| w.path)
 }
 
 fn same_path(a: &str, b: &str) -> bool {
@@ -2687,10 +2691,6 @@ fn changed_count(repo: &Path, untracked: bool) -> R<usize> {
     Ok(n)
 }
 
-fn n_files(n: usize) -> String {
-    format!("{n} file{}", if n == 1 { "" } else { "s" })
-}
-
 /// Why a checkout can't take a merge now: an operation in progress or changes to tracked files.
 /// Untracked files are fine: git itself refuses a merge that would overwrite one.
 fn checkout_problem(repo: &Path) -> R<Option<String>> {
@@ -2699,7 +2699,7 @@ fn checkout_problem(repo: &Path) -> R<Option<String>> {
         return Ok(Some(format!("has a {} in progress", state_op(&st.kind))));
     }
     let n = changed_count(repo, false)?;
-    Ok((n > 0).then(|| format!("has uncommitted changes ({})", n_files(n))))
+    Ok((n > 0).then(|| format!("has uncommitted changes ({})", plural(n, "file"))))
 }
 
 fn is_ancestor(repo: &Path, a: &str, b: &str) -> R<bool> {
@@ -2733,7 +2733,7 @@ pub fn finish_plan(wt: &Path, target: Option<&str>) -> R<FinishPlan> {
     let n = changed_count(wt, true)?;
     if n > 0 {
         p.dirty = true;
-        p.problems.push(format!("The worktree has uncommitted changes ({}): commit or discard them first.", n_files(n)));
+        p.problems.push(format!("The worktree has uncommitted changes ({}): commit or discard them first.", plural(n, "file")));
     }
     let Some(t) = p.target.clone() else {
         p.target_problems.push("No target branch: there is no local main or master (or local branch of the remote's default branch).".into());
@@ -2747,10 +2747,7 @@ pub fn finish_plan(wt: &Path, target: Option<&str>) -> R<FinishPlan> {
         if *b == t {
             p.target_problems.push(format!("The worktree is on {t}, the target branch itself."));
         } else {
-            let range = format!("refs/heads/{t}...refs/heads/{b}");
-            let counts = run_s(wt, &["rev-list", "--left-right", "--count", &range])?;
-            let mut c = counts.split_whitespace().map(|x| x.parse::<usize>().unwrap_or(0));
-            (p.behind, p.ahead) = (c.next().unwrap_or(0), c.next().unwrap_or(0));
+            (p.behind, p.ahead) = left_right(wt, &format!("refs/heads/{t}...refs/heads/{b}"))?;
             let only_b = format!("refs/heads/{t}..refs/heads/{b}");
             p.subjects = run_s(wt, &["log", "--reverse", "--format=%s", &only_b, "--"])?.lines().map(String::from).collect();
         }
@@ -2776,7 +2773,7 @@ pub fn finish_plan(wt: &Path, target: Option<&str>) -> R<FinishPlan> {
     Ok(p)
 }
 
-/// The checkouts `finish_worktree` may change, to lock them first (sorted, so two runs can't deadlock).
+/// The checkouts `finish_worktree` may change, to lock them first (see `with_repo_locks`).
 pub fn finish_paths(wt: &Path, target: &str) -> Vec<String> {
     let mut v = vec![wt.to_string_lossy().into_owned()];
     for w in worktree_list(wt).unwrap_or_default() {
@@ -2784,8 +2781,6 @@ pub fn finish_paths(wt: &Path, target: &str) -> Vec<String> {
             v.push(w.path);
         }
     }
-    v.sort();
-    v.dedup();
     v
 }
 
@@ -2826,10 +2821,22 @@ impl Steps {
     fn fail(&self) -> String {
         self.log.trim_end().to_string()
     }
+    /// `run`, failing with the log so far
+    fn must(&mut self, repo: &Path, args: &[&str], input: Option<&str>) -> R<String> {
+        self.run(repo, args, input).map_err(|_| self.fail())
+    }
 }
 
 /// Integrate the worktree's branch into `target` with `method` ("merge", "squash", "rebase"); see above.
 pub fn finish_worktree(wt: &Path, target: &str, method: &str, no_ff: bool, message: &str) -> R<FinishResult> {
+    let mut s = Steps::default();
+    let mut res = finish_steps(&mut s, wt, target, method, no_ff, message)?;
+    res.log = s.log;
+    Ok(res)
+}
+
+/// `finish_worktree` without the log, which `s` keeps.
+fn finish_steps(s: &mut Steps, wt: &Path, target: &str, method: &str, no_ff: bool, message: &str) -> R<FinishResult> {
     if !["merge", "squash", "rebase"].contains(&method) {
         return Err(format!("Unknown method \"{method}\""));
     }
@@ -2840,12 +2847,9 @@ pub fn finish_worktree(wt: &Path, target: &str, method: &str, no_ff: bool, messa
     let (Some(b), Some(t)) = (plan.branch.clone(), plan.target.clone()) else {
         return Err("No branch or target".into());
     };
-    let wt_s = wt.to_string_lossy().into_owned();
-    let mut s = Steps::default();
     let mut res = FinishResult { checkout: plan.target_checkout.clone(), ..Default::default() };
     if plan.ahead == 0 {
         s.note(&format!("{t} already has every commit of {b}: nothing to merge"));
-        res.log = s.log;
         return Ok(res);
     }
     if method == "squash" && message.trim().is_empty() {
@@ -2856,8 +2860,7 @@ pub fn finish_worktree(wt: &Path, target: &str, method: &str, no_ff: bool, messa
             s.note(&format!("{b} is already based on {t}: no rebase needed"));
         } else if s.run(wt, &["rebase", &t], None).is_err() {
             if repo_state(wt)?.kind == "rebasing" {
-                res.stopped = Some(wt_s);
-                res.log = s.log;
+                res.stopped = Some(wt.to_string_lossy().into_owned());
                 return Ok(res);
             }
             return Err(s.fail());
@@ -2873,9 +2876,7 @@ pub fn finish_worktree(wt: &Path, target: &str, method: &str, no_ff: bool, messa
                 return Err(format!("{t} is not checked out anywhere, and it can't be checked out in the main worktree: {why}."));
             };
             s.note(&format!("{t} is not checked out anywhere: checking it out in the main worktree"));
-            if s.run(Path::new(&main), &["checkout", &t, "--"], None).is_err() {
-                return Err(s.fail());
-            }
+            s.must(Path::new(&main), &["checkout", &t, "--"], None)?;
             Some(PathBuf::from(main))
         }
     };
@@ -2889,18 +2890,13 @@ pub fn finish_worktree(wt: &Path, target: &str, method: &str, no_ff: bool, messa
         }
         s.note(&format!("{t} is not checked out anywhere: fast-forwarding the branch itself"));
         let msg = format!("finish worktree: fast-forward to {b}");
-        if s.run(wt, &["update-ref", "-m", &msg, &format!("refs/heads/{t}"), &new, &old], None).is_err() {
-            return Err(s.fail());
-        }
-        s.note(&format!("{t} is now at {}", &new[..8]));
-        res.log = s.log;
+        s.must(wt, &["update-ref", "-m", &msg, &format!("refs/heads/{t}"), &new, &old], None)?;
+        s.note(&format!("{t} is now at {}", short(&new)));
         return Ok(res);
     };
     match method {
         "rebase" => {
-            if s.run(&c, &["merge", "--ff-only", &b], None).is_err() {
-                return Err(s.fail());
-            }
+            s.must(&c, &["merge", "--ff-only", &b], None)?;
         }
         "merge" => {
             let mut args = vec!["merge", "--no-edit"];
@@ -2935,7 +2931,6 @@ pub fn finish_worktree(wt: &Path, target: &str, method: &str, no_ff: bool, messa
             }
         }
     }
-    res.log = s.log;
     Ok(res)
 }
 
@@ -4481,6 +4476,19 @@ mod tests {
         assert_eq!(pick_base(&l(&[("refs/heads/master", ""), ("refs/remotes/fork/main", "")])).as_deref(), Some("fork/main"));
         assert_eq!(pick_base(&l(&[("refs/heads/master", "")])).as_deref(), Some("master"));
         assert_eq!(pick_base(""), None);
+    }
+
+    #[test]
+    fn small_helpers() {
+        let rs = ["origin".to_string(), "my".to_string(), "my/fork".to_string()];
+        assert_eq!(split_remote(&rs, "origin/feature/x"), Some(("origin", "feature/x")));
+        assert_eq!(split_remote(&rs, "my/fork/main"), Some(("my/fork", "main")));
+        assert_eq!(split_remote(&rs, "my/main"), Some(("my", "main")));
+        assert_eq!(split_remote(&rs, "origin/"), None);
+        assert_eq!(split_remote(&rs, "originx/main"), None);
+        assert_eq!(split_remote(&rs, "main"), None);
+        assert_eq!((plural(0, "file"), plural(1, "file"), plural(2, "commit")), ("0 files".into(), "1 file".into(), "2 commits".into()));
+        assert_eq!((short("0123456789abcdef"), short("abc"), short("")), ("01234567", "abc", ""));
     }
 
     #[test]

@@ -227,6 +227,8 @@ export interface BranchInfo {
   kind: 'local' | 'remote' | 'tag'
   hash: string
   upstream: string | null
+  /** a remote-tracking branch's remote (remote names may contain '/') */
+  remote: string | null
   ahead: number
   behind: number
   gone: boolean

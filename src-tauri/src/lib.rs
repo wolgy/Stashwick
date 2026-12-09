@@ -14,6 +14,11 @@ async fn bg<T: Send + 'static>(f: impl FnOnce() -> R<T> + Send + 'static) -> R<T
     tauri::async_runtime::spawn_blocking(f).await.map_err(|e| e.to_string())?
 }
 
+/// Lock a mutex even if a thread panicked while holding it (the data here stays usable).
+fn lock<T>(m: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 /// Declares an async Tauri command that runs a blocking git function off the main thread.
 /// `cmd!` is for read-only commands, `cmd_mut!` for ones that change the repository.
 macro_rules! cmd {
@@ -29,14 +34,12 @@ macro_rules! cmd_mut {
         #[tauri::command]
         async fn $name(repo: String, $($arg: $ty),*) -> R<$ret> {
             bg(move || {
-                let lock = git::repo_lock(&repo);
-                let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
-                // its own changes are not reported by the file watcher
-                let _own = watch::own_op(&repo);
-                let repo = PathBuf::from(repo);
-                let repo: &Path = &repo;
-                let f = $body;
-                f(repo)
+                git::with_repo_locks(&[&repo], || {
+                    let repo = PathBuf::from(&repo);
+                    let repo: &Path = &repo;
+                    let f = $body;
+                    f(repo)
+                })
             })
             .await
         }
@@ -116,16 +119,13 @@ cmd_mut!(finish_delete_branch(branch: String, target: String, squashed: bool) ->
     => |r| git::finish_delete_branch(r, &branch, &target, squashed));
 
 /// Integrate a worktree's branch into `target`. It may change the worktree, the target's checkout
-/// and the main worktree, so all three are locked (in a fixed order).
+/// and the main worktree, so all three are locked.
 #[tauri::command]
 async fn finish_worktree(repo: String, target: String, method: String, no_ff: bool, message: String) -> R<git::FinishResult> {
     bg(move || {
         let wt = PathBuf::from(&repo);
         let paths = git::finish_paths(&wt, &target);
-        let locks: Vec<_> = paths.iter().map(|p| git::repo_lock(p)).collect();
-        let _guards: Vec<_> = locks.iter().map(|l| l.lock().unwrap_or_else(|e| e.into_inner())).collect();
-        let _own: Vec<_> = paths.iter().map(|p| watch::own_op(p)).collect();
-        git::finish_worktree(&wt, &target, &method, no_ff, &message)
+        git::with_repo_locks(&paths, || git::finish_worktree(&wt, &target, &method, no_ff, &message))
     })
     .await
 }
@@ -205,7 +205,7 @@ struct RepoChanged {
 #[tauri::command]
 async fn watch_repos(app: tauri::AppHandle, paths: Vec<String>) -> R<Vec<watch::Failed>> {
     bg(move || {
-        let mut w = WATCH.lock().unwrap_or_else(|e| e.into_inner());
+        let mut w = lock(&WATCH);
         if paths.is_empty() {
             *w = None;
             return Ok(Vec::new());
@@ -224,7 +224,7 @@ async fn watch_repos(app: tauri::AppHandle, paths: Vec<String>) -> R<Vec<watch::
 }
 
 fn unwatch(path: &str) {
-    if let Some(w) = WATCH.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+    if let Some(w) = lock(&WATCH).as_ref() {
         w.forget(path);
     }
 }
@@ -346,7 +346,7 @@ static LAUNCHES: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new
 /// tell the frontend (`cli-open`). A second launch also brings the window to the front.
 fn on_launch(app: &tauri::AppHandle, args: &[String], cwd: &str, raise: bool) {
     if let Some(a) = cli::path_arg(args) {
-        LAUNCHES.lock().unwrap_or_else(|e| e.into_inner()).push(cli::absolute(&a, Path::new(cwd)));
+        lock(&LAUNCHES).push(cli::absolute(&a, Path::new(cwd)));
         let _ = app.emit("cli-open", ());
     }
     if raise && let Some(w) = app.webview_windows().into_values().next() {
@@ -360,7 +360,7 @@ fn on_launch(app: &tauri::AppHandle, args: &[String], cwd: &str, raise: bool) {
 /// in Settings (the frontend calls this once it has loaded its config, and on `cli-open`).
 #[tauri::command]
 async fn take_launches() -> R<Vec<cli::Launch>> {
-    let paths = std::mem::take(&mut *LAUNCHES.lock().unwrap_or_else(|e| e.into_inner()));
+    let paths = std::mem::take(&mut *lock(&LAUNCHES));
     bg(move || Ok(paths.iter().map(|p| cli::launch(p)).collect())).await
 }
 

@@ -23,6 +23,7 @@
 //! added (inotify's limit), that checkout is reported as failed and the frontend polls it instead.
 
 use crate::git;
+use crate::lock;
 use notify::event::{AccessKind, AccessMode, MetadataKind, ModifyKind};
 use notify::{EventKind, RecursiveMode, Watcher};
 use serde::Serialize;
@@ -250,13 +251,13 @@ pub struct OwnOp(String);
 
 pub fn own_op(repo: &str) -> OwnOp {
     let k = norm(repo);
-    OWN.lock().unwrap_or_else(|e| e.into_inner()).entry(k.clone()).or_insert((0, Instant::now())).0 += 1;
+    lock(&OWN).entry(k.clone()).or_insert((0, Instant::now())).0 += 1;
     OwnOp(k)
 }
 
 impl Drop for OwnOp {
     fn drop(&mut self) {
-        if let Some(e) = OWN.lock().unwrap_or_else(|e| e.into_inner()).get_mut(&self.0) {
+        if let Some(e) = lock(&OWN).get_mut(&self.0) {
             e.0 -= 1;
             e.1 = Instant::now();
         }
@@ -265,7 +266,7 @@ impl Drop for OwnOp {
 
 /// Was an operation of Stashwick's own running on `repo` when an event arrived at `at`?
 fn own_busy(repo: &str, at: Instant) -> bool {
-    OWN.lock().unwrap_or_else(|e| e.into_inner()).get(&norm(repo)).is_some_and(|(n, t)| *n > 0 || at < *t + GRACE)
+    lock(&OWN).get(&norm(repo)).is_some_and(|(n, t)| *n > 0 || at < *t + GRACE)
 }
 
 // ───────── the watcher ─────────
@@ -324,10 +325,6 @@ impl Drop for Watch {
     fn drop(&mut self) {
         let _ = self.tx.send(Msg::Stop);
     }
-}
-
-fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 impl Watch {
