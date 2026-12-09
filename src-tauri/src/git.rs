@@ -1558,7 +1558,8 @@ pub fn compare_file_diff(repo: &Path, base: &str, b: Option<&str>, path: &str, o
 pub struct BranchInfo {
     pub name: String,
     pub full: String,
-    pub kind: String, // local | remote | tag
+    /// local | remote | tag, or stash for `refs/stash` (the latest stash; the frontend only watches its hash)
+    pub kind: String,
     pub hash: String,
     pub upstream: Option<String>,
     /// a remote-tracking branch's remote (names may contain '/', so don't split `name` at the first one)
@@ -1574,7 +1575,7 @@ pub struct BranchInfo {
 
 pub fn branches(repo: &Path) -> R<Vec<BranchInfo>> {
     let fmt = "--format=%(refname)%1f%(if)%(*objectname)%(then)%(*objectname)%(else)%(objectname)%(end)%1f%(upstream:short)%1f%(upstream:track,nobracket)%1f%(HEAD)%1f%(creatordate:unix)%1f%(worktreepath)";
-    let raw = run_s(repo, &["for-each-ref", "--sort=-creatordate", fmt, "refs/heads", "refs/remotes", "refs/tags"])?;
+    let raw = run_s(repo, &["for-each-ref", "--sort=-creatordate", fmt, "refs/heads", "refs/remotes", "refs/tags", "refs/stash"])?;
     let remotes = if raw.lines().any(|l| l.starts_with("refs/remotes/")) { remotes(repo)? } else { Vec::new() };
     let mut out = Vec::new();
     for line in raw.lines() {
@@ -1592,6 +1593,8 @@ pub fn branches(repo: &Path) -> R<Vec<BranchInfo>> {
             ("remote", n)
         } else if let Some(n) = full.strip_prefix("refs/tags/") {
             ("tag", n)
+        } else if full == "refs/stash" {
+            ("stash", "stash")
         } else {
             continue;
         };
@@ -4208,6 +4211,7 @@ mod tests {
 
         // unrelated histories: no merge base, falls back to the direct diff with a note
         sh(&r, &["stash", "-u"]);
+        assert!(branches(&r).unwrap().iter().any(|b| b.kind == "stash" && !b.hash.is_empty()));
         sh(&r, &["checkout", "-q", "--orphan", "other"]);
         sh(&r, &["rm", "-rfq", "."]);
         commit_files(&r, &[("o.txt", b"o\n")], "o1");

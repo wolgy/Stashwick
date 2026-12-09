@@ -31,6 +31,8 @@
   // ───── loading ─────
   let req = 0
   let shown = ''
+  let loadedAt = 0
+  const keyOf = (c: CompareTarget) => `${c.repo}\0${c.a}\0${c.b}\0${c.mode}`
   $effect(() => {
     const c = app.compare
     if (!c) return
@@ -38,14 +40,22 @@
     c.a
     c.b
     c.mode
-    // branch names may now point elsewhere; the working tree changes on every refresh
+    // branch names may now point elsewhere; the working tree changes when files do
     app.refsToken
-    if (c.b === null) app.logToken
-    untrack(() => load({ ...c }))
+    if (c.b === null) app.treeToken
+    // the same comparison again at most once a second (against the working tree it runs several
+    // git calls, and an editor or agent may save files many times a second)
+    const next = { ...c }
+    const wait = keyOf(next) === shown ? Math.max(0, loadedAt + 1000 - Date.now()) : 0
+    const timer = setTimeout(() => {
+      loadedAt = Date.now()
+      load(next)
+    }, wait)
+    return () => clearTimeout(timer)
   })
 
   async function load(c: CompareTarget) {
-    const key = `${c.repo}\0${c.a}\0${c.b}\0${c.mode}`
+    const key = keyOf(c)
     const fresh = key !== shown
     const id = ++req
     if (fresh) {

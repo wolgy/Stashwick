@@ -222,7 +222,8 @@ export interface CompareFiles {
 export interface BranchInfo {
   name: string
   full: string
-  kind: 'local' | 'remote' | 'tag'
+  /** 'stash': refs/stash, kept out of app.branches (its hash is part of the refs key) */
+  kind: 'local' | 'remote' | 'tag' | 'stash'
   hash: string
   upstream: string | null
   /** a remote-tracking branch's remote (remote names may contain '/') */

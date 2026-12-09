@@ -21,7 +21,7 @@
   $effect(() => {
     const r = repo()
     if (!app.branchesOpen || !r) return
-    app.logToken
+    app.refsToken
     if (tagRepo !== r) tagList = []
     tagRepo = r
     api.tagList(r).then((t) => repo() === r && (tagList = t)).catch(() => (tagList = []))

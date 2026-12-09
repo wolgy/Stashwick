@@ -128,11 +128,10 @@ export const app = $state({
   console: [] as ConsoleEntry[],
   consoleOpen: false,
   view: 'commit' as 'commit' | 'log' | 'annotate' | 'compare' | 'overview',
-  /** bump to make the log reload */
-  /** bumped after every refresh (stash list, worktrees…) */
-  logToken: 0,
-  /** bumped only when HEAD or a ref moved — drives the (expensive) log reload */
+  /** bumped when HEAD, a branch, a tag or the stash moved in the active repository (see bumpTokens) */
   refsToken: 0,
+  /** bumped when the active repository's working tree or index changed (see bumpTokens) */
+  treeToken: 0,
   dialog: null as DialogSpec | null,
   menu: null as { x: number; y: number; items: (MenuItem | '-')[] } | null,
   mergeFile: null as string | null,
@@ -258,14 +257,20 @@ const loadStatus = singleFlight(async (r: string) => {
 })
 export async function refreshStatus() {
   const r = repo()
-  if (r) await loadStatus(r)
+  if (!r) return
+  await loadStatus(r)
+  bumpTokens(false, false)
 }
 
+/** hash of refs/stash in the active repository ('' = no stash), for the refs key */
+let stash = ''
 const loadBranches = singleFlight(async (r: string) => {
   if (repo() !== r) return
   try {
     const b = await api.branches(r)
-    if (repo() === r) app.branches = b
+    if (repo() !== r) return
+    stash = b.find((x) => x.kind === 'stash')?.hash ?? ''
+    app.branches = b.filter((x) => x.kind !== 'stash')
   } catch (e) {
     console.error('branches:', e)
     if (repo() === r) app.branches = []
@@ -314,33 +319,45 @@ export const refreshSummary = singleFlight(async (path: string) => {
   }
 })
 
+let lastTreeKey = ''
 let lastRefsKey = ''
-/** after a refresh: the log, Compare and Annotate reload when HEAD or a branch moved */
-function bumpTokens() {
-  app.logToken++
-  const key = `${app.config.activeRepo}\0${app.status?.head ?? ''}\0${app.branches.map((b) => b.full + ':' + b.hash).join(',')}`
+/**
+ * After a refresh, the views reload on what changed: treeToken when the status differs or
+ * `touched` (files may have changed without changing it: the watcher saw a change, an operation
+ * ran, F5), refsToken (with `refs`: the branches were loaded too) when HEAD or a ref moved.
+ */
+function bumpTokens(refs: boolean, touched: boolean) {
+  const r = app.config.activeRepo
+  const st = app.status
+  const tree = `${r}\0${st?.state.kind}\0${st?.files.map((f) => `${f.index}${f.worktree}${f.path}\0${f.origPath ?? ''}`).join('\0')}`
+  if (touched || tree !== lastTreeKey) {
+    lastTreeKey = tree
+    app.treeToken++
+  }
+  if (!refs) return
+  const key = `${r}\0${st?.head ?? ''}\0${stash}\0${app.branches.map((b) => b.full + ':' + b.hash).join(',')}`
   if (key !== lastRefsKey) {
     lastRefsKey = key
     app.refsToken++
   }
 }
 
-export async function refreshAll() {
+/** Everything: the active repository and every sidebar summary. `reload`: also the working-tree views (F5). */
+export async function refreshAll(reload = false) {
   const r = repo()
   await Promise.all([r && loadStatus(r), r && loadBranches(r), refreshSummaries()])
-  bumpTokens()
+  bumpTokens(true, reload)
 }
 
 /**
  * The active repository only: its status (which also updates its sidebar row) and, with `refs`
- * (HEAD, refs or config changed), its branches, its summary and the views that follow them.
+ * (HEAD, refs or config changed), its branches and summary. `touched`: see bumpTokens.
  */
-export async function refreshActive(refs: boolean) {
+export async function refreshActive(refs: boolean, touched = false) {
   const r = repo()
   if (!r) return
-  if (!refs) return loadStatus(r)
-  await Promise.all([loadStatus(r), loadBranches(r), refreshSummary(r)])
-  bumpTokens()
+  await Promise.all(refs ? [loadStatus(r), loadBranches(r), refreshSummary(r)] : [loadStatus(r)])
+  if (repo() === r) bumpTokens(refs, touched)
 }
 
 /** Checkouts sharing refs with `path`: itself, its main checkout and that one's visible worktrees. */
@@ -358,7 +375,7 @@ async function refreshAffected(affects: string[] = []) {
   const a = repo()
   const rows = new Set([...(a ? [a] : []), ...affects].flatMap(sharingRefs))
   if (a) rows.delete(a)
-  await Promise.all([a && refreshActive(true), ...[...rows].map(refreshSummary)])
+  await Promise.all([a && refreshActive(true, true), ...[...rows].map(refreshSummary)])
 }
 
 // ───────── file watching ─────────
@@ -415,7 +432,7 @@ export function watchFailed(list: WatchFailure[]) {
  */
 export function onRepoChanged(path: string, refs: boolean) {
   const a = app.config.activeRepo
-  if (a && samePath(a, path)) refreshActive(refs)
+  if (a && samePath(a, path)) refreshActive(refs, true)
   else refreshSummary(path)
 }
 

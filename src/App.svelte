@@ -41,8 +41,9 @@
     // then the repositories asked for on the command line (`stashwick .`)
     initApp().then(openLaunches)
     const isPolled = (p: string | null) => !!p && polled.has(p)
-    // watched, the active repository's status only, a cheap check for anything the watcher missed
-    const onFocus = () => (!watching() ? refreshAll() : isPolled(app.config.activeRepo) ? refreshActive(true) : refreshStatus())
+    // watched, the active repository's status only, a cheap check for anything the watcher missed;
+    // otherwise everything, edited files included (nothing else reports those)
+    const onFocus = () => (!watching() ? refreshAll(true) : isPolled(app.config.activeRepo) ? refreshActive(true, true) : refreshStatus())
     window.addEventListener('focus', onFocus)
     const off = [
       listen<RepoChanged>('repo-changed', ({ payload: e }) => onRepoChanged(e.path, e.refs)),
@@ -75,7 +76,7 @@
     const k = e.key.toLowerCase()
     if (e.key === 'F5' || (mod(e) && k === 'r')) {
       e.preventDefault()
-      refreshAll()
+      refreshAll(true)
     } else if (mod(e) && e.shiftKey && k === 'k') {
       e.preventDefault()
       pushDialog()
@@ -191,7 +192,7 @@
         <button class="flat" disabled={!!app.busy} onclick={stashChanges} title="Stash changes">Stash</button>
         <button class="flat" onclick={() => (app.stashOpen = true)} title="Stash list">Stashes…</button>
         <span class="vsep"></span>
-        <button class="flat" onclick={refreshAll} title="Refresh (F5)">⟳</button>
+        <button class="flat" onclick={() => refreshAll(true)} title="Refresh (F5)">⟳</button>
         <button class="flat" onclick={() => (app.settingsOpen = true)} title="Settings">⚙</button>
       </header>
 

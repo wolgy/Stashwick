@@ -28,8 +28,9 @@
     if (!t || !r) return
     t.path
     t.rev
-    // the working tree changes: reload whenever the app refreshes (focus, F5, after an operation)
-    if (t.rev === null) app.logToken
+    // a ref (HEAD, a branch) may now point elsewhere; the working tree changes when files do
+    app.refsToken
+    if (t.rev === null) app.treeToken
     untrack(() => load(r, t))
   })
 
