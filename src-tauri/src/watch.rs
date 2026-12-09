@@ -561,7 +561,13 @@ fn note(shared: &Shared, ev: &notify::Event, at: Instant, pending: &mut HashMap<
     // a checkout busy with an operation of Stashwick's own, and the ones sharing its refs
     let busy: HashSet<String> = i.targets.iter().filter(|t| own_busy(&t.key, at)).map(|t| t.layout.common_dir.clone()).collect();
     let created = matches!(ev.kind, EventKind::Create(_) | EventKind::Modify(ModifyKind::Name(_)));
+    // Windows reports a folder as modified when something inside it changes; that change has its
+    // own event, so a folder's own modification says nothing (and would defeat filter_ignored)
+    let modified = matches!(ev.kind, EventKind::Modify(k) if !matches!(k, ModifyKind::Name(_)));
     for path in &ev.paths {
+        if modified && path.is_dir() {
+            continue;
+        }
         let p = norm(&path.to_string_lossy());
         for t in &mut i.targets {
             if changes_ignores(&t.layout, &p) {

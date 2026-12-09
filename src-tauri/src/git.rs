@@ -4608,9 +4608,10 @@ mod tests {
         sh(&bare, &["init", "-q", "--bare", "-b", "main"]);
         let url = bare.to_string_lossy().into_owned();
         let clone = |name: &str| {
-            sh(&root, &["clone", "-q", &url, name]);
+            // core.autocrlf set at clone time, before the checkout (Windows runners default to true)
+            sh(&root, &["clone", "-q", "-c", "core.autocrlf=false", &url, name]);
             let d = root.join(name);
-            for (k, v) in [("user.name", "T"), ("user.email", "t@example.com"), ("commit.gpgsign", "false"), ("core.autocrlf", "false")] {
+            for (k, v) in [("user.name", "T"), ("user.email", "t@example.com"), ("commit.gpgsign", "false")] {
                 sh(&d, &["config", k, v]);
             }
             d
