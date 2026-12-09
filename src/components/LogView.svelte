@@ -157,6 +157,7 @@
         path: app.logFilter.path || null,
         skip: reset ? 0 : commits.length,
         limit,
+        inMain: true,
       })
       if (id !== reqId) return
       if (reset) graphState = newGraphState()
@@ -262,7 +263,7 @@
     diffFile = f
     fileDiff = null
     try {
-      fileDiff = await api.commitFileDiff(r, detail.hash, f.path, f.origPath)
+      fileDiff = await api.commitFileDiff(r, detail.hash, detail.parents, f.path, f.origPath)
     } catch (e) {
       toast('error', String(e))
     }

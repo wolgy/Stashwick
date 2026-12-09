@@ -136,7 +136,7 @@ export interface Commit {
   time: number
   subject: string
   refs: RefLabel[]
-  /** reachable from main/master (local or remote) */
+  /** reachable from main/master (local or remote); false unless LogQuery.inMain */
   inMain: boolean
 }
 export interface ChangedFile {
@@ -209,7 +209,7 @@ export interface CompareCommits {
   moreA: boolean
 }
 export interface CompareFiles {
-  /** resolved hashes (b null = working tree): pass them to compareFileDiff */
+  /** resolved hashes (b null = working tree); compareFileDiff takes base and b */
   a: string
   b: string | null
   /** old side of the diff: the merge base, or A in direct mode */
@@ -345,6 +345,8 @@ export interface LogQuery {
   path?: string | null
   skip: number
   limit: number
+  /** fill Commit.inMain (two more git calls; only the Log's graph uses it) */
+  inMain?: boolean
 }
 
 const call = <T>(cmd: string, args: Record<string, unknown> = {}) => invoke<T>(cmd, args)
@@ -372,14 +374,16 @@ export const api = {
   addToIgnore: (repo: string, patterns: string[], local: boolean) => call<string>('add_to_ignore', { repo, patterns, local }),
   log: (repo: string, query: LogQuery) => call<Commit[]>('log', { repo, query }),
   commitDetail: (repo: string, hash: string) => call<CommitDetail>('commit_detail', { repo, hash }),
-  commitFileDiff: (repo: string, hash: string, path: string, origPath: string | null) =>
-    call<FileDiff>('commit_file_diff', { repo, hash, path, origPath }),
+  /** parents: the commit's parents when known (empty for a root commit), saves looking them up */
+  commitFileDiff: (repo: string, hash: string, parents: string[] | null, path: string, origPath: string | null) =>
+    call<FileDiff>('commit_file_diff', { repo, hash, parents, path, origPath }),
   /** rev null = the working tree, with uncommitted lines */
   blame: (repo: string, path: string, rev: string | null) => call<Blame>('blame', { repo, path, rev }),
   compareCommits: (repo: string, a: string, b: string | null) => call<CompareCommits>('compare_commits', { repo, a, b }),
   compareFiles: (repo: string, a: string, b: string | null, mode: CompareMode) => call<CompareFiles>('compare_files', { repo, a, b, mode }),
-  compareFileDiff: (repo: string, a: string, b: string | null, mode: CompareMode, path: string, origPath: string | null) =>
-    call<FileDiff>('compare_file_diff', { repo, a, b, mode, path, origPath }),
+  /** one file's diff from base to b (null = working tree): CompareFiles.base and .b */
+  compareFileDiff: (repo: string, base: string, b: string | null, path: string, origPath: string | null) =>
+    call<FileDiff>('compare_file_diff', { repo, base, b, path, origPath }),
   branches: (repo: string) => call<BranchInfo[]>('branches', { repo }),
   remotes: (repo: string) => call<string[]>('remotes', { repo }),
   remoteList: (repo: string) => call<Remote[]>('remote_list', { repo }),

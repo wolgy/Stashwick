@@ -79,8 +79,8 @@
     file = f
     const id = ++diffReq
     try {
-      // the resolved hashes and the mode actually used, so the diff matches the list even if refs moved
-      const d = await api.compareFileDiff(c.repo, fs.a, fs.b, fs.mode, f.path, f.origPath)
+      // the sides the list was made from, so the diff matches it even if refs moved
+      const d = await api.compareFileDiff(c.repo, fs.base, fs.b, f.path, f.origPath)
       if (id === diffReq) diff = d
     } catch (e) {
       if (id === diffReq) diff = { header: [], hunks: [], binary: false, tooLarge: false, untracked: false, fingerprint: '', note: String(e) }

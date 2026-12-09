@@ -59,15 +59,15 @@ cmd!(last_message() -> String => |r| git::last_message(r));
 cmd_mut!(add_to_ignore(patterns: Vec<String>, local: bool) -> String => |r| git::add_to_ignore(r, &patterns, local));
 cmd!(log(query: LogQuery) -> Vec<git::Commit> => |r| git::log(r, &query));
 cmd!(commit_detail(hash: String) -> git::CommitDetail => |r| git::commit_detail(r, &hash));
-cmd!(commit_file_diff(hash: String, path: String, orig_path: Option<String>) -> patch::FileDiff
-    => |r| git::commit_file_diff(r, &hash, &path, orig_path.as_deref()));
+cmd!(commit_file_diff(hash: String, parents: Option<Vec<String>>, path: String, orig_path: Option<String>) -> patch::FileDiff
+    => |r| git::commit_file_diff(r, &hash, parents, &path, orig_path.as_deref()));
 cmd!(blame(path: String, rev: Option<String>) -> git::Blame => |r| git::blame(r, &path, rev.as_deref()));
 // Compare A with B (None = working tree); see the compare section in git.rs.
 cmd!(compare_commits(a: String, b: Option<String>) -> git::CompareCommits => |r| git::compare_commits(r, &a, b.as_deref()));
 cmd!(compare_files(a: String, b: Option<String>, mode: String) -> git::CompareFiles
     => |r| git::compare_files(r, &a, b.as_deref(), &mode));
-cmd!(compare_file_diff(a: String, b: Option<String>, mode: String, path: String, orig_path: Option<String>) -> patch::FileDiff
-    => |r| git::compare_file_diff(r, &a, b.as_deref(), &mode, &path, orig_path.as_deref()));
+cmd!(compare_file_diff(base: String, b: Option<String>, path: String, orig_path: Option<String>) -> patch::FileDiff
+    => |r| git::compare_file_diff(r, &base, b.as_deref(), &path, orig_path.as_deref()));
 cmd!(branches() -> Vec<git::BranchInfo> => |r| git::branches(r));
 cmd!(remotes() -> Vec<String> => |r| git::remotes(r));
 cmd!(remote_list() -> Vec<git::Remote> => |r| git::remote_list(r));
@@ -241,8 +241,8 @@ fn ignore_patterns(paths: Vec<String>, kind: String) -> Vec<String> {
 
 /// Which of `paths` are existing folders (review state of deleted worktrees is forgotten).
 #[tauri::command]
-fn existing_dirs(paths: Vec<String>) -> Vec<String> {
-    paths.into_iter().filter(|p| Path::new(p).is_dir()).collect()
+async fn existing_dirs(paths: Vec<String>) -> R<Vec<String>> {
+    bg(move || Ok(paths.into_iter().filter(|p| Path::new(p).is_dir()).collect())).await
 }
 
 #[tauri::command]
@@ -293,9 +293,20 @@ fn config_path(app: &tauri::AppHandle) -> R<PathBuf> {
     Ok(dir.join("config.json"))
 }
 
+/// Config reads and writes run one at a time (they share the temporary file).
+static CONFIG_IO: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[tauri::command]
-fn load_config(app: tauri::AppHandle) -> R<serde_json::Value> {
-    let p = config_path(&app)?;
+async fn load_config(app: tauri::AppHandle) -> R<serde_json::Value> {
+    bg(move || {
+        let _io = lock(&CONFIG_IO);
+        read_config(&app)
+    })
+    .await
+}
+
+fn read_config(app: &tauri::AppHandle) -> R<serde_json::Value> {
+    let p = config_path(app)?;
     let Ok(s) = std::fs::read_to_string(&p) else { return Ok(serde_json::Value::Null) };
     serde_json::from_str(&s).map_err(|e| {
         // Move the unreadable file aside so the next save (with defaults)
@@ -310,11 +321,15 @@ fn load_config(app: tauri::AppHandle) -> R<serde_json::Value> {
 }
 
 #[tauri::command]
-fn save_config(app: tauri::AppHandle, config: serde_json::Value) -> R<()> {
-    let p = config_path(&app)?;
-    let tmp = p.with_extension("json.tmp");
-    std::fs::write(&tmp, serde_json::to_vec_pretty(&config).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
-    std::fs::rename(&tmp, &p).map_err(|e| e.to_string())
+async fn save_config(app: tauri::AppHandle, config: serde_json::Value) -> R<()> {
+    bg(move || {
+        let _io = lock(&CONFIG_IO);
+        let p = config_path(&app)?;
+        let tmp = p.with_extension("json.tmp");
+        std::fs::write(&tmp, serde_json::to_vec_pretty(&config).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+        std::fs::rename(&tmp, &p).map_err(|e| e.to_string())
+    })
+    .await
 }
 
 /// GUI apps on macOS/Linux don't inherit the shell PATH, so git/zed from

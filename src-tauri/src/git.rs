@@ -182,8 +182,55 @@ pub fn toplevel(path: &Path) -> R<String> {
     Ok(s.trim().to_string())
 }
 
+/// Where a checkout keeps its git data.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Dirs {
+    /// its own git dir (`.git`, or `<common>/worktrees/<name>` for a linked worktree)
+    pub git_dir: PathBuf,
+    /// the shared git dir (refs, config, the list of linked worktrees)
+    pub common_dir: PathBuf,
+    /// a linked worktree (not the main working tree)
+    pub linked: bool,
+}
+
+/// `dirs` per checkout path, valid while `<path>/.git` still leads to the same git dir.
+static DIRS: LazyLock<Mutex<HashMap<PathBuf, Dirs>>> = LazyLock::new(Default::default);
+
+/// The checkout's git dirs: one `git rev-parse` the first time, then from the cache.
+pub fn dirs(repo: &Path) -> R<Dirs> {
+    if let Some(d) = lock(&DIRS).get(repo).filter(|d| dot_git_leads_to(repo, &d.git_dir)).cloned() {
+        return Ok(d);
+    }
+    // (`--path-format=absolute` would need git 2.31: the common dir may be relative to `repo`)
+    let out = run_s(repo, &["rev-parse", "--absolute-git-dir", "--git-common-dir"])?;
+    let mut l = out.lines();
+    let (Some(gd), Some(common)) = (l.next(), l.next()) else {
+        return Err(format!("{}: could not find the git dir", repo.display()));
+    };
+    let (git_dir, common_dir) = (PathBuf::from(gd), repo.join(common));
+    let canon = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    let d = Dirs { linked: canon(&git_dir) != canon(&common_dir), git_dir, common_dir };
+    lock(&DIRS).insert(repo.to_path_buf(), d.clone());
+    Ok(d)
+}
+
+/// Is `<repo>/.git` the folder `git_dir`, or a file pointing to it (linked worktree, submodule)?
+/// False when it is missing, e.g. for a subfolder of a working tree (no caching for those).
+fn dot_git_leads_to(repo: &Path, git_dir: &Path) -> bool {
+    let dot = repo.join(".git");
+    let target = if dot.is_dir() {
+        dot
+    } else {
+        let Some(gd) = std::fs::read_to_string(&dot).ok().and_then(|s| s.strip_prefix("gitdir:").map(|g| g.trim().to_string())) else {
+            return false;
+        };
+        repo.join(gd)
+    };
+    matches!((std::fs::canonicalize(target), std::fs::canonicalize(git_dir)), (Ok(a), Ok(b)) if a == b)
+}
+
 pub fn git_dir(repo: &Path) -> R<PathBuf> {
-    Ok(PathBuf::from(run_s(repo, &["rev-parse", "--absolute-git-dir"])?.trim()))
+    Ok(dirs(repo)?.git_dir)
 }
 
 fn has_head(repo: &Path) -> bool {
@@ -201,7 +248,11 @@ pub struct RepoState {
 }
 
 pub fn repo_state(repo: &Path) -> R<RepoState> {
-    let gd = git_dir(repo)?;
+    Ok(repo_state_in(&git_dir(repo)?))
+}
+
+/// The state of the checkout whose git dir is `gd`.
+fn repo_state_in(gd: &Path) -> RepoState {
     let read = |p: &str| std::fs::read_to_string(gd.join(p)).ok().map(|s| s.trim().to_string());
     let branch = |s: String| s.trim_start_matches("refs/heads/").to_string();
     let mut st = RepoState {
@@ -231,7 +282,7 @@ pub fn repo_state(repo: &Path) -> R<RepoState> {
             st.detail = Some(format!("Rebasing {head} onto {onto}{step}{edit}"));
             st.ours_label = "Upstream (rebasing onto)".into();
             st.theirs_label = format!("Yours ({head})");
-            return Ok(st);
+            return st;
         }
     }
     if gd.join("MERGE_HEAD").exists() {
@@ -254,7 +305,7 @@ pub fn repo_state(repo: &Path) -> R<RepoState> {
         let h = read("REVERT_HEAD").unwrap_or_default();
         st.detail = Some(format!("Reverting {}", short(&h)));
         st.theirs_label = "Reverted commit (inverse)".into();
-    } else if finish_squash_pending(&gd) {
+    } else if finish_squash_pending(gd) {
         // shown as a merge: Continue commits with the prepared message, Abort resets (see sequencer)
         st.kind = "merging".into();
         let m = read(SQUASH_MARKER).unwrap_or_default();
@@ -263,7 +314,7 @@ pub fn repo_state(repo: &Path) -> R<RepoState> {
         st.detail = Some(format!("Squash merge of {b} into {t} (Finish Worktree): resolve the conflicts, then Continue to commit"));
         st.theirs_label = format!("Theirs ({b})");
     }
-    Ok(st)
+    st
 }
 
 /// The words for a repo_state kind in messages: "merging" → "merge".
@@ -433,14 +484,18 @@ pub fn summary(repo: &Path) -> RepoSummary {
             s.behind = st.behind;
             s.changes = st.files.len();
             s.conflicts = st.files.iter().filter(|f| f.conflict).count();
-            s.state = repo_state(repo).map(|r| r.kind).unwrap_or_default();
-            s.linked = is_linked_worktree(repo);
-            if s.linked {
-                s.main = main_worktree(repo);
-            } else {
-                s.worktrees = worktree_list(repo).unwrap_or_default().into_iter().filter(|w| !w.main && !w.bare).collect();
+            let dirs = dirs(repo).ok();
+            if let Some(d) = &dirs {
+                s.state = repo_state_in(&d.git_dir).kind;
+                s.linked = d.linked;
             }
-            s.last_activity = last_activity(repo);
+            let wts = worktree_list(repo).unwrap_or_default();
+            if s.linked {
+                s.main = wts.into_iter().find(|w| w.main && !w.bare).map(|w| w.path);
+            } else {
+                s.worktrees = wts.into_iter().filter(|w| !w.main && !w.bare).collect();
+            }
+            s.last_activity = last_activity(repo, dirs.as_ref().map(|d| d.common_dir.as_path()));
         }
         Err(e) => s.error = Some(e),
     }
@@ -543,11 +598,16 @@ fn diff_view(repo: &Path, args: &[&str], path: &str, orig: Option<&str>) -> R<Fi
     Ok(patch::parse(&bytes).to_view())
 }
 
-pub fn commit_file_diff(repo: &Path, hash: &str, path: &str, orig: Option<&str>) -> R<FileDiff> {
+/// One file's change in commit `hash`, against its first parent. `parents`: the commit's parents
+/// when the caller knows them (empty for a root commit), else they are looked up.
+pub fn commit_file_diff(repo: &Path, hash: &str, parents: Option<Vec<String>>, path: &str, orig: Option<&str>) -> R<FileDiff> {
     not_option("commit", hash)?;
-    let parents = commit_parents(repo, hash)?;
+    let parents = match parents {
+        Some(p) => p,
+        None => commit_parents(repo, hash)?,
+    };
     match parents.first() {
-        Some(p) => diff_view(repo, &tree_diff(p, Some(hash)), path, orig),
+        Some(p) => diff_view(repo, &tree_diff(not_option("commit", p)?, Some(hash)), path, orig),
         None => {
             let root = ["diff-tree", "--root", "-p", "--no-commit-id", "-M", "--no-color", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", hash];
             diff_view(repo, &root, path, orig)
@@ -997,7 +1057,8 @@ pub struct Commit {
     pub time: i64,
     pub subject: String,
     pub refs: Vec<RefLabel>,
-    /// Reachable from main/master (local or a remote's), i.e. already merged.
+    /// Reachable from main/master (local or a remote's), i.e. already merged. Only filled when
+    /// asked for (`LogQuery::in_main`), else false.
     pub in_main: bool,
 }
 
@@ -1010,6 +1071,9 @@ pub struct LogQuery {
     pub path: Option<String>,
     pub skip: usize,
     pub limit: usize,
+    /// fill `Commit::in_main` (costs two more git calls; only the Log's graph shows it)
+    #[serde(default)]
+    pub in_main: bool,
 }
 
 fn parse_refs(d: &str) -> Vec<RefLabel> {
@@ -1054,11 +1118,12 @@ pub fn log(repo: &Path, q: &LogQuery) -> R<Vec<Commit>> {
     let revs: Vec<String> = match q.branch.as_ref().filter(|s| !s.is_empty()) {
         Some(b) => vec![b.clone()],
         None => {
-            if !has_head(repo) && run_s(repo, &["for-each-ref", "--count=1", "refs/heads", "refs/remotes"])?.trim().is_empty() {
+            let head = has_head(repo);
+            if !head && run_s(repo, &["for-each-ref", "--count=1", "refs/heads", "refs/remotes"])?.trim().is_empty() {
                 return Ok(vec![]);
             }
             let mut v: Vec<String> = ["--branches", "--remotes", "--tags"].map(String::from).into();
-            if has_head(repo) {
+            if head {
                 v.push("HEAD".into());
             }
             v
@@ -1071,7 +1136,7 @@ pub fn log(repo: &Path, q: &LogQuery) -> R<Vec<Commit>> {
     }
     let args: Vec<&str> = a.iter().map(|s| s.as_str()).collect();
     let raw = run_s(repo, &args)?;
-    let outside_main = not_in_main(repo, &revs)?;
+    let outside_main = if q.in_main { not_in_main(repo, &revs)? } else { None };
     let mut out = Vec::new();
     for rec in raw.split('\x1e') {
         let rec = rec.trim_start_matches('\n');
@@ -1205,7 +1270,8 @@ pub fn commit_detail(repo: &Path, hash: &str) -> R<CommitDetail> {
 // - `compare_files(a, b, mode)`: changed files. mode "merge-base" diffs merge-base(A, B) → B, i.e.
 //   what B adds since it forked from A (`git diff A...B`, for reviewing a branch); "direct" diffs
 //   the two trees (`git diff A B`). Without a common ancestor "merge-base" falls back to "direct".
-// - `compare_file_diff(a, b, mode, path, orig)`: one file's diff between the same two sides
+// - `compare_file_diff(base, b, path, orig)`: one file's diff between the two sides `compare_files`
+//   resolved (its `base` and `b`), so it matches the list and needs no merge-base of its own
 // Pass the resolved hashes from a previous result to keep the sides stable while refs move.
 
 /// Each commit list is capped here (`more_*` tells when there are more).
@@ -1315,8 +1381,13 @@ fn compare_sides(repo: &Path, a: &str, b: Option<&str>, mode: &str) -> R<Compare
     if direct {
         return Ok(side(a.clone(), None, "direct", None));
     }
-    let Ok(tip) = compare_tip(repo, b.as_deref()) else {
-        return Ok(side(a.clone(), None, "direct", Some("The current branch has no commits yet: showing the direct diff")));
+    // B's commit: B itself (resolved above), or HEAD for the working tree
+    let tip = match &b {
+        Some(b) => b.clone(),
+        None => match compare_tip(repo, None) {
+            Ok(head) => head,
+            Err(_) => return Ok(side(a.clone(), None, "direct", Some("The current branch has no commits yet: showing the direct diff"))),
+        },
     };
     Ok(match merge_base(repo, &a, &tip)? {
         Some(mb) => side(mb.clone(), Some(mb), "merge-base", None),
@@ -1472,11 +1543,13 @@ fn is_untracked(repo: &Path, path: &str) -> R<bool> {
     Ok(raw.split(|c| *c == 0).any(|p| p == path.as_bytes()))
 }
 
-pub fn compare_file_diff(repo: &Path, a: &str, b: Option<&str>, mode: &str, path: &str, orig: Option<&str>) -> R<FileDiff> {
-    let s = compare_sides(repo, a, b, mode)?;
-    let d = diff_view(repo, &tree_diff(&s.base, s.b.as_deref()), path, orig)?;
+/// One file's diff from `base` to `b` (None = the working tree): `CompareFiles::base` and `b`.
+pub fn compare_file_diff(repo: &Path, base: &str, b: Option<&str>, path: &str, orig: Option<&str>) -> R<FileDiff> {
+    not_option("revision", base)?;
+    b.map(|b| not_option("revision", b)).transpose()?;
+    let d = diff_view(repo, &tree_diff(base, b), path, orig)?;
     // no output at all: maybe an untracked file of the working tree
-    if s.b.is_none() && !d.too_large && d.header.is_empty() && is_untracked(repo, path)? {
+    if b.is_none() && !d.too_large && d.header.is_empty() && is_untracked(repo, path)? {
         return file_diff(repo, path, None, false, true);
     }
     Ok(d)
@@ -2503,29 +2576,19 @@ pub struct Worktree {
 }
 
 pub(crate) fn is_linked_worktree(repo: &Path) -> bool {
-    match run_s(repo, &["rev-parse", "--absolute-git-dir", "--git-common-dir"]) {
-        Ok(s) => {
-            let mut l = s.lines();
-            let (gd, common) = (l.next().unwrap_or(""), l.next().unwrap_or(""));
-            let common = if Path::new(common).is_absolute() { PathBuf::from(common) } else { repo.join(common) };
-            let canon = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
-            canon(Path::new(gd)) != canon(&common)
-        }
-        Err(_) => false,
-    }
+    dirs(repo).is_ok_and(|d| d.linked)
 }
 
-/// Newest HEAD reflog write across the repo and its linked worktrees (that is when
-/// commits, checkouts, resets, rebases and pulls happen); falls back to HEAD's commit time.
-pub fn last_activity(repo: &Path) -> i64 {
+/// Newest HEAD reflog write across the repo (`common`: its common git dir) and its linked worktrees
+/// (that is when commits, checkouts, resets, rebases and pulls happen); falls back to HEAD's commit time.
+fn last_activity(repo: &Path, common: Option<&Path>) -> i64 {
     let mtime = |p: PathBuf| {
         std::fs::metadata(p).and_then(|m| m.modified()).ok()
             .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
             .map(|d| d.as_secs() as i64)
     };
     let mut best = None::<i64>;
-    if let Ok(s) = run_s(repo, &["rev-parse", "--path-format=absolute", "--git-common-dir"]) {
-        let common = PathBuf::from(s.trim());
+    if let Some(common) = common {
         best = mtime(common.join("logs/HEAD"));
         if let Ok(rd) = std::fs::read_dir(common.join("worktrees")) {
             for e in rd.flatten() {
@@ -3467,8 +3530,18 @@ mod tests {
         worktree_action(&r, "unlock", &wts, "").unwrap();
         fs::write(wt.join("dirty.txt"), "x").unwrap();
         assert!(worktree_action(&r, "remove", &wts, "").is_err());
+        // the git dirs, cached per path while `.git` leads to the same git dir
+        let (dm, dw) = (dirs(&r).unwrap(), dirs(&wt).unwrap());
+        assert!(!dm.linked && dw.linked && same_path(&dw.common_dir.to_string_lossy(), &dm.git_dir.to_string_lossy()));
+        assert_eq!(dirs(&wt).unwrap(), dw);
         worktree_action(&r, "force-remove", &wts, "").unwrap();
         assert_eq!(worktree_list(&r).unwrap().len(), 1);
+        // a new repository in the removed worktree's folder: not the cached linked worktree
+        fs::create_dir_all(&wt).unwrap();
+        sh(&wt, &["init", "-q"]);
+        let d = dirs(&wt).unwrap();
+        assert!(!d.linked && same_path(&d.git_dir.to_string_lossy(), &wt.join(".git").to_string_lossy()));
+        fs::remove_dir_all(&wt).ok();
     }
 
     #[test]
@@ -3528,7 +3601,8 @@ mod tests {
         let det = commit_detail(&r, &commits[0].hash).unwrap();
         assert_eq!(det.files.len(), 2);
         assert_eq!(det.message, "first\n\nbody");
-        let fd = commit_file_diff(&r, &commits[0].hash, "a.txt", None).unwrap();
+        let fd = commit_file_diff(&r, &commits[0].hash, None, "a.txt", None).unwrap();
+        assert_eq!(commit_file_diff(&r, &commits[0].hash, Some(commits[0].parents.clone()), "a.txt", None).unwrap().hunks.len(), fd.hunks.len());
         assert_eq!(fd.hunks[0].lines.len(), 12);
         fs::remove_dir_all(&r).ok();
     }
@@ -4037,13 +4111,15 @@ mod tests {
         // f1 reached main on a remote only
         sh(&r, &["update-ref", "refs/remotes/origin/main", "HEAD~1"]);
         let in_main = |r: &Path| {
-            log(r, &LogQuery::default()).unwrap().into_iter().map(|c| (c.subject, c.in_main)).collect::<Vec<_>>()
+            log(r, &LogQuery { in_main: true, ..Default::default() }).unwrap().into_iter().map(|c| (c.subject, c.in_main)).collect::<Vec<_>>()
         };
         let pairs = |v: &[(&str, bool)]| v.iter().map(|(s, b)| (s.to_string(), *b)).collect::<Vec<_>>();
         assert_eq!(in_main(&r), pairs(&[("f2", false), ("f1", true), ("m2", true), ("m1", true)]));
         // a filtered query still gets the flag
-        let one = log(&r, &LogQuery { branch: Some("feat".into()), limit: 1, ..Default::default() }).unwrap();
-        assert!(!one[0].in_main);
+        let q = LogQuery { branch: Some("feat".into()), skip: 1, limit: 1, in_main: true, ..Default::default() };
+        assert!(log(&r, &q).unwrap()[0].in_main);
+        // only when asked for
+        assert!(log(&r, &LogQuery::default()).unwrap().iter().all(|c| !c.in_main));
 
         // no main/master branch at all: nothing is marked
         let t = tmp_repo("inmain-trunk");
@@ -4096,15 +4172,20 @@ mod tests {
         let direct = compare_files(&r, "main", Some("feat"), "direct").unwrap();
         assert_eq!(direct.mode, "direct");
         assert_eq!(list(&direct), ["M a.txt", "M b.txt", "A img.bin", "A new.txt", "R r.txt → s.txt"]);
-        let d = compare_file_diff(&r, "main", Some("feat"), "direct", "b.txt", None).unwrap();
+        // the diff of one file between the sides compare_files resolved
+        let file_diff = |a: &str, b: Option<&str>, mode: &str, path: &str, orig: Option<&str>| {
+            let s = compare_files(&r, a, b, mode).unwrap();
+            compare_file_diff(&r, &s.base, s.b.as_deref(), path, orig).unwrap()
+        };
+        let d = file_diff("main", Some("feat"), "direct", "b.txt", None);
         let lines = |d: &FileDiff| d.hunks.iter().flat_map(|h| h.lines.iter().map(|l| format!("{}{}", l.kind, l.text))).collect::<Vec<_>>();
         assert_eq!(lines(&d), ["-b main", "+b"]);
-        assert!(compare_file_diff(&r, "main", Some("feat"), "merge-base", "b.txt", None).unwrap().hunks.is_empty());
+        assert!(file_diff("main", Some("feat"), "merge-base", "b.txt", None).hunks.is_empty());
         // a rename keeps its history and shows only the changed line; binary files are flagged
-        let d = compare_file_diff(&r, "main", Some("feat"), "merge-base", "s.txt", Some("r.txt")).unwrap();
+        let d = file_diff("main", Some("feat"), "merge-base", "s.txt", Some("r.txt"));
         assert!(d.header.iter().any(|h| h == "rename from r.txt"), "{:?}", d.header);
         assert_eq!(lines(&d).iter().filter(|l| !l.starts_with(' ')).collect::<Vec<_>>(), ["+line 21"]);
-        assert!(compare_file_diff(&r, "main", Some("feat"), "merge-base", "img.bin", None).unwrap().binary);
+        assert!(file_diff("main", Some("feat"), "merge-base", "img.bin", None).binary);
 
         // identical refs: nothing on either side
         let same = compare_commits(&r, "feat", Some(&c.b)).unwrap();
@@ -4119,9 +4200,9 @@ mod tests {
         let wt = compare_files(&r, &base, None, "direct").unwrap();
         assert_eq!(wt.b, None);
         assert_eq!(list(&wt), ["M a.txt", "M b.txt", "A staged.txt", "? u.txt"]);
-        let d = compare_file_diff(&r, &base, None, "direct", "a.txt", None).unwrap();
+        let d = file_diff(&base, None, "direct", "a.txt", None);
         assert_eq!(lines(&d), ["-a", "+a local"]);
-        let d = compare_file_diff(&r, &base, None, "direct", "u.txt", None).unwrap();
+        let d = file_diff(&base, None, "direct", "u.txt", None);
         assert!(d.untracked);
         assert_eq!(lines(&d), ["+u1", "+u2"]);
         // feat vs the working tree since they forked: main's commit plus the local changes, not feat's
@@ -4146,7 +4227,8 @@ mod tests {
         assert!(compare_commits(&r, "--output=/tmp/x", Some("main")).is_err());
         assert!(compare_commits(&r, "main", Some("-p")).is_err());
         assert!(compare_files(&r, "main", Some("--no-index"), "direct").is_err());
-        assert!(compare_file_diff(&r, "-R", None, "direct", "a.txt", None).is_err());
+        assert!(compare_file_diff(&r, "-R", None, "a.txt", None).is_err());
+        assert!(compare_file_diff(&r, "main", Some("--output=x"), "a.txt", None).is_err());
         assert!(compare_files(&r, "main", Some("feat"), "sideways").is_err());
         let e = compare_files(&r, "no-such-branch", Some("main"), "direct").unwrap_err();
         assert!(e.contains("Unknown revision"), "{e}");
@@ -4173,7 +4255,7 @@ mod tests {
         assert!(!file_diff(&r, "b.txt", None, false, false).unwrap().hunks.is_empty());
         let paths = |c: CompareFiles| c.files.into_iter().map(|f| f.path).collect::<Vec<_>>();
         assert_eq!(paths(compare_files(&r, "HEAD", None, "direct").unwrap()), ["b.txt"]);
-        compare_file_diff(&r, "HEAD", None, "direct", "a.txt", None).unwrap();
+        compare_file_diff(&r, "HEAD", None, "a.txt", None).unwrap();
         changed_count(&r, true).unwrap();
         assert_eq!(fs::metadata(&idx).unwrap().modified().unwrap(), before, "the index was rewritten");
     }

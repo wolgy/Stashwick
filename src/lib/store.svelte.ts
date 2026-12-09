@@ -490,7 +490,8 @@ export function closeAnnotate() {
  * Open the Compare tab for A ↔ B in repository (or worktree) `r`, switching to it first if needed.
  * b null = the working tree. mode 'merge-base' (default): what B adds since it forked from A, for
  * reviewing a branch (e.g. a worktree's branch against its base); 'direct': the two trees.
- * The tab calls api.compareCommits / compareFiles / compareFileDiff with these arguments.
+ * The tab calls api.compareCommits / compareFiles with these arguments, and compareFileDiff with
+ * the sides compareFiles resolved.
  */
 export async function openCompare(r: string, a: string, b: string | null, mode: CompareMode = 'merge-base') {
   let cur = repo()
