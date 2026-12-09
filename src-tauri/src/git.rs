@@ -344,7 +344,6 @@ pub struct FileStatus {
 #[derive(Serialize, Debug, Clone, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct RepoStatus {
-    pub root: String,
     pub branch: Option<String>,
     pub head: Option<String>,
     pub upstream: Option<String>,
@@ -445,7 +444,6 @@ const POLL_SAFE: [&str; 2] = ["-c", "core.fsmonitor=false"];
 pub fn status(repo: &Path) -> R<RepoStatus> {
     let raw = run(repo, &[POLL_SAFE[0], POLL_SAFE[1], "--no-optional-locks", "status", "--porcelain=v2", "-z", "--branch", "--untracked-files=all"])?;
     let mut st = parse_status(&raw);
-    st.root = repo.to_string_lossy().into_owned();
     st.state = repo_state(repo)?;
     Ok(st)
 }
@@ -1053,7 +1051,6 @@ pub struct Commit {
     pub hash: String,
     pub parents: Vec<String>,
     pub author: String,
-    pub email: String,
     pub time: i64,
     pub subject: String,
     pub refs: Vec<RefLabel>,
@@ -1102,7 +1099,7 @@ pub fn log(repo: &Path, q: &LogQuery) -> R<Vec<Commit>> {
         "log".into(),
         "--topo-order".into(),
         "--decorate=full".into(),
-        "--format=%H%x1f%P%x1f%an%x1f%ae%x1f%at%x1f%D%x1f%s%x1e".into(),
+        "--format=%H%x1f%P%x1f%an%x1f%at%x1f%D%x1f%s%x1e".into(),
         format!("--max-count={limit}"),
         format!("--skip={}", q.skip),
     ];
@@ -1143,18 +1140,17 @@ pub fn log(repo: &Path, q: &LogQuery) -> R<Vec<Commit>> {
         if rec.is_empty() {
             continue;
         }
-        let f: Vec<&str> = rec.splitn(7, '\x1f').collect();
-        if f.len() < 7 {
+        let f: Vec<&str> = rec.splitn(6, '\x1f').collect();
+        if f.len() < 6 {
             continue;
         }
         out.push(Commit {
             hash: f[0].into(),
             parents: f[1].split(' ').filter(|s| !s.is_empty()).map(String::from).collect(),
             author: f[2].into(),
-            email: f[3].into(),
-            time: f[4].parse().unwrap_or(0),
-            refs: parse_refs(f[5]),
-            subject: f[6].into(),
+            time: f[3].parse().unwrap_or(0),
+            refs: parse_refs(f[4]),
+            subject: f[5].into(),
             in_main: outside_main.as_ref().is_some_and(|o| !o.contains(f[0])),
         });
     }
@@ -1572,19 +1568,18 @@ pub struct BranchInfo {
     pub gone: bool,
     pub current: bool,
     pub time: i64,
-    pub subject: String,
     /// Path of the worktree that has this branch checked out (local branches only).
     pub worktree: Option<String>,
 }
 
 pub fn branches(repo: &Path) -> R<Vec<BranchInfo>> {
-    let fmt = "--format=%(refname)%1f%(if)%(*objectname)%(then)%(*objectname)%(else)%(objectname)%(end)%1f%(upstream:short)%1f%(upstream:track,nobracket)%1f%(HEAD)%1f%(creatordate:unix)%1f%(worktreepath)%1f%(contents:subject)";
+    let fmt = "--format=%(refname)%1f%(if)%(*objectname)%(then)%(*objectname)%(else)%(objectname)%(end)%1f%(upstream:short)%1f%(upstream:track,nobracket)%1f%(HEAD)%1f%(creatordate:unix)%1f%(worktreepath)";
     let raw = run_s(repo, &["for-each-ref", "--sort=-creatordate", fmt, "refs/heads", "refs/remotes", "refs/tags"])?;
     let remotes = if raw.lines().any(|l| l.starts_with("refs/remotes/")) { remotes(repo)? } else { Vec::new() };
     let mut out = Vec::new();
     for line in raw.lines() {
-        let f: Vec<&str> = line.splitn(8, '\x1f').collect();
-        if f.len() < 8 {
+        let f: Vec<&str> = line.splitn(7, '\x1f').collect();
+        if f.len() < 7 {
             continue;
         }
         let full = f[0];
@@ -1621,7 +1616,6 @@ pub fn branches(repo: &Path) -> R<Vec<BranchInfo>> {
             current: f[4] == "*",
             time: f[5].parse().unwrap_or(0),
             worktree: if f[6].is_empty() { None } else { Some(f[6].into()) },
-            subject: f[7].into(),
         });
     }
     Ok(out)

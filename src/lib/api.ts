@@ -15,7 +15,6 @@ export interface RepoState {
   theirsLabel: string
 }
 export interface RepoStatus {
-  root: string
   branch: string | null
   head: string | null
   upstream: string | null
@@ -132,7 +131,6 @@ export interface Commit {
   hash: string
   parents: string[]
   author: string
-  email: string
   time: number
   subject: string
   refs: RefLabel[]
@@ -234,7 +232,6 @@ export interface BranchInfo {
   gone: boolean
   current: boolean
   time: number
-  subject: string
   worktree: string | null
 }
 export interface TagInfo {
