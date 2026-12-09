@@ -7,24 +7,23 @@
   } from '../lib/store.svelte'
   import { api, type Worktree } from '../lib/api'
   import { copyText, plural, samePath } from '../lib/ui'
-  import { removeWorktree, lockWorktree, cloneRepository, initRepository, fetchWorkspace, pullWorkspace, reviewWorktree, finishWorktree } from '../lib/actions'
+  import { removeWorktree, lockWorktree, cloneRepository, initRepository, fetchWorkspace, pullWorkspace, worktreeMenuItems } from '../lib/actions'
 
   let filter = $state('')
   const ws = $derived(workspace())
   const matches = (p: string) => repoName(p).toLowerCase().includes(filter.toLowerCase())
-  // the active worktree is always shown, even inside a hidden folder
-  const worktreesOf = (r: string) => visibleWorktrees(r)
   /** last Fetch All / Pull All failed here */
   const bulkError = (p: string) => (app.bulkNotes[p]?.outcome === 'error' ? app.bulkNotes[p].message : null)
   // a repo matches the filter by its own name or one of its worktrees'
-  const repos = $derived(ws.repos.filter((r) => !filter || matches(r) || worktreesOf(r).some((w) => matches(w.path))))
+  const repos = $derived(ws.repos.filter((r) => !filter || matches(r) || visibleWorktrees(r).some((w) => matches(w.path))))
   const active = $derived(app.config.activeRepo)
   /** list entry that is active: the active repo itself, or the main checkout of the active linked worktree */
   const activeEntry = $derived(listedRepo(active))
   const isActive = (p: string) => !!active && samePath(active, p)
 
   function shownWorktrees(r: string) {
-    const all = worktreesOf(r)
+    // the active worktree is always shown, even inside a hidden folder
+    const all = visibleWorktrees(r)
     const open = !app.config.collapsedRepos.includes(r)
     // folded away, the active worktree (if any) stays visible
     return all.filter((w) => (open || isActive(w.path)) && (!filter || matches(r) || matches(w.path)))
@@ -41,20 +40,20 @@
   }
   function wtMenu(e: MouseEvent, main: string, w: Worktree) {
     const gone = w.prunable !== null
-    showMenu(e, [
-      { label: 'Open', disabled: gone || isActive(w.path), action: () => openWt(w) },
-      { label: 'Open in Editor', disabled: gone, action: () => openInEditor([w.path]) },
-      { label: 'Copy Path', action: () => navigator.clipboard.writeText(w.path) },
-      '-',
-      { label: 'Review Changes', disabled: gone, action: () => reviewWorktree(w.path) },
-      { label: 'Finish Worktree…', disabled: gone, action: () => finishWorktree(w.path) },
-      '-',
-      // the worktree actions run against the active repo; make it this repo first
-      { label: w.locked !== null ? 'Unlock' : 'Lock…', action: () => { if (!isActive(w.path)) setActiveRepo(main); lockWorktree(w) } },
-      { label: 'Worktrees…', action: () => { if (!isActive(w.path)) setActiveRepo(main); app.worktreesOpen = true } },
-      '-',
-      { label: 'Remove…', danger: true, action: () => { if (!isActive(w.path)) setActiveRepo(main); removeWorktree(w) } },
-    ])
+    showMenu(e, worktreeMenuItems(w.path, {
+      open: { label: 'Open', disabled: gone || isActive(w.path), action: () => openWt(w) },
+      noEditor: gone,
+      noReview: gone,
+      noFinish: gone,
+      tail: [
+        '-',
+        // the worktree actions run against the active repo; make it this repo first
+        { label: w.locked !== null ? 'Unlock' : 'Lock…', action: () => { if (!isActive(w.path)) setActiveRepo(main); lockWorktree(w) } },
+        { label: 'Worktrees…', action: () => { if (!isActive(w.path)) setActiveRepo(main); app.worktreesOpen = true } },
+        '-',
+        { label: 'Remove…', danger: true, action: () => { if (!isActive(w.path)) setActiveRepo(main); removeWorktree(w) } },
+      ],
+    }))
   }
 
   // ───── drag to reorder (pointer events: HTML5 drag & drop is unreliable in the webview) ─────
@@ -248,7 +247,7 @@
     {#each repos as path, i (path)}
       {@const s = app.summaries[path]}
       {@const wts = shownWorktrees(path)}
-      {@const nWt = worktreesOf(path).length}
+      {@const nWt = visibleWorktrees(path).length}
       {@const folded = app.config.collapsedRepos.includes(path)}
       <div
         class="entry"

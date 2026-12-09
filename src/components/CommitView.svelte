@@ -1,7 +1,7 @@
 <script lang="ts">
   import { api, noteDiff, type FileDiff, type FileStatus } from '../lib/api'
   import { app, op, repo, confirm, toast, showMenu, openInEditor, mod, modLabel, refreshStatus, toggleGroupByDir, type MenuItem } from '../lib/store.svelte'
-  import { pushDialog, addToGitignore, annotate } from '../lib/actions'
+  import { pushDialog, addToGitignore, annotate, showHistory } from '../lib/actions'
   import { splitter, sizeStore, copyText, splitPath, plural, statusLetter, statusClass } from '../lib/ui'
   import { fileTree, inDir, type TreeRow } from '../lib/filetree'
   import DiffView from './DiffView.svelte'
@@ -190,7 +190,7 @@
     items.push(
       { label: 'Open in Editor', action: () => openInEditor(ts.map((t) => t.f.path)) },
       { label: 'Annotate with Git Blame', disabled: !canAnnotate(e), action: () => annotateEntry(e) },
-      { label: 'Show History', disabled: e.group === 'untracked', action: () => { app.logFilter = { branch: null, path: e.f.path }; app.view = 'log' } },
+      { label: 'Show History', disabled: e.group === 'untracked', action: () => showHistory(e.f.path) },
       { label: 'Copy Path', action: () => copyText(ts.map((t) => t.f.path).join('\n')) },
     )
     showMenu(ev, items)

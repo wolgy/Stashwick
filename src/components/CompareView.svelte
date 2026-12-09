@@ -2,7 +2,7 @@
   import { untrack } from 'svelte'
   import { api, type ChangedFile, type Commit, type CompareCommits, type CompareFiles, type CompareMode, type FileDiff, noteDiff } from '../lib/api'
   import { app, short, fmtDate, showMenu, revLabel, closeTab, toast, viewedKey, loadViewed, saveViewed, type CompareTarget } from '../lib/store.svelte'
-  import { showInLog, annotate, reviewWorktree } from '../lib/actions'
+  import { showInLog, showHistory, annotate, reviewWorktree } from '../lib/actions'
   import { splitter, sizeStore, copyText, splitRemote } from '../lib/ui'
   import DiffView from './DiffView.svelte'
   import ChangedFiles from './ChangedFiles.svelte'
@@ -191,10 +191,6 @@
   function annotateFile(f: ChangedFile) {
     // B's version of the file: at B's commit, or the working tree
     if (files && f.status !== 'D') annotate(f.path, files.b)
-  }
-  function showHistory(path: string) {
-    app.logFilter = { branch: null, path }
-    app.view = 'log'
   }
   function fileMenu(f: ChangedFile, e: MouseEvent) {
     showMenu(e, [

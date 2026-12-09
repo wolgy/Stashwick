@@ -2,7 +2,7 @@
   import { api, type CliInfo, type Remote, type StashEntry, type Worktree } from '../lib/api'
   import { app, repo, op, confirm, dialog, fmtDate, saveConfig, applyTheme, toast, showMenu, repoName, openWorktree, openInEditor, short } from '../lib/store.svelte'
   import {
-    stashChanges, newWorktree, removeWorktree, lockWorktree, moveWorktree, pruneWorktrees, reviewWorktree, finishWorktree,
+    stashChanges, newWorktree, removeWorktree, lockWorktree, moveWorktree, pruneWorktrees, worktreeMenuItems,
     addRemote, renameRemote, removeRemote, editRemoteUrls,
   } from '../lib/actions'
   import { copyText, parentDir } from '../lib/ui'
@@ -30,26 +30,21 @@
     openWorktree(w.path)
   }
   function wtMenu(e: MouseEvent, w: Worktree) {
-    showMenu(e, [
-      { label: 'Open in Stashwick', disabled: w.current || w.bare || w.prunable !== null, action: () => openWt(w) },
-      { label: 'Open in Editor', disabled: w.bare || w.prunable !== null, action: () => openInEditor([w.path]) },
-      { label: 'Copy Path', action: () => navigator.clipboard.writeText(w.path) },
-      '-',
-      { label: 'Review Changes', disabled: w.bare || w.prunable !== null, action: () => reviewWorktree(w.path) },
-      {
-        label: 'Finish Worktree…',
-        disabled: w.main || w.bare || w.prunable !== null,
-        action: () => {
-          app.worktreesOpen = false
-          finishWorktree(w.path)
-        },
-      },
-      '-',
-      { label: w.locked !== null ? 'Unlock' : 'Lock…', disabled: w.main, action: () => lockWorktree(w) },
-      { label: 'Move…', disabled: w.main || w.locked !== null, action: () => moveWorktree(w) },
-      '-',
-      { label: 'Remove…', danger: true, disabled: w.main, action: () => removeWorktree(w) },
-    ])
+    const gone = w.bare || w.prunable !== null
+    showMenu(e, worktreeMenuItems(w.path, {
+      open: { label: 'Open in Stashwick', disabled: w.current || gone, action: () => openWt(w) },
+      noEditor: gone,
+      noReview: gone,
+      noFinish: w.main || gone,
+      beforeFinish: () => (app.worktreesOpen = false),
+      tail: [
+        '-',
+        { label: w.locked !== null ? 'Unlock' : 'Lock…', disabled: w.main, action: () => lockWorktree(w) },
+        { label: 'Move…', disabled: w.main || w.locked !== null, action: () => moveWorktree(w) },
+        '-',
+        { label: 'Remove…', danger: true, disabled: w.main, action: () => removeWorktree(w) },
+      ],
+    }))
   }
   const stale = $derived(worktrees.some((w) => w.prunable !== null))
 

@@ -3,7 +3,7 @@ import { listen } from '@tauri-apps/api/event'
 import { api, type BulkProgress, type BulkResult, type PullGroup, type BlameCommit, type BranchInfo, type Commit, type CompareMode, type FinishMethod, type FinishPlan, type FinishResult, type RebaseStep, type Remote, type Worktree, type WorktreeMode } from './api'
 import {
   app, op, dialog, confirm, promptText, repo, short, toast, repoName, openWorktree, forgetRepoPath, saveConfig,
-  addRepoPaths, workspace, openCompare, logConsole, refreshAll, visibleWorktrees, stateOp, type MenuItem, type Field,
+  addRepoPaths, workspace, openCompare, logConsole, refreshAll, visibleWorktrees, stateOp, openInEditor, type MenuItem, type Field,
 } from './store.svelte'
 import { copyText, plural, samePath, joinPath, parentDir, splitRemote } from './ui'
 
@@ -73,7 +73,6 @@ async function runBulk(title: string, paths: string[], call: (run: number) => Pr
   const unlisten = await listen<BulkProgress>('bulk-progress', ({ payload: e }) => {
     if (e.run !== run || !app.bulk) return
     app.bulk.done = e.done
-    app.bulk.total = e.total
     app.bulk.pending = app.bulk.pending.filter((p) => p !== e.path)
   })
   try {
@@ -166,13 +165,9 @@ export async function pushDialog(branch: string | null = null, presetForce = fal
       message = String(e)
     }
   } else {
-    const remotes = await api.remotes(r).catch(() => [] as string[])
-    const remote = remotes.includes('origin') ? 'origin' : remotes[0]
-    if (!remote) {
-      if (await confirm('No Remote', 'This repository has no remote to push to. Add one?', 'Add Remote…')) await addRemote()
-      return
-    }
-    message = `New branch: ${br} will be published to ${remote}/${br} and set as upstream.`
+    const remotes = await loadRemotes('This repository has no remote to push to. Add one?')
+    if (!remotes) return
+    message = `New branch: ${br} will be published to ${remotes.def}/${br} and set as upstream.`
   }
   const res = await dialog({
     title: `Push ${br}`,
@@ -229,7 +224,7 @@ export async function checkoutRevision() {
 }
 
 export async function deleteBranch(b: BranchInfo) {
-  const what = b.kind === 'remote' ? 'remote branch' : b.kind === 'tag' ? 'tag' : 'branch'
+  const what = b.kind === 'remote' ? 'remote branch' : 'branch'
   if (!(await confirm(`Delete ${what}`, `Delete ${what} "${b.name}"?${b.kind === 'remote' ? '\nThis deletes it on the server.' : ''}`, 'Delete', true))) return
   // git messages are forced to English (LC_MESSAGES=C), so matching the text is reliable
   let notMerged = false
@@ -260,8 +255,7 @@ export async function rebaseOnto(rev: string) {
 }
 
 export async function newTag(rev: string, label: string) {
-  const remotes = await api.remotes(repo() ?? '').catch(() => [] as string[])
-  const def = remotes.includes('origin') ? 'origin' : remotes[0]
+  const { list: remotes, def } = (await loadRemotes())!
   const fields: Field[] = [
     { key: 'name', label: 'Tag name', type: 'text', placeholder: 'v1.0.0' },
     { key: 'message', label: 'Message (optional — makes an annotated tag)', type: 'text' },
@@ -287,18 +281,27 @@ export async function newTag(rev: string, label: string) {
 
 type TagRef = { name: string; target: string }
 
-/** Ask for a remote (origin preselected); offers to add one when there is none. null = cancelled. */
-async function pickRemote(title: string, message: string, ok: string, danger = false) {
-  const remotes = await api.remotes(repo() ?? '').catch(() => [] as string[])
-  if (!remotes.length) {
-    if (await confirm('No Remote', 'This repository has no remote. Add one?', 'Add Remote…')) await addRemote()
+/**
+ * The repository's remotes and the one to preselect (origin, else the first). With `none`, having
+ * no remote instead asks that question (offering to add one) and returns null.
+ */
+async function loadRemotes(none?: string) {
+  const list = await api.remotes(repo() ?? '').catch(() => [] as string[])
+  if (!list.length && none) {
+    if (await confirm('No Remote', none, 'Add Remote…')) await addRemote()
     return null
   }
-  const value = remotes.includes('origin') ? 'origin' : remotes[0]
+  return { list, def: list.includes('origin') ? 'origin' : list[0] }
+}
+
+/** Ask for a remote (origin preselected); offers to add one when there is none. null = cancelled. */
+async function pickRemote(title: string, message: string, ok: string, danger = false) {
+  const remotes = await loadRemotes('This repository has no remote. Add one?')
+  if (!remotes) return null
   const res = await dialog({
     title,
     message,
-    fields: [{ key: 'remote', label: 'Remote', type: 'select', value, options: remotes.map((x) => ({ value: x, label: x })) }],
+    fields: [{ key: 'remote', label: 'Remote', type: 'select', value: remotes.def, options: remotes.list.map((x) => ({ value: x, label: x })) }],
     ok,
     danger,
   })
@@ -316,7 +319,7 @@ export async function pushTag(t: TagRef) {
   if (remote) await op(`Push tag ${t.name} to ${remote}`, (r) => api.pushTag(r, remote, t.name), { success: `Pushed ${t.name} to ${remote}` })
 }
 
-export async function deleteTag(t: TagRef) {
+async function deleteTag(t: TagRef) {
   const msg = `Delete tag "${t.name}" in this repository?\n\nIf it was pushed, it stays on the remote (use Delete on Remote for that).`
   if (!(await confirm('Delete Tag', msg, 'Delete', true))) return
   await op(`Delete tag ${t.name}`, (r) => api.deleteBranch(r, t.name, 'tag', false), { success: `Deleted tag ${t.name}` })
@@ -328,15 +331,16 @@ export async function deleteRemoteTag(t: TagRef) {
   if (remote) await op(`Delete tag ${t.name} on ${remote}`, (r) => api.deleteRemoteTag(r, remote, t.name), { success: `Deleted ${t.name} on ${remote}` })
 }
 
-/** Switch to the Log and select the tagged commit (the Log filters on the tag if the commit isn't loaded). */
-export function showTagInLog(t: TagRef) {
-  showInLog(t.target, t.name)
-}
-
 /** Switch to the Log and select a commit; if it isn't loaded, the Log filters on `ref` (default: the commit itself). */
 export function showInLog(hash: string, ref = hash) {
   app.logFilter = { branch: null, path: '' }
   app.logReveal = { hash, ref }
+  app.view = 'log'
+}
+
+/** Switch to the Log filtered on a file's history (all branches). */
+export function showHistory(path: string) {
+  app.logFilter = { branch: null, path }
   app.view = 'log'
 }
 
@@ -384,15 +388,19 @@ export function compareTwoCommits(older: string, newer: string) {
   if (r) openCompare(r, older, newer, 'direct')
 }
 
-/** Compare… : the current branch against main/master (or its upstream); either side can be changed in the tab. */
-export function compareBranches() {
+/**
+ * Compare… : the current branch against its base branch (as Review Changes uses: see repo_details),
+ * else its upstream; either side can be changed in the tab.
+ */
+export async function compareBranches() {
   const r = repo()
   if (!r) return
-  const cur = app.status?.branch ?? null
+  const base = await api.repoDetails([r]).then((d) => d[0]?.base ?? null, () => null)
+  if (repo() !== r) return
   const has = (n: string) => app.branches.some((b) => b.kind !== 'tag' && b.name === n)
   const upstream = app.branches.find((b) => b.kind === 'local' && b.current)?.upstream
-  const base = ['main', 'master', 'origin/main', 'origin/master'].find((n) => n !== cur && has(n)) ?? (upstream && has(upstream) ? upstream : currentRev())
-  openCompare(r, base, currentRev())
+  const a = base && base !== app.status?.branch ? base : upstream && has(upstream) ? upstream : currentRev()
+  openCompare(r, a, currentRev())
 }
 
 // ───────── review a worktree ─────────
@@ -566,13 +574,7 @@ export async function finishWorktree(path: string) {
   const affects = [at ?? path]
   const done = [plan.ahead ? `${methodDone[method]} ${branch} into ${target}` : `${target} already had ${branch}`]
   if (res.remove && at) {
-    let dirty = false
-    let ok = await op(`Remove worktree ${name}`, () => api.worktreeAction(at, 'remove', path), {
-      handled: (e) => (dirty = /modified or untracked files/i.test(e)),
-      affects,
-    })
-    if (dirty && (await confirm('Worktree has local changes', `"${name}" has modified or untracked files. Remove it anyway? Those changes will be lost.`, 'Force Remove', true)))
-      ok = await op(`Force remove worktree ${name}`, () => api.worktreeAction(at, 'force-remove', path), { affects })
+    const ok = await removeWorktreeAt(at, path, affects)
     if (ok === undefined) {
       deleteBranch = false
       done.push(`the worktree and ${branch} were kept`)
@@ -602,7 +604,7 @@ export function tagMenuItems(t: TagRef, extra: (MenuItem | '-')[] = []): (MenuIt
   if (cur) items.push({ label: `Merge '${t.name}' into '${cur}'`, action: () => mergeInto(t.name) })
   items.push(
     '-',
-    { label: 'Show in Log', action: () => showTagInLog(t) },
+    { label: 'Show in Log', action: () => showInLog(t.target, t.name) },
     { label: 'Compare with Current', action: () => compareWithCurrent(t.name) },
     { label: 'Copy Name', action: () => copyText(t.name) },
     { label: 'Push Tag…', action: () => pushTag(t) },
@@ -612,6 +614,27 @@ export function tagMenuItems(t: TagRef, extra: (MenuItem | '-')[] = []): (MenuIt
     { label: 'Delete on Remote…', danger: true, action: () => deleteRemoteTag(t) },
   )
   return items
+}
+
+/**
+ * Context-menu items for a worktree or checkout at `path` (Worktrees panel, sidebar, Overview):
+ * `open`, Open in Editor, Copy Path, then `extra`, Review Changes, Finish Worktree… and `tail`.
+ * The `no…` flags disable an item; `beforeFinish` runs before Finish Worktree.
+ */
+export function worktreeMenuItems(
+  path: string,
+  o: { open: MenuItem; noEditor?: boolean; noReview?: boolean; noFinish?: boolean; beforeFinish?: () => void; extra?: (MenuItem | '-')[]; tail?: (MenuItem | '-')[] },
+): (MenuItem | '-')[] {
+  return [
+    o.open,
+    { label: 'Open in Editor', disabled: o.noEditor, action: () => openInEditor([path]) },
+    { label: 'Copy Path', action: () => copyText(path) },
+    '-',
+    ...(o.extra ?? []),
+    { label: 'Review Changes', disabled: o.noReview, action: () => reviewWorktree(path) },
+    { label: 'Finish Worktree…', disabled: o.noFinish, action: () => { o.beforeFinish?.(); finishWorktree(path) } },
+    ...(o.tail ?? []),
+  ]
 }
 
 export async function resetTo(hash: string) {
@@ -762,7 +785,7 @@ export async function stashChanges() {
   if (r) await op('Stash', (x) => api.stashPush(x, r.message ?? '', !!r.untracked), { success: 'Changes stashed' })
 }
 
-/** Context-menu items for a branch / tag, shared by the Log branch tree and Branches popup. */
+/** Context-menu items for a local or remote branch, shared by the Log branch tree and Branches popup (tags: tagMenuItems). */
 export function branchMenuItems(b: BranchInfo, extra: (MenuItem | '-')[] = []): (MenuItem | '-')[] {
   const cur = app.status?.branch
   const isCur = b.kind === 'local' && b.current
@@ -778,7 +801,7 @@ export function branchMenuItems(b: BranchInfo, extra: (MenuItem | '-')[] = []): 
   }
   const wt = otherWorktree(b)
   if (wt) items.unshift({ label: `Open Worktree '${repoName(wt)}'`, action: () => openWorktree(wt) }, '-')
-  if (b.kind !== 'tag' && !isCur && !wt) items.push({ label: 'Checkout in New Worktree…', action: () => newWorktree(b) })
+  if (!isCur && !wt) items.push({ label: 'Checkout in New Worktree…', action: () => newWorktree(b) })
   if (b.kind === 'remote' && cur) {
     items.push('-', { label: `Pull '${b.name}' into '${cur}'`, action: () => pullBranch(b) })
   }
@@ -905,6 +928,18 @@ export async function newWorktree(from?: { name: string; kind: string; remote?: 
   if (out !== undefined && res.open) await openWorktree(path)
 }
 
+/** git worktree remove, run in `main`; offers a force remove when it has local changes. undefined: not removed. */
+async function removeWorktreeAt(main: string, path: string, affects?: string[]) {
+  const name = repoName(path)
+  let dirty = false
+  const ok = await op(`Remove worktree ${name}`, () => api.worktreeAction(main, 'remove', path), {
+    handled: (e) => (dirty = /modified or untracked files/i.test(e)),
+    affects,
+  })
+  if (!dirty || !(await confirm('Worktree has local changes', `"${name}" has modified or untracked files. Remove it anyway? Those changes will be lost.`, 'Force Remove', true))) return ok
+  return op(`Force remove worktree ${name}`, () => api.worktreeAction(main, 'force-remove', path), { affects })
+}
+
 export async function removeWorktree(w: Worktree) {
   const r = repo()
   if (!r || w.main) return
@@ -914,15 +949,7 @@ export async function removeWorktree(w: Worktree) {
   // run from the main worktree (and step out of it first), so removing the worktree you are in also works
   const main = await mainWorktree(r)
   if (samePath(r, w.path)) await openWorktree(main)
-  let dirty = false
-  let ok = await op(`Remove worktree ${label}`, () => api.worktreeAction(main, 'remove', w.path), {
-    handled: (e) => (dirty = /modified or untracked files/i.test(e)),
-  })
-  if (dirty) {
-    if (!(await confirm('Worktree has local changes', `"${label}" has modified or untracked files. Remove it anyway? Those changes will be lost.`, 'Force Remove', true))) return
-    ok = await op(`Force remove worktree ${label}`, () => api.worktreeAction(main, 'force-remove', w.path))
-  }
-  if (ok !== undefined) {
+  if ((await removeWorktreeAt(main, w.path)) !== undefined) {
     forgetRepoPath(w.path, main)
     toast('success', `Removed worktree ${label}`)
   }

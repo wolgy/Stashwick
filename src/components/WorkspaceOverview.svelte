@@ -4,8 +4,8 @@
   import {
     app, workspace, repoName, setActiveRepo, showMenu, openInEditor, openCompare, fmtDate, closeTab, visibleWorktrees, refreshSummaries, stateOp,
   } from '../lib/store.svelte'
-  import { fetchWorkspace, pullWorkspace, fetchOne, pullOne, reviewWorktree, finishWorktree } from '../lib/actions'
-  import { copyText, plural, samePath } from '../lib/ui'
+  import { fetchWorkspace, pullWorkspace, fetchOne, pullOne, reviewWorktree, finishWorktree, worktreeMenuItems } from '../lib/actions'
+  import { plural, samePath } from '../lib/ui'
   import { singleFlight } from '../lib/singleFlight'
 
   // The Overview tab: every repository of the workspace and each linked worktree the sidebar shows.
@@ -151,18 +151,17 @@
 
   function rowMenu(e: MouseEvent, r: Row) {
     const base = compareBase(r)
-    showMenu(e, [
-      { label: 'Open', action: () => openRow(r) },
-      { label: 'Open in Editor', action: () => openInEditor([r.path]) },
-      { label: 'Copy Path', action: () => copyText(r.path) },
-      '-',
-      { label: 'Fetch', disabled: !!app.bulk, action: () => fetchOne(r.path) },
-      { label: 'Pull (Fast-Forward Only)', disabled: !!app.bulk, action: () => pullOne(r.path) },
-      '-',
-      { label: base ? `Compare with ${base}` : 'Compare with Base', disabled: !base, action: () => compareRow(r) },
-      { label: 'Review Changes', disabled: !!r.s?.error, action: () => reviewWorktree(r.path) },
-      { label: 'Finish Worktree…', disabled: !r.linked || !!r.s?.error, action: () => finishWorktree(r.path) },
-    ])
+    showMenu(e, worktreeMenuItems(r.path, {
+      open: { label: 'Open', action: () => openRow(r) },
+      noReview: !!r.s?.error,
+      noFinish: !r.linked || !!r.s?.error,
+      extra: [
+        { label: 'Fetch', disabled: !!app.bulk, action: () => fetchOne(r.path) },
+        { label: 'Pull (Fast-Forward Only)', disabled: !!app.bulk, action: () => pullOne(r.path) },
+        '-',
+        { label: base ? `Compare with ${base}` : 'Compare with Base', disabled: !base, action: () => compareRow(r) },
+      ],
+    }))
   }
 
   const counts = $derived({

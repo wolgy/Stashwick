@@ -1,6 +1,6 @@
 /** Line diff (Myers) and 3-way merge used by the conflict resolver. */
 
-export function splitLines(s: string): string[] {
+function splitLines(s: string): string[] {
   if (!s) return []
   return s.match(/[^\n]*\n|[^\n]+$/g) ?? []
 }
@@ -75,7 +75,7 @@ function myers(a: string[], b: string[]): [number, number][] {
   return res.reverse()
 }
 
-export function diffChanges(a: string[], b: string[]): Change[] {
+function diffChanges(a: string[], b: string[]): Change[] {
   const ms = matches(a, b)
   const out: Change[] = []
   let ai = 0
