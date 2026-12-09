@@ -1068,7 +1068,8 @@ pub struct LogQuery {
     pub path: Option<String>,
     pub skip: usize,
     pub limit: usize,
-    /// fill `Commit::in_main` (costs two more git calls; only the Log's graph shows it)
+    /// fill `Commit::in_main` (costs a cheap git call, and a walk of all the branches when a ref moved
+    /// since the last query; only the Log's graph shows it)
     #[serde(default)]
     pub in_main: bool,
 }
@@ -1132,8 +1133,17 @@ pub fn log(repo: &Path, q: &LogQuery) -> R<Vec<Commit>> {
         a.push(p.trim().into());
     }
     let args: Vec<&str> = a.iter().map(|s| s.as_str()).collect();
-    let raw = run_s(repo, &args)?;
-    let outside_main = if q.in_main { not_in_main(repo, &revs)? } else { None };
+    // the in-main check runs alongside the log
+    let (raw, outside_main) = std::thread::scope(|s| -> R<_> {
+        let check = q.in_main.then(|| s.spawn(|| not_in_main(repo, &revs)));
+        let raw = run_s(repo, &args)?;
+        let outside_main = match check {
+            Some(t) => t.join().map_err(|_| "The in-main check failed.".to_string())??,
+            None => Arc::new(None),
+        };
+        Ok((raw, outside_main))
+    })?;
+    let outside_main: Option<&HashSet<String>> = (*outside_main).as_ref();
     let mut out = Vec::new();
     for rec in raw.split('\x1e') {
         let rec = rec.trim_start_matches('\n');
@@ -1151,29 +1161,59 @@ pub fn log(repo: &Path, q: &LogQuery) -> R<Vec<Commit>> {
             time: f[3].parse().unwrap_or(0),
             refs: parse_refs(f[4]),
             subject: f[5].into(),
-            in_main: outside_main.as_ref().is_some_and(|o| !o.contains(f[0])),
+            in_main: outside_main.is_some_and(|o| !o.contains(f[0])),
         });
     }
     Ok(out)
 }
 
+type NotInMain = Arc<Option<HashSet<String>>>;
+/// Recent not_in_main results by repository, revisions and ref tips (most recent last): the Log asks
+/// for every page and after every filter change, and the rev-list walks all the branches.
+static NOT_IN_MAIN: LazyLock<Mutex<Vec<(u64, NotInMain)>>> = LazyLock::new(Default::default);
+const NOT_IN_MAIN_KEPT: usize = 4;
+
 /// Commits of `revs` that are not reachable from main/master (local or remote),
-/// or None when the repository has no such branch.
-fn not_in_main(repo: &Path, revs: &[String]) -> R<Option<HashSet<String>>> {
-    let mains = run_s(
-        repo,
-        &["for-each-ref", "--format=%(refname)", "refs/heads/main", "refs/heads/master", "refs/remotes/*/main", "refs/remotes/*/master"],
-    )?;
-    let mains: Vec<&str> = mains.lines().filter(|l| !l.is_empty()).collect();
-    if mains.is_empty() || revs.is_empty() {
-        return Ok(None);
+/// or None when the repository has no such branch. Reused until HEAD or a ref moves.
+fn not_in_main(repo: &Path, revs: &[String]) -> R<NotInMain> {
+    use std::hash::{Hash, Hasher};
+    // every ref and HEAD with its commit: the cache key, and where the main branches are found
+    // (show-ref exits 1 when there are no refs at all)
+    let refs = run_s(repo, &["show-ref", "--head"]).unwrap_or_default();
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (repo, revs, &refs).hash(&mut h);
+    let key = h.finish();
+    if let Some((_, hit)) = lock(&NOT_IN_MAIN).iter().find(|(k, _)| *k == key) {
+        return Ok(hit.clone());
     }
-    let mut a: Vec<&str> = vec!["rev-list"];
-    a.extend(revs.iter().map(|s| s.as_str()));
-    a.push("--not");
-    a.extend(mains);
-    a.push("--");
-    Ok(Some(run_s(repo, &a)?.lines().map(String::from).collect()))
+    let mains: Vec<&str> = refs.lines().filter_map(|l| l.split_once(' ')).map(|(_, r)| r).filter(|r| is_main_ref(r)).collect();
+    let set = if mains.is_empty() || revs.is_empty() {
+        None
+    } else {
+        let mut a: Vec<&str> = vec!["rev-list"];
+        a.extend(revs.iter().map(|s| s.as_str()));
+        a.push("--not");
+        a.extend(mains);
+        a.push("--");
+        Some(run_s(repo, &a)?.lines().map(String::from).collect())
+    };
+    let set = Arc::new(set);
+    let mut kept = lock(&NOT_IN_MAIN);
+    if kept.len() >= NOT_IN_MAIN_KEPT {
+        kept.remove(0);
+    }
+    kept.push((key, set.clone()));
+    Ok(set)
+}
+
+/// refs/heads/main or master, or a remote's main or master (refs/remotes/<remote>/main)
+fn is_main_ref(r: &str) -> bool {
+    let main = |b: &str| b == "main" || b == "master";
+    match (r.strip_prefix("refs/heads/"), r.strip_prefix("refs/remotes/").and_then(|x| x.rsplit_once('/'))) {
+        (Some(b), _) => main(b),
+        (_, Some((remote, b))) => !remote.is_empty() && main(b),
+        _ => false,
+    }
 }
 
 fn commit_parents(repo: &Path, hash: &str) -> R<Vec<String>> {
@@ -4117,6 +4157,14 @@ mod tests {
         assert!(log(&r, &q).unwrap()[0].in_main);
         // only when asked for
         assert!(log(&r, &LogQuery::default()).unwrap().iter().all(|c| !c.in_main));
+        // a ref moved: computed again, not taken from the previous query
+        sh(&r, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+        assert_eq!(in_main(&r), pairs(&[("f2", true), ("f1", true), ("m2", true), ("m1", true)]));
+        sh(&r, &["update-ref", "-d", "refs/remotes/origin/main"]);
+        sh(&r, &["branch", "-q", "-D", "main"]);
+        assert_eq!(in_main(&r), pairs(&[("f2", false), ("f1", false), ("m2", false), ("m1", false)]));
+        assert!(is_main_ref("refs/heads/master") && is_main_ref("refs/remotes/up/stream/main"));
+        assert!(!is_main_ref("refs/heads/feat/main") && !is_main_ref("refs/remotes/main") && !is_main_ref("refs/tags/main"));
 
         // no main/master branch at all: nothing is marked
         let t = tmp_repo("inmain-trunk");
