@@ -98,7 +98,7 @@ A repository that isn't in any workspace is added to the active one; one in anot
 
 ## Roadmap
 
-See [ROADMAP.md](ROADMAP.md). Next up: better tools for reviewing work in many worktrees.
+See [ROADMAP.md](ROADMAP.md). Next up: trying the app on Windows and Linux, screenshots, and a better stash (stash selected files, view a stash's diff, apply one file).
 
 ## License
 
