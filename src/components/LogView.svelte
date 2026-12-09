@@ -136,15 +136,25 @@
   const graphW = $derived(filtered ? 18 : Math.min(Math.max(...graph.slice(0, 2000).map((g) => g.width), 1) * LANE + 8, 260))
 
   // ───── loading ─────
+  // A background reload (refs moved: commit, fetch…) loads as many pages as reach the selection and the
+  // bottom of the view, so both stay put, if those are within the first KEEP_PAGES pages; further down it
+  // loads one page and goes back to the top (reading thousands of commits again on every fetch is slow).
+  const KEEP_PAGES = 2
   let reqId = 0
   let keepLoaded = false
   async function load(reset: boolean) {
     const r = repo()
     if (!r) return
     const id = ++reqId
-    // a background reload keeps as many rows as are already loaded, so the scroll position stays valid
     const pageSize = app.config.settings.logPageSize
-    const limit = reset && keepLoaded ? Math.max(pageSize, commits.length) : pageSize
+    let limit = pageSize
+    let toTop = false
+    if (reset && keepLoaded) {
+      const sel = commits.findIndex((c) => c.hash === selected) + 1
+      const need = Math.max(sel, Math.ceil((scrollTop + (scroller?.clientHeight || viewH)) / ROW))
+      if (need > KEEP_PAGES * pageSize) toTop = true
+      else limit = Math.max(1, Math.ceil(need / pageSize)) * pageSize
+    }
     keepLoaded = false
     loading = true
     error = null
@@ -164,6 +174,10 @@
       commits = reset ? page : [...commits, ...page]
       graph = reset ? rows : [...graph, ...rows]
       exhausted = page.length < limit
+      if (toTop && scroller) {
+        scroller.scrollTop = 0
+        scrollTop = 0
+      }
       if (reset) {
         const have = new Set(commits.map((c) => c.hash))
         if (selected && !have.has(selected)) selected = null
