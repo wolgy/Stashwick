@@ -12,6 +12,10 @@
 //! - top-level entries of the working tree that git ignores (one `git check-ignore` per checkout
 //!   when it starts being watched or a folder appears at its top level), and folders like
 //!   `node_modules` at any depth;
+//! - changes only to ignored files deeper down (build output like `src-tauri/target`): before a
+//!   working-tree-only notice goes out, one `git check-ignore` on its paths (`filter_ignored`); if
+//!   git ignores them all it is dropped, and the ignored folders are remembered so later changes in
+//!   them are dropped without asking git (until `.gitignore`, `info/exclude` or the index changes);
 //! - other watched checkouts nested in the working tree (they report their own changes);
 //! - changes made by Stashwick's own git operations (`own_op`): the frontend refreshes after them
 //!   anyway. Read-only git calls don't write at all (GIT_OPTIONAL_LOCKS=0 in git.rs), otherwise a
@@ -40,7 +44,8 @@ const MAX_DELAY: Duration = Duration::from_secs(2);
 const GRACE: Duration = Duration::from_millis(300);
 
 /// Folder (or file) names skipped at any depth of a working tree: practically never tracked, and
-/// busy during installs and test runs.
+/// busy during installs and test runs. (`target`, `dist`, `build` are tracked in some projects:
+/// those are left to git's ignore rules, see `filter_ignored`.)
 const NOISE: [&str; 7] = [".git", "node_modules", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".DS_Store"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -62,6 +67,8 @@ pub struct Layout {
     pub common_dir: String,
     /// top-level entries of the working tree that git ignores
     pub ignored: Vec<String>,
+    /// folders at any depth found ignored by git since (see `filter_ignored`), at most IGNORED_DIRS_KEPT
+    pub ignored_dirs: Vec<String>,
     /// other watched checkouts inside this working tree, relative to it
     pub nested: Vec<String>,
 }
@@ -140,6 +147,7 @@ fn tree_kind(rel: &str, l: &Layout) -> Kind {
     }
     let first = rel.split('/').next().unwrap_or("");
     if l.ignored.iter().any(|i| i == first)
+        || l.ignored_dirs.iter().any(|d| under(rel, d).is_some())
         || l.nested.iter().any(|n| under(rel, n).is_some())
         || rel.split('/').any(|c| NOISE.contains(&c))
     {
@@ -458,10 +466,27 @@ fn apply(i: &mut Inner) -> Vec<Failed> {
     }
 }
 
+/// Changed working-tree paths kept per pending notice, and remembered ignored folders per checkout.
+const PATHS_KEPT: usize = 200;
+const IGNORED_DIRS_KEPT: usize = 64;
+
+/// A working-tree file's path relative to the root: not the root itself, nothing in the git dirs.
+fn tree_path<'a>(l: &Layout, p: &'a str) -> Option<&'a str> {
+    if under(p, &l.git_dir).is_some() || under(p, &l.common_dir).is_some() {
+        return None;
+    }
+    under(p, &l.root).filter(|r| !r.is_empty())
+}
+
 struct Pending {
     first: Instant,
     last: Instant,
     refs: bool,
+    /// the working-tree files that changed (relative to the root), at most PATHS_KEPT: when git
+    /// ignores them all, nothing is reported (see `filter_ignored`)
+    paths: HashSet<String>,
+    /// something else changed too (the index, the root folder, HEAD…) or more paths than kept
+    other: bool,
     /// folders that appeared at the top of the working tree (or `worktrees` in the git dir): the
     /// checkout is probed again and they get a watch if needed
     created: Vec<String>,
@@ -488,6 +513,10 @@ fn worker(shared: Arc<Shared>, rx: mpsc::Receiver<Msg>) {
             if !p.created.is_empty() {
                 reprobe(&shared, &key, &p.created);
             }
+            let all_ignored = !p.paths.is_empty() && filter_ignored(&shared, &key, &p.paths);
+            if all_ignored && !p.other && !p.refs && p.created.is_empty() {
+                continue;
+            }
             (shared.emit)(Notice::Changed { path: key, refs: p.refs });
         }
     }
@@ -501,33 +530,125 @@ fn note(shared: &Shared, ev: &notify::Event, at: Instant, pending: &mut HashMap<
         return;
     }
     let now = Instant::now();
-    let mut add = |key: &str, refs: bool, created: Option<&str>| {
-        let p = pending.entry(key.to_string()).or_insert(Pending { first: now, last: now, refs: false, created: Vec::new() });
+    let mut add = |key: &str, refs: bool, created: Option<&str>, file: Option<&str>| {
+        let p = pending.entry(key.to_string()).or_insert(Pending {
+            first: now,
+            last: now,
+            refs: false,
+            paths: HashSet::new(),
+            other: false,
+            created: Vec::new(),
+        });
         p.last = now;
         p.refs |= refs;
         p.created.extend(created.map(str::to_string));
+        match file {
+            Some(f) if p.paths.len() < PATHS_KEPT || p.paths.contains(f) => {
+                p.paths.insert(f.to_string());
+            }
+            _ => p.other = true,
+        }
     };
-    let i = lock(&shared.inner);
+    let mut i = lock(&shared.inner);
     if rescan {
         // the OS dropped events (queue overflow): everything may have changed
-        for t in &i.targets {
-            add(&t.key, true, None);
+        for t in &mut i.targets {
+            t.layout.ignored_dirs.clear();
+            add(&t.key, true, None, None);
         }
         return;
     }
     // a checkout busy with an operation of Stashwick's own, and the ones sharing its refs
-    let busy: HashSet<&str> = i.targets.iter().filter(|t| own_busy(&t.key, at)).map(|t| t.layout.common_dir.as_str()).collect();
+    let busy: HashSet<String> = i.targets.iter().filter(|t| own_busy(&t.key, at)).map(|t| t.layout.common_dir.clone()).collect();
     let created = matches!(ev.kind, EventKind::Create(_) | EventKind::Modify(ModifyKind::Name(_)));
     for path in &ev.paths {
         let p = norm(&path.to_string_lossy());
-        for t in &i.targets {
+        for t in &mut i.targets {
+            if changes_ignores(&t.layout, &p) {
+                t.layout.ignored_dirs.clear();
+            }
             let kind = classify(&t.layout, &p);
-            if kind == Kind::Ignore || busy.contains(t.layout.common_dir.as_str()) {
+            if kind == Kind::Ignore || busy.contains(&t.layout.common_dir) {
                 continue;
             }
             let top = under(&p, &t.layout.root).is_some_and(|r| !r.is_empty() && !r.contains('/'))
                 || under(&p, &t.layout.git_dir) == Some("worktrees");
-            add(&t.key, kind == Kind::Refs, (created && top && path.is_dir()).then_some(p.as_str()));
+            let file = if kind == Kind::WorkTree { tree_path(&t.layout, &p) } else { None };
+            add(&t.key, kind == Kind::Refs, (created && top && path.is_dir()).then_some(p.as_str()), file);
+        }
+    }
+}
+
+/// Can a change at `p` change what git ignores in the checkout, or which files it tracks
+/// (a `git add -f` in a remembered ignored folder)? Then the remembered folders are dropped.
+fn changes_ignores(l: &Layout, p: &str) -> bool {
+    p.ends_with("/.gitignore")
+        || under(p, &l.common_dir) == Some("info/exclude")
+        || under(p, &l.git_dir) == Some("index")
+}
+
+/// Ask git which of a checkout's changed `paths` it ignores; the ignored folders found are
+/// remembered (`Layout::ignored_dirs`), so later changes in them are dropped right away.
+/// True when git ignores every one of them.
+fn filter_ignored(shared: &Shared, key: &str, paths: &HashSet<String>) -> bool {
+    let Some(root) = lock(&shared.inner).targets.iter().find(|t| t.key == key).map(|t| t.layout.root.clone()) else {
+        return false;
+    };
+    let input: Vec<u8> = ignore_queries(paths).iter().flat_map(|q| format!("{q}\0").into_bytes()).collect();
+    // exit code 1 = nothing ignored
+    let Ok(o) = git::run_full(Path::new(&root), &["check-ignore", "-z", "--stdin"], Some(input)) else {
+        return false;
+    };
+    let ignored: HashSet<String> = o.stdout.split(|b| *b == 0).filter(|s| !s.is_empty()).map(|s| String::from_utf8_lossy(s).into_owned()).collect();
+    let (all, dirs) = judge_ignored(paths, &ignored);
+    if !dirs.is_empty()
+        && let Some(t) = lock(&shared.inner).targets.iter_mut().find(|t| t.key == key)
+    {
+        remember_dirs(&mut t.layout.ignored_dirs, dirs);
+    }
+    all
+}
+
+/// What to ask `git check-ignore` about `paths`: each path and each folder above it (with a
+/// trailing `/` so patterns like `target/` match).
+fn ignore_queries(paths: &HashSet<String>) -> Vec<String> {
+    let mut q: Vec<String> = paths.iter().flat_map(|p| folders(p).map(|d| format!("{d}/")).chain([p.clone()])).collect();
+    q.sort();
+    q.dedup();
+    q
+}
+
+/// The folders above `p` (relative), outermost first: `a/b/c` gives `a`, `a/b`.
+fn folders(p: &str) -> impl Iterator<Item = &str> {
+    p.match_indices('/').map(move |(i, _)| &p[..i])
+}
+
+/// From check-ignore's answer (`ignored`, to `ignore_queries`): are all `paths` ignored, and the
+/// outermost ignored folder above each. Git doesn't report tracked files, nor folders holding any,
+/// so neither is dropped.
+fn judge_ignored(paths: &HashSet<String>, ignored: &HashSet<String>) -> (bool, Vec<String>) {
+    let all = paths.iter().all(|p| ignored.contains(p));
+    let mut dirs: Vec<String> = Vec::new();
+    for p in paths {
+        if let Some(d) = folders(p).find(|d| ignored.contains(&format!("{d}/")))
+            && !dirs.iter().any(|x| x == d)
+        {
+            dirs.push(d.to_string());
+        }
+    }
+    dirs.sort();
+    (all, dirs)
+}
+
+/// Add ignored folders to a checkout's remembered ones: no folder inside another, at most IGNORED_DIRS_KEPT.
+fn remember_dirs(kept: &mut Vec<String>, dirs: Vec<String>) {
+    for d in dirs {
+        if kept.iter().any(|k| under(&d, k).is_some()) {
+            continue;
+        }
+        kept.retain(|k| under(k, &d).is_none());
+        if kept.len() < IGNORED_DIRS_KEPT {
+            kept.push(d);
         }
     }
 }
@@ -599,6 +720,7 @@ mod tests {
             git_dir: "/r/.git".into(),
             common_dir: "/r/.git".into(),
             ignored: vec!["node_modules".into(), "target".into(), ".env".into()],
+            ignored_dirs: vec!["src-tauri/target".into(), "packages/x/dist".into()],
             nested: vec![".worktrees/a".into()],
         }
     }
@@ -658,6 +780,13 @@ mod tests {
             ("/r/.worktrees/b.txt", WorkTree),
             ("/r/.worktrees/ab/x", WorkTree),
             ("/r/src/target/x", WorkTree),
+            // ignored folders found deeper down
+            ("/r/src-tauri/target/debug/build/x.o", Ignore),
+            ("/r/src-tauri/target", Ignore),
+            ("/r/packages/x/dist/a.js", Ignore),
+            ("/r/src-tauri/targets/x", WorkTree),
+            ("/r/src-tauri/src/main.rs", WorkTree),
+            ("/r/packages/x/src/a.ts", WorkTree),
             // outside, or only sharing a prefix
             ("/other/x", Ignore),
             ("/rr/x", Ignore),
@@ -706,7 +835,7 @@ mod tests {
     #[test]
     fn classify_windows_paths() {
         use Kind::*;
-        let l = Layout { root: norm(r"C:\src\repo\"), git_dir: norm(r"C:\src\repo\.git"), common_dir: norm(r"C:\src\repo\.git"), ignored: vec!["dist".into()], nested: vec![] };
+        let l = Layout { root: norm(r"C:\src\repo\"), git_dir: norm(r"C:\src\repo\.git"), common_dir: norm(r"C:\src\repo\.git"), ignored: vec!["dist".into()], ..Default::default() };
         assert_eq!(l.root, "C:/src/repo");
         for (p, want) in [
             (r"C:\src\repo\src\main.rs", WorkTree),
@@ -720,6 +849,57 @@ mod tests {
         ] {
             assert_eq!(classify(&l, p), want, "{p}");
         }
+    }
+
+    #[test]
+    fn filter_ignored_paths() {
+        let set = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<HashSet<String>>();
+        let paths = set(&["src-tauri/target/debug/a.o", "src-tauri/target/debug/b.o", "web/.next/cache/x", "top.log"]);
+        assert_eq!(
+            ignore_queries(&paths),
+            [
+                "src-tauri/", "src-tauri/target/", "src-tauri/target/debug/", "src-tauri/target/debug/a.o", "src-tauri/target/debug/b.o",
+                "top.log", "web/", "web/.next/", "web/.next/cache/", "web/.next/cache/x",
+            ]
+        );
+        assert_eq!(folders("a/b/c").collect::<Vec<_>>(), ["a", "a/b"]);
+        assert_eq!(folders("a").count(), 0);
+
+        // git's answer: everything below target/ and .next/, and *.log
+        let ignored = set(&[
+            "src-tauri/target/", "src-tauri/target/debug/", "src-tauri/target/debug/a.o", "src-tauri/target/debug/b.o",
+            "web/.next/", "web/.next/cache/", "web/.next/cache/x", "top.log",
+        ]);
+        let (all, dirs) = judge_ignored(&paths, &ignored);
+        assert!(all);
+        // the outermost ignored folder of each; an ignored file at the top gives none
+        assert_eq!(dirs, ["src-tauri/target", "web/.next"]);
+
+        // one file git doesn't ignore (or tracks): reported, the ignored folders still remembered
+        let mixed = set(&["src-tauri/target/debug/a.o", "src-tauri/src/main.rs"]);
+        let (all, dirs) = judge_ignored(&mixed, &ignored);
+        assert!(!all);
+        assert_eq!(dirs, ["src-tauri/target"]);
+        // a folder holding tracked files isn't reported by git: nothing to remember
+        assert_eq!(judge_ignored(&set(&["dist/tracked.js"]), &HashSet::new()), (false, vec![]));
+
+        // remembered: outermost only, bounded
+        let mut kept = vec!["a/target/debug".to_string(), "b/dist".to_string()];
+        remember_dirs(&mut kept, vec!["a/target".into(), "b/dist/x".into(), "c/.next".into()]);
+        assert_eq!(kept, ["b/dist", "a/target", "c/.next"]);
+        let mut many: Vec<String> = (0..IGNORED_DIRS_KEPT).map(|i| format!("d{i}")).collect();
+        remember_dirs(&mut many, vec!["more".into()]);
+        assert_eq!(many.len(), IGNORED_DIRS_KEPT);
+        assert!(!many.contains(&"more".to_string()));
+
+        // which changes make the remembered folders stale, and which paths count as files
+        let l = main_layout();
+        assert!(changes_ignores(&l, "/r/.gitignore") && changes_ignores(&l, "/r/web/.gitignore"));
+        assert!(changes_ignores(&l, "/r/.git/info/exclude") && changes_ignores(&l, "/r/.git/index"));
+        assert!(!changes_ignores(&l, "/r/src/main.rs") && !changes_ignores(&l, "/r/.git/HEAD"));
+        assert_eq!(tree_path(&l, "/r/src/main.rs"), Some("src/main.rs"));
+        assert_eq!(tree_path(&l, "/r"), None);
+        assert_eq!(tree_path(&l, "/r/.git/index"), None);
     }
 
     #[test]
@@ -792,6 +972,7 @@ mod tests {
         sh(&d, &["config", "commit.gpgsign", "false"]);
         sh(&d, &["config", "core.autocrlf", "false"]);
         fs::write(d.join(".gitignore"), "build/\n").unwrap();
+        fs::write(d.join("src/.gitignore"), "out/\n").unwrap();
         fs::write(d.join("a.txt"), "a\n").unwrap();
         fs::write(d.join("src/b.txt"), "b\n").unwrap();
         fs::create_dir_all(d.join("build")).unwrap();
@@ -820,6 +1001,13 @@ mod tests {
         fs::write(d.join("build/out.bin"), "x").unwrap();
         sh(&d, &["hash-object", "-w", "a.txt"]);
         assert_eq!(next(&rx, 2000), None, "ignored paths");
+        // so is build output deeper down (src/out is ignored by src/.gitignore, committed above)
+        fs::create_dir_all(d.join("src/out/deep")).unwrap();
+        fs::write(d.join("src/out/deep/x.o"), "x").unwrap();
+        assert_eq!(next(&rx, 2000), None, "ignored folder below the top");
+        fs::write(d.join("src/out/deep/y.o"), "y").unwrap();
+        assert_eq!(next(&rx, 2000), None, "remembered ignored folder");
+        assert!(lock(&w.shared.inner).targets[0].layout.ignored_dirs.contains(&"src/out".to_string()));
 
         // the refresh itself writes nothing (a.txt is stat-dirty: plain `git diff` would rewrite the index)
         git::status(&d).unwrap();
