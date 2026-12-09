@@ -7,6 +7,7 @@
   } from '../lib/store.svelte'
   import { fetchWorkspace, pullWorkspace, fetchOne, pullOne, reviewWorktree, finishWorktree } from '../lib/actions'
   import { copyText } from '../lib/ui'
+  import { singleFlight } from '../lib/singleFlight'
 
   // The Overview tab: every repository of the workspace and each linked worktree the sidebar shows.
   // Built from the sidebar summaries; last commit time and base branch come from api.repoDetails,
@@ -110,20 +111,19 @@
 
   // ───── details (last commit, base branch) ─────
   let loading = $state(false)
-  let again = false
+  let force = false
   const detailKey = (r: Row) => `${r.s?.branch ?? ''}\0${r.s?.lastActivity ?? 0}`
   $effect(() => {
     // re-read when a row's branch or HEAD activity changes (commit, checkout, pull…)
     rows.forEach(detailKey)
-    untrack(() => loadDetails(false))
+    untrack(() => loadDetails())
   })
 
-  async function loadDetails(force: boolean) {
-    if (loading) {
-      again = true
-      return
-    }
-    const want = rows.filter((r) => r.s && !r.s.error && (force || details[r.path]?.key !== detailKey(r)))
+  /** the rows whose details are out of date; all of them after `force` is set (Reload) */
+  const loadDetails = singleFlight(async () => {
+    const all = force
+    force = false
+    const want = rows.filter((r) => r.s && !r.s.error && (all || details[r.path]?.key !== detailKey(r)))
     if (!want.length) return
     const keys = new Map(want.map((r) => [r.path, detailKey(r)]))
     loading = true
@@ -136,16 +136,13 @@
       console.error('repo details:', e)
     } finally {
       loading = false
-      if (again) {
-        again = false
-        loadDetails(false)
-      }
     }
-  }
+  })
 
   async function reload() {
     await refreshSummaries()
-    await loadDetails(true)
+    force = true
+    await loadDetails()
   }
 
   // ───── row actions ─────

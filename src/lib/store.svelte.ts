@@ -1,4 +1,5 @@
 import { api, type Launch, type WatchFailure, type BranchInfo, type BulkResult, type CompareMode, type RebaseCommit, type RepoStatus, type RepoSummary, type Worktree } from './api'
+import { singleFlight } from './singleFlight'
 
 export interface Workspace {
   id: string
@@ -181,7 +182,22 @@ export async function initApp() {
   applyTheme()
   app.ready = true
   await refreshAll()
+  listMainCheckouts()
   pruneViewed()
+}
+
+/** The workspace lists main checkouts only: replace linked worktrees added by older versions. */
+function listMainCheckouts() {
+  const ws = workspace()
+  const fixed: string[] = []
+  for (const r of ws.repos) {
+    const main = app.summaries[r]?.main ?? r
+    if (!fixed.some((f) => samePath(f, main))) fixed.push(main)
+  }
+  if (fixed.length !== ws.repos.length || fixed.some((f, i) => f !== ws.repos[i])) {
+    ws.repos = fixed
+    saveConfig()
+  }
 }
 
 export function applyTheme() {
@@ -225,33 +241,26 @@ export function showMenu(e: MouseEvent, items: (MenuItem | '-')[]) {
 }
 
 // ───────── refresh ─────────
-// per repo, so switching repos mid-refresh doesn't skip the new repo's status; a request while
-// one runs (a change it may have missed) runs it once more afterwards
-const refreshing = new Map<string, boolean>()
-export async function refreshStatus() {
-  const r = repo()
-  if (!r) return
-  if (refreshing.has(r)) {
-    refreshing.set(r, true)
-    return
-  }
-  refreshing.set(r, false)
+// Each runs one at a time (per repository: switching repos mid-refresh doesn't skip the new one);
+// asked again meanwhile, it runs once more afterwards (see singleFlight).
+
+const loadStatus = singleFlight(async (r: string) => {
+  if (repo() !== r) return
   try {
     const st = await api.status(r)
     if (repo() === r) app.status = st
   } catch (e) {
     if (repo() === r) app.status = null
     toast('error', String(e))
-  } finally {
-    const again = refreshing.get(r)
-    refreshing.delete(r)
-    if (again && repo() === r) refreshStatus()
   }
+})
+export async function refreshStatus() {
+  const r = repo()
+  if (r) await loadStatus(r)
 }
 
-async function refreshBranches() {
-  const r = repo()
-  if (!r) return
+const loadBranches = singleFlight(async (r: string) => {
+  if (repo() !== r) return
   try {
     const b = await api.branches(r)
     if (repo() === r) app.branches = b
@@ -259,62 +268,33 @@ async function refreshBranches() {
     console.error('branches:', e)
     if (repo() === r) app.branches = []
   }
+})
+
+async function loadSummaries(paths: string[]) {
+  if (paths.length) for (const x of await api.summaries(paths)) app.summaries[x.path] = x
 }
 
-let summariesBusy = false
-export async function refreshSummaries() {
-  const ws = workspace()
-  if (!ws?.repos.length || summariesBusy) return
-  summariesBusy = true
+/** Every sidebar summary: the workspace's repositories, their visible worktrees and the active repository. */
+export const refreshSummaries = singleFlight(async () => {
   try {
-    // main checkouts, their (already known) linked worktrees and the active repo
-    const live = (r: string) =>
-      (app.summaries[r]?.worktrees ?? []).filter((w) => w.prunable === null && !worktreeHidden(w.path)).map((w) => w.path)
-    const want = () => [...new Set([...ws.repos, ...ws.repos.flatMap(live), ...(app.config.activeRepo ? [app.config.activeRepo] : [])])]
-    const paths = want()
-    for (const x of await api.summaries(paths)) app.summaries[x.path] = x
+    const paths = watchPaths()
+    await loadSummaries(paths)
     // worktrees seen for the first time
-    const fresh = want().filter((p) => !paths.includes(p))
-    if (fresh.length) for (const x of await api.summaries(fresh)) app.summaries[x.path] = x
-    // the list holds main checkouts only: replace linked worktrees added by older versions
-    const fixed: string[] = []
-    for (const r of ws.repos) {
-      const main = app.summaries[r]?.main ?? r
-      if (!fixed.some((f) => samePath(f, main))) fixed.push(main)
-    }
-    if (fixed.length !== ws.repos.length || fixed.some((f, i) => f !== ws.repos[i])) {
-      ws.repos = fixed
-      saveConfig()
-    }
+    await loadSummaries(watchPaths().filter((p) => !paths.includes(p)))
   } catch (e) {
     console.error('summaries:', e)
-  } finally {
-    summariesBusy = false
   }
-}
+})
 
 /** One repository's or worktree's sidebar summary (after a change on disk), plus worktrees it lists that are new. */
-const summaryBusy = new Map<string, boolean>()
-export async function refreshSummary(path: string) {
-  if (summaryBusy.has(path)) {
-    summaryBusy.set(path, true)
-    return
-  }
-  summaryBusy.set(path, false)
+export const refreshSummary = singleFlight(async (path: string) => {
   try {
-    const [s] = await api.summaries([path])
-    if (!s) return
-    app.summaries[path] = s
-    const fresh = s.worktrees.filter((w) => w.prunable === null && !worktreeHidden(w.path) && !app.summaries[w.path]).map((w) => w.path)
-    if (fresh.length) for (const x of await api.summaries(fresh)) app.summaries[x.path] = x
+    await loadSummaries([path])
+    await loadSummaries(visibleWorktrees(path, true).map((w) => w.path).filter((p) => !app.summaries[p]))
   } catch (e) {
     console.error('summary:', e)
-  } finally {
-    const again = summaryBusy.get(path)
-    summaryBusy.delete(path)
-    if (again) refreshSummary(path)
   }
-}
+})
 
 let lastRefsKey = ''
 /** after a refresh: the log, Compare and Annotate reload when HEAD or a branch moved */
@@ -328,7 +308,8 @@ function bumpTokens() {
 }
 
 export async function refreshAll() {
-  await Promise.all([refreshStatus(), refreshBranches(), refreshSummaries()])
+  const r = repo()
+  await Promise.all([r && loadStatus(r), r && loadBranches(r), refreshSummaries()])
   bumpTokens()
 }
 
@@ -343,7 +324,7 @@ export async function refreshActive(refs: boolean) {
     await Promise.all([refreshStatus(), refreshSummary(r)])
     return
   }
-  await Promise.all([refreshStatus(), refreshBranches(), refreshSummary(r)])
+  await Promise.all([loadStatus(r), loadBranches(r), refreshSummary(r)])
   bumpTokens()
 }
 
@@ -369,15 +350,9 @@ export function watchPaths() {
   return [...new Set([...ws.repos, ...wts, ...(a ? [a] : [])])].sort()
 }
 
-let syncing = false
-let nextSync: string[] | null = null
-/** Make the backend watch exactly `paths` (empty = stop watching). */
-export async function syncWatch(paths: string[]) {
-  if (syncing) {
-    nextSync = paths
-    return
-  }
-  syncing = true
+let watchWanted: string[] = []
+const sync = singleFlight(async () => {
+  const paths = watchWanted
   try {
     const failed = await api.watchRepos(paths)
     polled.clear()
@@ -385,12 +360,12 @@ export async function syncWatch(paths: string[]) {
   } catch (e) {
     polled.clear()
     watchFailed(paths.map((path) => ({ path, error: String(e) })))
-  } finally {
-    syncing = false
-    const n = nextSync
-    nextSync = null
-    if (n) syncWatch(n)
   }
+})
+/** Make the backend watch exactly `paths` (empty = stop watching). */
+export function syncWatch(paths: string[]) {
+  watchWanted = paths
+  return sync()
 }
 
 export function watchFailed(list: WatchFailure[]) {
@@ -422,14 +397,8 @@ export function flushChanges() {
 }
 
 /** Summaries of the paths that are polled because they can't be watched. */
-export async function refreshPolled() {
-  const paths = [...polled].filter((p) => !summaryBusy.has(p))
-  if (!paths.length) return
-  try {
-    for (const x of await api.summaries(paths)) app.summaries[x.path] = x
-  } catch (e) {
-    console.error('summaries:', e)
-  }
+export function refreshPolled() {
+  return Promise.all([...polled].map(refreshSummary))
 }
 
 // ───────── operations ─────────
@@ -604,7 +573,7 @@ export function selectWorkspace(id: string) {
   closeAnnotate()
   closeCompare()
   saveConfig()
-  refreshAll()
+  refreshAll().then(listMainCheckouts)
 }
 
 export async function addRepoPaths(paths: string[], quiet = false) {

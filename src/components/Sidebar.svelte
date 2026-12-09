@@ -3,6 +3,7 @@
   import {
     app, workspace, repoName, selectRepo, selectWorkspace, addRepoPaths, removeRepo, newWorkspace,
     saveConfig, showMenu, promptText, confirm, toast, openInEditor, modLabel, dialog, listedRepo, samePath, visibleWorktrees,
+    refreshSummaries,
   } from '../lib/store.svelte'
   import { api, type Worktree } from '../lib/api'
   import { removeWorktree, lockWorktree, cloneRepository, initRepository, fetchWorkspace, pullWorkspace, reviewWorktree, finishWorktree } from '../lib/actions'
@@ -103,14 +104,9 @@
 
   async function sortRepos(by: 'name' | 'path' | 'activity') {
     if (by === 'activity') {
-      // fresh numbers: the sidebar summaries may be up to 30 s old
-      const t: Record<string, number> = {}
-      try {
-        for (const s of await api.summaries(ws.repos)) t[s.path] = s.lastActivity
-      } catch (e) {
-        return toast('error', String(e))
-      }
-      ws.repos = [...ws.repos].sort((a, b) => (t[b] ?? 0) - (t[a] ?? 0) || repoName(a).localeCompare(repoName(b)))
+      if (ws.repos.some((r) => !app.summaries[r])) await refreshSummaries()
+      const t = (r: string) => app.summaries[r]?.lastActivity ?? 0
+      ws.repos = [...ws.repos].sort((a, b) => t(b) - t(a) || repoName(a).localeCompare(repoName(b)))
     } else {
       const key = (p: string) => (by === 'name' ? repoName(p) : p).toLowerCase()
       ws.repos = [...ws.repos].sort((a, b) => key(a).localeCompare(key(b)))
