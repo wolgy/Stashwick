@@ -8,7 +8,8 @@
     refreshPolled, polled, openLaunches,
   } from './lib/store.svelte'
   import { fetchAll, pull, pullDialog, pushDialog, sequencer, stashChanges, fetchWorkspace, pullWorkspace, reviewWorktree, finishWorktree } from './lib/actions'
-  import { splitter, sizeStore, plural } from './lib/ui'
+  import { splitter, plural } from './lib/ui'
+  import { resizable } from './lib/resizable.svelte'
   import Sidebar from './components/Sidebar.svelte'
   import CommitView from './components/CommitView.svelte'
   import LogView from './components/LogView.svelte'
@@ -21,9 +22,7 @@
   import InteractiveRebase from './components/InteractiveRebase.svelte'
   import WorkspaceOverview from './components/WorkspaceOverview.svelte'
 
-  const sideW = sizeStore('sidebar', 240)
-  let side = $state(sideW.get())
-  let s0 = 0
+  const side = resizable('sidebar', 240, 170, 480)
 
   const st = $derived(app.status)
   const conflictCount = $derived(st?.files.filter((f) => f.conflict).length ?? 0)
@@ -112,10 +111,10 @@
 <svelte:window onkeydown={onKey} />
 
 <div class="app">
-  <div class="sidebar-wrap" style="width:{side}px">
+  <div class="sidebar-wrap" style="width:{side.size}px">
     <Sidebar />
   </div>
-  <div class="splitter" use:splitter={{ onStart: () => (s0 = side), onDelta: (dx) => { side = Math.max(170, Math.min(480, s0 + dx)); sideW.set(side) } }}></div>
+  <div class="splitter" use:splitter={side.drag}></div>
 
   <div class="main">
     {#if !app.config.activeRepo}

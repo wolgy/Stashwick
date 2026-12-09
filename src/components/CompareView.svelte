@@ -3,7 +3,8 @@
   import { api, type ChangedFile, type Commit, type CompareCommits, type CompareFiles, type CompareMode, type FileDiff, noteDiff } from '../lib/api'
   import { app, short, fmtDate, showMenu, revLabel, closeTab, toast, viewedKey, loadViewed, saveViewed, type CompareTarget } from '../lib/store.svelte'
   import { showInLog, showHistory, annotate, reviewWorktree } from '../lib/actions'
-  import { splitter, sizeStore, copyText, splitRemote } from '../lib/ui'
+  import { splitter, copyText, splitRemote } from '../lib/ui'
+  import { resizable } from '../lib/resizable.svelte'
   import DiffView from './DiffView.svelte'
   import ChangedFiles from './ChangedFiles.svelte'
   import RefPicker from './RefPicker.svelte'
@@ -11,11 +12,8 @@
   // The Compare tab: A ↔ B from app.compare (see openCompare). Read-only. Files can be marked as
   // viewed (Review Changes): n / p open the next / previous file not viewed yet, v toggles the mark.
 
-  const leftW = sizeStore('compare.left', 400)
-  const topH = sizeStore('compare.commits', 220)
-  let left = $state(leftW.get())
-  let top = $state(topH.get())
-  let s0 = 0
+  const left = resizable('compare.left', 400, 260, 900)
+  const top = resizable('compare.commits', 220, 70, 800, { axis: 'y' })
 
   let commits = $state.raw<CompareCommits | null>(null)
   let files = $state.raw<CompareFiles | null>(null)
@@ -226,8 +224,8 @@
     {#each notes as n}<div class="note">{n}</div>{/each}
 
     <div class="body">
-      <div class="left" style="width:{left}px">
-        <div class="commits" style="height:{top}px">
+      <div class="left" style="width:{left.size}px">
+        <div class="commits" style="height:{top.size}px">
           <div class="ctabs row">
             <button class:on={tab === 'b'} onclick={() => (tab = 'b')} title="Commits in {bName} that are not in {aName}">
               <span class="ellipsis">In {bName}, not {aName}</span> <span class="badge">{count(commits?.onlyB, commits?.moreB)}</span>
@@ -255,7 +253,7 @@
             {#if more}<div class="dim small pad">Only the newest {list.length.toLocaleString()} commits are listed.</div>{/if}
           </div>
         </div>
-        <div class="splitter h" use:splitter={{ onStart: () => (s0 = top), onDelta: (_dx, dy) => { top = Math.max(70, Math.min(800, s0 + dy)); topH.set(top) } }}></div>
+        <div class="splitter h" use:splitter={top.drag}></div>
         <div class="files">
           {#if filesError}
             <div class="empty">{filesError}</div>
@@ -274,7 +272,7 @@
           {/if}
         </div>
       </div>
-      <div class="splitter" use:splitter={{ onStart: () => (s0 = left), onDelta: (dx) => { left = Math.max(260, Math.min(900, s0 + dx)); leftW.set(left) } }}></div>
+      <div class="splitter" use:splitter={left.drag}></div>
       <div class="right">
         <DiffView
           {diff}

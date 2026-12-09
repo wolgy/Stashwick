@@ -4,17 +4,16 @@
   import { layoutGraph, newGraphState, laneColor, MAIN, type GraphRow, type GraphState } from '../lib/graph'
   import { branchMenuItems, tagMenuItems, annotate, compareWithCurrent, compareWithWorkingTree, compareTwoCommits, checkout, newBranch, newTag, resetTo, mergeInto, rebaseOnto, newWorktree, otherWorktree, squashCommits, rewordCommit, interactiveRebaseFrom } from '../lib/actions'
   import { splitter, sizeStore, copyText, splitRemote } from '../lib/ui'
+  import { resizable } from '../lib/resizable.svelte'
   import DiffView from './DiffView.svelte'
   import ChangedFiles from './ChangedFiles.svelte'
 
   const ROW = 24
   const LANE = 14
 
-  const treeW = sizeStore('log.tree', 220)
-  const detW = sizeStore('log.details', 330)
-  let tree = $state(treeW.get())
-  let details = $state(detW.get())
-  let s0 = 0
+  const tree = resizable('log.tree', 220, 140, 500)
+  // the splitter is on the details panel's left edge: dragging left grows it
+  const details = resizable('log.details', 330, 240, 800, { invert: true })
 
   // raw: these lists get large and are only ever replaced, never mutated in place
   let commits = $state.raw<Commit[]>([])
@@ -392,7 +391,7 @@
 
 <div class="logview">
   <!-- branch tree -->
-  <div class="tree" style="width:{tree}px">
+  <div class="tree" style="width:{tree.size}px">
     <div class="tree-search"><input type="text" placeholder="Filter branches" bind:value={treeFilter} spellcheck="false" /></div>
     <div class="tree-body">
       <button class="node top" class:on={app.logFilter.branch === null} onclick={() => setBranch(null)}>All branches</button>
@@ -443,7 +442,7 @@
       {/if}
     </div>
   </div>
-  <div class="splitter" use:splitter={{ onStart: () => (s0 = tree), onDelta: (dx) => { tree = Math.max(140, Math.min(500, s0 + dx)); treeW.set(tree) } }}></div>
+  <div class="splitter" use:splitter={tree.drag}></div>
 
   <!-- commit table -->
   <div class="center" style={colStyle} bind:clientWidth={centerW}>
@@ -518,10 +517,10 @@
       {#if loading && !commits.length}<div class="empty">Loading…</div>{/if}
     </div>
   </div>
-  <div class="splitter" use:splitter={{ onStart: () => (s0 = details), onDelta: (dx) => { details = Math.max(240, Math.min(800, s0 - dx)); detW.set(details) } }}></div>
+  <div class="splitter" use:splitter={details.drag}></div>
 
   <!-- details -->
-  <div class="details" style="width:{details}px">
+  <div class="details" style="width:{details.size}px">
     {#if detail}
       <ChangedFiles bind:this={fileList} files={detail.files} selected={diffFile?.path ?? null} onOpen={openFile} onMenu={fileMenu} />
       <div class="meta selectable">

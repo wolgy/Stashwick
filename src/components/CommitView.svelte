@@ -2,8 +2,9 @@
   import { api, noteDiff, type FileDiff, type FileStatus } from '../lib/api'
   import { app, op, repo, confirm, toast, showMenu, openInEditor, mod, modLabel, refreshStatus, toggleGroupByDir, type MenuItem } from '../lib/store.svelte'
   import { pushDialog, addToGitignore, annotate, showHistory } from '../lib/actions'
-  import { splitter, sizeStore, copyText, splitPath, plural, statusLetter, statusClass } from '../lib/ui'
+  import { splitter, copyText, splitPath, plural, statusLetter, statusClass } from '../lib/ui'
   import { fileTree, inDir, type TreeRow } from '../lib/filetree'
+  import { resizable } from '../lib/resizable.svelte'
   import DiffView from './DiffView.svelte'
 
   type Group = 'conflicts' | 'staged' | 'changes' | 'untracked'
@@ -13,12 +14,9 @@
     code: string
   }
 
-  const leftW = sizeStore('commit.left', 380)
-  let left = $state(leftW.get())
-  let startLeft = 0
-  const boxH = sizeStore('commit.box', 170)
-  let box = $state(boxH.get())
-  let startBox = 0
+  const left = resizable('commit.left', 380, 260, 900)
+  // the splitter is above the commit box: dragging up grows it
+  const box = resizable('commit.box', 170, 110, 500, { axis: 'y', invert: true })
 
   let selectedKey = $state<string | null>(null)
   let multi = $state(new Set<string>())
@@ -276,7 +274,7 @@
 </script>
 
 <div class="commitview">
-  <div class="left" style="width:{left}px">
+  <div class="left" style="width:{left.size}px">
     <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
     <div class="files" tabindex="0" onkeydown={fileKey} role="listbox">
       <div class="toolbar row">
@@ -365,9 +363,9 @@
       {/each}
     </div>
 
-    <div class="splitter h" use:splitter={{ onStart: () => (startBox = box), onDelta: (_, dy) => { box = Math.max(110, Math.min(500, startBox - dy)); boxH.set(box) } }}></div>
+    <div class="splitter h" use:splitter={box.drag}></div>
 
-    <div class="commitbox" style="height:{box}px">
+    <div class="commitbox" style="height:{box.size}px">
       <textarea
         bind:value={message}
         onkeydown={onMsgKey}
@@ -387,7 +385,7 @@
     </div>
   </div>
 
-  <div class="splitter" use:splitter={{ onStart: () => (startLeft = left), onDelta: (dx) => { left = Math.max(260, Math.min(900, startLeft + dx)); leftW.set(left) } }}></div>
+  <div class="splitter" use:splitter={left.drag}></div>
 
   <div class="right">
     <DiffView
