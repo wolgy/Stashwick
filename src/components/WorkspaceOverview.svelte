@@ -2,7 +2,7 @@
   import { untrack } from 'svelte'
   import { api, type BulkResult, type RepoDetails, type RepoSummary } from '../lib/api'
   import {
-    app, workspace, repoName, selectRepo, showMenu, openInEditor, openCompare, fmtDate, closeOverview, visibleWorktrees, refreshSummaries,
+    app, workspace, repoName, setActiveRepo, showMenu, openInEditor, openCompare, fmtDate, closeOverview, visibleWorktrees, refreshSummaries,
     samePath,
   } from '../lib/store.svelte'
   import { fetchWorkspace, pullWorkspace, fetchOne, pullOne, reviewWorktree, finishWorktree } from '../lib/actions'
@@ -147,7 +147,7 @@
 
   // ───── row actions ─────
   function openRow(r: Row) {
-    selectRepo(r.path)
+    setActiveRepo(r.path)
     app.view = 'commit'
   }
   /** what the branch is compared with: the base branch, unless that is the branch itself */

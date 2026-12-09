@@ -248,7 +248,9 @@ const loadStatus = singleFlight(async (r: string) => {
   if (repo() !== r) return
   try {
     const st = await api.status(r)
-    if (repo() === r) app.status = st
+    if (repo() !== r) return
+    app.status = st
+    if (app.summaries[r]) fromStatus(app.summaries[r])
   } catch (e) {
     if (repo() === r) app.status = null
     toast('error', String(e))
@@ -271,7 +273,23 @@ const loadBranches = singleFlight(async (r: string) => {
 })
 
 async function loadSummaries(paths: string[]) {
-  if (paths.length) for (const x of await api.summaries(paths)) app.summaries[x.path] = x
+  if (!paths.length) return
+  for (const x of await api.summaries(paths)) {
+    fromStatus(x)
+    app.summaries[x.path] = x
+  }
+}
+
+/**
+ * The active repository's row counts what its status found (like the Commit tab), so a file
+ * change needs only the status, not a summary as well.
+ */
+function fromStatus(s: RepoSummary) {
+  const st = app.status
+  if (!st || s.path !== repo() || s.error) return
+  s.changes = st.files.length
+  s.conflicts = st.files.filter((f) => f.conflict).length
+  s.state = st.state.kind
 }
 
 /** Every sidebar summary: the workspace's repositories, their visible worktrees and the active repository. */
@@ -314,18 +332,33 @@ export async function refreshAll() {
 }
 
 /**
- * The active repository only: its status and summary and, with `refs` (HEAD or refs moved, or
- * the window got focus), its branches and the views that follow them.
+ * The active repository only: its status (which also updates its sidebar row) and, with `refs`
+ * (HEAD, refs or config changed), its branches, its summary and the views that follow them.
  */
 export async function refreshActive(refs: boolean) {
   const r = repo()
   if (!r) return
-  if (!refs) {
-    await Promise.all([refreshStatus(), refreshSummary(r)])
-    return
-  }
+  if (!refs) return loadStatus(r)
   await Promise.all([loadStatus(r), loadBranches(r), refreshSummary(r)])
   bumpTokens()
+}
+
+/** Checkouts sharing refs with `path`: itself, its main checkout and that one's visible worktrees. */
+function sharingRefs(path: string) {
+  const main = app.summaries[path]?.main ?? path
+  return [path, main, ...visibleWorktrees(main, true).map((w) => w.path)]
+}
+
+/**
+ * After an operation or a repository switch: the active repository, and the sidebar rows of every
+ * checkout sharing refs with it or with `affects` (the watcher doesn't report those during our own
+ * operations, see watch.rs).
+ */
+async function refreshAffected(affects: string[] = []) {
+  const a = repo()
+  const rows = new Set([...(a ? [a] : []), ...affects].flatMap(sharingRefs))
+  if (a) rows.delete(a)
+  await Promise.all([a && refreshActive(true), ...[...rows].map(refreshSummary)])
 }
 
 // ───────── file watching ─────────
@@ -337,8 +370,6 @@ export async function refreshActive(refs: boolean) {
 export const polled = new Set<string>()
 /** failures already noted in the Console */
 const noted = new Set<string>()
-/** changes that came in during an operation: handled once it is done */
-const pending = new Map<string, boolean>()
 
 export const watching = () => app.ready && app.config.settings.watchFiles
 
@@ -377,23 +408,15 @@ export function watchFailed(list: WatchFailure[]) {
   }
 }
 
-/** A watched path changed on disk (`refs`: HEAD or refs moved). */
+/**
+ * A watched path changed on disk (`refs`: HEAD, refs or config changed). Handled right away, also
+ * during an operation or a Fetch All: the backend leaves out the checkouts our own operations
+ * change (they are refreshed after it), and reading never gets in their way (GIT_OPTIONAL_LOCKS=0).
+ */
 export function onRepoChanged(path: string, refs: boolean) {
-  if (app.busy || app.bulk) {
-    pending.set(path, (pending.get(path) ?? false) || refs)
-    return
-  }
   const a = app.config.activeRepo
   if (a && samePath(a, path)) refreshActive(refs)
   else refreshSummary(path)
-}
-
-/** After an operation: the changes that came in meanwhile, once per path. */
-export function flushChanges() {
-  if (app.busy || app.bulk || !pending.size) return
-  const list = [...pending]
-  pending.clear()
-  for (const [p, refs] of list) onRepoChanged(p, refs)
 }
 
 /** Summaries of the paths that are polled because they can't be watched. */
@@ -407,11 +430,12 @@ export function refreshPolled() {
  * `handled`: called with the error text; return true when the caller deals with
  * this specific failure itself (no error toast), e.g. to offer a force variant.
  * `global`: the operation doesn't need an active repository (clone, init); `fn` gets ''.
+ * `affects`: checkouts it changes besides the active repository's (see refreshAffected).
  */
 export async function op<T>(
   title: string,
   fn: (repo: string) => Promise<T>,
-  opts: { success?: string; quiet?: boolean; handled?: (err: string) => boolean; global?: boolean } = {},
+  opts: { success?: string; quiet?: boolean; handled?: (err: string) => boolean; global?: boolean; affects?: string[] } = {},
 ) {
   const r = repo()
   if (!r && !opts.global) return undefined
@@ -428,24 +452,29 @@ export async function op<T>(
     return undefined
   } finally {
     app.busy = null
-    await refreshAll()
+    await refreshAffected(opts.affects)
   }
 }
 
 // ───────── workspace / repo management ─────────
-export function selectRepo(path: string) {
+/**
+ * Make `path` the active repository (null: none). What belonged to the previous one (status,
+ * branches, tabs, dialogs, Log filter) is dropped. `refresh` false: the caller refreshes.
+ */
+export function setActiveRepo(path: string | null, refresh = true) {
   if (app.config.activeRepo === path) return
   app.config.activeRepo = path
-  app.config.lastRepoByWorkspace[app.config.activeWorkspace] = path
+  if (path) app.config.lastRepoByWorkspace[app.config.activeWorkspace] = path
   app.status = null
   app.branches = []
   app.logFilter = { branch: null, path: '' }
   app.logReveal = null
   app.rebase = null
+  app.mergeFile = null
   closeAnnotate()
   closeCompare()
   saveConfig()
-  refreshAll()
+  if (refresh) refreshAffected()
 }
 
 /** Drop the Annotate tab (it belongs to the previous repository, or was closed). */
@@ -566,19 +595,15 @@ export function selectWorkspace(id: string) {
   const ws = workspace()
   const last = app.config.lastRepoByWorkspace[id]
   const main = last && app.summaries[last]?.main
-  app.config.activeRepo = last && (ws.repos.includes(last) || (main && ws.repos.some((r) => samePath(r, main)))) ? last : (ws.repos[0] ?? null)
-  app.status = null
-  app.branches = []
-  app.rebase = null
-  closeAnnotate()
-  closeCompare()
+  setActiveRepo(last && (ws.repos.includes(last) || (main && ws.repos.some((r) => samePath(r, main)))) ? last : (ws.repos[0] ?? null), false)
   saveConfig()
   refreshAll().then(listMainCheckouts)
 }
 
 export async function addRepoPaths(paths: string[], quiet = false) {
   const ws = workspace()
-  let added = 0
+  const added: string[] = []
+  let first: string | null = null
   for (const p of paths) {
     try {
       let top = await api.openRepo(p)
@@ -587,25 +612,26 @@ export async function addRepoPaths(paths: string[], quiet = false) {
       if (s?.main) top = s.main
       if (!ws.repos.includes(top)) {
         ws.repos.push(top)
-        added++
+        added.push(top)
       }
-      if (!app.config.activeRepo) app.config.activeRepo = top
+      first ??= top
     } catch (e) {
       toast('error', String(e))
     }
   }
   saveConfig()
-  if (added && !quiet) toast('success', `Added ${added} repositor${added === 1 ? 'y' : 'ies'} to ${ws.name}`)
-  await refreshAll()
+  const n = added.length
+  if (n && !quiet) toast('success', `Added ${n} repositor${n === 1 ? 'y' : 'ies'} to ${ws.name}`)
+  await Promise.all(added.map(refreshSummary))
+  if (!app.config.activeRepo) setActiveRepo(first)
 }
 
 export function removeRepo(path: string) {
   const ws = workspace()
   const wasActive = listedRepo(app.config.activeRepo) === path
   ws.repos = ws.repos.filter((r) => r !== path)
-  if (wasActive) app.config.activeRepo = ws.repos[0] ?? null
+  if (wasActive) setActiveRepo(ws.repos[0] ?? null)
   saveConfig()
-  refreshAll()
 }
 
 /** Is a linked worktree excluded from the sidebar by the "hidden worktree folders" setting? */
@@ -649,7 +675,7 @@ export async function openWorktree(path: string) {
     return toast('error', String(e))
   }
   const existing = workspace().repos.find((r) => samePath(r, top))
-  selectRepo(existing ?? top)
+  setActiveRepo(existing ?? top)
 }
 
 /**
@@ -683,7 +709,7 @@ export async function openLaunches() {
       }
     }
     if (app.view === 'overview') app.view = 'commit'
-    selectRepo(workspace().repos.find((r) => samePath(r, l.path!)) ?? l.path)
+    setActiveRepo(workspace().repos.find((r) => samePath(r, l.path!)) ?? l.path)
   }
 }
 
@@ -703,10 +729,7 @@ export function forgetRepoPath(path: string, fallback: string | null) {
   for (const w of app.config.workspaces) w.repos = w.repos.filter((r) => !samePath(r, path))
   if (app.config.activeRepo && samePath(app.config.activeRepo, path)) {
     const ws = workspace()
-    app.config.activeRepo = null
-    const next = fallback && ws.repos.find((r) => samePath(r, fallback))
-    if (next) selectRepo(next)
-    else if (ws.repos[0]) selectRepo(ws.repos[0])
+    setActiveRepo((fallback && ws.repos.find((r) => samePath(r, fallback))) || ws.repos[0] || null)
   }
   saveConfig()
 }

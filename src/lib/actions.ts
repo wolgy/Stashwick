@@ -51,7 +51,7 @@ export async function pullBranch(b: BranchInfo) {
   if (b.current) return pull()
   // git won't update a branch that's checked out elsewhere — pull in that worktree instead
   const wt = otherWorktree(b)
-  if (wt) return op(`Pull ${b.name} in ${repoName(wt)} (${how})`, () => api.pull(wt, rebase), { success: `Pulled ${b.name}` })
+  if (wt) return op(`Pull ${b.name} in ${repoName(wt)} (${how})`, () => api.pull(wt, rebase), { success: `Pulled ${b.name}`, affects: [wt] })
   await op(`Update ${b.name}`, (r) => api.pullBranch(r, b.name, 'local', rebase), { success: `Updated ${b.name} from ${b.upstream}` })
 }
 
@@ -544,7 +544,7 @@ export async function finishWorktree(path: string) {
   await op(`Finish ${name}: ${methodLabel[method]} ${branch} into ${target}`, async () => {
     result = await api.finishWorktree(path, target, method, noFf, message)
     return result.log
-  })
+  }, { affects: [path] }) // started from the sidebar, the active repository may be another one
   if (!result) return
   if (result.stopped) {
     const where = result.stopped
@@ -564,14 +564,16 @@ export async function finishWorktree(path: string) {
     return
   }
   const at = result.checkout ?? plan.main
+  const affects = [at ?? path]
   const done = [plan.ahead ? `${methodDone[method]} ${branch} into ${target}` : `${target} already had ${branch}`]
   if (res.remove && at) {
     let dirty = false
     let ok = await op(`Remove worktree ${name}`, () => api.worktreeAction(at, 'remove', path), {
       handled: (e) => (dirty = /modified or untracked files/i.test(e)),
+      affects,
     })
     if (dirty && (await confirm('Worktree has local changes', `"${name}" has modified or untracked files. Remove it anyway? Those changes will be lost.`, 'Force Remove', true)))
-      ok = await op(`Force remove worktree ${name}`, () => api.worktreeAction(at, 'force-remove', path))
+      ok = await op(`Force remove worktree ${name}`, () => api.worktreeAction(at, 'force-remove', path), { affects })
     if (ok === undefined) {
       deleteBranch = false
       done.push(`the worktree and ${branch} were kept`)
@@ -581,11 +583,11 @@ export async function finishWorktree(path: string) {
     }
   }
   if (deleteBranch && at) {
-    const ok = await op(`Delete branch ${branch}`, () => api.finishDeleteBranch(at, branch, target, method === 'squash' && plan.ahead > 0))
+    const ok = await op(`Delete branch ${branch}`, () => api.finishDeleteBranch(at, branch, target, method === 'squash' && plan.ahead > 0), { affects })
     if (ok !== undefined) done.push(`deleted ${branch}`)
   }
   if (res.push) {
-    const ok = await op(`Push ${target}`, () => api.push(at ?? path, target, false, false))
+    const ok = await op(`Push ${target}`, () => api.push(at ?? path, target, false, false), { affects })
     if (ok !== undefined) done.push(`pushed ${target}`)
   }
   toast('success', done.join(', '))

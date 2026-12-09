@@ -1,7 +1,7 @@
 <script lang="ts">
   import { open } from '@tauri-apps/plugin-dialog'
   import {
-    app, workspace, repoName, selectRepo, selectWorkspace, addRepoPaths, removeRepo, newWorkspace,
+    app, workspace, repoName, setActiveRepo, selectWorkspace, addRepoPaths, removeRepo, newWorkspace,
     saveConfig, showMenu, promptText, confirm, toast, openInEditor, modLabel, dialog, listedRepo, samePath, visibleWorktrees,
     refreshSummaries,
   } from '../lib/store.svelte'
@@ -36,7 +36,7 @@
   }
   function openWt(w: Worktree) {
     if (w.prunable !== null) return toast('error', `Worktree folder is missing: ${w.path}\nUse Worktrees… → Prune to clean it up.`)
-    selectRepo(w.path)
+    setActiveRepo(w.path)
   }
   function wtMenu(e: MouseEvent, main: string, w: Worktree) {
     const gone = w.prunable !== null
@@ -49,10 +49,10 @@
       { label: 'Finish Worktree…', disabled: gone, action: () => finishWorktree(w.path) },
       '-',
       // the worktree actions run against the active repo; make it this repo first
-      { label: w.locked !== null ? 'Unlock' : 'Lock…', action: () => { if (!isActive(w.path)) selectRepo(main); lockWorktree(w) } },
-      { label: 'Worktrees…', action: () => { if (!isActive(w.path)) selectRepo(main); app.worktreesOpen = true } },
+      { label: w.locked !== null ? 'Unlock' : 'Lock…', action: () => { if (!isActive(w.path)) setActiveRepo(main); lockWorktree(w) } },
+      { label: 'Worktrees…', action: () => { if (!isActive(w.path)) setActiveRepo(main); app.worktreesOpen = true } },
       '-',
-      { label: 'Remove…', danger: true, action: () => { if (!isActive(w.path)) selectRepo(main); removeWorktree(w) } },
+      { label: 'Remove…', danger: true, action: () => { if (!isActive(w.path)) setActiveRepo(main); removeWorktree(w) } },
     ])
   }
 
@@ -187,10 +187,10 @@
   function repoMenu(e: MouseEvent, path: string) {
     const others = app.config.workspaces.filter((w) => w.id !== ws.id)
     showMenu(e, [
-      { label: 'Open in Editor', action: () => { selectRepo(path); openInEditor([path]) } },
+      { label: 'Open in Editor', action: () => { setActiveRepo(path); openInEditor([path]) } },
       { label: 'Copy Path', action: () => navigator.clipboard.writeText(path) },
-      { label: 'Worktrees…', action: () => { selectRepo(path); app.worktreesOpen = true } },
-      { label: 'Remotes…', action: () => { selectRepo(path); app.remotesOpen = true } },
+      { label: 'Worktrees…', action: () => { setActiveRepo(path); app.worktreesOpen = true } },
+      { label: 'Remotes…', action: () => { setActiveRepo(path); app.remotesOpen = true } },
       '-',
       ...others.map((w) => ({
         label: `Move to "${w.name}"`,
@@ -259,7 +259,7 @@
         class="repo"
         class:active={isActive(path)}
         class:parent-active={!isActive(path) && activeEntry === path}
-        onclick={() => !suppressClick && selectRepo(path)}
+        onclick={() => !suppressClick && setActiveRepo(path)}
         onpointerdown={(e) => dragStart(e, path)}
         onpointermove={dragMove}
         onpointerup={dragEnd}

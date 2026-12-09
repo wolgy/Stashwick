@@ -3,8 +3,8 @@
   import { listen } from '@tauri-apps/api/event'
   import type { RepoChanged, WatchFailure } from './lib/api'
   import {
-    app, initApp, refreshAll, refreshStatus, refreshSummaries, repoName, workspace, selectRepo, mod, modLabel, short, closeAnnotate,
-    closeCompare, revLabel, closeOverview, watching, watchPaths, syncWatch, watchFailed, onRepoChanged, flushChanges, refreshActive,
+    app, initApp, refreshAll, refreshStatus, refreshSummaries, repoName, workspace, setActiveRepo, mod, modLabel, short, closeAnnotate,
+    closeCompare, revLabel, closeOverview, watching, watchPaths, syncWatch, watchFailed, onRepoChanged, refreshActive,
     refreshPolled, polled, openLaunches,
   } from './lib/store.svelte'
   import { fetchAll, pull, pullDialog, pushDialog, sequencer, stashChanges, fetchWorkspace, pullWorkspace, reviewWorktree, finishWorktree } from './lib/actions'
@@ -37,25 +37,21 @@
     const k = watchKey
     if (app.ready) untrack(() => syncWatch(k ? k.split('\n') : []))
   })
-  // changes that came in during an operation or Fetch All / Pull All: once it is done
-  $effect(() => {
-    if (!app.busy && !app.bulk) untrack(flushChanges)
-  })
-
   onMount(() => {
     // then the repositories asked for on the command line (`stashwick .`)
     initApp().then(openLaunches)
-    const onFocus = () => (watching() ? refreshActive(true) : refreshAll())
+    const isPolled = (p: string | null) => !!p && polled.has(p)
+    // watched, the active repository's status only, a cheap check for anything the watcher missed
+    const onFocus = () => (!watching() ? refreshAll() : isPolled(app.config.activeRepo) ? refreshActive(true) : refreshStatus())
     window.addEventListener('focus', onFocus)
     const off = [
       listen<RepoChanged>('repo-changed', ({ payload: e }) => onRepoChanged(e.path, e.refs)),
       listen<WatchFailure>('watch-failed', ({ payload: f }) => watchFailed([f])),
       listen('cli-open', () => openLaunches()),
     ]
-    // Watching: the active repository on focus, everything every 90 s as a safety net, and
+    // Watching: the active repository's status on focus, everything every 90 s as a safety net, and
     // repositories that can't be watched like below. Not watching: the open repository every 4 s
     // while focused, all summaries every 30 s.
-    const isPolled = (p: string | null) => !!p && polled.has(p)
     const t1 = setInterval(() => {
       if (document.hasFocus() && !app.busy && (!watching() || isPolled(app.config.activeRepo))) refreshStatus()
     }, 4000)
@@ -106,7 +102,7 @@
       const r = workspace().repos[Number(e.key) - 1]
       if (r) {
         e.preventDefault()
-        selectRepo(r)
+        setActiveRepo(r)
       }
     }
   }
