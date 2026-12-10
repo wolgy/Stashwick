@@ -53,6 +53,60 @@ pub fn run_full(repo: &Path, args: &[&str], input: Option<Vec<u8>>) -> R<Out> {
 
 /// Like `run_full`, with extra environment variables that override the defaults below.
 fn run_full_env(repo: &Path, args: &[&str], input: Option<Vec<u8>>, envs: &[(&str, &str)]) -> R<Out> {
+    let mut child = git_command(repo, args, input.is_some(), envs).spawn().map_err(spawn_error)?;
+    let writer = if let Some(data) = input {
+        let mut stdin = child.stdin.take().unwrap();
+        Some(std::thread::spawn(move || {
+            let _ = stdin.write_all(&data);
+        }))
+    } else {
+        None
+    };
+    let out = child.wait_with_output().map_err(|e| e.to_string())?;
+    if let Some(w) = writer {
+        let _ = w.join();
+    }
+    Ok(Out {
+        ok: out.status.success(),
+        stdout: out.stdout,
+        stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+    })
+}
+
+/// Like `run`, reading at most `cap` bytes of output: None when there is more (git is stopped then,
+/// instead of holding all of a huge diff or file in memory first).
+fn run_capped(repo: &Path, args: &[&str], cap: usize) -> R<Option<Vec<u8>>> {
+    use std::io::Read;
+    let mut child = git_command(repo, args, false, &[]).spawn().map_err(spawn_error)?;
+    // stderr is read alongside: a full pipe would stop git before stdout ends
+    let mut stderr = child.stderr.take().unwrap();
+    let errs = std::thread::spawn(move || {
+        let mut e = Vec::new();
+        let _ = stderr.read_to_end(&mut e);
+        e
+    });
+    let mut stdout = Vec::new();
+    let read = child.stdout.take().unwrap().take(cap as u64 + 1).read_to_end(&mut stdout);
+    let over = stdout.len() > cap;
+    if over {
+        let _ = child.kill();
+    }
+    let status = child.wait().map_err(|e| e.to_string())?;
+    let stderr = lossy(&errs.join().unwrap_or_default());
+    read.map_err(|e| e.to_string())?;
+    if over {
+        return Ok(None);
+    }
+    let o = Out { ok: status.success(), stdout, stderr };
+    if o.ok { Ok(Some(o.stdout)) } else { Err(err_of(&o)) }
+}
+
+fn spawn_error(e: std::io::Error) -> String {
+    format!("Could not run git ({}): {e}. Is git installed / is the path in Settings correct?", exe())
+}
+
+/// The git command for `args` with the settings every call gets; stdout and stderr piped.
+fn git_command(repo: &Path, args: &[&str], input: bool, envs: &[(&str, &str)]) -> Command {
     let mut cmd = Command::new(exe());
     cmd.arg("-C")
         .arg(repo)
@@ -77,33 +131,14 @@ fn run_full_env(repo: &Path, args: &[&str], input: Option<Vec<u8>>, envs: &[(&st
         .env_remove("LC_ALL") // would override LC_MESSAGES; we parse some git messages
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() });
+        .stdin(if input { Stdio::piped() } else { Stdio::null() });
     cmd.envs(envs.iter().copied());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
-    let mut child = cmd
-        .spawn()
-        .map_err(|e| format!("Could not run git ({}): {e}. Is git installed / is the path in Settings correct?", exe()))?;
-    let writer = if let Some(data) = input {
-        let mut stdin = child.stdin.take().unwrap();
-        Some(std::thread::spawn(move || {
-            let _ = stdin.write_all(&data);
-        }))
-    } else {
-        None
-    };
-    let out = child.wait_with_output().map_err(|e| e.to_string())?;
-    if let Some(w) = writer {
-        let _ = w.join();
-    }
-    Ok(Out {
-        ok: out.status.success(),
-        stdout: out.stdout,
-        stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
-    })
+    cmd
 }
 
 fn err_of(o: &Out) -> String {
@@ -533,7 +568,8 @@ pub fn summary(repo: &Path) -> RepoSummary {
 
 const DIFF_OPTS: [&str; 6] = ["--no-color", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", "-U3", "--no-renames"];
 
-fn worktree_raw_diff(repo: &Path, path: &str, orig: Option<&str>, staged: bool) -> R<(Vec<u8>, patch::RawDiff)> {
+/// The diff of one file in the working tree or the index; None when it is over MAX_DIFF_BYTES.
+fn worktree_raw_diff(repo: &Path, path: &str, orig: Option<&str>, staged: bool) -> R<Option<patch::RawDiff>> {
     let mut args: Vec<&str> = vec!["diff"];
     args.extend_from_slice(&DIFF_OPTS);
     if staged {
@@ -544,13 +580,7 @@ fn worktree_raw_diff(repo: &Path, path: &str, orig: Option<&str>, staged: bool) 
     args.push("--");
     let specs = lits(orig.filter(|_| staged).into_iter().chain([path]));
     args.extend(specs.iter().map(String::as_str));
-    let bytes = run(repo, &args)?;
-    let raw = if bytes.len() > MAX_DIFF_BYTES {
-        patch::RawDiff { fingerprint: patch::fingerprint(&bytes), ..Default::default() }
-    } else {
-        patch::parse(&bytes)
-    };
-    Ok((bytes, raw))
+    Ok(run_capped(repo, &args, MAX_DIFF_BYTES)?.map(|bytes| patch::parse(&bytes)))
 }
 
 pub fn file_diff(repo: &Path, path: &str, orig: Option<&str>, staged: bool, untracked: bool) -> R<FileDiff> {
@@ -566,11 +596,10 @@ pub fn file_diff(repo: &Path, path: &str, orig: Option<&str>, staged: bool, untr
         let content = std::fs::read(&full).map_err(|e| e.to_string())?;
         return Ok(patch::untracked_view(&content));
     }
-    let (bytes, raw) = worktree_raw_diff(repo, path, orig, staged)?;
-    if bytes.len() > MAX_DIFF_BYTES {
-        return Ok(FileDiff { too_large: true, fingerprint: raw.fingerprint, ..Default::default() });
+    match worktree_raw_diff(repo, path, orig, staged)? {
+        Some(raw) => Ok(raw.to_view()),
+        None => Ok(FileDiff { too_large: true, ..Default::default() }),
     }
-    Ok(raw.to_view())
 }
 
 #[derive(Deserialize, Debug)]
@@ -583,7 +612,7 @@ pub struct LineSel {
 /// "discard" (worktree diff, reversed into worktree)
 pub fn apply_lines(repo: &Path, path: &str, orig: Option<&str>, mode: &str, fingerprint: &str, sel: Vec<LineSel>) -> R<String> {
     let staged = mode == "unstage";
-    let (_, raw) = worktree_raw_diff(repo, path, orig, staged)?;
+    let raw = worktree_raw_diff(repo, path, orig, staged)?.ok_or("The diff is too large to stage or roll back lines.")?;
     if raw.fingerprint != fingerprint {
         return Err("The file changed since the diff was shown. Refreshed — please select again.".into());
     }
@@ -616,11 +645,10 @@ fn diff_view(repo: &Path, args: &[&str], path: &str, orig: Option<&str>) -> R<Fi
     a.push("--");
     let specs = lits(orig.filter(|o| *o != path).into_iter().chain([path]));
     a.extend(specs.iter().map(String::as_str));
-    let bytes = run(repo, &a)?;
-    if bytes.len() > MAX_DIFF_BYTES {
-        return Ok(FileDiff { too_large: true, ..Default::default() });
+    match run_capped(repo, &a, MAX_DIFF_BYTES)? {
+        Some(bytes) => Ok(patch::parse(&bytes).to_view()),
+        None => Ok(FileDiff { too_large: true, ..Default::default() }),
     }
-    Ok(patch::parse(&bytes).to_view())
 }
 
 /// One file's change in commit `hash`, against its first parent. `parents`: the commit's parents
@@ -2596,12 +2624,28 @@ pub struct ConflictVersions {
 }
 
 pub fn conflict_versions(repo: &Path, path: &str) -> R<ConflictVersions> {
-    let stage = |n: u8| run(repo, &["show", &format!(":{n}:{path}")]).ok();
+    // a version over MAX_DIFF_BYTES isn't read: the file is resolved by picking a side, like binary
+    let mut too_large = false;
+    let mut stage = |n: u8| match run_capped(repo, &["show", &format!(":{n}:{path}")], MAX_DIFF_BYTES) {
+        Ok(Some(v)) => Some(v),
+        Ok(None) => {
+            too_large = true;
+            Some(Vec::new())
+        }
+        Err(_) => None,
+    };
     let (b, o, t) = (stage(1), stage(2), stage(3));
-    let w = std::fs::read(in_repo(repo, path)?).ok();
+    let full = in_repo(repo, path)?;
+    let w = match std::fs::metadata(&full) {
+        Ok(m) if m.len() as usize > MAX_DIFF_BYTES => {
+            too_large = true;
+            Some(Vec::new())
+        }
+        _ => std::fs::read(&full).ok(),
+    };
     // Non-UTF-8 text (Latin-1, GBK…) would be corrupted by the lossy round
     // trip through the editor, so treat it like binary: pick a side only.
-    let binary = [&b, &o, &t, &w].iter().any(|x| x.as_ref().is_some_and(|v| v.contains(&0) || std::str::from_utf8(v).is_err()));
+    let binary = too_large || [&b, &o, &t, &w].iter().any(|x| x.as_ref().is_some_and(|v| v.contains(&0) || std::str::from_utf8(v).is_err()));
     let st = repo_state(repo)?;
     let s = |v: Option<Vec<u8>>| v.map(|x| lossy(&x));
     Ok(ConflictVersions {
@@ -3327,6 +3371,18 @@ mod tests {
     fn status_survives_a_short_xy_field() {
         let st = parse_status(b"1 M N... 100644 100644 100644 0000 0000 a.txt\0u U N... 1 2 3 4 0 0 0 b.txt\0");
         assert_eq!(st.files.iter().map(|f| (f.index, f.worktree)).collect::<Vec<_>>(), [('M', ' '), ('U', ' ')]);
+    }
+
+    #[test]
+    fn capped_output_stops_past_the_cap() {
+        let d = tmp_repo("capped");
+        fs::write(d.join("f.txt"), "x".repeat(100_000)).unwrap();
+        sh(&d, &["add", "f.txt"]);
+        sh(&d, &["commit", "-q", "-m", "init"]);
+        assert_eq!(run_capped(&d, &["show", "HEAD:f.txt"], 1000), Ok(None));
+        assert_eq!(run_capped(&d, &["show", "HEAD:f.txt"], 100_000).unwrap().map(|v| v.len()), Some(100_000));
+        assert!(run_capped(&d, &["show", "HEAD:nope.txt"], 1000).unwrap_err().contains("nope.txt"));
+        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]
