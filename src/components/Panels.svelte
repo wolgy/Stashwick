@@ -75,13 +75,16 @@
 
   // ───── stashes ─────
   let stashes = $state<StashEntry[]>([])
+  let stashError = $state('')
   /** bumped after Pop / Drop here: below the latest stash they leave refs/stash as it is */
   let stashesEdited = $state(0)
   $effect(() => {
     if (app.stashOpen && repo()) {
       app.refsToken
       stashesEdited
-      api.stashList(repo()!).then((s) => (stashes = s)).catch(() => (stashes = []))
+      api.stashList(repo()!)
+        .then((s) => ((stashes = s), (stashError = '')))
+        .catch((e) => ((stashes = []), (stashError = String(e))))
     }
   })
   async function stashAct(action: StashAction, s: StashEntry) {
@@ -155,6 +158,7 @@
         <button class="flat" onclick={() => (app.stashOpen = false)}>✕</button>
       </div>
       <div class="body">
+        {#if stashError}<div class="empty err">{stashError}</div>{/if}
         {#each stashes as s (s.ref)}
           <div class="srow row">
             <span class="mono dim">{s.ref}</span>
@@ -165,7 +169,7 @@
             <button class="flat" onclick={() => stashAct('drop', s)} title="Delete">🗑</button>
           </div>
         {:else}
-          <div class="empty">No stashes</div>
+          {#if !stashError}<div class="empty">No stashes</div>{/if}
         {/each}
       </div>
     </div>
