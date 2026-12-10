@@ -102,7 +102,7 @@
     if (app.settingsOpen && !cli) api.cliInfo().then((c) => (cli = c)).catch(() => {})
   })
   /** the command's name: the executable without folder and .exe (stashwick) */
-  const cliName = $derived((cli?.exe.split(/[\\/]/).pop() ?? 'stashwick').replace(/\.exe$/i, '') || 'stashwick')
+  const cliName = $derived(repoName(cli?.exe ?? 'stashwick').replace(/\.exe$/i, '') || 'stashwick')
   const cliDir = $derived(cli ? parentDir(cli.exe) : '')
   const shQuote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`
   async function installCli() {

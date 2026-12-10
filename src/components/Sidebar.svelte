@@ -4,7 +4,7 @@
     app, workspace, setActiveRepo, selectWorkspace, addRepoPaths, removeRepo, newWorkspace, saveConfig, showMenu, promptText, confirm, toast, openInEditor, dialog, listedRepo, visibleWorktrees, refreshSummaries,
 } from '../lib/store.svelte'
   import { api, type Worktree } from '../lib/api'
-  import { copyText, plural, samePath, repoName, modLabel } from '../lib/ui'
+  import { copyText, plural, samePath, repoName, modLabel, headLabel } from '../lib/ui'
   import { removeWorktree, lockWorktree, cloneRepository, initRepository, fetchWorkspace, pullWorkspace, worktreeMenuItems } from '../lib/actions'
 
   let filter = $state('')
@@ -320,7 +320,7 @@
             {#if gone}
               <span class="err ellipsis grow">missing</span>
             {:else}
-              <span class="branch ellipsis grow">⎇ {w.branch ?? (w.head ? `(${w.head.slice(0, 8)})` : '…')}</span>
+              <span class="branch ellipsis grow">⎇ {headLabel(w.branch, w.head)}</span>
               {#if ws_?.state}<span class="state">{ws_.state}</span>{/if}
               {#if ws_?.ahead}<span class="ab" title="Ahead">↑{ws_.ahead}</span>{/if}
               {#if ws_?.behind}<span class="ab" title="Behind">↓{ws_.behind}</span>{/if}

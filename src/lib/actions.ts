@@ -4,7 +4,7 @@ import { api, type BulkProgress, type BulkResult, type PullGroup, type BlameComm
 import {
   app, op, dialog, confirm, promptText, repo, toast, openWorktree, forgetRepoPath, saveConfig, addRepoPaths, workspace, openCompare, logConsole, refreshAll, visibleWorktrees, stateOp, openInEditor, logFilter, type MenuItem, type Field,
 } from './store.svelte'
-import { copyText, plural, samePath, joinPath, parentDir, splitRemote, short, repoName } from './ui'
+import { copyText, plural, samePath, joinPath, parentDir, splitRemote, short, repoName, splitPath } from './ui'
 
 export async function fetchAll() {
   await op('Fetch', (r) => api.fetch(r), { success: 'Fetched all remotes' })
@@ -827,7 +827,6 @@ export function branchMenuItems(b: BranchInfo, extra: (MenuItem | '-')[] = []): 
 
 // ───────── ignore ─────────
 
-const parentOf = (p: string) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '')
 const preview = (ps: string[]) => (ps.length <= 3 ? ps.join('  ') : `${ps.slice(0, 3).join('  ')}  … (${ps.length})`)
 
 /**
@@ -836,7 +835,7 @@ const preview = (ps: string[]) => (ps.length <= 3 ? ps.join('  ') : `${ps.slice(
  */
 export async function addToGitignore(files: string[], dirs: string[] = []) {
   if (!repo()) return
-  const folders = dirs.length ? dirs : [...new Set(files.map(parentOf).filter(Boolean))]
+  const folders = dirs.length ? dirs : [...new Set(files.map((f) => splitPath(f).dir).filter(Boolean))]
   let choices: { value: string; label: string; patterns: string[] }[]
   try {
     const none = Promise.resolve([] as string[])

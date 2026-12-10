@@ -2,7 +2,7 @@
   import { api, noteDiff, type FileDiff, type FileStatus } from '../lib/api'
   import { app, op, repo, confirm, toast, showMenu, openInEditor, refreshStatus, toggleGroupByDir, type MenuItem } from '../lib/store.svelte'
   import { pushDialog, addToGitignore, annotate, showHistory, acceptSide } from '../lib/actions'
-  import { splitter, copyText, splitPath, plural, statusLetter, statusClass, mod, modLabel } from '../lib/ui'
+  import { splitter, copyText, splitPath, plural, statusLetter, statusClass, mod, modLabel, fileLabel } from '../lib/ui'
   import { fileTree, inDir, type TreeRow } from '../lib/filetree'
   import { resizable } from '../lib/resizable.svelte'
   import DiffView from './DiffView.svelte'
@@ -363,7 +363,7 @@
                 onclick={(ev) => click(e, ev)}
                 ondblclick={() => (e.group === 'conflicts' ? (app.mergeFile = e.f.path) : openInEditor([e.f.path]))}
                 oncontextmenu={(ev) => menu(e, ev)}
-                title={(e.f.origPath ? `${e.f.origPath} → ${e.f.path}` : e.f.path) + (e.f.badName ? "\nThis name isn't valid UTF-8: Stashwick can't stage or roll back the file" : '')}
+                title={fileLabel(e.f) + (e.f.badName ? "\nThis name isn't valid UTF-8: Stashwick can't stage or roll back the file" : '')}
               >
                 <span class="st st-{cls}">{statusLetter(e.code)}</span>
                 <span class="fname fname-{cls}">{sp.name}</span>

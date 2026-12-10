@@ -3,7 +3,7 @@
   import { api, type Blame, type BlameCommit, type CommitDetail } from '../lib/api'
   import { app, repo, showMenu, openInEditor, closeTab, type AnnotateTarget, type MenuItem } from '../lib/store.svelte'
   import { annotatePrevious, annotateBack, showInLog } from '../lib/actions'
-  import { copyText, short, fmtDate } from '../lib/ui'
+  import { copyText, short, fmtDate, splitPath } from '../lib/ui'
 
   const ROW = 18
 
@@ -91,7 +91,7 @@
         : {
             date: dateFmt(c.time),
             author: c.author,
-            hash: c.hash.slice(0, 7),
+            hash: short(c.hash),
             tip: `${c.hash}\n${c.author} <${c.email}>\n${fmtDate(c.time)}${c.path !== app.annotate?.path ? `\nas ${c.path}` : ''}\n\n${c.summary}\n\nClick for details · double-click to show in Log`,
           },
     ),
@@ -170,7 +170,7 @@
   }
 
   const t = $derived(app.annotate)
-  const name = $derived(t ? t.path.split('/').pop() : '')
+  const name = $derived(t ? splitPath(t.path).name : '')
 </script>
 
 <div class="annotate">

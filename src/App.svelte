@@ -8,7 +8,7 @@
     refreshPolled, polled, openLaunches,
   } from './lib/store.svelte'
   import { fetchAll, pull, pullDialog, pushDialog, sequencer, stashChanges, fetchWorkspace, pullWorkspace, reviewWorktree, finishWorktree } from './lib/actions'
-  import { splitter, plural, repoName, mod, modLabel, short, revLabel } from './lib/ui'
+  import { splitter, plural, repoName, mod, modLabel, revLabel, splitPath, headLabel } from './lib/ui'
   import { resizable } from './lib/resizable.svelte'
   import Sidebar from './components/Sidebar.svelte'
   import CommitView from './components/CommitView.svelte'
@@ -139,7 +139,7 @@
           <span class="dim">▾</span>
         </button>
         <button class="branch-btn" onclick={() => (app.branchesOpen = !app.branchesOpen)} title="Branches ({modLabel}B)">
-          <span class="mono">⎇ {st?.branch ?? (st?.head ? `(${short(st.head)})` : '…')}</span>
+          <span class="mono">⎇ {headLabel(st?.branch, st?.head)}</span>
           {#if st?.ahead}<span class="ab">↑{st.ahead}</span>{/if}
           {#if st?.behind}<span class="ab">↓{st.behind}</span>{/if}
           <span class="dim">▾</span>
@@ -157,7 +157,7 @@
               <span class="x" title="Close" onclick={(e) => { e.stopPropagation(); closeTab(view) }}>×</span>
             </button>
           {/snippet}
-          {#if app.annotate}{@render tab('annotate', `Annotate: ${app.annotate.path.split('/').pop()}`, `Annotate ${app.annotate.path}`)}{/if}
+          {#if app.annotate}{@render tab('annotate', `Annotate: ${splitPath(app.annotate.path).name}`, `Annotate ${app.annotate.path}`)}{/if}
           {#if app.compare}
             {@const cmp = `${revLabel(app.compare.a)} ↔ ${revLabel(app.compare.b)}`}
             {@render tab('compare', `Compare: ${cmp}`, `Compare ${cmp}`)}

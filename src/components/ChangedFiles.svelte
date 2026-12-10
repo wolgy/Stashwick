@@ -2,7 +2,7 @@
   import { tick } from 'svelte'
   import type { ChangedFile } from '../lib/api'
   import { app, toggleGroupByDir } from '../lib/store.svelte'
-  import { splitPath, statusLetter, statusClass } from '../lib/ui'
+  import { splitPath, statusLetter, statusClass, fileLabel } from '../lib/ui'
   import { fileTree, type TreeRow } from '../lib/filetree'
 
   // Read-only list of changed files (status letter, rename, 🗀 Folders tree toggle), used by the
@@ -112,7 +112,7 @@
           class:viewed={viewed?.has(f.path)}
           onclick={() => onOpen(f)}
           oncontextmenu={(e) => onMenu?.(f, e)}
-          title={(statusName[f.status] ?? f.status) + ': ' + (f.origPath ? `${f.origPath} → ` : '') + f.path}
+          title={(statusName[f.status] ?? f.status) + ': ' + fileLabel(f)}
         >
           {#if viewed}
             <input

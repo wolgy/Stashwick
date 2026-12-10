@@ -3,7 +3,7 @@
   import { app, repo, op, showMenu, type MenuItem } from '../lib/store.svelte'
   import { layoutGraph, newGraphState, laneColor, MAIN, type GraphRow, type GraphState } from '../lib/graph'
   import { branchMenuItems, tagMenuItems, annotate, compareWithCurrent, compareWithWorkingTree, compareTwoCommits, checkout, newBranch, newTag, resetTo, mergeInto, rebaseOnto, newWorktree, otherWorktree, squashCommits, rewordCommit, interactiveRebaseFrom } from '../lib/actions'
-  import { splitter, sizeStore, copyText, splitRemote, fmtDate, short, mod } from '../lib/ui'
+  import { splitter, sizeStore, copyText, splitRemote, fmtDate, short, mod, fileLabel } from '../lib/ui'
   import { resizable } from '../lib/resizable.svelte'
   import { untrack } from 'svelte'
   import DiffView from './DiffView.svelte'
@@ -625,7 +625,7 @@
         <DiffView
           diff={fileDiff}
           mode="readonly"
-          title={diffFile.origPath ? `${diffFile.origPath} → ${diffFile.path}` : diffFile.path}
+          title={fileLabel(diffFile)}
           onAnnotate={detail && diffFile.status !== 'D' ? () => annotate(diffFile!.path, detail!.hash) : undefined}
         />
       </div>

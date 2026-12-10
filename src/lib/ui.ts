@@ -129,6 +129,8 @@ export const normPath = (p: string) => p.replace(/[\\/]+$/, '').replace(/\\/g, '
 export const samePath = (a: string, b: string) => normPath(a) === normPath(b)
 /** `name` inside `dir`, with the separator `dir` uses. */
 export const joinPath = (dir: string, name: string) => dir.replace(/[\\/]+$/, '') + (dir.includes('\\') && !dir.includes('/') ? '\\' : '/') + name
+/** A changed file for display: `old → new` after a rename. */
+export const fileLabel = (f: { path: string; origPath?: string | null }) => (f.origPath ? `${f.origPath} → ${f.path}` : f.path)
 /** The last part of a path (a repository's folder name), with either separator. */
 export const repoName = (p: string) => p.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || p
 /** The folder `p` is in. */
@@ -147,6 +149,8 @@ export function fmtDate(unix: number) {
   return d.toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' }) + ' ' + time
 }
 export const short = (h: string) => h.slice(0, 8)
+/** What a checkout has checked out: its branch, `(short hash)` when detached, `…` before it's known. */
+export const headLabel = (branch: string | null | undefined, head: string | null | undefined) => branch ?? (head ? `(${short(head)})` : '…')
 /** A compare side for display: the ref name, a short hash, or "Working tree" (null). */
 export const revLabel = (rev: string | null) => (rev === null ? 'Working tree' : /^[0-9a-f]{40}$/i.test(rev) ? short(rev) : rev)
 const isMac = (globalThis.navigator?.platform ?? '').toLowerCase().includes('mac')

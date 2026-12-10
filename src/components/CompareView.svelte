@@ -3,7 +3,7 @@
   import { api, type ChangedFile, type Commit, type CompareCommits, type CompareFiles, type CompareMode, type FileDiff, noteDiff } from '../lib/api'
   import { app, showMenu, closeTab, toast, viewedKey, loadViewed, saveViewed, type CompareTarget } from '../lib/store.svelte'
   import { showInLog, showHistory, annotate, reviewWorktree } from '../lib/actions'
-  import { splitter, copyText, splitRemote, short, fmtDate, revLabel } from '../lib/ui'
+  import { splitter, copyText, splitRemote, short, fmtDate, revLabel, fileLabel } from '../lib/ui'
   import { resizable } from '../lib/resizable.svelte'
   import DiffView from './DiffView.svelte'
   import ChangedFiles from './ChangedFiles.svelte'
@@ -277,7 +277,7 @@
         <DiffView
           {diff}
           mode="readonly"
-          title={file ? (file.origPath ? `${file.origPath} → ${file.path}` : file.path) : ''}
+          title={file ? fileLabel(file) : ''}
           onAnnotate={file && file.status !== 'D' ? () => annotateFile(file!) : undefined}
         />
       </div>
