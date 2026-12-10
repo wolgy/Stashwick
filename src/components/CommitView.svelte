@@ -208,9 +208,13 @@
 
   function onAmend() {
     if (amend && !message.trim() && repo()) {
-      api.lastMessage(repo()!).then((m) => {
-        if (amend && !message.trim()) message = m
-      })
+      api
+        .lastMessage(repo()!)
+        .then((m) => {
+          if (amend && !message.trim()) message = m
+        })
+        // no commit yet: nothing to prefill (committing says why it can't amend)
+        .catch(() => {})
     }
   }
 
