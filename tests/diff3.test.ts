@@ -78,3 +78,27 @@ test('a CRLF file keeps CRLF in markers, added newlines and typed text', () => {
   c.custom = 'one\ntwo' // a text box gives LF
   assert.equal(buildResult(cs), 'a\r\none\r\ntwo\r\nc\r\n')
 })
+
+test('random edits: one-sided and identical changes always merge to the changed side', () => {
+  let seed = 42
+  const rnd = (n: number) => ((seed = (seed * 1103515245 + 12345) % 2 ** 31) % n)
+  const text = (n: number) => Array.from({ length: n }, () => `l${rnd(6)}\n`).join('')
+  const edit = (t: string) => {
+    const ls = t.split(/(?<=\n)/).filter(Boolean)
+    for (let k = rnd(4); k >= 0; k--) {
+      const i = rnd(ls.length + 1)
+      if (rnd(2)) ls.splice(i, 1)
+      else ls.splice(i, 0, `n${rnd(9)}\n`)
+    }
+    return ls.join('')
+  }
+  for (let i = 0; i < 500; i++) {
+    const base = text(rnd(12))
+    const ours = edit(base)
+    assert.equal(buildResult(merge3(base, ours, base)), ours, `ours only: ${JSON.stringify([base, ours])}`)
+    assert.equal(buildResult(merge3(base, base, ours)), ours, `theirs only: ${JSON.stringify([base, ours])}`)
+    const same = merge3(base, ours, ours)
+    assert.equal(conflicts(same).length, 0)
+    assert.equal(buildResult(same), ours)
+  }
+})

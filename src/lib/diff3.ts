@@ -12,14 +12,14 @@ interface Change {
   bEnd: number
 }
 
-/** Matched index pairs (i in a, j in b), ascending. */
-function matches(a: string[], b: string[]): [number, number][] {
+/** Matched index pairs (i in a, j in b), ascending. Lines are compared as numbers (see diffChanges). */
+function matches(a: ArrayLike<number>, b: ArrayLike<number>): [number, number][] {
   let pre = 0
   while (pre < a.length && pre < b.length && a[pre] === b[pre]) pre++
   let suf = 0
   while (suf < a.length - pre && suf < b.length - pre && a[a.length - 1 - suf] === b[b.length - 1 - suf]) suf++
-  const A = a.slice(pre, a.length - suf)
-  const B = b.slice(pre, b.length - suf)
+  const A = Array.prototype.slice.call(a, pre, a.length - suf) as number[]
+  const B = Array.prototype.slice.call(b, pre, b.length - suf) as number[]
   const out: [number, number][] = []
   for (let i = 0; i < pre; i++) out.push([i, i])
   const mid = myers(A, B)
@@ -28,7 +28,7 @@ function matches(a: string[], b: string[]): [number, number][] {
   return out
 }
 
-function myers(a: string[], b: string[]): [number, number][] {
+function myers(a: number[], b: number[]): [number, number][] {
   const n = a.length
   const m = b.length
   if (n === 0 || m === 0) return []
@@ -76,7 +76,15 @@ function myers(a: string[], b: string[]): [number, number][] {
 }
 
 function diffChanges(a: string[], b: string[]): Change[] {
-  const ms = matches(a, b)
+  // one number per distinct line: Myers compares lines up to (N+M)·D times, and two equal strings
+  // are compared character by character
+  const ids = new Map<string, number>()
+  const id = (l: string) => {
+    let n = ids.get(l)
+    if (n === undefined) ids.set(l, (n = ids.size))
+    return n
+  }
+  const ms = matches(Int32Array.from(a, id), Int32Array.from(b, id))
   const out: Change[] = []
   let ai = 0
   let bi = 0
