@@ -4,6 +4,7 @@
   "version": "1.2.0",
   "license": "GPL-3.0-only",
   "type": "module",
+  "packageManager": "bun@1.4.5",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
@@ -12,8 +13,8 @@
     "tauri": "tauri",
     "app:dev": "tauri dev",
     "app:build": "tauri build",
-    "test": "npm run test:ui && npm run test:rust",
-    "test:ui": "node --test \"tests/**/*.test.ts\"",
+    "test": "bun run test:ui && bun run test:rust",
+    "test:ui": "bun test tests/",
     "test:rust": "cd src-tauri && cargo test --lib"
   },
   "devDependencies": {

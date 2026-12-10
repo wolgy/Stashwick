@@ -1,0 +1,4 @@
+# Run package binaries (vite, svelte-check, tsc, tauri) with Bun even when Node.js is installed,
+# so the scripts behave the same on every machine and in CI.
+[run]
+bun = true

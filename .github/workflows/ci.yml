@@ -34,22 +34,21 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev patchelf
 
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          node-version: 22
-          cache: npm
+          bun-version-file: package.json
 
-      - run: npm ci
+      - run: bun install --frozen-lockfile
 
       # svelte-check + TypeScript give the same result on every platform; run once.
       - name: Frontend check
         if: startsWith(matrix.platform, 'ubuntu')
-        run: npm run check
+        run: bun run check
 
-      # the pure TypeScript modules (merge, file tree, graph…), with Node's own test runner
+      # the pure TypeScript modules (merge, file tree, graph…), with bun test
       - name: Frontend tests
         if: startsWith(matrix.platform, 'ubuntu')
-        run: npm run test:ui
+        run: bun run test:ui
 
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
@@ -72,4 +71,4 @@ jobs:
         if: startsWith(matrix.platform, 'ubuntu')
         run: |
           git add --intent-to-add src/lib/bindings
-          git diff --exit-code -- src/lib/bindings || { echo "::error::Run 'npm test' and commit src/lib/bindings"; exit 1; }
+          git diff --exit-code -- src/lib/bindings || { echo "::error::Run 'bun run test' and commit src/lib/bindings"; exit 1; }
