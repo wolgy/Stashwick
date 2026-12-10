@@ -62,6 +62,9 @@ fn run_full_env(repo: &Path, args: &[&str], input: Option<Vec<u8>>, envs: &[(&st
         // `git diff` does it even with GIT_OPTIONAL_LOCKS=0; this setting stops it. Operations that
         // change the repository still take their locks and refresh the index as usual.
         .args(["-c", "diff.autoRefreshIndex=false"])
+        // `core.fsmonitor=<cmd>` in a downloaded repository's .git/config would run <cmd> on open:
+        // status, diff, blame, check-attr, check-ignore and ls-files all start the monitor
+        .args(["-c", "core.fsmonitor=false"])
         .args(args)
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_EDITOR", "true")
@@ -436,13 +439,8 @@ fn parse_status(raw: &[u8]) -> RepoStatus {
     st
 }
 
-/// Background polling runs without any user action, so it must not execute
-/// commands configured by the repository itself (`core.fsmonitor=<cmd>` in a
-/// cloned/downloaded repo's .git/config would otherwise run on open).
-const POLL_SAFE: [&str; 2] = ["-c", "core.fsmonitor=false"];
-
 pub fn status(repo: &Path) -> R<RepoStatus> {
-    let raw = run(repo, &[POLL_SAFE[0], POLL_SAFE[1], "--no-optional-locks", "status", "--porcelain=v2", "-z", "--branch", "--untracked-files=all"])?;
+    let raw = run(repo, &["--no-optional-locks", "status", "--porcelain=v2", "-z", "--branch", "--untracked-files=all"])?;
     let mut st = parse_status(&raw);
     st.state = repo_state(repo)?;
     Ok(st)
@@ -473,7 +471,7 @@ pub struct RepoSummary {
 
 pub fn summary(repo: &Path) -> RepoSummary {
     let mut s = RepoSummary { path: repo.to_string_lossy().into_owned(), ..Default::default() };
-    match run(repo, &[POLL_SAFE[0], POLL_SAFE[1], "--no-optional-locks", "status", "--porcelain=v2", "-z", "--branch", "--untracked-files=normal"]) {
+    match run(repo, &["--no-optional-locks", "status", "--porcelain=v2", "-z", "--branch", "--untracked-files=normal"]) {
         Ok(raw) => {
             let st = parse_status(&raw);
             s.branch = st.branch.or(st.head.map(|h| format!("({})", short(&h))));
@@ -3198,6 +3196,24 @@ mod tests {
         assert!(!marker.exists(), "git pull ran the command in the branch name");
         let _ = fs::remove_dir_all(&d);
         let _ = fs::remove_dir_all(&up);
+    }
+
+    #[test]
+    fn repository_fsmonitor_command_never_runs() {
+        let d = tmp_repo("fsmonitor");
+        fs::write(d.join("a.txt"), "a\n").unwrap();
+        sh(&d, &["add", "a.txt"]);
+        sh(&d, &["commit", "-q", "-m", "init"]);
+        fs::write(d.join("a.txt"), "b\n").unwrap();
+        let marker = d.join(".git").join("RAN");
+        // what a downloaded repository's .git/config could hold
+        sh(&d, &["config", "core.fsmonitor", &format!("touch '{}'; false", marker.display())]);
+        status(&d).unwrap();
+        file_diff(&d, "a.txt", None, false, false).unwrap();
+        blame(&d, "a.txt", None).unwrap();
+        run(&d, &["check-ignore", "-q", "a.txt"]).ok();
+        assert!(!marker.exists(), "the repository's core.fsmonitor command ran");
+        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]
