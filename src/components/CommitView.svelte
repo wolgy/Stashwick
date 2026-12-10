@@ -56,10 +56,16 @@
     }
     return r
   })
+  // rows rendered per group until "Show all": a new untracked folder can bring tens of thousands
+  const ROW_LIMIT = 2000
+  let showAllRows = $state<Partial<Record<Group, boolean>>>({})
+  const shown = $derived(
+    Object.fromEntries((Object.keys(rows) as Group[]).map((g) => [g, showAllRows[g] ? rows[g] : rows[g].slice(0, ROW_LIMIT)])) as Record<Group, TreeRow<Entry>[]>,
+  )
   // visible files in screen order, for keyboard navigation and Shift-click ranges
   const ordered = $derived(
     (['conflicts', 'staged', 'changes', 'untracked'] as Group[]).flatMap((g) =>
-      collapsed[g] ? [] : rows[g].flatMap((row) => (row.kind === 'file' ? [row.item] : [])),
+      collapsed[g] ? [] : shown[g].flatMap((row) => (row.kind === 'file' ? [row.item] : [])),
     ),
   )
   const selectedEntry = $derived(ordered.find((e) => entryKey(e) === selectedKey) ?? null)
@@ -324,7 +330,7 @@
             {/if}
           </div>
           {#if !collapsed[g]}
-            {#each rows[g] as row (row.key)}
+            {#each shown[g] as row (row.key)}
               {#if row.kind === 'dir'}
                 <!-- the folder's files only when acted on: computing them per folder row per render costs folders × files -->
                 {@const es = () => inDir(groups[g], (x) => x.f.path, row.dir)}
@@ -375,6 +381,12 @@
               </div>
               {/if}
             {/each}
+            {#if shown[g].length < rows[g].length}
+              <div class="more row dim small">
+                {(rows[g].length - shown[g].length).toLocaleString()} more rows not shown.
+                <button class="flat small" onclick={() => (showAllRows[g] = true)}>Show all</button>
+              </div>
+            {/if}
           {/if}
         {/if}
       {/each}
@@ -416,6 +428,10 @@
 </div>
 
 <style>
+  .more {
+    gap: 8px;
+    padding: 4px 24px;
+  }
   .commitview {
     display: flex;
     height: 100%;
