@@ -364,6 +364,10 @@
 
   // ───── graph drawing ─────
   const x = (lane: number) => lane * LANE + LANE / 2 + 4
+  /** lanes past the graph column's width aren't drawn: a repository with hundreds of stale branches
+   * has hundreds of lanes passing every row, and the column shows at most 260 px of them */
+  const lanesShown = $derived(Math.ceil(layout.graph / LANE))
+  const shownEdges = <T,>(edges: T[], lane: (e: T) => number) => edges.filter((e) => lane(e) < lanesShown)
   function curve(x1: number, y1: number, x2: number, y2: number) {
     if (x1 === x2) return `M${x1} ${y1}L${x2} ${y2}`
     const my = (y1 + y2) / 2
@@ -554,9 +558,9 @@
           >
             <svg class="graph" width={layout.graph} height={ROW}>
               {#if g && !filtered}
-                {#each g.passes as p}<path d={curve(x(p.from), 0, x(p.to), ROW)} stroke={laneColor(p.color)} />{/each}
-                {#each g.incoming as p}<path d={curve(x(p.from), 0, x(g.col), ROW / 2)} stroke={laneColor(p.color)} />{/each}
-                {#each g.outgoing as p}<path d={curve(x(g.col), ROW / 2, x(p.to), ROW)} stroke={laneColor(p.color)} />{/each}
+                {#each shownEdges(g.passes, (p) => Math.min(p.from, p.to)) as p}<path d={curve(x(p.from), 0, x(p.to), ROW)} stroke={laneColor(p.color)} />{/each}
+                {#each shownEdges(g.incoming, (p) => Math.min(p.from, g.col)) as p}<path d={curve(x(p.from), 0, x(g.col), ROW / 2)} stroke={laneColor(p.color)} />{/each}
+                {#each shownEdges(g.outgoing, (p) => Math.min(p.to, g.col)) as p}<path d={curve(x(g.col), ROW / 2, x(p.to), ROW)} stroke={laneColor(p.color)} />{/each}
                 <circle cx={x(g.col)} cy={ROW / 2} r={c.parents.length > 1 ? 3 : 4} fill={laneColor(g.color)} stroke="var(--bg2)" stroke-width="1.5"><title>{c.inMain ? 'Already in main' : 'Not in main yet'}</title></circle>
               {:else}
                 <circle cx="9" cy={ROW / 2} r="3.5" fill={c.inMain ? laneColor(MAIN) : 'var(--accent)'}><title>{c.inMain ? 'Already in main' : 'Not in main yet'}</title></circle>
