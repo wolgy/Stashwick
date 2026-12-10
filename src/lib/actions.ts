@@ -769,6 +769,11 @@ export async function runInteractiveRebase(from: string, steps: RebaseStep[]) {
   return !failed || stopped
 }
 
+/** Resolve a conflicted file with one side's version (or its deletion). True when it worked. */
+export async function acceptSide(path: string, side: 'ours' | 'theirs') {
+  return (await op(`Accept ${side} for ${path}`, (r) => api.acceptSide(r, path, side))) !== undefined
+}
+
 export async function sequencer(action: SequencerAction) {
   const kind = app.status?.state.kind
   const opName = kind && stateOp[kind]

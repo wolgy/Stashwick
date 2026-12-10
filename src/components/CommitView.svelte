@@ -1,7 +1,7 @@
 <script lang="ts">
   import { api, noteDiff, type FileDiff, type FileStatus } from '../lib/api'
   import { app, op, repo, confirm, toast, showMenu, openInEditor, mod, modLabel, refreshStatus, toggleGroupByDir, type MenuItem } from '../lib/store.svelte'
-  import { pushDialog, addToGitignore, annotate, showHistory } from '../lib/actions'
+  import { pushDialog, addToGitignore, annotate, showHistory, acceptSide } from '../lib/actions'
   import { splitter, copyText, splitPath, plural, statusLetter, statusClass } from '../lib/ui'
   import { fileTree, inDir, type TreeRow } from '../lib/filetree'
   import { resizable } from '../lib/resizable.svelte'
@@ -187,8 +187,8 @@
     if (e.group === 'conflicts') {
       items.push(
         { label: 'Resolve Conflict…', action: () => (app.mergeFile = e.f.path) },
-        { label: `Accept ${app.status?.state.oursLabel ?? 'Yours'}`, action: () => op('Accept ours', (r) => api.acceptSide(r, e.f.path, 'ours')) },
-        { label: `Accept ${app.status?.state.theirsLabel ?? 'Theirs'}`, action: () => op('Accept theirs', (r) => api.acceptSide(r, e.f.path, 'theirs')) },
+        { label: `Accept ${app.status?.state.oursLabel ?? 'Yours'}`, action: () => acceptSide(e.f.path, 'ours') },
+        { label: `Accept ${app.status?.state.theirsLabel ?? 'Theirs'}`, action: () => acceptSide(e.f.path, 'theirs') },
         { label: 'Mark as Resolved (stage as-is)', action: () => stage(ts) },
         '-',
       )

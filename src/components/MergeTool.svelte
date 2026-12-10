@@ -3,6 +3,7 @@
   import { app, repo, op, confirm, toast, openInEditor } from '../lib/store.svelte'
   import { plural } from '../lib/ui'
   import { merge3, buildResult, resolvedLines, type Chunk, type Resolution } from '../lib/diff3'
+  import { acceptSide } from '../lib/actions'
 
   let v = $state<ConflictVersions | null>(null)
   let chunks = $state<Chunk[]>([])
@@ -66,11 +67,9 @@
     }
   }
 
-  async function acceptSide(side: 'ours' | 'theirs') {
+  async function accept(side: 'ours' | 'theirs') {
     const f = app.mergeFile
-    if (!f) return
-    const res = await op(`Accept ${side} for ${f}`, (r) => api.acceptSide(r, f, side))
-    if (res !== undefined) nextOrClose()
+    if (f && (await acceptSide(f, side))) nextOrClose()
   }
 
   function nextOrClose() {
@@ -112,8 +111,8 @@
               </p>
             {/if}
             <div class="row" style="justify-content:center;gap:10px">
-              <button onclick={() => acceptSide('ours')}>{v.ours === null ? 'Delete file' : 'Keep'} — {v.oursLabel}</button>
-              <button onclick={() => acceptSide('theirs')}>{v.theirs === null ? 'Delete file' : 'Keep'} — {v.theirsLabel}</button>
+              <button onclick={() => accept('ours')}>{v.ours === null ? 'Delete file' : 'Keep'} — {v.oursLabel}</button>
+              <button onclick={() => accept('theirs')}>{v.theirs === null ? 'Delete file' : 'Keep'} — {v.theirsLabel}</button>
             </div>
           </div>
         </div>
@@ -177,8 +176,8 @@
           {/each}
         </div>
         <div class="foot row">
-          <button onclick={() => acceptSide('ours')}>Accept Left (whole file)</button>
-          <button onclick={() => acceptSide('theirs')}>Accept Right (whole file)</button>
+          <button onclick={() => accept('ours')}>Accept Left (whole file)</button>
+          <button onclick={() => accept('theirs')}>Accept Right (whole file)</button>
           {#if conflicts.length > 1}
             <button class="flat" onclick={() => resolveAll('ours')}>All conflicts → Left</button>
             <button class="flat" onclick={() => resolveAll('theirs')}>All conflicts → Right</button>
