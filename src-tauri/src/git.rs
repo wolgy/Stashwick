@@ -1683,6 +1683,8 @@ pub fn checkout(repo: &Path, name: &str, kind: &str) -> R<String> {
     not_option("branch", name)?;
     if kind == "remote" {
         let (_, local) = split_remote_ref(repo, name)?;
+        // `origin/--x` passes the check above; its branch half becomes an argument of its own
+        not_option("branch", &local)?;
         if run(repo, &["rev-parse", "--verify", "-q", &format!("refs/heads/{local}")]).is_ok() {
             return run_op(repo, &["checkout", &local]);
         }
@@ -2149,6 +2151,8 @@ pub fn pull_branch(repo: &Path, name: &str, kind: &str, rebase: bool) -> R<Strin
     match kind {
         "remote" => {
             let (remote, branch) = split_remote_ref(repo, name)?;
+            // `origin/--upload-pack=<cmd>` passes the check above, its branch half would run <cmd>
+            not_option("branch", &branch)?;
             let mut a = pull_args(rebase).to_vec();
             a.extend([remote.as_str(), &branch]);
             run_op(repo, &a)
@@ -2161,7 +2165,7 @@ pub fn pull_branch(repo: &Path, name: &str, kind: &str, rebase: bool) -> R<Strin
                 return Err(format!("{name} has no upstream branch to pull from."));
             };
             // No leading '+': git refuses anything but a fast-forward.
-            run_op(repo, &["fetch", &remote, &format!("{merge}:refs/heads/{name}")])
+            run_op(repo, &["fetch", not_option("remote", &remote)?, &format!("{merge}:refs/heads/{name}")])
         }
         _ => Err(format!("Can't pull a {kind}")),
     }
@@ -2184,6 +2188,7 @@ pub fn push(repo: &Path, branch: Option<&str>, force: bool, tags: bool) -> R<Str
     match (up_remote, up_merge) {
         // Remote names may contain '/', so read the config instead of splitting `@{upstream}`.
         (Some(remote), Some(merge)) if remote != "." => {
+            not_option("remote", &remote)?;
             a.push(remote);
             a.push(format!("refs/heads/{br}:{merge}"));
         }
@@ -3175,6 +3180,24 @@ mod tests {
         assert!(!target.exists(), "git log wrote the file named by the ref");
         assert!(commit_detail(&d, "--output=x").is_err());
         let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn pull_refuses_a_remote_branch_that_looks_like_an_option() {
+        let up = tmp_repo("pull-option-up");
+        sh(&up, &["commit", "-q", "--allow-empty", "-m", "init"]);
+        let marker = up.join("PWNED");
+        let evil = format!("--upload-pack=touch${{IFS}}{};false", marker.display()); // no spaces in ref names
+        sh(&up, &["update-ref", &format!("refs/heads/{evil}"), "HEAD"]);
+        let d = tmp_repo("pull-option");
+        sh(&d, &["remote", "add", "origin", &up.display().to_string()]);
+        sh(&d, &["fetch", "-q", "origin"]);
+        let name = format!("origin/{evil}");
+        assert!(pull_branch(&d, &name, "remote", false).is_err());
+        assert!(checkout(&d, &name, "remote").is_err());
+        assert!(!marker.exists(), "git pull ran the command in the branch name");
+        let _ = fs::remove_dir_all(&d);
+        let _ = fs::remove_dir_all(&up);
     }
 
     #[test]
