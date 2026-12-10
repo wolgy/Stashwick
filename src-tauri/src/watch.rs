@@ -564,8 +564,9 @@ fn worker(shared: Arc<Shared>, rx: mpsc::Receiver<Msg>) {
                 reprobe(&shared, &key, &p.created);
             }
             // only when the notice could be dropped: git is asked on this thread, which every other
-            // checkout's notices wait for
-            let due_anyway = p.other || p.refs || !p.created.is_empty();
+            // checkout's notices wait for. A new folder is among `paths` too: one git ignores
+            // (build output appearing) is dropped like its files would be.
+            let due_anyway = p.other || p.refs;
             if !due_anyway && !p.paths.is_empty() && filter_ignored(&shared, &key, &p.paths) {
                 continue;
             }
