@@ -7,6 +7,8 @@ export interface FileStatus {
   worktree: string
   conflict: boolean
   untracked: boolean
+  /** the name isn't valid UTF-8 (Linux): `path` isn't the real name, so git can't be asked about it */
+  badName: boolean
 }
 export interface RepoState {
   kind: '' | 'merging' | 'rebasing' | 'cherry-picking' | 'reverting'

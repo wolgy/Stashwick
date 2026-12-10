@@ -129,15 +129,25 @@
 
   const pathsOf = (es: Entry[]) => [...new Set(es.flatMap((e) => (e.f.origPath && e.group === 'staged' ? [e.f.path, e.f.origPath] : [e.f.path])))]
 
+  /** Leave out files whose name isn't valid UTF-8: git can't find them by the name we have. */
+  function actionable(es: Entry[]) {
+    const bad = es.filter((e) => e.f.badName).length
+    if (bad) toast('error', `${plural(bad, 'file')} left out: the name isn't valid UTF-8. Use a terminal for ${bad === 1 ? 'it' : 'them'}.`)
+    return bad ? es.filter((e) => !e.f.badName) : es
+  }
+
   async function stage(es: Entry[]) {
+    es = actionable(es)
     if (!es.length) return
     await op(`Stage ${es.length} file(s)`, (r) => api.stage(r, pathsOf(es)))
   }
   async function unstage(es: Entry[]) {
+    es = actionable(es)
     if (!es.length) return
     await op(`Unstage ${es.length} file(s)`, (r) => api.unstage(r, pathsOf(es)))
   }
   async function rollback(es: Entry[]) {
+    es = actionable(es)
     if (!es.length) return
     const fs = [...new Map(es.map((e) => [e.f.path, e.f])).values()]
     const deleting = fs.filter((f) => f.untracked || f.index === 'A')
@@ -346,7 +356,7 @@
                 onclick={(ev) => click(e, ev)}
                 ondblclick={() => (e.group === 'conflicts' ? (app.mergeFile = e.f.path) : openInEditor([e.f.path]))}
                 oncontextmenu={(ev) => menu(e, ev)}
-                title={e.f.origPath ? `${e.f.origPath} → ${e.f.path}` : e.f.path}
+                title={(e.f.origPath ? `${e.f.origPath} → ${e.f.path}` : e.f.path) + (e.f.badName ? "\nThis name isn't valid UTF-8: Stashwick can't stage or roll back the file" : '')}
               >
                 <span class="st st-{cls}">{statusLetter(e.code)}</span>
                 <span class="fname fname-{cls}">{sp.name}</span>
