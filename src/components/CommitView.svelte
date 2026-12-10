@@ -326,18 +326,19 @@
           {#if !collapsed[g]}
             {#each rows[g] as row (row.key)}
               {#if row.kind === 'dir'}
-                {@const es = inDir(groups[g], (x) => x.f.path, row.dir)}
+                <!-- the folder's files only when acted on: computing them per folder row per render costs folders × files -->
+                {@const es = () => inDir(groups[g], (x) => x.f.path, row.dir)}
                 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-                <div class="dir-row row" style="padding-left:{24 + row.depth * 16}px" title={row.dir} onclick={() => (collapsedDirs[row.key] = !collapsedDirs[row.key])} oncontextmenu={(ev) => groupMenu(g, ev, es, row.dir)}>
+                <div class="dir-row row" style="padding-left:{24 + row.depth * 16}px" title={row.dir} onclick={() => (collapsedDirs[row.key] = !collapsedDirs[row.key])} oncontextmenu={(ev) => groupMenu(g, ev, es(), row.dir)}>
                   <span class="caret">{collapsedDirs[row.key] ? '▸' : '▾'}</span>
                   <span class="ellipsis">🗀 {row.name}</span>
                   <span class="dim small grow">{row.count}</span>
                   <span class="acts">
                     {#if g === 'staged'}
-                      <button class="mini" title="Unstage folder" onclick={(ev) => { ev.stopPropagation(); unstage(es) }}>－</button>
+                      <button class="mini" title="Unstage folder" onclick={(ev) => { ev.stopPropagation(); unstage(es()) }}>－</button>
                     {:else if g !== 'conflicts'}
-                      <button class="mini" title="Rollback folder" onclick={(ev) => { ev.stopPropagation(); rollback(es) }}>↺</button>
-                      <button class="mini" title="Stage folder" onclick={(ev) => { ev.stopPropagation(); stage(es) }}>＋</button>
+                      <button class="mini" title="Rollback folder" onclick={(ev) => { ev.stopPropagation(); rollback(es()) }}>↺</button>
+                      <button class="mini" title="Stage folder" onclick={(ev) => { ev.stopPropagation(); stage(es()) }}>＋</button>
                     {/if}
                   </span>
                 </div>
