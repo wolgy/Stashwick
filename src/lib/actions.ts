@@ -282,7 +282,8 @@ export async function newTag(rev: string, label: string) {
 
 // ───────── tags ─────────
 
-type TagRef = { name: string; target: string }
+/** a tag: its name and the commit it points to */
+type TagRef = Pick<BranchInfo, 'name' | 'hash'>
 
 /**
  * The repository's remotes and the one to preselect (origin, else the first). With `none`, having
@@ -312,13 +313,13 @@ async function pickRemote(title: string, message: string, ok: string, danger = f
 }
 
 export async function checkoutTag(t: TagRef) {
-  const msg = `Check out tag "${t.name}" (${short(t.target)})?\n\nHEAD will be detached: commits you make there belong to no branch. To work on top of the tag, create a branch from it instead.`
+  const msg = `Check out tag "${t.name}" (${short(t.hash)})?\n\nHEAD will be detached: commits you make there belong to no branch. To work on top of the tag, create a branch from it instead.`
   if (!(await confirm('Checkout Tag', msg, 'Checkout'))) return
   await op(`Checkout ${t.name}`, (r) => api.checkout(r, `refs/tags/${t.name}`, 'tag'), { success: `HEAD detached at ${t.name}` })
 }
 
 export async function pushTag(t: TagRef) {
-  const remote = await pickRemote(`Push Tag ${t.name}`, `Push tag "${t.name}" (${short(t.target)}) to the remote.`, 'Push')
+  const remote = await pickRemote(`Push Tag ${t.name}`, `Push tag "${t.name}" (${short(t.hash)}) to the remote.`, 'Push')
   if (remote) await op(`Push tag ${t.name} to ${remote}`, (r) => api.pushTag(r, remote, t.name), { success: `Pushed ${t.name} to ${remote}` })
 }
 
@@ -607,7 +608,7 @@ export function tagMenuItems(t: TagRef, extra: (MenuItem | '-')[] = []): (MenuIt
   if (cur) items.push({ label: `Merge '${t.name}' into '${cur}'`, action: () => mergeInto(t.name) })
   items.push(
     '-',
-    { label: 'Show in Log', action: () => showInLog(t.target, t.name) },
+    { label: 'Show in Log', action: () => showInLog(t.hash, t.name) },
     { label: 'Compare with Current', action: () => compareWithCurrent(t.name) },
     { label: 'Copy Name', action: () => copyText(t.name) },
     { label: 'Push Tag…', action: () => pushTag(t) },

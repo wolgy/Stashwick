@@ -79,13 +79,14 @@ export function fuzzyMatch(q: string, s: string) {
 }
 
 /** Branches and tags matching `q` for the pickers: local ones (current first, then newest), then remote ones and tags (40 each, 200 when searching). */
-export function filterRefs<T extends { name: string }>(branches: BranchInfo[], q: string, tags: T[]) {
+/** Local branches (current first, then newest), remote branches and tags of `branches` matching `q`. */
+export function filterRefs(branches: BranchInfo[], q: string) {
   const lim = q ? 200 : 40
   const match = (b: { name: string }) => fuzzyMatch(q, b.name)
   return {
     locals: branches.filter((b) => b.kind === 'local' && match(b)).sort((a, b) => Number(b.current) - Number(a.current) || b.time - a.time),
     remotes: branches.filter((b) => b.kind === 'remote' && match(b)).slice(0, lim),
-    tags: tags.filter(match).slice(0, lim),
+    tags: branches.filter((b) => b.kind === 'tag' && match(b)).slice(0, lim),
   }
 }
 

@@ -437,7 +437,7 @@
   }
   function treeMenu(b: BranchInfo, e: MouseEvent) {
     const only: MenuItem = { label: 'Show in Log Only', action: () => setBranch(b.name) }
-    showMenu(e, b.kind === 'tag' ? tagMenuItems({ name: b.name, target: b.hash }, [only]) : branchMenuItems(b, ['-', only]))
+    showMenu(e, b.kind === 'tag' ? tagMenuItems(b, [only]) : branchMenuItems(b, ['-', only]))
   }
 
   function fileMenu(f: ChangedFile, e: MouseEvent) {

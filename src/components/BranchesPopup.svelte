@@ -16,17 +16,15 @@
       tick().then(() => input?.focus())
     }
   })
-  // tags come with the branches (newest first), as tag refs for the tag actions (target = the peeled commit)
-  const tagList = $derived(app.branches.filter((b) => b.kind === 'tag').map((t) => ({ ...t, target: t.hash })))
-  const { locals, remotes, tags } = $derived(filterRefs(app.branches, q, tagList))
+  // tags come with the branches, newest first (a tag's hash is the commit it points to)
+  const { locals, remotes, tags } = $derived(filterRefs(app.branches, q))
   const all = $derived([...locals, ...remotes, ...tags])
-  type Tag = (typeof tagList)[number]
-  const isTag = (x: BranchInfo | Tag): x is Tag => x.kind === 'tag'
+  const isTag = (x: BranchInfo) => x.kind === 'tag'
 
   function close() {
     app.branchesOpen = false
   }
-  function openMenu(b: BranchInfo | Tag, e: MouseEvent) {
+  function openMenu(b: BranchInfo, e: MouseEvent) {
     close()
     showMenu(e, isTag(b) ? tagMenuItems(b) : branchMenuItems(b))
   }
@@ -89,12 +87,12 @@
           class:active={active === n}
           onclick={(e) => openMenu(t, e)}
           onmouseenter={() => (active = n)}
-          title="{t.annotated ? 'Annotated' : 'Lightweight'} tag on {short(t.target)}: {t.subject ?? ''}"
+          title="{t.annotated ? 'Annotated' : 'Lightweight'} tag on {short(t.hash)}: {t.subject ?? ''}"
         >
           <span class="star"></span>
           <span class="name ellipsis grow">{t.name}</span>
           {#if t.annotated}<span class="ab dim" title="Annotated tag">annotated</span>{/if}
-          <span class="dim mono ab">{short(t.target)}</span>
+          <span class="dim mono ab">{short(t.hash)}</span>
           <span class="dim up ellipsis">{fmtDate(t.time)}</span>
           <span class="chev">›</span>
         </button>

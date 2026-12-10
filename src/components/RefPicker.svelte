@@ -25,7 +25,7 @@
 
   type Item = { key: string; value: string | null; text: string; hint: string }
   const items = $derived.by((): Item[] => {
-    const refs = filterRefs(app.branches, q, app.branches.filter((b) => b.kind === 'tag'))
+    const refs = filterRefs(app.branches, q)
     const out: Item[] = []
     if (worktree && fuzzyMatch(q, 'working tree')) out.push({ key: 'wt', value: null, text: 'Working tree', hint: 'uncommitted changes' })
     for (const b of refs.locals) out.push({ key: b.full, value: b.name, text: b.name, hint: b.current ? 'current' : 'local' })
