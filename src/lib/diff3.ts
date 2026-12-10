@@ -149,36 +149,51 @@ export function merge3(baseText: string, oursText: string, theirsText: string): 
 }
 
 /** Terminate the last line, so a following block doesn't get glued onto it. */
-const nl = (arr: string[]) => (arr.length && !arr[arr.length - 1].endsWith('\n') ? [...arr.slice(0, -1), arr[arr.length - 1] + '\n'] : arr)
+const nl = (arr: string[], eol = '\n') => (arr.length && !arr[arr.length - 1].endsWith('\n') ? [...arr.slice(0, -1), arr[arr.length - 1] + eol] : arr)
 
-export function resolvedLines(c: Extract<Chunk, { kind: 'conflict' }>, oursLabel = 'ours', theirsLabel = 'theirs'): string[] {
+/** The file's line ending: CRLF when most of its lines end so. */
+function lineEnding(chunks: Chunk[]): string {
+  let crlf = 0
+  let lf = 0
+  for (const c of chunks) {
+    for (const l of c.kind === 'conflict' ? [...c.ours, ...c.theirs] : c.lines) {
+      if (l.endsWith('\r\n')) crlf++
+      else if (l.endsWith('\n')) lf++
+    }
+  }
+  return crlf > lf ? '\r\n' : '\n'
+}
+
+/** `eol`: the line ending for the markers and for added newlines (typed text always has LF). */
+export function resolvedLines(c: Extract<Chunk, { kind: 'conflict' }>, oursLabel = 'ours', theirsLabel = 'theirs', eol = '\n'): string[] {
   switch (c.resolution) {
     case 'ours':
       return c.ours
     case 'theirs':
       return c.theirs
     case 'ours+theirs':
-      return [...nl(c.ours), ...c.theirs]
+      return [...nl(c.ours, eol), ...c.theirs]
     case 'theirs+ours':
-      return [...nl(c.theirs), ...c.ours]
+      return [...nl(c.theirs, eol), ...c.ours]
     case 'base':
       return c.base
     case 'custom':
-      return splitLines(c.custom)
+      return splitLines(c.custom).map((l) => (eol !== '\n' && l.endsWith('\n') && !l.endsWith(eol) ? l.slice(0, -1) + eol : l))
     default: {
-      return [`<<<<<<< ${oursLabel}\n`, ...nl(c.ours), '=======\n', ...nl(c.theirs), `>>>>>>> ${theirsLabel}\n`]
+      return [`<<<<<<< ${oursLabel}${eol}`, ...nl(c.ours, eol), `=======${eol}`, ...nl(c.theirs, eol), `>>>>>>> ${theirsLabel}${eol}`]
     }
   }
 }
 
 export function buildResult(chunks: Chunk[], oursLabel?: string, theirsLabel?: string): string {
+  const eol = lineEnding(chunks)
   return chunks
     .map((c, i) => {
       if (c.kind !== 'conflict') return c.lines.join('')
-      const lines = resolvedLines(c, oursLabel, theirsLabel)
+      const lines = resolvedLines(c, oursLabel, theirsLabel, eol)
       // text typed without a final newline must not run into the next line; at the end of the
       // file it stays as typed
-      return (i < chunks.length - 1 ? nl(lines) : lines).join('')
+      return (i < chunks.length - 1 ? nl(lines, eol) : lines).join('')
     })
     .join('')
 }

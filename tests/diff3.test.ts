@@ -69,3 +69,12 @@ test('a custom resolution at the end of the file stays as typed', () => {
   c.custom = 'merged'
   assert.equal(buildResult(cs), 'a\nmerged')
 })
+
+test('a CRLF file keeps CRLF in markers, added newlines and typed text', () => {
+  const cs = merge3('a\r\nb\r\nc\r\n', 'a\r\nB1\r\nc\r\n', 'a\r\nB2\r\nc\r\n')
+  assert.equal(buildResult(cs, 'HEAD', 'x'), 'a\r\n<<<<<<< HEAD\r\nB1\r\n=======\r\nB2\r\n>>>>>>> x\r\nc\r\n')
+  const c = conflicts(cs)[0] as Extract<Chunk, { kind: 'conflict' }>
+  c.resolution = 'custom'
+  c.custom = 'one\ntwo' // a text box gives LF
+  assert.equal(buildResult(cs), 'a\r\none\r\ntwo\r\nc\r\n')
+})
