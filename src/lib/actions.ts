@@ -771,6 +771,39 @@ export async function runInteractiveRebase(from: string, steps: RebaseStep[]) {
   return !failed || stopped
 }
 
+/**
+ * Commit with `message` what is staged (`staged` files). With nothing staged it offers to stage the
+ * `unstaged` paths first; an empty message during a merge concludes the merge. Then the push dialog
+ * if `andPush`. True when it committed.
+ */
+export async function commitChanges(
+  message: string,
+  o: { amend: boolean; signoff: boolean; andPush: boolean; conflicts: number; staged: number; unstaged: string[] },
+): Promise<boolean> {
+  const st = app.status
+  if (!st) return false
+  if (o.conflicts) return (toast('error', 'Resolve all conflicts before committing.'), false)
+  const merging = st.state.kind === 'merging'
+  if (!o.staged && !o.amend) {
+    if (!o.unstaged.length && !st.state.kind) return (toast('info', 'Nothing to commit.'), false)
+    if (o.unstaged.length) {
+      if (!(await confirm('Nothing Staged', `No changes are staged. Stage all ${plural(o.unstaged.length, 'changed file')} and commit?`, 'Stage All & Commit'))) return false
+      if ((await op('Stage all', (r) => api.stage(r, o.unstaged))) === undefined) return false
+    }
+  }
+  if (!message.trim() && !o.amend && !merging) return (toast('error', 'Please enter a commit message.'), false)
+  const res = await op(o.amend ? 'Amend commit' : 'Commit', (r) =>
+    !message.trim() && merging ? api.sequencer(r, 'merge', 'continue') : api.commit(r, message, o.amend, o.signoff),
+  )
+  if (res === undefined) return false
+  toast('success', o.amend ? 'Commit amended' : 'Committed')
+  if (o.andPush) await pushDialog(null, o.amend)
+  return true
+}
+
+export const cherryPick = (c: Commit) => op(`Cherry-pick ${short(c.hash)}`, (r) => api.cherryPick(r, c.hash))
+export const revertCommit = (c: Commit) => op(`Revert ${short(c.hash)}`, (r) => api.revert(r, c.hash))
+
 /** Resolve a conflicted file with one side's version (or its deletion). True when it worked. */
 export async function acceptSide(path: string, side: 'ours' | 'theirs') {
   return (await op(`Accept ${side} for ${path}`, (r) => api.acceptSide(r, path, side))) !== undefined

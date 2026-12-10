@@ -1,7 +1,7 @@
 <script lang="ts">
   import { api, noteDiff, type FileDiff, type FileStatus } from '../lib/api'
   import { app, op, repo, confirm, toast, showMenu, openInEditor, refreshStatus, toggleGroupByDir, type MenuItem } from '../lib/store.svelte'
-  import { pushDialog, addToGitignore, annotate, showHistory, acceptSide } from '../lib/actions'
+  import { addToGitignore, annotate, showHistory, acceptSide, commitChanges } from '../lib/actions'
   import { splitter, copyText, splitPath, plural, statusLetter, statusClass, mod, modLabel, fileLabel } from '../lib/ui'
   import { fileTree, inDir, type TreeRow } from '../lib/filetree'
   import { resizable } from '../lib/resizable.svelte'
@@ -235,33 +235,14 @@
   }
 
   async function commit(andPush = false) {
-    const st = app.status
-    if (!st) return
-    if (groups.conflicts.length) return toast('error', 'Resolve all conflicts before committing.')
-    if (!groups.staged.length && !amend) {
-      const all = [...groups.changes, ...groups.untracked]
-      if (!all.length && !st.state.kind) return toast('info', 'Nothing to commit.')
-      if (all.length) {
-        if (!(await confirm('Nothing Staged', `No changes are staged. Stage all ${plural(all.length, 'changed file')} and commit?`, 'Stage All & Commit'))) return
-        const ok = await op('Stage all', (r) => api.stage(r, pathsOf(all)))
-        if (ok === undefined) return
-      }
-    }
-    if (!message.trim() && !amend && st.state.kind !== 'merging') {
-      toast('error', 'Please enter a commit message.')
-      return
-    }
-    const msg = message
-    const res = await op(amend ? 'Amend commit' : 'Commit', (r) =>
-      !msg.trim() && st.state.kind === 'merging' ? api.sequencer(r, 'merge', 'continue') : api.commit(r, msg, amend, signoff),
-    )
-    if (res === undefined) return
+    const r = repo()
+    // offered for "Stage all" when nothing is staged (names git can't be given are left out)
+    const unstaged = [...groups.changes, ...groups.untracked].filter((e) => !e.f.badName)
+    const done = await commitChanges(message, { amend, signoff, andPush, conflicts: groups.conflicts.length, staged: groups.staged.length, unstaged: pathsOf(unstaged) })
+    if (!done) return
     message = ''
-    if (repo()) drafts[repo()!] = ''
-    const wasAmend = amend
+    if (r) drafts[r] = ''
     amend = false
-    toast('success', wasAmend ? 'Commit amended' : 'Committed')
-    if (andPush) await pushDialog(null, wasAmend)
   }
 
   function onMsgKey(e: KeyboardEvent) {

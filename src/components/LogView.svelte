@@ -2,7 +2,7 @@
   import { api, noteDiff, type BranchInfo, type Commit, type CommitDetail, type FileDiff, type ChangedFile } from '../lib/api'
   import { app, repo, op, showMenu, type MenuItem } from '../lib/store.svelte'
   import { layoutGraph, newGraphState, laneColor, MAIN, type GraphRow, type GraphState } from '../lib/graph'
-  import { branchMenuItems, tagMenuItems, annotate, compareWithCurrent, compareWithWorkingTree, compareTwoCommits, checkout, newBranch, newTag, resetTo, mergeInto, rebaseOnto, newWorktree, otherWorktree, squashCommits, rewordCommit, interactiveRebaseFrom } from '../lib/actions'
+  import { branchMenuItems, tagMenuItems, annotate, compareWithCurrent, compareWithWorkingTree, compareTwoCommits, checkout, newBranch, newTag, resetTo, mergeInto, rebaseOnto, newWorktree, otherWorktree, squashCommits, rewordCommit, interactiveRebaseFrom, cherryPick, revertCommit } from '../lib/actions'
   import { splitter, sizeStore, copyText, splitRemote, fmtDate, short, mod, fileLabel } from '../lib/ui'
   import { resizable } from '../lib/resizable.svelte'
   import { untrack } from 'svelte'
@@ -394,8 +394,8 @@
       { label: 'New Worktree at This Revision…', action: () => newWorktree({ name: c.hash, kind: 'commit' }) },
       { label: 'New Tag…', action: () => newTag(c.hash, short(c.hash)) },
       '-',
-      { label: 'Cherry-Pick', action: () => op(`Cherry-pick ${short(c.hash)}`, (r) => api.cherryPick(r, c.hash)) },
-      { label: 'Revert Commit', action: () => op(`Revert ${short(c.hash)}`, (r) => api.revert(r, c.hash)) },
+      { label: 'Cherry-Pick', action: () => cherryPick(c) },
+      { label: 'Revert Commit', action: () => revertCommit(c) },
       { label: `Reset Current Branch to Here…`, danger: true, action: () => resetTo(c.hash) },
       '-',
       { label: `Merge '${label}' into Current`, action: () => mergeInto(target) },
