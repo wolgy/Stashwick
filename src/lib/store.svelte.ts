@@ -332,15 +332,35 @@ export const refreshSummaries = singleFlight(async () => {
   }
 })
 
-/** One repository's or worktree's sidebar summary (after a change on disk), plus worktrees it lists that are new. */
-const refreshSummary = singleFlight(async (path: string) => {
+/**
+ * One repository's or worktree's sidebar summary (after a change on disk), plus worktrees it lists
+ * that are new. Calls within 20 ms share one backend call, which loads 4 at a time: a rescan or a
+ * fetch noticed by every worktree would otherwise start a git status for each at once. Batches run
+ * one after the other, so an older answer never overwrites a newer one. Resolves after the batch
+ * that includes `path`.
+ */
+let summaryWanted = new Set<string>()
+let summaryBatch: Promise<void> | null = null
+let summaryChain = Promise.resolve()
+function refreshSummary(path: string): Promise<void> {
+  summaryWanted.add(path)
+  return (summaryBatch ??= new Promise((r) => setTimeout(r, 20)).then(() => {
+    summaryBatch = null
+    const paths = [...summaryWanted]
+    summaryWanted = new Set()
+    return (summaryChain = summaryChain.then(() => loadSummaryBatch(paths)))
+  }))
+}
+
+async function loadSummaryBatch(paths: string[]) {
   try {
-    await loadSummaries([path])
-    await loadSummaries(visibleWorktrees(path, true).map((w) => w.path).filter((p) => !app.summaries[p]))
+    await loadSummaries(paths)
+    const fresh = paths.flatMap((p) => visibleWorktrees(p, true).map((w) => w.path)).filter((p) => !app.summaries[p])
+    await loadSummaries([...new Set(fresh)])
   } catch (e) {
     console.error('summary:', e)
   }
-})
+}
 
 let lastTreeKey = ''
 let lastRefsKey = ''
