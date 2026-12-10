@@ -29,10 +29,13 @@ macro_rules! cmd {
 }
 macro_rules! cmd_mut {
     ($name:ident ( $($arg:ident : $ty:ty),* ) -> $ret:ty => $body:expr) => {
+        cmd_mut!(@ with_repo_locks $name ( $($arg : $ty),* ) -> $ret => $body);
+    };
+    (@ $locks:ident $name:ident ( $($arg:ident : $ty:ty),* ) -> $ret:ty => $body:expr) => {
         #[tauri::command]
         async fn $name(repo: String, $($arg: $ty),*) -> R<$ret> {
             bg(move || {
-                git::with_repo_locks(&[&repo], || {
+                git::$locks(&[&repo], || {
                     let repo = PathBuf::from(&repo);
                     let repo: &Path = &repo;
                     let f = $body;
@@ -43,15 +46,22 @@ macro_rules! cmd_mut {
         }
     };
 }
+/// `cmd_mut!` for commands that change only the checkout's index and files, not refs, the stash or
+/// config (see git::with_checkout_locks).
+macro_rules! cmd_index {
+    ($name:ident ( $($arg:ident : $ty:ty),* ) -> $ret:ty => $body:expr) => {
+        cmd_mut!(@ with_checkout_locks $name ( $($arg : $ty),* ) -> $ret => $body);
+    };
+}
 
 cmd!(status() -> git::RepoStatus => |r| git::status(r));
 cmd!(file_diff(path: String, orig_path: Option<String>, staged: bool, untracked: bool) -> patch::FileDiff
     => |r| git::file_diff(r, &path, orig_path.as_deref(), staged, untracked));
-cmd_mut!(apply_lines(path: String, orig_path: Option<String>, mode: String, fingerprint: String, sel: Vec<LineSel>) -> String
+cmd_index!(apply_lines(path: String, orig_path: Option<String>, mode: String, fingerprint: String, sel: Vec<LineSel>) -> String
     => |r| git::apply_lines(r, &path, orig_path.as_deref(), &mode, &fingerprint, sel));
-cmd_mut!(stage(paths: Vec<String>) -> String => |r| git::stage(r, &paths));
-cmd_mut!(unstage(paths: Vec<String>) -> String => |r| git::unstage(r, &paths));
-cmd_mut!(rollback(files: Vec<FileStatus>) -> String => |r| git::rollback(r, &files));
+cmd_index!(stage(paths: Vec<String>) -> String => |r| git::stage(r, &paths));
+cmd_index!(unstage(paths: Vec<String>) -> String => |r| git::unstage(r, &paths));
+cmd_index!(rollback(files: Vec<FileStatus>) -> String => |r| git::rollback(r, &files));
 cmd_mut!(commit(message: String, amend: bool, signoff: bool) -> String => |r| git::commit(r, &message, amend, signoff));
 cmd!(last_message() -> String => |r| git::last_message(r));
 cmd_mut!(add_to_ignore(patterns: Vec<String>, local: bool) -> String => |r| git::add_to_ignore(r, &patterns, local));
@@ -98,7 +108,7 @@ cmd!(stash_list() -> Vec<git::StashEntry> => |r| git::stash_list(r));
 cmd_mut!(stash_push(message: String, untracked: bool) -> String => |r| git::stash_push(r, &message, untracked));
 cmd_mut!(stash_action(action: String, stash: String) -> String => |r| git::stash_action(r, &action, &stash));
 cmd!(conflict_versions(path: String) -> git::ConflictVersions => |r| git::conflict_versions(r, &path));
-cmd_mut!(resolve_conflict(path: String, content: String) -> String => |r| git::resolve_conflict(r, &path, &content));
+cmd_index!(resolve_conflict(path: String, content: String) -> String => |r| git::resolve_conflict(r, &path, &content));
 cmd!(worktree_list() -> Vec<git::Worktree> => |r| git::worktree_list(r));
 cmd_mut!(worktree_add(path: String, mode: String, branch: String, start: String) -> String
     => |r| git::worktree_add(r, &path, &mode, &branch, &start));
@@ -109,7 +119,7 @@ cmd_mut!(worktree_action(action: String, path: String, arg: String) -> String =>
     }
     git::worktree_action(r, &action, &path, &arg)
 });
-cmd_mut!(accept_side(path: String, side: String) -> String => |r| git::accept_side(r, &path, &side));
+cmd_index!(accept_side(path: String, side: String) -> String => |r| git::accept_side(r, &path, &side));
 // Finish Worktree (see the finish section in git.rs); `repo` is the linked worktree.
 cmd!(finish_plan(target: Option<String>) -> git::FinishPlan => |r| git::finish_plan(r, target.as_deref()));
 cmd_mut!(finish_delete_branch(branch: String, target: String, squashed: bool) -> String
