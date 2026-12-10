@@ -1858,10 +1858,42 @@ pub struct BranchInfo {
     pub subject: String,
 }
 
+const BRANCH_FORMAT: &str = "--format=%(refname)%1f%(if)%(*objectname)%(then)%(*objectname)%(else)%(objectname)%(end)%1f%(upstream:short)%1f%(upstream:track,nobracket)%1f%(HEAD)%1f%(creatordate:unix)%1f%(worktreepath)%1f%(objecttype)%1f%(if:equals=refs/tags)%(refname:rstrip=-2)%(then)%(contents:subject)%(end)";
+
+/// The tags' entries by repository, with the tag list (names and ids) they were read for: the
+/// branches are read again on every ref move, and each tag's date and subject mean reading its
+/// tag object, thousands of them in some repositories, while the tags themselves rarely change.
+static TAGS: LazyLock<Mutex<Vec<(PathBuf, String, Vec<BranchInfo>)>>> = LazyLock::new(Default::default);
+const TAGS_KEPT: usize = 8;
+
+fn tags(repo: &Path) -> R<Vec<BranchInfo>> {
+    // only the refs themselves, no objects read
+    let list = run_s(repo, &["for-each-ref", "--format=%(refname) %(objectname)", "refs/tags"])?;
+    if let Some((_, _, t)) = lock(&TAGS).iter().find(|(r, l, _)| r == repo && *l == list) {
+        return Ok(t.clone());
+    }
+    let t = parse_branches(&run_s(repo, &["for-each-ref", BRANCH_FORMAT, "refs/tags"])?, &[]);
+    let mut kept = lock(&TAGS);
+    kept.retain(|(r, _, _)| r != repo);
+    if kept.len() >= TAGS_KEPT {
+        kept.remove(0);
+    }
+    kept.push((repo.to_path_buf(), list, t.clone()));
+    Ok(t)
+}
+
 pub fn branches(repo: &Path) -> R<Vec<BranchInfo>> {
-    let fmt = "--format=%(refname)%1f%(if)%(*objectname)%(then)%(*objectname)%(else)%(objectname)%(end)%1f%(upstream:short)%1f%(upstream:track,nobracket)%1f%(HEAD)%1f%(creatordate:unix)%1f%(worktreepath)%1f%(objecttype)%1f%(if:equals=refs/tags)%(refname:rstrip=-2)%(then)%(contents:subject)%(end)";
-    let raw = run_s(repo, &["for-each-ref", "--sort=-creatordate", fmt, "refs/heads", "refs/remotes", "refs/tags", "refs/stash"])?;
+    let raw = run_s(repo, &["for-each-ref", BRANCH_FORMAT, "refs/heads", "refs/remotes", "refs/stash"])?;
     let remotes = if raw.lines().any(|l| l.starts_with("refs/remotes/")) { remotes(repo)? } else { Vec::new() };
+    let mut out = parse_branches(&raw, &remotes);
+    out.extend(tags(repo)?);
+    // newest first, like for-each-ref --sort=-creatordate (ties by name)
+    out.sort_by(|a, b| b.time.cmp(&a.time).then_with(|| a.full.cmp(&b.full)));
+    Ok(out)
+}
+
+/// for-each-ref lines in BRANCH_FORMAT; `remotes`: the remote names, to split remote branches.
+fn parse_branches(raw: &str, remotes: &[String]) -> Vec<BranchInfo> {
     let mut out = Vec::new();
     for line in raw.lines() {
         let f: Vec<&str> = line.splitn(9, '\x1f').collect();
@@ -1897,7 +1929,7 @@ pub fn branches(repo: &Path) -> R<Vec<BranchInfo>> {
             kind: kind.into(),
             hash: f[1].into(),
             upstream: if f[2].is_empty() { None } else { Some(f[2].into()) },
-            remote: if kind == "remote" { split_remote(&remotes, name).map(|(r, _)| r.to_string()) } else { None },
+            remote: if kind == "remote" { split_remote(remotes, name).map(|(r, _)| r.to_string()) } else { None },
             ahead,
             behind,
             gone: f[3] == "gone",
@@ -1908,7 +1940,7 @@ pub fn branches(repo: &Path) -> R<Vec<BranchInfo>> {
             subject: f[8].into(),
         });
     }
-    Ok(out)
+    out
 }
 
 pub fn remotes(repo: &Path) -> R<Vec<String>> {
@@ -3580,6 +3612,28 @@ mod tests {
         assert_eq!(page(2, 2), ["c23", "c22"]);
         // a bad revision still reports git's error
         assert!(log(&d, &LogQuery { branch: Some("nope".into()), limit: 5, ..Default::default() }).is_err());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn branches_list_tags_read_once_per_tag_list() {
+        let d = tmp_repo("branch-tags");
+        sh(&d, &["commit", "-q", "--allow-empty", "-m", "one"]);
+        sh(&d, &["tag", "-a", "v1", "-m", "first release"]);
+        let tags = |d: &Path| branches(d).unwrap().into_iter().filter(|b| b.kind == "tag").map(|b| (b.name, b.annotated, b.subject)).collect::<Vec<_>>();
+        assert_eq!(tags(&d), [("v1".to_string(), true, "first release".to_string())]);
+        assert_eq!(tags(&d).len(), 1, "from what was kept");
+        // a new tag, and one moved: read again
+        sh(&d, &["tag", "light"]);
+        sh(&d, &["commit", "-q", "--allow-empty", "-m", "two"]);
+        sh(&d, &["tag", "-f", "-a", "v1", "-m", "moved"]);
+        let mut t = tags(&d);
+        t.sort();
+        assert_eq!(t, [("light".to_string(), false, "one".to_string()), ("v1".to_string(), true, "moved".to_string())]); // a light tag: its commit's subject
+        // local branches still come along, newest first overall
+        let all = branches(&d).unwrap();
+        assert!(all.iter().any(|b| b.kind == "local" && b.name == "main" && b.current));
+        assert!(all.windows(2).all(|w| w[0].time >= w[1].time));
         let _ = fs::remove_dir_all(&d);
     }
 
