@@ -10,6 +10,8 @@
   let editing = $state<number | null>(null)
   let expanded = $state<Record<number, boolean>>({})
 
+  /** only the latest file's versions are shown: Save would write them into the file open now */
+  let req = 0
   $effect(() => {
     const f = app.mergeFile
     const r = repo()
@@ -18,14 +20,16 @@
     error = null
     editing = null
     expanded = {}
+    const id = ++req
     if (!f || !r) return
     api
       .conflictVersions(r, f)
       .then((x) => {
+        if (id !== req) return
         v = x
         if (x.ours !== null && x.theirs !== null && !x.binary) chunks = merge3(x.base ?? '', x.ours, x.theirs)
       })
-      .catch((e) => (error = String(e)))
+      .catch((e) => id === req && (error = String(e)))
   })
 
   const conflicts = $derived(chunks.filter((c) => c.kind === 'conflict') as Extract<Chunk, { kind: 'conflict' }>[])
@@ -53,6 +57,7 @@
     const f = app.mergeFile
     if (!f) return
     if (unresolved && !(await confirm('Unresolved Conflicts', `${unresolved} conflict(s) are not resolved. Save with conflict markers and mark the file as resolved anyway?`, 'Save Anyway', true))) return
+    if (app.mergeFile !== f) return
     const content = buildResult(chunks, v?.oursLabel, v?.theirsLabel)
     const res = await op(`Resolve ${f}`, (r) => api.resolveConflict(r, f, content))
     if (res !== undefined) {
