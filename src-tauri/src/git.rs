@@ -466,6 +466,8 @@ pub struct RepoSummary {
     pub upstream: Option<String>,
     pub ahead: i64,
     pub behind: i64,
+    /// changed files, each untracked file counted (like the commit panel, which replaces it for the
+    /// active repository)
     pub changes: usize,
     pub conflicts: usize,
     pub state: String,
@@ -482,7 +484,7 @@ pub struct RepoSummary {
 
 pub fn summary(repo: &Path) -> RepoSummary {
     let mut s = RepoSummary { path: repo.to_string_lossy().into_owned(), ..Default::default() };
-    match run(repo, &["--no-optional-locks", "status", "--porcelain=v2", "-z", "--branch", "--untracked-files=normal"]) {
+    match run(repo, &["--no-optional-locks", "status", "--porcelain=v2", "-z", "--branch", "--untracked-files=all"]) {
         Ok(raw) => {
             let st = parse_status(&raw);
             s.branch = st.branch.or(st.head.map(|h| format!("({})", short(&h))));
