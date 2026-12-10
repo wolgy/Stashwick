@@ -2,7 +2,7 @@
   import { tick } from 'svelte'
   import type { ChangedFile } from '../lib/api'
   import { app, toggleGroupByDir } from '../lib/store.svelte'
-  import { splitPath, statusLetter, statusClass, fileLabel } from '../lib/ui'
+  import { splitPath, statusLetter, statusClass, fileLabel, flagStore } from '../lib/ui'
   import { fileTree, type TreeRow } from '../lib/filetree'
 
   // Read-only list of changed files (status letter, rename, 🗀 Folders tree toggle), used by the
@@ -32,10 +32,11 @@
     onViewed?: (f: ChangedFile, on: boolean) => void
   } = $props()
 
-  let hideViewed = $state(localStorage.getItem('stashwick.hideViewed') === '1')
+  const hideStore = flagStore('hideViewed', false)
+  let hideViewed = $state(hideStore.get())
   function toggleHide() {
     hideViewed = !hideViewed
-    localStorage.setItem('stashwick.hideViewed', hideViewed ? '1' : '0')
+    hideStore.set(hideViewed)
   }
   const nViewed = $derived(viewed ? files.filter((f) => viewed.has(f.path)).length : 0)
   // hidden once viewed, except the file being shown (it goes when you move on)

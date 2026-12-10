@@ -29,28 +29,33 @@ export function splitter(node: HTMLElement, params: { onStart: () => void; onDel
   }
 }
 
-/** Persisted panel size helper. */
-export function sizeStore(key: string, initial: number) {
-  const k = `stashwick.size.${key}`
+/** A value kept in localStorage as `stashwick.<key>`; `initial` when there is none or storage is unavailable. */
+export function persisted<T>(key: string, initial: T, parse: (s: string) => T, show: (v: T) => string = String) {
+  const k = `stashwick.${key}`
   let v = initial
   try {
     const s = localStorage.getItem(k)
-    if (s) v = Number(s) || initial
+    if (s !== null) v = parse(s)
   } catch {
     /* storage unavailable */
   }
   return {
     get: () => v,
-    set: (n: number) => {
+    set: (n: T) => {
       v = n
       try {
-        localStorage.setItem(k, String(n))
+        localStorage.setItem(k, show(n))
       } catch {
         /* ignore */
       }
     },
   }
 }
+
+/** Persisted panel size. */
+export const sizeStore = (key: string, initial: number) => persisted(`size.${key}`, initial, (s) => Number(s) || initial)
+/** Persisted on/off setting ('1' / '0'). */
+export const flagStore = (key: string, initial: boolean) => persisted(key, initial, (s) => (s === '0' || s === '1' ? s === '1' : initial), (b) => (b ? '1' : '0'))
 
 export async function copyText(t: string) {
   try {

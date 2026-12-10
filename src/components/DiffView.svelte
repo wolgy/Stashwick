@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { FileDiff, DiffLine } from '../lib/api'
-  import { plural } from '../lib/ui'
+  import { plural, flagStore } from '../lib/ui'
 
   type Mode = 'unstaged' | 'staged' | 'readonly'
   type Action = 'stage' | 'unstage' | 'discard'
@@ -19,7 +19,8 @@
     onAnnotate?: () => void
   } = $props()
 
-  let sideBySide = $state(localStorage.getItem('stashwick.sbs') !== '0')
+  const sbsStore = flagStore('sbs', true)
+  let sideBySide = $state(sbsStore.get())
   let selected = $state(new Set<string>())
   let lastClicked: string | null = null
 
@@ -87,7 +88,7 @@
   }
   function setSbs(v: boolean) {
     sideBySide = v
-    localStorage.setItem('stashwick.sbs', v ? '1' : '0')
+    sbsStore.set(v)
   }
 
   type Cell = { hi: number; li: number; line: DiffLine } | null
