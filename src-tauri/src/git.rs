@@ -1115,12 +1115,16 @@ pub fn log(repo: &Path, q: &LogQuery) -> R<Vec<Commit>> {
         format!("--max-count={limit}"),
         format!("--skip={}", q.skip),
     ];
-    if let Some(au) = q.author.as_ref().filter(|s| !s.trim().is_empty()) {
-        a.push(format!("--author={}", au.trim()));
-        a.push("--regexp-ignore-case".into());
+    let author = q.author.as_ref().map(|s| s.trim()).filter(|s| !s.is_empty());
+    let text = q.text.as_ref().map(|s| s.trim()).filter(|s| !s.is_empty());
+    if let Some(au) = author {
+        a.push(format!("--author={au}"));
     }
-    if let Some(t) = q.text.as_ref().filter(|s| !s.trim().is_empty()) {
-        a.push(format!("--grep={}", t.trim()));
+    if let Some(t) = text {
+        a.push(format!("--grep={t}"));
+    }
+    // plain text for both filters (`dependabot[bot]`, `foo(`): --fixed-strings covers --author too
+    if author.is_some() || text.is_some() {
         a.push("--regexp-ignore-case".into());
         a.push("--fixed-strings".into());
     }
@@ -3252,6 +3256,20 @@ mod tests {
         assert_eq!(fs::read_to_string(d.join("a[12].txt")).unwrap(), "x\n");
         assert_eq!(fs::read_to_string(d.join("a1.txt")).unwrap(), "y\n", "rollback discarded another file's change");
         assert_eq!(fs::read_to_string(d.join("a2.txt")).unwrap(), "y\n", "rollback discarded another file's change");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn log_author_filter_is_plain_text() {
+        let d = tmp_repo("log-author");
+        sh(&d, &["-c", "user.name=dependabot[bot]", "commit", "-q", "--allow-empty", "-m", "bump"]);
+        sh(&d, &["commit", "-q", "--allow-empty", "-m", "other"]);
+        let by = |author: &str, text: Option<&str>| {
+            log(&d, &LogQuery { author: Some(author.into()), text: text.map(String::from), ..Default::default() }).map(|cs| cs.len())
+        };
+        assert_eq!(by("dependabot[bot]", None), Ok(1));
+        assert_eq!(by("DEPENDABOT[bot]", Some("bump")), Ok(1));
+        assert_eq!(by("foo[", None), Ok(0), "an unbalanced bracket is no regex error");
         let _ = fs::remove_dir_all(&d);
     }
 
