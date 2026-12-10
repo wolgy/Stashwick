@@ -10,7 +10,8 @@ interface Node<T> {
 }
 
 const newNode = <T>(): Node<T> => ({ dirs: new Map(), files: [], count: 0 })
-const byName = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })
+// one collator: localeCompare with options builds one per comparison
+const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' }).compare
 
 /**
  * Directories first, then files, both sorted by name. A directory whose only

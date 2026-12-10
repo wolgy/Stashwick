@@ -126,11 +126,23 @@ export function logFilter(path = '') {
   return { branch: null as string | null, path, author: '', text: '' }
 }
 
+/**
+ * The active repository's status, unproxied: it is only ever replaced, and a deep proxy would wrap
+ * every file of a large working tree on each refresh. `app.status` reads and writes it (an accessor:
+ * Svelte doesn't proxy those).
+ */
+let status = $state.raw<RepoStatus | null>(null)
+
 export const app = $state({
   config: defaultConfig(),
   ready: false,
   summaries: {} as Record<string, RepoSummary>,
-  status: null as RepoStatus | null,
+  get status(): RepoStatus | null {
+    return status
+  },
+  set status(v: RepoStatus | null) {
+    status = v
+  },
   branches: [] as BranchInfo[],
   busy: null as string | null,
   toasts: [] as Toast[],
