@@ -1,0 +1,12 @@
+{
+  "extends": "./tsconfig.node.json",
+  "compilerOptions": {
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.test.tsbuildinfo",
+    /* the tested modules also hold browser code (ui.ts) */
+    "lib": ["ES2023", "DOM"],
+    /* the app's modules import each other the bundler's way (no extensions) */
+    "module": "esnext",
+    "moduleResolution": "bundler"
+  },
+  "include": ["tests/**/*.ts"]
+}

@@ -21,8 +21,10 @@ const byName = (a: string, b: string) => a.localeCompare(b, undefined, { numeric
 export function fileTree<T>(items: T[], pathOf: (t: T) => string, collapsed: (key: string) => boolean, prefix = ''): TreeRow<T>[] {
   const root = newNode<T>()
   for (const item of items) {
-    const parts = pathOf(item).split('/')
-    const name = parts.pop()!
+    const path = pathOf(item)
+    const t = path.replace(/\/+$/, '') // `sub/`: a nested repository, listed like a file
+    const parts = t.split('/')
+    const name = parts.pop()! + (t === path ? '' : '/')
     let n = root
     n.count++
     for (const p of parts) {

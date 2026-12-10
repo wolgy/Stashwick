@@ -115,9 +115,12 @@ export function splitRemote(b: { name: string; remote?: string | null }) {
 
 // ───────── paths ─────────
 
+/** Folder and name of a repo-relative path. A folder entry (`sub/`, e.g. a nested repository) keeps its `/` in the name. */
 export function splitPath(p: string) {
-  const i = p.lastIndexOf('/')
-  return i === -1 ? { dir: '', name: p } : { dir: p.slice(0, i), name: p.slice(i + 1) }
+  const t = p.replace(/\/+$/, '')
+  const slash = t === p ? '' : '/'
+  const i = t.lastIndexOf('/')
+  return i === -1 ? { dir: '', name: t + slash } : { dir: t.slice(0, i), name: t.slice(i + 1) + slash }
 }
 /** A path without trailing separators and with / as separator, for comparing. */
 export const normPath = (p: string) => p.replace(/[\\/]+$/, '').replace(/\\/g, '/')
