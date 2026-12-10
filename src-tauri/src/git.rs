@@ -286,6 +286,18 @@ fn has_head(repo: &Path) -> bool {
     run(repo, &["rev-parse", "--verify", "-q", "HEAD"]).is_ok()
 }
 
+fn has_branch(repo: &Path, name: &str) -> bool {
+    run(repo, &["rev-parse", "--verify", "-q", &format!("refs/heads/{name}")]).is_ok()
+}
+
+/// Which of `paths` (relative to `repo`; a folder with a trailing `/`) git ignores, as given.
+pub fn check_ignore<S: AsRef<str>>(repo: &Path, paths: &[S]) -> R<HashSet<String>> {
+    let input: Vec<u8> = paths.iter().flat_map(|p| format!("{}\0", p.as_ref()).into_bytes()).collect();
+    // exit code 1 = nothing ignored
+    let o = run_full(repo, &["check-ignore", "-z", "--stdin"], Some(input))?;
+    Ok(o.stdout.split(|b| *b == 0).filter(|s| !s.is_empty()).map(|s| String::from_utf8_lossy(s).into_owned()).collect())
+}
+
 #[derive(Serialize, Debug, Clone, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct RepoState {
@@ -1950,7 +1962,7 @@ pub fn checkout(repo: &Path, name: &str, kind: &str) -> R<String> {
         let (_, local) = split_remote_ref(repo, name)?;
         // `origin/--x` passes the check above; its branch half becomes an argument of its own
         not_option("branch", &local)?;
-        if run(repo, &["rev-parse", "--verify", "-q", &format!("refs/heads/{local}")]).is_ok() {
+        if has_branch(repo, &local) {
             return run_op(repo, &["checkout", &local]);
         }
         return run_op(repo, &["checkout", "-b", &local, "--track", name]);
@@ -2642,13 +2654,12 @@ fn base_branch(repo: &Path) -> Option<String> {
 
 /// The local branch of the base branch (`origin/main` → `main`), when there is one; else local main/master.
 fn local_base(repo: &Path) -> Option<String> {
-    let exists = |b: &str| run(repo, &["rev-parse", "--verify", "-q", &format!("refs/heads/{b}")]).is_ok();
     let base = base_branch(repo)?;
     let local = split_remote_ref(repo, &base).map_or(base, |(_, b)| b);
-    if exists(&local) {
+    if has_branch(repo, &local) {
         return Some(local);
     }
-    ["main", "master"].into_iter().find(|b| exists(b)).map(String::from)
+    ["main", "master"].into_iter().find(|b| has_branch(repo, b)).map(String::from)
 }
 
 /// From `refname\0symref` lines: origin's default branch (`origin/HEAD`), another remote's,

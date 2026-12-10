@@ -286,10 +286,8 @@ fn probe(key: &str) -> Result<(Layout, Vec<String>), String> {
             names.push((name, e.file_type().is_ok_and(|t| t.is_dir())));
         }
     }
-    let input: Vec<u8> = names.iter().flat_map(|(n, d)| format!("{n}{}\0", if *d { "/" } else { "" }).into_bytes()).collect();
-    // exit code 1 = nothing ignored
-    let o = git::run_full(repo, &["check-ignore", "-z", "--stdin"], Some(input))?;
-    let ignored: HashSet<String> = o.stdout.split(|b| *b == 0).filter(|s| !s.is_empty()).map(|s| String::from_utf8_lossy(s).trim_end_matches('/').to_string()).collect();
+    let queries: Vec<String> = names.iter().map(|(n, d)| format!("{n}{}", if *d { "/" } else { "" })).collect();
+    let ignored: HashSet<String> = git::check_ignore(repo, &queries)?.into_iter().map(|s| s.trim_end_matches('/').to_string()).collect();
     let mut dirs: Vec<String> = names.iter().filter(|(n, d)| *d && !ignored.contains(n)).map(|(n, _)| n.clone()).collect();
     if cfg!(target_os = "linux") {
         dirs = tree_dirs(&l.root, &dirs, &ignored_folders(&l.root)?);
@@ -658,12 +656,9 @@ fn filter_ignored(shared: &Shared, key: &str, paths: &HashSet<String>) -> bool {
     let Some(root) = lock(&shared.inner).targets.iter().find(|t| t.key == key).map(|t| t.layout.root.clone()) else {
         return false;
     };
-    let input: Vec<u8> = ignore_queries(paths).iter().flat_map(|q| format!("{q}\0").into_bytes()).collect();
-    // exit code 1 = nothing ignored
-    let Ok(o) = git::run_full(Path::new(&root), &["check-ignore", "-z", "--stdin"], Some(input)) else {
+    let Ok(ignored) = git::check_ignore(Path::new(&root), &ignore_queries(paths)) else {
         return false;
     };
-    let ignored: HashSet<String> = o.stdout.split(|b| *b == 0).filter(|s| !s.is_empty()).map(|s| String::from_utf8_lossy(s).into_owned()).collect();
     let (all, dirs) = judge_ignored(paths, &ignored);
     if !dirs.is_empty()
         && let Some(t) = lock(&shared.inner).targets.iter_mut().find(|t| t.key == key)
