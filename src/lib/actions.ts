@@ -395,13 +395,16 @@ export function compareTwoCommits(older: string, newer: string) {
  * Compare… : the current branch against its base branch (as Review Changes uses: see repo_details),
  * else its upstream; either side can be changed in the tab.
  */
+/** The branch work in `path` is compared with and merged into (see repo_details), or null. */
+const baseBranch = async (path: string) => (await api.repoDetails([path]))[0]?.base ?? null
+
 export async function compareBranches() {
   const r = repo()
   if (!r) return
-  const base = await api.repoDetails([r]).then((d) => d[0]?.base ?? null, () => null)
+  const base = await baseBranch(r).catch(() => null)
   if (repo() !== r) return
   const has = (n: string) => app.branches.some((b) => b.kind !== 'tag' && b.name === n)
-  const upstream = app.branches.find((b) => b.kind === 'local' && b.current)?.upstream
+  const upstream = app.status?.upstream
   const a = base && base !== app.status?.branch ? base : upstream && has(upstream) ? upstream : currentRev()
   openCompare(r, a, currentRev())
 }
@@ -417,7 +420,7 @@ export async function compareBranches() {
 export async function reviewWorktree(path: string) {
   let base: string | null
   try {
-    base = (await api.repoDetails([path]))[0]?.base ?? null
+    base = await baseBranch(path)
   } catch (e) {
     return toast('error', String(e))
   }
