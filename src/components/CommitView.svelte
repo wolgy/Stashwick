@@ -151,9 +151,11 @@
   async function applyLines(action: 'stage' | 'unstage' | 'discard', sel: { hunk: number; line: number }[]) {
     const e = selectedEntry
     if (!e || !diff || !sel.length) return
+    // the diff `sel` was made on: if the file changes while the dialog is open, the backend refuses
+    const fingerprint = diff.fingerprint
     if (action === 'discard' && !(await confirm('Rollback Lines', `Discard ${sel.length} changed line(s) from the working tree? This cannot be undone.`, 'Rollback', true))) return
     const label = action === 'stage' ? 'Stage lines' : action === 'unstage' ? 'Unstage lines' : 'Rollback lines'
-    await op(label, (r) => api.applyLines(r, e.f.path, e.f.origPath, action, diff!.fingerprint, sel))
+    await op(label, (r) => api.applyLines(r, e.f.path, e.f.origPath, action, fingerprint, sel))
   }
 
   // tracked files only; a file deleted in the working tree or the index is annotated as in HEAD
