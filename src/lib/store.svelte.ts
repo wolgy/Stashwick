@@ -225,9 +225,6 @@ export function toast(kind: Toast['kind'], text: string, ms = kind === 'error' ?
   setTimeout(() => (app.toasts = app.toasts.filter((t) => t.id !== id)), ms)
 }
 
-function log(title: string, output: string, ok: boolean) {
-  logConsole(title, output, ok, repo() ?? '')
-}
 /** Add a Console entry for any repository (not only the active one). */
 export function logConsole(title: string, output: string, ok: boolean, repoPath: string) {
   app.console.unshift({ time: Date.now(), title, output, ok, repo: repoPath })
@@ -456,12 +453,22 @@ export function refreshPolled() {
 }
 
 // ───────── operations ─────────
+/** Titles of the operations running, latest last: `app.busy` shows the latest. */
+const running: string[] = []
+function setBusy(title: string, on: boolean) {
+  if (on) running.push(title)
+  else running.splice(running.lastIndexOf(title), 1)
+  app.busy = running.at(-1) ?? null
+}
+
 /**
  * Run a git operation with busy indicator, console log, toast on error and refresh.
  * `handled`: called with the error text; return true when the caller deals with
  * this specific failure itself (no error toast), e.g. to offer a force variant.
  * `global`: the operation doesn't need an active repository (clone, init); `fn` gets ''.
  * `affects`: checkouts it changes besides the active repository's (see refreshAffected).
+ * The Console entry and the refresh go to the repository it started in, also when another one was
+ * selected meanwhile.
  */
 export async function op<T>(
   title: string,
@@ -470,20 +477,22 @@ export async function op<T>(
 ) {
   const r = repo()
   if (!r && !opts.global) return undefined
-  app.busy = title
+  // a global operation (clone, init) has no repository of its own: the one it selected, if any
+  const log = (output: string, ok: boolean) => logConsole(title, output, ok, r ?? repo() ?? '')
+  setBusy(title, true)
   try {
     const res = await fn(r ?? '')
-    log(title, typeof res === 'string' ? res : '', true)
+    log(typeof res === 'string' ? res : '', true)
     if (opts.success) toast('success', opts.success)
     return res
   } catch (e) {
     const msg = String(e)
-    log(title, msg, false)
+    log(msg, false)
     if (!opts.handled?.(msg)) toast('error', `${title} failed:\n${msg}`)
     return undefined
   } finally {
-    app.busy = null
-    await refreshAffected(opts.affects)
+    setBusy(title, false)
+    await refreshAffected([...(r ? [r] : []), ...(opts.affects ?? [])])
   }
 }
 
