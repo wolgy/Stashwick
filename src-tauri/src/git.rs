@@ -1635,6 +1635,7 @@ fn parse_raw(raw: &[u8]) -> Vec<RawChange> {
 fn hash_worktree_files(repo: &Path, paths: &[String]) -> HashMap<String, (String, String)> {
     let mut out = HashMap::new();
     let mut files = Vec::new();
+    let mut stats: HashMap<String, (u64, std::time::SystemTime)> = HashMap::new();
     for p in paths {
         let Ok(full) = in_repo(repo, p) else { continue };
         match std::fs::symlink_metadata(&full) {
@@ -1642,7 +1643,24 @@ fn hash_worktree_files(repo: &Path, paths: &[String]) -> HashMap<String, (String
                 let target = std::fs::read_link(&full).map(|t| t.to_string_lossy().into_owned()).unwrap_or_default();
                 out.insert(p.clone(), ("120000".into(), format!("link-{}", patch::fingerprint(target.as_bytes()))));
             }
-            Ok(m) if m.is_file() => files.push((p.clone(), file_mode(&m))),
+            Ok(m) if m.is_file() => {
+                let mode = file_mode(&m);
+                match m.modified() {
+                    Ok(t) => {
+                        let key = (repo.to_path_buf(), p.clone());
+                        match lock(&WORKTREE_HASHES).get(&key) {
+                            Some((len, at, md, h)) if *len == m.len() && *at == t && *md == mode => {
+                                out.insert(p.clone(), (mode, h.clone()));
+                            }
+                            _ => {
+                                stats.insert(p.clone(), (m.len(), t));
+                                files.push((p.clone(), mode));
+                            }
+                        }
+                    }
+                    Err(_) => files.push((p.clone(), mode)),
+                }
+            }
             Ok(_) => {
                 out.insert(p.clone(), ("160000".into(), "dir".into()));
             }
@@ -1668,8 +1686,28 @@ fn hash_worktree_files(repo: &Path, paths: &[String]) -> HashMap<String, (String
             out.insert(p, (mode, format!("bytes-{}", patch::fingerprint(&c))));
         }
     }
+    // keep what was hashed, except files written in the last 2 s: another write within the same
+    // mtime tick and with the same size would go unnoticed (git's "racy" files)
+    let now = std::time::SystemTime::now();
+    let mut kept = lock(&WORKTREE_HASHES);
+    if kept.len() > WORKTREE_HASHES_KEPT {
+        kept.clear();
+    }
+    for (p, (len, at)) in stats {
+        let settled = now.duration_since(at).is_ok_and(|d| d.as_secs() >= 2);
+        if let (true, Some((mode, h))) = (settled, out.get(&p)) {
+            kept.insert((repo.to_path_buf(), p), (len, at, mode.clone(), h.clone()));
+        }
+    }
     out
 }
+
+/// Hashes of working tree files by repository and path, with the size and modification time and
+/// mode they were taken at: Compare against the working tree reloads up to once a second, and
+/// reading and hashing every modified and untracked file each time costs most of it.
+type WorktreeHash = (u64, std::time::SystemTime, String, String);
+static WORKTREE_HASHES: LazyLock<Mutex<HashMap<(PathBuf, String), WorktreeHash>>> = LazyLock::new(Default::default);
+const WORKTREE_HASHES_KEPT: usize = 20_000;
 
 /// The mode git would record for a regular file (no executable bit on Windows).
 fn file_mode(m: &std::fs::Metadata) -> String {
@@ -3405,6 +3443,26 @@ mod tests {
         assert_eq!(run_capped(&d, &["show", "HEAD:f.txt"], 1000), Ok(None));
         assert_eq!(run_capped(&d, &["show", "HEAD:f.txt"], 100_000).unwrap().map(|v| v.len()), Some(100_000));
         assert!(run_capped(&d, &["show", "HEAD:nope.txt"], 1000).unwrap_err().contains("nope.txt"));
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn worktree_hashes_are_kept_until_the_file_changes() {
+        let d = tmp_repo("wt-hashes");
+        let f = d.join("a.txt");
+        let set_time = |t: std::time::SystemTime| fs::File::options().write(true).open(&f).unwrap().set_modified(t).unwrap();
+        let hour_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+        let hash = || hash_worktree_files(&d, &["a.txt".to_string()])["a.txt"].1.clone();
+        fs::write(&f, "one\n").unwrap();
+        set_time(hour_ago);
+        let first = hash();
+        // same size and time: taken from what was kept, without reading the file
+        fs::write(&f, "two\n").unwrap();
+        set_time(hour_ago);
+        assert_eq!(hash(), first);
+        // written again (a new time): hashed again
+        set_time(hour_ago + std::time::Duration::from_secs(1));
+        assert_ne!(hash(), first);
         let _ = fs::remove_dir_all(&d);
     }
 
