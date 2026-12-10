@@ -711,8 +711,6 @@ pub struct BlameCommit {
     pub previous: Option<String>,
     pub previous_path: Option<String>,
     pub uncommitted: bool,
-    /// a root commit (or the edge of a limited history)
-    pub boundary: bool,
 }
 
 #[derive(Serialize, Debug, Clone, PartialEq)]
@@ -815,7 +813,6 @@ fn parse_blame(raw: &[u8]) -> (Vec<BlameCommit>, Vec<BlameLine>) {
             "author-mail" => c.email = val.trim_start_matches('<').trim_end_matches('>').to_string(),
             "author-time" => c.time = val.parse().unwrap_or(0),
             "summary" => c.summary = val.to_string(),
-            "boundary" => c.boundary = true,
             "filename" => c.path = unquote_path(val),
             "previous" => {
                 let (h, p) = val.split_once(' ').unwrap_or((val, ""));
@@ -3813,7 +3810,6 @@ mod tests {
         assert_eq!(texts(&b), ["one", "two", "three"]);
         assert_eq!(hashes(&b), [c1.as_str(), &c1, &c1]);
         assert_eq!(b.lines.iter().map(|l| l.first).collect::<Vec<_>>(), [true, false, false]);
-        assert!(b.commits[0].boundary);
 
         // truncated to the cap
         let b = blame_capped(&r, "f.txt", Some(&c2), 2).unwrap();

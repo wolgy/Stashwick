@@ -173,7 +173,6 @@ export interface BlameCommit {
   previous: string | null
   previousPath: string | null
   uncommitted: boolean
-  boundary: boolean
 }
 export interface BlameLine {
   /** index into Blame.commits */

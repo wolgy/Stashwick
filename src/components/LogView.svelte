@@ -595,7 +595,7 @@
           <span class="dim">Author</span><span>{detail.author} &lt;{detail.email}&gt;</span>
           <span class="dim">Date</span><span>{fmtDate(detail.authorTime)}</span>
           {#if detail.committer !== detail.author || detail.commitTime !== detail.authorTime}
-            <span class="dim">Committer</span><span>{detail.committer}, {fmtDate(detail.commitTime)}</span>
+            <span class="dim">Committer</span><span>{detail.committer} &lt;{detail.committerEmail}&gt;, {fmtDate(detail.commitTime)}</span>
           {/if}
           {#if detail.parents.length}
             <span class="dim">Parents</span>
