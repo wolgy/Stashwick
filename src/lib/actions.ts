@@ -163,7 +163,7 @@ export async function pushDialog(branch: string | null = null, presetForce = fal
         detail = commits.slice(0, shown).map((c) => `${short(c.hash)}  ${c.subject}`).join('\n')
         if (commits.length > shown) detail += '\n…'
       }
-      if (info.behind) message += `\n⚠ The remote has ${info.behind} commit(s) you don't have. Pull first, or force push.`
+      if (info.behind) message += `\n⚠ The remote has ${plural(info.behind, 'commit')} you don't have. Pull first, or force push.`
     } catch (e) {
       message = String(e)
     }

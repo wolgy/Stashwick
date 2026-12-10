@@ -57,7 +57,7 @@
   async function save() {
     const f = app.mergeFile
     if (!f) return
-    if (unresolved && !(await confirm('Unresolved Conflicts', `${unresolved} conflict(s) are not resolved. Save with conflict markers and mark the file as resolved anyway?`, 'Save Anyway', true))) return
+    if (unresolved && !(await confirm('Unresolved Conflicts', `${unresolved === 1 ? '1 conflict is' : `${unresolved} conflicts are`} not resolved. Save with conflict markers and mark the file as resolved anyway?`, 'Save Anyway', true))) return
     if (app.mergeFile !== f) return
     const content = buildResult(chunks, v?.oursLabel, v?.theirsLabel)
     const res = await op(`Resolve ${f}`, (r) => api.resolveConflict(r, f, content))

@@ -145,12 +145,12 @@
   async function stage(es: Entry[]) {
     es = actionable(es)
     if (!es.length) return
-    await op(`Stage ${es.length} file(s)`, (r) => api.stage(r, pathsOf(es)))
+    await op(`Stage ${plural(es.length, 'file')}`, (r) => api.stage(r, pathsOf(es)))
   }
   async function unstage(es: Entry[]) {
     es = actionable(es)
     if (!es.length) return
-    await op(`Unstage ${es.length} file(s)`, (r) => api.unstage(r, pathsOf(es)))
+    await op(`Unstage ${plural(es.length, 'file')}`, (r) => api.unstage(r, pathsOf(es)))
   }
   async function rollback(es: Entry[]) {
     es = actionable(es)
@@ -158,8 +158,8 @@
     const fs = [...new Map(es.map((e) => [e.f.path, e.f])).values()]
     const deleting = fs.filter((f) => f.untracked || f.index === 'A')
     const msg =
-      `Roll back ${fs.length} file(s) to HEAD? Local changes (staged and unstaged) will be lost.` +
-      (deleting.length ? `\n\n${deleting.length} new file(s) will be deleted from disk.` : '')
+      `Roll back ${plural(fs.length, 'file')} to HEAD? Local changes (staged and unstaged) will be lost.` +
+      (deleting.length ? `\n\n${plural(deleting.length, 'new file')} will be deleted from disk.` : '')
     if (!(await confirm('Rollback Changes', msg, 'Rollback', true, fs.map((f) => f.path).join('\n')))) return
     await op('Rollback', (r) => api.rollback(r, fs))
   }
@@ -169,7 +169,7 @@
     if (!e || !diff || !sel.length) return
     // the diff `sel` was made on: if the file changes while the dialog is open, the backend refuses
     const fingerprint = diff.fingerprint
-    if (action === 'discard' && !(await confirm('Rollback Lines', `Discard ${sel.length} changed line(s) from the working tree? This cannot be undone.`, 'Rollback', true))) return
+    if (action === 'discard' && !(await confirm('Rollback Lines', `Discard ${plural(sel.length, 'changed line')} from the working tree? This cannot be undone.`, 'Rollback', true))) return
     const label = action === 'stage' ? 'Stage lines' : action === 'unstage' ? 'Unstage lines' : 'Rollback lines'
     await op(label, (r) => api.applyLines(r, e.f.path, e.f.origPath, action, fingerprint, sel))
   }
@@ -242,7 +242,7 @@
       const all = [...groups.changes, ...groups.untracked]
       if (!all.length && !st.state.kind) return toast('info', 'Nothing to commit.')
       if (all.length) {
-        if (!(await confirm('Nothing Staged', `No changes are staged. Stage all ${all.length} changed file(s) and commit?`, 'Stage All & Commit'))) return
+        if (!(await confirm('Nothing Staged', `No changes are staged. Stage all ${plural(all.length, 'changed file')} and commit?`, 'Stage All & Commit'))) return
         const ok = await op('Stage all', (r) => api.stage(r, pathsOf(all)))
         if (ok === undefined) return
       }
