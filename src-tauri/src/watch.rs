@@ -338,6 +338,7 @@ pub enum Notice {
 }
 
 #[derive(Serialize, Debug, Clone, PartialEq)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, rename = "WatchFailure"))]
 pub struct Failed {
     pub path: String,
     pub error: String,

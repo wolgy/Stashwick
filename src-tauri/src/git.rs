@@ -12,45 +12,6 @@ use std::sync::{Arc, LazyLock, Mutex, RwLock};
 
 pub type R<T> = Result<T, String>;
 
-/// A fixed set of values that crosses the IPC boundary as strings: (de)serialized as the given
-/// names, so the frontend's unions and Rust's matches can't drift apart, and an unknown value is
-/// refused when a command's arguments are read. Compares equal to its name (`kind == "merging"`).
-macro_rules! str_enum {
-    ($(#[$m:meta])* $name:ident { $($(#[$vm:meta])* $v:ident = $s:literal),+ $(,)? }) => {
-        $(#[$m])*
-        #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
-        pub enum $name {
-            $($(#[$vm])* #[serde(rename = $s)] $v),+
-        }
-        impl $name {
-            pub fn as_str(self) -> &'static str {
-                match self {
-                    $(Self::$v => $s),+
-                }
-            }
-        }
-        impl PartialEq<&str> for $name {
-            fn eq(&self, other: &&str) -> bool {
-                self.as_str() == *other
-            }
-        }
-        impl std::str::FromStr for $name {
-            type Err = String;
-            fn from_str(v: &str) -> Result<Self, String> {
-                match v {
-                    $($s => Ok(Self::$v),)+
-                    _ => Err(format!("unknown {}: \"{v}\"", stringify!($name))),
-                }
-            }
-        }
-        impl std::fmt::Display for $name {
-            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                f.write_str(self.as_str())
-            }
-        }
-    };
-}
-
 str_enum!(
     /// What is in progress in a checkout (repo_state); `None`: nothing.
     StateKind { #[default] None = "", Merging = "merging", Rebasing = "rebasing", CherryPicking = "cherry-picking", Reverting = "reverting" }
@@ -449,6 +410,7 @@ pub fn check_ignore<S: AsRef<str>>(repo: &Path, paths: &[S]) -> R<HashSet<String
 
 #[derive(Serialize, Debug, Clone, Default)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct RepoState {
     pub kind: StateKind,
     pub detail: Option<String>,
@@ -527,6 +489,7 @@ fn repo_state_in(gd: &Path) -> RepoState {
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct FileStatus {
     pub path: String,
     pub orig_path: Option<String>,
@@ -542,6 +505,7 @@ pub struct FileStatus {
 
 #[derive(Serialize, Debug, Clone, Default)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct RepoStatus {
     pub branch: Option<String>,
     pub head: Option<String>,
@@ -658,6 +622,7 @@ pub fn status(repo: &Path) -> R<RepoStatus> {
 
 #[derive(Serialize, Debug, Clone, Default)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct RepoSummary {
     pub path: String,
     pub branch: Option<String>,
@@ -772,6 +737,7 @@ pub fn file_diff(repo: &Path, path: &str, orig: Option<&str>, staged: bool, untr
 }
 
 #[derive(Deserialize, Debug)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct LineSel {
     pub hunk: usize,
     pub line: usize,
@@ -844,6 +810,7 @@ const MAX_BLAME_LINES: usize = 50_000;
 
 #[derive(Serialize, Debug, Clone, Default, PartialEq)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct BlameCommit {
     /// all zeros for lines that are not committed yet
     pub hash: String,
@@ -861,6 +828,7 @@ pub struct BlameCommit {
 
 #[derive(Serialize, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct BlameLine {
     /// index into `Blame::commits`
     pub commit: usize,
@@ -874,6 +842,7 @@ pub struct BlameLine {
 
 #[derive(Serialize, Debug, Clone, Default)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct Blame {
     pub commits: Vec<BlameCommit>,
     pub lines: Vec<BlameLine>,
@@ -1264,6 +1233,7 @@ pub fn last_message(repo: &Path) -> R<String> {
 
 #[derive(Serialize, Debug, Clone)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct RefLabel {
     pub name: String,
     pub kind: RefKind,
@@ -1272,6 +1242,7 @@ pub struct RefLabel {
 
 #[derive(Serialize, Debug, Clone)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct Commit {
     pub hash: String,
     pub parents: Vec<String>,
@@ -1286,10 +1257,15 @@ pub struct Commit {
 
 #[derive(Deserialize, Debug, Default)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct LogQuery {
+    #[cfg_attr(test, ts(optional = nullable))]
     pub branch: Option<String>,
+    #[cfg_attr(test, ts(optional = nullable))]
     pub author: Option<String>,
+    #[cfg_attr(test, ts(optional = nullable))]
     pub text: Option<String>,
+    #[cfg_attr(test, ts(optional = nullable))]
     pub path: Option<String>,
     pub skip: usize,
     /// at most this many commits; 0 = all of them
@@ -1297,6 +1273,7 @@ pub struct LogQuery {
     /// fill `Commit::in_main` (costs a cheap git call, and a walk of all the branches when a ref moved
     /// since the last query; only the Log's graph shows it)
     #[serde(default)]
+    #[cfg_attr(test, ts(as = "Option<bool>", optional))]
     pub in_main: bool,
 }
 
@@ -1565,6 +1542,7 @@ fn commit_parents(repo: &Path, hash: &str) -> R<Vec<String>> {
 
 #[derive(Serialize, Debug, Clone)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct ChangedFile {
     pub status: String,
     pub path: String,
@@ -1572,11 +1550,13 @@ pub struct ChangedFile {
     /// compare only: identifies this file's change (both sides' mode and blob), so a review can
     /// tell when a file marked as viewed changed since
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
     pub fingerprint: Option<String>,
 }
 
 #[derive(Serialize, Debug, Clone)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct CommitDetail {
     pub hash: String,
     pub parents: Vec<String>,
@@ -1692,6 +1672,7 @@ fn compare_tip(repo: &Path, b: Option<&str>) -> R<String> {
 
 #[derive(Serialize, Debug, Clone)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct CompareCommits {
     pub a: String,
     /// B's commit (HEAD when B is the working tree)
@@ -1728,6 +1709,7 @@ pub fn compare_commits(repo: &Path, a: &str, b: Option<&str>) -> R<CompareCommit
 /// The two sides of a comparison: the diff runs from `base` to `b` (None = working tree).
 #[derive(Serialize, Debug, Clone)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct CompareFiles {
     pub a: String,
     pub b: Option<String>,
@@ -1972,6 +1954,7 @@ pub fn compare_file_diff(repo: &Path, base: &str, b: Option<&str>, path: &str, o
 
 #[derive(Serialize, Debug, Clone)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct BranchInfo {
     pub name: String,
     pub full: String,
@@ -1990,9 +1973,11 @@ pub struct BranchInfo {
     pub worktree: Option<String>,
     /// tags only: an annotated tag (vs a lightweight one)
     #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(test, ts(as = "Option<bool>", optional))]
     pub annotated: bool,
     /// tags only: subject of the tag message (annotated) or of the commit (lightweight)
     #[serde(skip_serializing_if = "String::is_empty")]
+    #[cfg_attr(test, ts(as = "Option<String>", optional))]
     pub subject: String,
 }
 
@@ -2360,6 +2345,7 @@ fn rewrite_commits(repo: &Path, sel: &[String], message: &str, what: &str) -> R<
 
 #[derive(Serialize, Debug, Clone)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct RebaseCommit {
     pub hash: String,
     pub author: String,
@@ -2395,6 +2381,7 @@ pub fn rebase_plan(repo: &Path, from: &str) -> R<Vec<RebaseCommit>> {
 }
 
 #[derive(Deserialize, Debug, Clone)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct RebaseStep {
     pub hash: String,
     pub action: RebaseAction,
@@ -2627,6 +2614,7 @@ pub fn for_each_limited<T: Sync, U: Send>(items: &[T], limit: usize, f: impl Fn(
 /// What Fetch All / Pull All did in one repository or worktree.
 #[derive(Serialize, Debug, Clone)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct BulkResult {
     pub path: String,
     pub outcome: BulkOutcome,
@@ -2710,6 +2698,7 @@ pub fn pull_ff(repo: &Path) -> BulkResult {
 
 /// A repository for Pull All, with the linked worktrees to fast-forward along with it.
 #[derive(Deserialize, Debug, Clone)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct PullGroup {
     pub repo: String,
     pub worktrees: Vec<String>,
@@ -2745,6 +2734,7 @@ pub fn pull_all(groups: &[PullGroup], done: impl Fn(&BulkResult) + Sync) -> Vec<
 /// Extra columns for the workspace overview, loaded only while it is open.
 #[derive(Serialize, Debug, Clone, Default)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct RepoDetails {
     pub path: String,
     /// committer time of HEAD (0 = no commits)
@@ -2800,6 +2790,7 @@ fn pick_base(raw: &str) -> Option<String> {
 
 #[derive(Serialize, Debug, Clone, Default, PartialEq)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct Remote {
     pub name: String,
     /// `remote.<name>.url` (fetch, and push when there is no push URL)
@@ -2879,6 +2870,7 @@ pub fn remote_set_url(repo: &Path, name: &str, url: &str, push: bool) -> R<Strin
 
 #[derive(Serialize, Debug, Clone)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct StashEntry {
     pub r#ref: String,
     pub time: i64,
@@ -2916,6 +2908,7 @@ pub fn stash_action(repo: &Path, action: StashAction, r: &str) -> R<String> {
 
 #[derive(Serialize, Debug, Clone, Default)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct ConflictVersions {
     pub base: Option<String>,
     pub ours: Option<String>,
@@ -2982,6 +2975,7 @@ pub fn accept_side(repo: &Path, path: &str, side: ConflictSide) -> R<String> {
 
 #[derive(Serialize, Debug, Clone, Default)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct Worktree {
     pub path: String,
     pub head: Option<String>,
@@ -3155,6 +3149,7 @@ fn end_pending_squash(repo: &Path, action: SequencerAction) -> R<Option<R<String
 
 #[derive(Serialize, Debug, Clone, Default)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct FinishPlan {
     pub worktree: String,
     /// the main working tree (None for a bare repository)
@@ -3194,6 +3189,7 @@ pub struct FinishPlan {
 /// `FinishPlan::main_checkout` for each method (a merge with and without --no-ff).
 #[derive(Serialize, Debug, Clone, Default, PartialEq)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct FinishCheckouts {
     pub merge: bool,
     pub merge_no_ff: bool,
@@ -3331,6 +3327,7 @@ pub fn finish_paths(wt: &Path, target: &str) -> Vec<String> {
 
 #[derive(Serialize, Debug, Clone, Default)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct FinishResult {
     /// each git command run, where, and its output
     pub log: String,

@@ -1,3 +1,44 @@
+/// A fixed set of values that crosses the IPC boundary as strings: (de)serialized as the given
+/// names, so the frontend's unions and Rust's matches can't drift apart, and an unknown value is
+/// refused when a command's arguments are read. Compares equal to its name (`kind == "merging"`).
+/// Defined before the modules so they all can use it.
+macro_rules! str_enum {
+    ($(#[$m:meta])* $name:ident { $($(#[$vm:meta])* $v:ident = $s:literal),+ $(,)? }) => {
+        $(#[$m])*
+        #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
+        #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+        pub enum $name {
+            $($(#[$vm])* #[serde(rename = $s)] $v),+
+        }
+        impl $name {
+            pub fn as_str(self) -> &'static str {
+                match self {
+                    $(Self::$v => $s),+
+                }
+            }
+        }
+        impl PartialEq<&str> for $name {
+            fn eq(&self, other: &&str) -> bool {
+                self.as_str() == *other
+            }
+        }
+        impl std::str::FromStr for $name {
+            type Err = String;
+            fn from_str(v: &str) -> Result<Self, String> {
+                match v {
+                    $($s => Ok(Self::$v),)+
+                    _ => Err(format!("unknown {}: \"{v}\"", stringify!($name))),
+                }
+            }
+        }
+        impl std::fmt::Display for $name {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str(self.as_str())
+            }
+        }
+    };
+}
+
 mod cli;
 mod git;
 mod patch;
@@ -17,9 +58,14 @@ async fn bg<T: Send + 'static>(f: impl FnOnce() -> R<T> + Send + 'static) -> Ipc
 /// have to match git's wording itself. See `error_code`.
 #[derive(serde::Serialize, Debug, PartialEq)]
 struct IpcError {
-    code: Option<&'static str>,
+    code: Option<ErrorCode>,
     message: String,
 }
+
+str_enum!(
+    /// The errors the UI offers something for (error_code).
+    ErrorCode { #[default] BranchNotMerged = "branch-not-merged", WorktreeDirty = "worktree-dirty", InsideRepository = "inside-repository" }
+);
 
 type Ipc<T> = Result<T, IpcError>;
 
@@ -31,14 +77,14 @@ impl From<String> for IpcError {
 
 /// The code for an error message from git (LC_MESSAGES=C keeps it in English) or from git.rs.
 /// One place for the wordings the UI depends on; the tests run the real commands.
-fn error_code(message: &str) -> Option<&'static str> {
+fn error_code(message: &str) -> Option<ErrorCode> {
     [
         // git branch -d
-        ("is not fully merged", "branch-not-merged"),
+        ("is not fully merged", ErrorCode::BranchNotMerged),
         // git worktree remove
-        ("contains modified or untracked files", "worktree-dirty"),
+        ("contains modified or untracked files", ErrorCode::WorktreeDirty),
         // git::init_repo without `nested`
-        ("is inside the repository", "inside-repository"),
+        ("is inside the repository", ErrorCode::InsideRepository),
     ]
     .into_iter()
     .find(|(text, _)| message.contains(text))
@@ -192,6 +238,7 @@ async fn repo_details(paths: Vec<String>) -> Ipc<Vec<git::RepoDetails>> {
 /// Sent as each repository of a Fetch All / Pull All finishes; `run` tells runs apart.
 #[derive(Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 struct BulkProgress {
     run: u32,
     done: usize,
@@ -235,6 +282,7 @@ static WATCH: std::sync::Mutex<Option<watch::Watch>> = std::sync::Mutex::new(Non
 
 /// `repo-changed`: a watched repository or worktree changed on disk.
 #[derive(Clone, serde::Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 struct RepoChanged {
     path: String,
     /// HEAD or refs moved (not only files): branches and the log need a reload too
@@ -449,6 +497,7 @@ async fn take_launches() -> Ipc<Vec<cli::Launch>> {
 
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 struct CliInfo {
     /// "macos", "linux" or "windows"
     os: &'static str,
@@ -522,18 +571,18 @@ mod tests {
         git(&["-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "two"]);
         git(&["checkout", "-q", "main"]);
         let code = |r: R<String>| IpcError::from(r.unwrap_err()).code;
-        assert_eq!(code(git::delete_branch(&d, "side", BranchScope::Local, false)), Some("branch-not-merged"));
+        assert_eq!(code(git::delete_branch(&d, "side", BranchScope::Local, false)), Some(ErrorCode::BranchNotMerged));
 
         let wt = d.with_file_name(format!("{}-wt", d.file_name().unwrap().to_string_lossy()));
         let _ = std::fs::remove_dir_all(&wt);
         let wts = wt.to_string_lossy().into_owned();
         git::worktree_add(&d, &wts, WorktreeMode::New, "wt", "main").unwrap();
         std::fs::write(wt.join("new.txt"), "x").unwrap();
-        assert_eq!(code(git::worktree_action(&d, WorktreeAction::Remove, &wts, "")), Some("worktree-dirty"));
+        assert_eq!(code(git::worktree_action(&d, WorktreeAction::Remove, &wts, "")), Some(ErrorCode::WorktreeDirty));
 
         let sub = d.join("sub");
         std::fs::create_dir_all(&sub).unwrap();
-        assert_eq!(code(git::init_repo(&sub, false)), Some("inside-repository"));
+        assert_eq!(code(git::init_repo(&sub, false)), Some(ErrorCode::InsideRepository));
 
         assert_eq!(IpcError::from("anything else".to_string()), IpcError { code: None, message: "anything else".into() });
         let _ = git::worktree_action(&d, WorktreeAction::ForceRemove, &wts, "");

@@ -32,6 +32,7 @@ src-tauri/src/patch.rs   unified-diff parser and partial-patch builder for hunk/
 src-tauri/src/watch.rs   file watching: which changes count, debouncing, repo-changed events
 src-tauri/src/cli.rs     `stashwick [path]` command line: arguments, detaching from the terminal, macOS install script
 src-tauri/src/lib.rs     Tauri commands, config persistence, editor launch
+src/lib/bindings/        TypeScript types of the IPC structs and enums, written by `cargo test` (ts-rs): don't edit
 src/lib/store.svelte.ts  app state, refresh, op() wrapper (busy/console/toasts), workspaces
 src/lib/actions.ts       push/pull/branch/reset/… flows with their dialogs
 src/lib/graph.ts         commit-graph lane layout

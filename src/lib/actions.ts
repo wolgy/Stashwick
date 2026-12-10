@@ -193,6 +193,8 @@ export function otherWorktree(b: { kind: string; worktree?: string | null }) {
 }
 
 export async function checkout(b: { name: string; kind: BranchInfo['kind'] | 'commit'; worktree?: string | null; remote?: string | null }) {
+  const kind = b.kind
+  if (kind === 'stash') return // refs/stash isn't listed as a branch
   if (b.kind === 'remote') {
     const local = app.branches.find((x) => x.kind === 'local' && x.name === splitRemote(b).branch)
     if (local && otherWorktree(local)) return checkout(local)
@@ -203,7 +205,7 @@ export async function checkout(b: { name: string; kind: BranchInfo['kind'] | 'co
       await openWorktree(wt)
     return
   }
-  await op(`Checkout ${b.name}`, (r) => api.checkout(r, b.name, b.kind), { success: `Checked out ${b.name}` })
+  await op(`Checkout ${b.name}`, (r) => api.checkout(r, b.name, kind), { success: `Checked out ${b.name}` })
 }
 
 export async function newBranch(start = '', startLabel = '') {

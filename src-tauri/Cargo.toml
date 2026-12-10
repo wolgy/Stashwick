@@ -26,6 +26,10 @@ tauri-plugin-dialog = "2"
 notify = "8.2"
 tauri-plugin-single-instance = "2"
 
+[dev-dependencies]
+# TypeScript types for the IPC structs and enums (src/lib/bindings), written by `cargo test`
+ts-rs = "12"
+
 [profile.release]
 lto = true
 codegen-units = 1

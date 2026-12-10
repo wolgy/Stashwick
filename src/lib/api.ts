@@ -1,360 +1,122 @@
 import { invoke } from '@tauri-apps/api/core'
 
-export interface FileStatus {
-  path: string
-  origPath: string | null
-  index: string
-  worktree: string
-  conflict: boolean
-  untracked: boolean
-  /** the name isn't valid UTF-8 (Linux): `path` isn't the real name, so git can't be asked about it */
-  badName: boolean
+// The types the backend sends and takes are generated from the Rust structs and enums by ts-rs
+// (`cargo test` writes src/lib/bindings; CI fails when they are out of date): don't edit them here.
+import type { Blame } from './bindings/Blame'
+import type { BlameCommit } from './bindings/BlameCommit'
+import type { BlameLine } from './bindings/BlameLine'
+import type { BranchInfo } from './bindings/BranchInfo'
+import type { BranchKind } from './bindings/BranchKind'
+import type { BranchScope } from './bindings/BranchScope'
+import type { BulkOutcome } from './bindings/BulkOutcome'
+import type { BulkProgress } from './bindings/BulkProgress'
+import type { BulkResult } from './bindings/BulkResult'
+import type { ChangedFile } from './bindings/ChangedFile'
+import type { CheckoutKind } from './bindings/CheckoutKind'
+import type { CliInfo } from './bindings/CliInfo'
+import type { CliInstalled } from './bindings/CliInstalled'
+import type { Commit } from './bindings/Commit'
+import type { CommitDetail } from './bindings/CommitDetail'
+import type { CompareCommits } from './bindings/CompareCommits'
+import type { CompareFiles } from './bindings/CompareFiles'
+import type { CompareMode } from './bindings/CompareMode'
+import type { ConflictSide } from './bindings/ConflictSide'
+import type { ConflictVersions } from './bindings/ConflictVersions'
+import type { DiffLine } from './bindings/DiffLine'
+import type { ErrorCode } from './bindings/ErrorCode'
+import type { FileDiff } from './bindings/FileDiff'
+import type { FileStatus } from './bindings/FileStatus'
+import type { FinishCheckouts } from './bindings/FinishCheckouts'
+import type { FinishMethod } from './bindings/FinishMethod'
+import type { FinishPlan } from './bindings/FinishPlan'
+import type { FinishResult } from './bindings/FinishResult'
+import type { Hunk } from './bindings/Hunk'
+import type { Launch } from './bindings/Launch'
+import type { LineMode } from './bindings/LineMode'
+import type { LineSel } from './bindings/LineSel'
+import type { LogQuery } from './bindings/LogQuery'
+import type { PullGroup } from './bindings/PullGroup'
+import type { RebaseAction } from './bindings/RebaseAction'
+import type { RebaseCommit } from './bindings/RebaseCommit'
+import type { RebaseStep } from './bindings/RebaseStep'
+import type { RefKind } from './bindings/RefKind'
+import type { RefLabel } from './bindings/RefLabel'
+import type { Remote } from './bindings/Remote'
+import type { RepoChanged } from './bindings/RepoChanged'
+import type { RepoDetails } from './bindings/RepoDetails'
+import type { RepoState } from './bindings/RepoState'
+import type { RepoStatus } from './bindings/RepoStatus'
+import type { RepoSummary } from './bindings/RepoSummary'
+import type { ResetMode } from './bindings/ResetMode'
+import type { SequencerAction } from './bindings/SequencerAction'
+import type { SequencerOp } from './bindings/SequencerOp'
+import type { StashAction } from './bindings/StashAction'
+import type { StashEntry } from './bindings/StashEntry'
+import type { StateKind } from './bindings/StateKind'
+import type { WatchFailure } from './bindings/WatchFailure'
+import type { Worktree } from './bindings/Worktree'
+import type { WorktreeAction } from './bindings/WorktreeAction'
+import type { WorktreeMode } from './bindings/WorktreeMode'
+export type {
+  Blame,
+  BlameCommit,
+  BlameLine,
+  BranchInfo,
+  BranchKind,
+  BranchScope,
+  BulkOutcome,
+  BulkProgress,
+  BulkResult,
+  ChangedFile,
+  CheckoutKind,
+  CliInfo,
+  CliInstalled,
+  Commit,
+  CommitDetail,
+  CompareCommits,
+  CompareFiles,
+  CompareMode,
+  ConflictSide,
+  ConflictVersions,
+  DiffLine,
+  ErrorCode,
+  FileDiff,
+  FileStatus,
+  FinishCheckouts,
+  FinishMethod,
+  FinishPlan,
+  FinishResult,
+  Hunk,
+  Launch,
+  LineMode,
+  LineSel,
+  LogQuery,
+  PullGroup,
+  RebaseAction,
+  RebaseCommit,
+  RebaseStep,
+  RefKind,
+  RefLabel,
+  Remote,
+  RepoChanged,
+  RepoDetails,
+  RepoState,
+  RepoStatus,
+  RepoSummary,
+  ResetMode,
+  SequencerAction,
+  SequencerOp,
+  StashAction,
+  StashEntry,
+  StateKind,
+  WatchFailure,
+  Worktree,
+  WorktreeAction,
+  WorktreeMode,
 }
-export interface RepoState {
-  kind: '' | 'merging' | 'rebasing' | 'cherry-picking' | 'reverting'
-  detail: string | null
-  oursLabel: string
-  theirsLabel: string
-}
-export interface RepoStatus {
-  branch: string | null
-  head: string | null
-  upstream: string | null
-  ahead: number
-  behind: number
-  files: FileStatus[]
-  state: RepoState
-}
-export interface RepoSummary {
-  path: string
-  branch: string | null
-  /** the current branch's upstream, e.g. origin/main */
-  upstream: string | null
-  ahead: number
-  behind: number
-  changes: number
-  conflicts: number
-  state: string
-  error: string | null
-  linked: boolean
-  /** for a linked worktree: path of the main working tree */
-  main: string | null
-  /** unix time of the last commit / checkout / pull in this repo or its worktrees */
-  lastActivity: number
-  /** for a main checkout: its linked worktrees */
-  worktrees: Worktree[]
-}
-/** what Fetch All / Pull All did in one repository or worktree */
-export interface BulkResult {
-  path: string
-  outcome: 'fetched' | 'updated' | 'up-to-date' | 'skipped' | 'error'
-  /** git's output, or why it was skipped or failed */
-  message: string
-}
-/** the `bulk-progress` event, sent as each repository of a Fetch All / Pull All finishes */
-export interface BulkProgress {
-  run: number
-  done: number
-  total: number
-  path: string
-}
-/** the `repo-changed` event: a watched repository or worktree changed on disk */
-export interface RepoChanged {
-  path: string
-  /** HEAD or refs moved (commit, checkout, fetch…), not only files */
-  refs: boolean
-}
-/** a repository or worktree that can't be watched (also the `watch-failed` event); it is polled instead */
-export interface WatchFailure {
-  path: string
-  error: string
-}
-/** `stashwick <path>` (see cli.rs): the checkout to open and, for a linked worktree, its main working tree; or why not */
-export interface Launch {
-  path: string | null
-  main: string | null
-  error: string | null
-}
-export interface CliInfo {
-  os: 'macos' | 'linux' | 'windows' | string
-  /** this app's executable */
-  exe: string
-  /** the AppImage file when running from one */
-  appimage: string | null
-}
-/** Install Command Line Tool: the script written, whether its folder is on the shell's PATH (null = unknown), or the command to link it */
-export interface CliInstalled {
-  path: string
-  onPath: boolean | null
-  command: string | null
-}
-/** Pull All: fetch `repo` once, then fast-forward it and each of `worktrees` */
-export interface PullGroup {
-  repo: string
-  worktrees: string[]
-}
-/** workspace overview columns */
-export interface RepoDetails {
-  path: string
-  /** committer time of HEAD (0 = no commits) */
-  lastCommit: number
-  /** branch to compare work against: the remote's default branch, else main/master */
-  base: string | null
-}
-export interface DiffLine {
-  kind: ' ' | '+' | '-' | '\\'
-  text: string
-  oldNo: number | null
-  newNo: number | null
-}
-export interface Hunk {
-  header: string
-  oldStart: number
-  oldCount: number
-  newStart: number
-  newCount: number
-  lines: DiffLine[]
-}
-export interface FileDiff {
-  header: string[]
-  hunks: Hunk[]
-  binary: boolean
-  tooLarge: boolean
-  untracked: boolean
-  fingerprint: string
-  note: string | null
-}
+
 /** A diff that only shows a message (a conflicted file, an error). */
 export const noteDiff = (note: string): FileDiff => ({ header: [], hunks: [], binary: false, tooLarge: false, untracked: false, fingerprint: '', note })
-export interface RefLabel {
-  name: string
-  kind: 'head' | 'local' | 'remote' | 'tag'
-  current: boolean
-}
-export interface Commit {
-  hash: string
-  parents: string[]
-  author: string
-  time: number
-  subject: string
-  refs: RefLabel[]
-  /** reachable from main/master or a remote's default branch (local or remote); false unless LogQuery.inMain */
-  inMain: boolean
-}
-export interface ChangedFile {
-  status: string
-  path: string
-  origPath: string | null
-  /** compare only: identifies this file's change (both sides' mode and blob); see the viewed marks */
-  fingerprint?: string
-}
-export interface CommitDetail {
-  hash: string
-  parents: string[]
-  author: string
-  email: string
-  authorTime: number
-  committer: string
-  committerEmail: string
-  commitTime: number
-  message: string
-  files: ChangedFile[]
-}
-export interface BlameCommit {
-  /** all zeros for lines not committed yet */
-  hash: string
-  author: string
-  email: string
-  time: number
-  summary: string
-  /** the file's path in this commit (differs after a rename) */
-  path: string
-  /** parent commit and the file's path there (Annotate Previous Revision) */
-  previous: string | null
-  previousPath: string | null
-  uncommitted: boolean
-}
-export interface BlameLine {
-  /** index into Blame.commits */
-  commit: number
-  /** line number in that commit's version of the file */
-  orig: number
-  /** first of a run of consecutive lines from the same commit */
-  first: boolean
-  text: string
-}
-export interface Blame {
-  commits: BlameCommit[]
-  lines: BlameLine[]
-  /** lines in the whole file; more than lines.length when truncated */
-  totalLines: number
-  truncated: boolean
-  binary: boolean
-  /** shown instead of the lines (binary, too large…) */
-  note: string | null
-}
-/**
- * Compare A with B (B null = the working tree). "merge-base": what B adds since it forked from A
- * (`git diff A...B`); "direct": the two trees (`git diff A B`).
- */
-export type CompareMode = 'merge-base' | 'direct'
-export interface CompareCommits {
-  /** resolved hashes; b is HEAD when B is the working tree */
-  a: string
-  b: string
-  mergeBase: string | null
-  /** commits in B not in A, and in A not in B (newest first, capped at 1000: see more*) */
-  onlyB: Commit[]
-  onlyA: Commit[]
-  moreB: boolean
-  moreA: boolean
-}
-export interface CompareFiles {
-  /** resolved hashes (b null = working tree); compareFileDiff takes base and b */
-  a: string
-  b: string | null
-  /** old side of the diff: the merge base, or A in direct mode */
-  base: string
-  mergeBase: string | null
-  /** mode actually used: 'direct' when there is no common ancestor */
-  mode: CompareMode
-  note: string | null
-  /** status '?' = untracked file (working tree only) */
-  files: ChangedFile[]
-}
-export interface BranchInfo {
-  name: string
-  full: string
-  /** 'stash': refs/stash, kept out of app.branches (its hash is part of the refs key) */
-  kind: 'local' | 'remote' | 'tag' | 'stash'
-  hash: string
-  upstream: string | null
-  /** a remote-tracking branch's remote (remote names may contain '/') */
-  remote: string | null
-  ahead: number
-  behind: number
-  gone: boolean
-  current: boolean
-  /** the creator date: tagger date (annotated tag) or commit date */
-  time: number
-  worktree: string | null
-  /** tags only: an annotated tag (absent = lightweight) */
-  annotated?: boolean
-  /** tags only: tag message subject (annotated) or commit subject (lightweight) */
-  subject?: string
-}
-export interface Worktree {
-  path: string
-  head: string | null
-  branch: string | null
-  bare: boolean
-  detached: boolean
-  main: boolean
-  current: boolean
-  locked: string | null
-  prunable: string | null
-}
-export interface Remote {
-  name: string
-  /** fetch URL(s); also used for push when there is no push URL */
-  urls: string[]
-  /** explicit push URL(s); empty = push to the fetch URL */
-  pushUrls: string[]
-}
-export type WorktreeMode = 'new' | 'existing' | 'remote' | 'detached'
-/** the values the backend's `match` arms accept (git.rs) */
-export type ResetMode = 'soft' | 'mixed' | 'keep' | 'hard'
-export type SequencerOp = 'merge' | 'rebase' | 'cherry-pick' | 'revert'
-export type SequencerAction = 'continue' | 'abort' | 'skip'
-export type StashAction = 'pop' | 'apply' | 'drop'
-/** Finish Worktree: how the worktree's branch lands on the target */
-export type FinishMethod = 'merge' | 'squash' | 'rebase'
-/** what Finish Worktree found for a linked worktree and a target branch */
-export interface FinishPlan {
-  worktree: string
-  /** the main working tree (null for a bare repository) */
-  main: string | null
-  /** the worktree's branch (null when detached) */
-  branch: string | null
-  /** default target: the local branch of the base branch */
-  base: string | null
-  /** the target the rest is about */
-  target: string | null
-  /** local branch names */
-  branches: string[]
-  /** the worktree that has the target checked out */
-  targetCheckout: string | null
-  /** the main worktree's branch, when the target isn't checked out anywhere */
-  mainBranch: string | null
-  /** commits on the branch the target doesn't have, and the other way round */
-  ahead: number
-  behind: number
-  /** subjects of the `ahead` commits, oldest first */
-  subjects: string[]
-  /** uncommitted or untracked files in the worktree */
-  dirty: boolean
-  locked: boolean
-  /** why the worktree can't be finished now */
-  problems: string[]
-  /** why it can't go into this target now */
-  targetProblems: string[]
-  /** target not checked out anywhere: why the main worktree can't check it out (for a merge commit or squash) */
-  mainProblem: string | null
-  /** per method: finishing checks the target out in the main worktree first (it isn't checked out anywhere) */
-  mainCheckout: { merge: boolean; mergeNoFf: boolean; squash: boolean; rebase: boolean }
-}
-export interface FinishResult {
-  /** each git command run, where, and its output */
-  log: string
-  /** the checkout left mid-merge / mid-rebase; nothing else was done */
-  stopped: string | null
-  /** the worktree that has the target checked out now (null: only the ref moved) */
-  checkout: string | null
-}
-export interface StashEntry {
-  ref: string
-  time: number
-  message: string
-}
-export interface ConflictVersions {
-  base: string | null
-  ours: string | null
-  theirs: string | null
-  working: string | null
-  binary: boolean
-  oursLabel: string
-  theirsLabel: string
-}
-export interface RebaseCommit {
-  hash: string
-  author: string
-  time: number
-  subject: string
-  /** full message */
-  message: string
-}
-export type RebaseAction = 'pick' | 'reword' | 'edit' | 'squash' | 'fixup' | 'drop'
-/** one row of the todo list; `message`: the final message of the group it starts (reword / squash) */
-export interface RebaseStep {
-  hash: string
-  action: RebaseAction
-  message: string | null
-}
-
-export interface LogQuery {
-  branch?: string | null
-  author?: string | null
-  text?: string | null
-  path?: string | null
-  skip: number
-  /** at most this many commits; 0 = all of them */
-  limit: number
-  /** fill Commit.inMain (two more git calls; only the Log's graph uses it) */
-  inMain?: boolean
-}
-
-/** Codes the backend gives the errors the UI offers something for (lib.rs, error_code). */
-export type ErrorCode = 'branch-not-merged' | 'worktree-dirty' | 'inside-repository'
 
 /** A failed command: git's (or Stashwick's) message, shown as is (`String(e)`), and its code. */
 export class IpcError extends Error {
@@ -381,7 +143,7 @@ export const api = {
     repo: string,
     path: string,
     origPath: string | null,
-    mode: 'stage' | 'unstage' | 'discard',
+    mode: LineMode,
     fingerprint: string,
     sel: { hunk: number; line: number }[],
   ) => call<string>('apply_lines', { repo, path, origPath, mode, fingerprint, sel }),
@@ -413,11 +175,11 @@ export const api = {
   remoteRename: (repo: string, old: string, newName: string) => call<string>('remote_rename', { repo, old, new: newName }),
   remoteRemove: (repo: string, name: string) => call<string>('remote_remove', { repo, name }),
   remoteSetUrl: (repo: string, name: string, url: string, push: boolean) => call<string>('remote_set_url', { repo, name, url, push }),
-  checkout: (repo: string, name: string, kind: BranchInfo['kind'] | 'commit') => call<string>('checkout', { repo, name, kind }),
+  checkout: (repo: string, name: string, kind: CheckoutKind) => call<string>('checkout', { repo, name, kind }),
   createBranch: (repo: string, name: string, start: string, checkout: boolean) =>
     call<string>('create_branch', { repo, name, start, checkout }),
   deleteTag: (repo: string, name: string) => call<string>('delete_tag', { repo, name }),
-  deleteBranch: (repo: string, name: string, kind: 'local' | 'remote', force: boolean) =>
+  deleteBranch: (repo: string, name: string, kind: BranchScope, force: boolean) =>
     call<string>('delete_branch', { repo, name, kind, force }),
   renameBranch: (repo: string, old: string, newName: string) => call<string>('rename_branch', { repo, old, new: newName }),
   merge: (repo: string, rev: string) => call<string>('merge', { repo, rev }),
@@ -437,7 +199,7 @@ export const api = {
   deleteRemoteTag: (repo: string, remote: string, name: string) => call<string>('delete_remote_tag', { repo, remote, name }),
   fetch: (repo: string) => call<string>('fetch', { repo }),
   pull: (repo: string, rebase: boolean) => call<string>('pull', { repo, rebase }),
-  pullBranch: (repo: string, name: string, kind: 'local' | 'remote', rebase: boolean) =>
+  pullBranch: (repo: string, name: string, kind: BranchScope, rebase: boolean) =>
     call<string>('pull_branch', { repo, name, kind, rebase }),
   push: (repo: string, branch: string | null, force: boolean, tags: boolean) =>
     call<string>('push', { repo, branch, force, tags }),
@@ -446,11 +208,11 @@ export const api = {
   stashAction: (repo: string, action: StashAction, stash: string) => call<string>('stash_action', { repo, action, stash }),
   conflictVersions: (repo: string, path: string) => call<ConflictVersions>('conflict_versions', { repo, path }),
   resolveConflict: (repo: string, path: string, content: string) => call<string>('resolve_conflict', { repo, path, content }),
-  acceptSide: (repo: string, path: string, side: 'ours' | 'theirs') => call<string>('accept_side', { repo, path, side }),
+  acceptSide: (repo: string, path: string, side: ConflictSide) => call<string>('accept_side', { repo, path, side }),
   worktreeList: (repo: string) => call<Worktree[]>('worktree_list', { repo }),
   worktreeAdd: (repo: string, path: string, mode: WorktreeMode, branch: string, start: string) =>
     call<string>('worktree_add', { repo, path, mode, branch, start }),
-  worktreeAction: (repo: string, action: 'remove' | 'force-remove' | 'lock' | 'unlock' | 'move' | 'prune', path: string, arg = '') =>
+  worktreeAction: (repo: string, action: WorktreeAction, path: string, arg = '') =>
     call<string>('worktree_action', { repo, action, path, arg }),
   /** Finish Worktree: `repo` is the linked worktree; target null = its base branch */
   finishPlan: (repo: string, target: string | null) => call<FinishPlan>('finish_plan', { repo, target }),

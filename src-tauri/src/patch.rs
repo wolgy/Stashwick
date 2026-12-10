@@ -30,7 +30,9 @@ pub struct RawDiff {
 
 #[derive(Serialize, Debug, Clone)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct DiffLine {
+    #[cfg_attr(test, ts(type = "' ' | '+' | '-' | '\\\\'"))]
     pub kind: char,
     pub text: String,
     pub old_no: Option<u32>,
@@ -39,6 +41,7 @@ pub struct DiffLine {
 
 #[derive(Serialize, Debug, Clone)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct Hunk {
     pub header: String,
     pub old_start: u32,
@@ -50,6 +53,7 @@ pub struct Hunk {
 
 #[derive(Serialize, Debug, Clone, Default)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct FileDiff {
     pub header: Vec<String>,
     pub hunks: Vec<Hunk>,

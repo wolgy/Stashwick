@@ -77,6 +77,7 @@ pub fn resolve(path: &Path) -> R<Target> {
 /// One `stashwick <path>` for the frontend: the repository to open, or why it can't be opened.
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct Launch {
     pub path: Option<String>,
     pub main: Option<String>,
@@ -266,6 +267,7 @@ pub fn shell_path() -> Option<String> {
 /// Result of Install Command Line Tool.
 #[derive(Serialize, Debug)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, rename = "CliInstalled"))]
 pub struct Installed {
     /// the script written
     pub path: String,

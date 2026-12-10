@@ -65,3 +65,11 @@ jobs:
           git config --global user.name ci
           git config --global user.email ci@example.com
           cargo test --lib
+
+      # cargo test also writes the TypeScript types of the IPC structs (ts-rs): the committed ones
+      # must be what the Rust code gives
+      - name: Generated TypeScript types are up to date
+        if: startsWith(matrix.platform, 'ubuntu')
+        run: |
+          git add --intent-to-add src/lib/bindings
+          git diff --exit-code -- src/lib/bindings || { echo "::error::Run 'npm test' and commit src/lib/bindings"; exit 1; }
