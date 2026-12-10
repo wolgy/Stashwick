@@ -339,6 +339,7 @@ export interface LogQuery {
   text?: string | null
   path?: string | null
   skip: number
+  /** at most this many commits; 0 = all of them */
   limit: number
   /** fill Commit.inMain (two more git calls; only the Log's graph uses it) */
   inMain?: boolean

@@ -1080,6 +1080,7 @@ pub struct LogQuery {
     pub text: Option<String>,
     pub path: Option<String>,
     pub skip: usize,
+    /// at most this many commits; 0 = all of them
     pub limit: usize,
     /// fill `Commit::in_main` (costs a cheap git call, and a walk of all the branches when a ref moved
     /// since the last query; only the Log's graph shows it)
@@ -1108,15 +1109,16 @@ fn parse_refs(d: &str) -> Vec<RefLabel> {
 }
 
 pub fn log(repo: &Path, q: &LogQuery) -> R<Vec<Commit>> {
-    let limit = if q.limit == 0 { 1000 } else { q.limit };
     let mut a: Vec<String> = vec![
         "log".into(),
         "--topo-order".into(),
         "--decorate=full".into(),
         "--format=%H%x1f%P%x1f%an%x1f%at%x1f%D%x1f%s%x1e".into(),
-        format!("--max-count={limit}"),
         format!("--skip={}", q.skip),
     ];
+    if q.limit > 0 {
+        a.push(format!("--max-count={}", q.limit));
+    }
     let author = q.author.as_ref().map(|s| s.trim()).filter(|s| !s.is_empty());
     let text = q.text.as_ref().map(|s| s.trim()).filter(|s| !s.is_empty());
     if let Some(au) = author {

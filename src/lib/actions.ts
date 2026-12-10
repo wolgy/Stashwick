@@ -154,11 +154,14 @@ export async function pushDialog(branch: string | null = null, presetForce = fal
   let message = ''
   if (info?.upstream && !info.gone) {
     try {
-      const commits: Commit[] = await api.log(r, { branch: `${info.upstream}..${br}`, skip: 0, limit: 200 })
+      const shown = 200
+      const commits: Commit[] = await api.log(r, { branch: `${info.upstream}..${br}`, skip: 0, limit: shown + 1 })
       if (!commits.length) message = `Nothing to push — ${br} is up to date with ${info.upstream}.`
       else {
-        message = `${plural(commits.length, 'commit')}: ${br} → ${info.upstream}`
-        detail = commits.map((c) => `${short(c.hash)}  ${c.subject}`).join('\n')
+        const count = commits.length > shown ? `${shown}+ commits` : plural(commits.length, 'commit')
+        message = `${count}: ${br} → ${info.upstream}`
+        detail = commits.slice(0, shown).map((c) => `${short(c.hash)}  ${c.subject}`).join('\n')
+        if (commits.length > shown) detail += '\n…'
       }
       if (info.behind) message += `\n⚠ The remote has ${info.behind} commit(s) you don't have. Pull first, or force push.`
     } catch (e) {
