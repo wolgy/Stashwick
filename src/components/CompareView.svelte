@@ -22,7 +22,7 @@
   let loading = $state(false)
   let tab = $state<'b' | 'a'>('b')
   let file = $state<ChangedFile | null>(null)
-  let diff = $state<FileDiff | null>(null)
+  let diff = $state.raw<FileDiff | null>(null) // only replaced; large diffs would be proxied line by line
 
   const t = $derived(app.compare)
 

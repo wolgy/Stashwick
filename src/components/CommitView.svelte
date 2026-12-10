@@ -21,7 +21,7 @@
   let selectedKey = $state<string | null>(null)
   let multi = $state(new Set<string>())
   let anchor: string | null = null
-  let diff = $state<FileDiff | null>(null)
+  let diff = $state.raw<FileDiff | null>(null) // only replaced; large diffs would be proxied line by line
   let collapsed = $state<Record<string, boolean>>({})
   let collapsedDirs = $state<Record<string, boolean>>({})
 

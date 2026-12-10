@@ -41,7 +41,7 @@
 
   let diffFile = $state<ChangedFile | null>(null)
   let fileList = $state<ChangedFiles>()
-  let fileDiff = $state<FileDiff | null>(null)
+  let fileDiff = $state.raw<FileDiff | null>(null) // only replaced; large diffs would be proxied line by line
 
   // ───── column widths ─────
   // 0 = auto: fit the content of the loaded commits. Dragging a header edge pins a width; double-click returns to auto.
