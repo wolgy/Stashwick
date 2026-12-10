@@ -77,7 +77,7 @@ cmd!(compare_files(a: String, b: Option<String>, mode: String) -> git::CompareFi
 cmd!(compare_file_diff(base: String, b: Option<String>, path: String, orig_path: Option<String>) -> patch::FileDiff
     => |r| git::compare_file_diff(r, &base, b.as_deref(), &path, orig_path.as_deref()));
 cmd!(branches() -> Vec<git::BranchInfo> => |r| git::branches(r));
-cmd!(remotes() -> Vec<String> => |r| git::remotes(r));
+cmd!(remote_names() -> Vec<String> => |r| git::remote_names(r));
 cmd!(remote_list() -> Vec<git::Remote> => |r| git::remote_list(r));
 cmd_mut!(remote_add(name: String, url: String) -> String => |r| git::remote_add(r, &name, &url));
 cmd_mut!(remote_rename(old: String, new: String) -> String => |r| git::remote_rename(r, &old, &new));
@@ -86,6 +86,7 @@ cmd_mut!(remote_set_url(name: String, url: String, push: bool) -> String => |r| 
 cmd_mut!(checkout(name: String, kind: String) -> String => |r| git::checkout(r, &name, &kind));
 cmd_mut!(create_branch(name: String, start: String, checkout: bool) -> String => |r| git::create_branch(r, &name, &start, checkout));
 cmd_mut!(delete_branch(name: String, kind: String, force: bool) -> String => |r| git::delete_branch(r, &name, &kind, force));
+cmd_mut!(delete_tag(name: String) -> String => |r| git::delete_tag(r, &name));
 cmd_mut!(rename_branch(old: String, new: String) -> String => |r| git::rename_branch(r, &old, &new));
 cmd_mut!(merge(rev: String) -> String => |r| git::merge(r, &rev));
 cmd_mut!(rebase(onto: String) -> String => |r| git::rebase(r, &onto));
@@ -455,7 +456,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             status, file_diff, apply_lines, stage, unstage, rollback, commit, last_message, add_to_ignore, ignore_patterns, log, commit_detail,
-            commit_file_diff, blame, compare_commits, compare_files, compare_file_diff, branches, remotes, remote_list, remote_add, remote_rename, remote_remove, remote_set_url, checkout, create_branch, delete_branch, rename_branch, merge, rebase,
+            commit_file_diff, blame, compare_commits, compare_files, compare_file_diff, branches, remote_names, remote_list, remote_add, remote_rename, remote_remove, remote_set_url, checkout, create_branch, delete_branch, delete_tag, rename_branch, merge, rebase,
             sequencer, cherry_pick, revert, reset, squash, reword, rebase_plan, interactive_rebase, create_tag, push_tag, delete_remote_tag, fetch, pull, pull_branch, push, stash_list, stash_push, stash_action,
             conflict_versions, resolve_conflict, accept_side, worktree_list, worktree_add, worktree_action, finish_plan, finish_worktree, finish_delete_branch, open_repo, summaries, watch_repos, repo_details, fetch_repos, pull_repos, scan_repos, existing_dirs, clone_dir_name, clone_repo,
             init_repo, set_git_path,

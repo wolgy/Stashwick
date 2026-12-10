@@ -226,16 +226,17 @@ export async function checkoutRevision() {
 }
 
 export async function deleteBranch(b: BranchInfo) {
+  const kind = b.kind === 'remote' ? 'remote' : 'local'
   const what = b.kind === 'remote' ? 'remote branch' : 'branch'
   if (!(await confirm(`Delete ${what}`, `Delete ${what} "${b.name}"?${b.kind === 'remote' ? '\nThis deletes it on the server.' : ''}`, 'Delete', true))) return
   // git messages are forced to English (LC_MESSAGES=C), so matching the text is reliable
   let notMerged = false
-  await op(`Delete ${b.name}`, (r) => api.deleteBranch(r, b.name, b.kind, false), {
+  await op(`Delete ${b.name}`, (r) => api.deleteBranch(r, b.name, kind, false), {
     handled: (e) => (notMerged = b.kind === 'local' && /not fully merged/i.test(e)),
   })
   if (notMerged) {
     if (await confirm('Branch not fully merged', `"${b.name}" is not fully merged. Delete anyway? Its unmerged commits will only be reachable via reflog.`, 'Force Delete', true))
-      await op(`Force delete ${b.name}`, (r) => api.deleteBranch(r, b.name, b.kind, true))
+      await op(`Force delete ${b.name}`, (r) => api.deleteBranch(r, b.name, kind, true))
   }
 }
 
@@ -289,7 +290,7 @@ type TagRef = Pick<BranchInfo, 'name' | 'hash'>
  * no remote instead asks that question (offering to add one) and returns null.
  */
 async function loadRemotes(none?: string) {
-  const list = await api.remotes(repo() ?? '').catch(() => [] as string[])
+  const list = await api.remoteNames(repo() ?? '').catch(() => [] as string[])
   if (!list.length && none) {
     if (await confirm('No Remote', none, 'Add Remote…')) await addRemote()
     return null
@@ -325,7 +326,7 @@ export async function pushTag(t: TagRef) {
 async function deleteTag(t: TagRef) {
   const msg = `Delete tag "${t.name}" in this repository?\n\nIf it was pushed, it stays on the remote (use Delete on Remote for that).`
   if (!(await confirm('Delete Tag', msg, 'Delete', true))) return
-  await op(`Delete tag ${t.name}`, (r) => api.deleteBranch(r, t.name, 'tag', false), { success: `Deleted tag ${t.name}` })
+  await op(`Delete tag ${t.name}`, (r) => api.deleteTag(r, t.name), { success: `Deleted tag ${t.name}` })
 }
 
 export async function deleteRemoteTag(t: TagRef) {
@@ -1028,7 +1029,7 @@ export async function pruneWorktrees() {
 export async function addRemote() {
   const r = repo()
   if (!r) return
-  const existing = await api.remotes(r).catch(() => [] as string[])
+  const existing = await api.remoteNames(r).catch(() => [] as string[])
   const res = await dialog({
     title: 'Add Remote',
     fields: [

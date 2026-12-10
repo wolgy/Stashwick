@@ -389,7 +389,7 @@ export const api = {
   compareFileDiff: (repo: string, base: string, b: string | null, path: string, origPath: string | null) =>
     call<FileDiff>('compare_file_diff', { repo, base, b, path, origPath }),
   branches: (repo: string) => call<BranchInfo[]>('branches', { repo }),
-  remotes: (repo: string) => call<string[]>('remotes', { repo }),
+  remoteNames: (repo: string) => call<string[]>('remote_names', { repo }),
   remoteList: (repo: string) => call<Remote[]>('remote_list', { repo }),
   remoteAdd: (repo: string, name: string, url: string) => call<string>('remote_add', { repo, name, url }),
   remoteRename: (repo: string, old: string, newName: string) => call<string>('remote_rename', { repo, old, new: newName }),
@@ -398,7 +398,8 @@ export const api = {
   checkout: (repo: string, name: string, kind: BranchInfo['kind'] | 'commit') => call<string>('checkout', { repo, name, kind }),
   createBranch: (repo: string, name: string, start: string, checkout: boolean) =>
     call<string>('create_branch', { repo, name, start, checkout }),
-  deleteBranch: (repo: string, name: string, kind: BranchInfo['kind'], force: boolean) =>
+  deleteTag: (repo: string, name: string) => call<string>('delete_tag', { repo, name }),
+  deleteBranch: (repo: string, name: string, kind: 'local' | 'remote', force: boolean) =>
     call<string>('delete_branch', { repo, name, kind, force }),
   renameBranch: (repo: string, old: string, newName: string) => call<string>('rename_branch', { repo, old, new: newName }),
   merge: (repo: string, rev: string) => call<string>('merge', { repo, rev }),

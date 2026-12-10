@@ -1926,7 +1926,7 @@ fn tags(repo: &Path) -> R<Vec<BranchInfo>> {
 
 pub fn branches(repo: &Path) -> R<Vec<BranchInfo>> {
     let raw = run_s(repo, &["for-each-ref", BRANCH_FORMAT, "refs/heads", "refs/remotes", "refs/stash"])?;
-    let remotes = if raw.lines().any(|l| l.starts_with("refs/remotes/")) { remotes(repo)? } else { Vec::new() };
+    let remotes = if raw.lines().any(|l| l.starts_with("refs/remotes/")) { remote_names(repo)? } else { Vec::new() };
     let mut out = parse_branches(&raw, &remotes);
     out.extend(tags(repo)?);
     // newest first, like for-each-ref --sort=-creatordate (ties by name)
@@ -1985,7 +1985,8 @@ fn parse_branches(raw: &str, remotes: &[String]) -> Vec<BranchInfo> {
     out
 }
 
-pub fn remotes(repo: &Path) -> R<Vec<String>> {
+/// The names of the configured remotes (remote_list has their URLs too).
+pub fn remote_names(repo: &Path) -> R<Vec<String>> {
     Ok(run_s(repo, &["remote"])?.lines().map(String::from).filter(|s| !s.is_empty()).collect())
 }
 
@@ -2022,9 +2023,13 @@ pub fn delete_branch(repo: &Path, name: &str, kind: &str, force: bool) -> R<Stri
             let (r, b) = split_remote_ref(repo, name).map_err(|_| format!("{name}: not a remote branch"))?;
             run_op(repo, &["push", not_option("remote", &r)?, "--delete", &format!("refs/heads/{b}")])
         }
-        "tag" => run_op(repo, &["tag", "-d", "--", name]),
-        _ => run_op(repo, &["branch", if force { "-D" } else { "-d" }, "--", name]),
+        "local" => run_op(repo, &["branch", if force { "-D" } else { "-d" }, "--", name]),
+        _ => Err(format!("Can't delete a {kind} as a branch")),
     }
+}
+
+pub fn delete_tag(repo: &Path, name: &str) -> R<String> {
+    run_op(repo, &["tag", "-d", "--", name])
 }
 
 pub fn rename_branch(repo: &Path, old: &str, new: &str) -> R<String> {
@@ -2434,7 +2439,7 @@ fn split_remote<'a>(remotes: &[String], name: &'a str) -> Option<(&'a str, &'a s
 
 /// A remote-tracking branch's remote and branch name: `origin/feature/x` → (`origin`, `feature/x`).
 fn split_remote_ref(repo: &Path, name: &str) -> R<(String, String)> {
-    let rs = remotes(repo)?;
+    let rs = remote_names(repo)?;
     let (r, b) = split_remote(&rs, name).ok_or_else(|| format!("No remote found for {name}"))?;
     Ok((r.to_string(), b.to_string()))
 }
@@ -2497,7 +2502,7 @@ pub fn push(repo: &Path, branch: Option<&str>, force: bool, tags: bool) -> R<Str
             a.push(format!("refs/heads/{br}:{merge}"));
         }
         (local_upstream, _) => {
-            let rs = remotes(repo)?;
+            let rs = remote_names(repo)?;
             let remote = if rs.iter().any(|r| r == "origin") { "origin".to_string() } else { rs.first().cloned().ok_or("No remote configured")? };
             // Publishing: set upstream, unless the branch deliberately tracks a local branch.
             if local_upstream.is_none() {
@@ -2554,7 +2559,7 @@ fn bulk(path: &str, outcome: &str, message: impl Into<String>) -> BulkResult {
 fn fetch_one(path: &str) -> BulkResult {
     with_repo_locks(&[path], || {
         let repo = Path::new(path);
-        match remotes(repo) {
+        match remote_names(repo) {
             Err(e) => bulk(path, "error", e),
             Ok(r) if r.is_empty() => bulk(path, "skipped", "no remotes"),
             Ok(_) => match run_op(repo, &["fetch", "--all", "--prune"]) {
@@ -2722,7 +2727,7 @@ pub struct Remote {
 
 /// Configured remotes with their URLs as written in the config (before `insteadOf` rewriting).
 pub fn remote_list(repo: &Path) -> R<Vec<Remote>> {
-    let mut out: Vec<Remote> = remotes(repo)?.into_iter().map(|name| Remote { name, ..Default::default() }).collect();
+    let mut out: Vec<Remote> = remote_names(repo)?.into_iter().map(|name| Remote { name, ..Default::default() }).collect();
     // exit code 1 = no URL configured at all
     let o = run_full(repo, &["config", "-z", "--get-regexp", r"^remote\..*\.(url|pushurl)$"], None)?;
     for rec in o.stdout.split(|&b| b == 0).filter(|r| !r.is_empty()) {
@@ -2767,7 +2772,7 @@ pub fn remote_remove(repo: &Path, name: &str) -> R<String> {
 pub fn remote_set_url(repo: &Path, name: &str, url: &str, push: bool) -> R<String> {
     not_option("remote", name)?;
     let url = not_option("URL", url.trim())?;
-    if !remotes(repo)?.iter().any(|r| r == name) {
+    if !remote_names(repo)?.iter().any(|r| r == name) {
         return Err(format!("No such remote: {name}"));
     }
     if !push {
@@ -4063,7 +4068,7 @@ mod tests {
         assert!(delete_remote_tag(&r, "--x", "light").is_err());
 
         // delete locally keeps the remote tag
-        delete_branch(&r, "light", "tag", false).unwrap();
+        delete_tag(&r, "light").unwrap();
         assert_eq!(names(&tag_list(&r)), ["rel/v2", "v1"]);
         assert!(get(&tag_list(&bare), "light").is_some());
         assert!(delete_branch(&r, "light", "tag", false).is_err());
