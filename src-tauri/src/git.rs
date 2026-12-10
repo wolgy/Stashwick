@@ -375,6 +375,12 @@ fn xy(c: char) -> char {
     if c == '.' { ' ' } else { c }
 }
 
+/// The two status letters of a record's `XY` field; blanks if git ever sent fewer.
+fn xy_code(f: &str) -> [char; 2] {
+    let mut c = f.chars();
+    [c.next().unwrap_or(' '), c.next().unwrap_or(' ')]
+}
+
 fn parse_status(raw: &[u8]) -> RepoStatus {
     let mut st = RepoStatus::default();
     let raws: Vec<&[u8]> = raw.split(|b| *b == 0).collect();
@@ -405,7 +411,7 @@ fn parse_status(raw: &[u8]) -> RepoStatus {
         } else if r.starts_with("1 ") {
             let f: Vec<&str> = r.splitn(9, ' ').collect();
             if f.len() == 9 {
-                let c: Vec<char> = f[1].chars().collect();
+                let c = xy_code(f[1]);
                 st.files.push(FileStatus {
                     path: f[8].into(),
                     orig_path: None,
@@ -422,7 +428,7 @@ fn parse_status(raw: &[u8]) -> RepoStatus {
             let bad_name = bad_name || bad(i);
             i += 1;
             if f.len() == 10 {
-                let c: Vec<char> = f[1].chars().collect();
+                let c = xy_code(f[1]);
                 st.files.push(FileStatus {
                     path: f[9].into(),
                     orig_path: orig,
@@ -436,7 +442,7 @@ fn parse_status(raw: &[u8]) -> RepoStatus {
         } else if r.starts_with("u ") {
             let f: Vec<&str> = r.splitn(11, ' ').collect();
             if f.len() == 11 {
-                let c: Vec<char> = f[1].chars().collect();
+                let c = xy_code(f[1]);
                 st.files.push(FileStatus {
                     path: f[10].into(),
                     orig_path: None,
@@ -3295,6 +3301,12 @@ mod tests {
         let st = parse_status(raw);
         let flags: Vec<(&str, bool)> = st.files.iter().map(|f| (f.path.as_str(), f.bad_name)).collect();
         assert_eq!(flags, [("ok.txt", false), ("bad\u{FFFD}.txt", true), ("\u{2713}.txt", false)]);
+    }
+
+    #[test]
+    fn status_survives_a_short_xy_field() {
+        let st = parse_status(b"1 M N... 100644 100644 100644 0000 0000 a.txt\0u U N... 1 2 3 4 0 0 0 b.txt\0");
+        assert_eq!(st.files.iter().map(|f| (f.index, f.worktree)).collect::<Vec<_>>(), [('M', ' '), ('U', ' ')]);
     }
 
     #[test]
