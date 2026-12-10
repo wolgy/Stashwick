@@ -197,8 +197,8 @@ mod tests {
     fn pull_refuses_a_remote_branch_that_looks_like_an_option() {
         let up = tmp_repo("pull-option-up");
         sh(&up, &["commit", "-q", "--allow-empty", "-m", "init"]);
-        let marker = up.join("PWNED");
-        let evil = format!("--upload-pack=touch${{IFS}}{};false", marker.display()); // no spaces in ref names
+        // no spaces in ref names, nor a Windows path's `C:\`: the command runs in the pulling checkout
+        let evil = "--upload-pack=touch${IFS}PWNED;false";
         sh(&up, &["update-ref", &format!("refs/heads/{evil}"), "HEAD"]);
         let d = tmp_repo("pull-option");
         sh(&d, &["remote", "add", "origin", &up.display().to_string()]);
@@ -206,7 +206,7 @@ mod tests {
         let name = format!("origin/{evil}");
         assert!(pull_branch(&d, &name, BranchScope::Remote, false).is_err());
         assert!(checkout(&d, &name, CheckoutKind::Remote).is_err());
-        assert!(!marker.exists(), "git pull ran the command in the branch name");
+        assert!(!d.join("PWNED").exists(), "git pull ran the command in the branch name");
         let _ = fs::remove_dir_all(&d);
         let _ = fs::remove_dir_all(&up);
     }

@@ -406,8 +406,9 @@ mod tests {
     fn log_refuses_a_ref_name_that_looks_like_an_option() {
         let d = tmp_repo("log-option-ref");
         sh(&d, &["commit", "-q", "--allow-empty", "-m", "init"]);
+        // relative (git log writes it in the checkout): a Windows path's `C:\` isn't valid in a ref name
         let target = d.join("clobbered");
-        let tag = format!("--output={}", target.display());
+        let tag = "--output=clobbered".to_string();
         // a valid ref name: `git clone` brings it along
         sh(&d, &["update-ref", &format!("refs/tags/{tag}"), "HEAD"]);
         assert!(log(&d, &LogQuery { branch: Some(tag), ..Default::default() }).is_err());
