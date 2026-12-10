@@ -225,12 +225,14 @@ fn canon(p: &str) -> String {
 /// A checkout's layout and its top-level folders that git doesn't ignore.
 fn probe(key: &str) -> Result<(Layout, Vec<String>), String> {
     let repo = Path::new(key);
-    let out = git::run_s(repo, &["rev-parse", "--path-format=absolute", "--show-toplevel", "--absolute-git-dir", "--git-common-dir"])?;
+    // not `--path-format=absolute`, which needs git 2.31: the common dir may be relative to `repo`
+    let out = git::run_s(repo, &["rev-parse", "--show-toplevel", "--absolute-git-dir", "--git-common-dir"])?;
     let mut lines = out.lines();
     let (Some(top), Some(gd), Some(common)) = (lines.next(), lines.next(), lines.next()) else {
         return Err(format!("{key}: not a working tree"));
     };
-    let mut l = Layout { root: canon(top), git_dir: canon(gd), common_dir: canon(common), ..Default::default() };
+    let common = repo.join(common).to_string_lossy().into_owned();
+    let mut l = Layout { root: canon(top), git_dir: canon(gd), common_dir: canon(&common), ..Default::default() };
     // top-level entries, folders with a trailing `/` so patterns like `dist/` match
     let mut names: Vec<(String, bool)> = Vec::new();
     for e in std::fs::read_dir(&l.root).map_err(|e| format!("{}: {e}", l.root))?.flatten() {
