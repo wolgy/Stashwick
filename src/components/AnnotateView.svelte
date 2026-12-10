@@ -22,6 +22,9 @@
   // ───── loading ─────
   let req = 0
   let shown = ''
+  /** the blame running: a reload of the same file waits for it and runs once after (`again`) */
+  let running: string | null = null
+  let again: (() => void) | null = null
   $effect(() => {
     const t = app.annotate
     const r = repo()
@@ -36,6 +39,14 @@
 
   async function load(r: string, t: AnnotateTarget) {
     const key = `${r}\0${t.path}\0${t.rev}`
+    // every change in the repository bumps treeToken: slow blames (big files, long history) would
+    // pile up while an editor or agent saves other files
+    if (running === key) {
+      again = () => load(r, t)
+      return
+    }
+    running = key
+    again = null
     const fresh = key !== shown
     const id = ++req
     if (fresh) {
@@ -64,6 +75,10 @@
       }
     } finally {
       if (id === req) loading = false
+      if (running === key) running = null
+      const next = again as (() => void) | null // set by a call made meanwhile
+      again = null
+      next?.()
     }
   }
 
