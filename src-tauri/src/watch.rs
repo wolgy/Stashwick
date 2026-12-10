@@ -90,15 +90,19 @@ fn under<'a>(path: &'a str, base: &str) -> Option<&'a str> {
 
 /// What a change at `path` means for the checkout `l`.
 pub fn classify(l: &Layout, path: &str) -> Kind {
-    let p = norm(path);
+    classify_norm(l, &norm(path))
+}
+
+/// `classify` of a path already normalized (`norm`): the watcher asks for every checkout per event.
+fn classify_norm(l: &Layout, p: &str) -> Kind {
     let main = l.git_dir == l.common_dir;
-    if let Some(rel) = under(&p, &l.git_dir) {
+    if let Some(rel) = under(p, &l.git_dir) {
         return git_kind(rel, if main { Area::Main } else { Area::Own });
     }
-    if !main && let Some(rel) = under(&p, &l.common_dir) {
+    if !main && let Some(rel) = under(p, &l.common_dir) {
         return git_kind(rel, Area::Common);
     }
-    match under(&p, &l.root) {
+    match under(p, &l.root) {
         Some(rel) => tree_kind(rel, l),
         None => Kind::Ignore,
     }
@@ -317,9 +321,10 @@ impl Drop for OwnOp {
     }
 }
 
-/// Was an operation of Stashwick's own running on `repo` when an event arrived at `at`?
-fn own_busy(repo: &str, at: Instant) -> bool {
-    lock(&OWN).get(&norm(repo)).is_some_and(|(n, t)| *n > 0 || at < *t + GRACE)
+/// The checkouts (normalized keys) an operation of Stashwick's own was running on when an event
+/// arrived at `at`: one look at OWN per event, usually finding none.
+fn own_busy_at(at: Instant) -> HashSet<String> {
+    lock(&OWN).iter().filter(|(_, (n, t))| *n > 0 || at < *t + GRACE).map(|(k, _)| k.clone()).collect()
 }
 
 // ───────── the watcher ─────────
@@ -558,8 +563,10 @@ fn worker(shared: Arc<Shared>, rx: mpsc::Receiver<Msg>) {
             if !p.created.is_empty() {
                 reprobe(&shared, &key, &p.created);
             }
-            let all_ignored = !p.paths.is_empty() && filter_ignored(&shared, &key, &p.paths);
-            if all_ignored && !p.other && !p.refs && p.created.is_empty() {
+            // only when the notice could be dropped: git is asked on this thread, which every other
+            // checkout's notices wait for
+            let due_anyway = p.other || p.refs || !p.created.is_empty();
+            if !due_anyway && !p.paths.is_empty() && filter_ignored(&shared, &key, &p.paths) {
                 continue;
             }
             (shared.emit)(Notice::Changed { path: key, refs: p.refs });
@@ -604,7 +611,9 @@ fn note(shared: &Shared, ev: &notify::Event, at: Instant, pending: &mut HashMap<
         return;
     }
     // a checkout busy with an operation of Stashwick's own, and the ones sharing its refs
-    let busy: HashSet<String> = i.targets.iter().filter(|t| own_busy(&t.key, at)).map(|t| t.layout.common_dir.clone()).collect();
+    let own = own_busy_at(at);
+    let busy: HashSet<String> =
+        if own.is_empty() { HashSet::new() } else { i.targets.iter().filter(|t| own.contains(&norm(&t.key))).map(|t| t.layout.common_dir.clone()).collect() };
     let created = matches!(ev.kind, EventKind::Create(_) | EventKind::Modify(ModifyKind::Name(_)));
     // Windows reports a folder as modified when something inside it changes; that change has its
     // own event, so a folder's own modification says nothing (and would defeat filter_ignored)
@@ -618,7 +627,7 @@ fn note(shared: &Shared, ev: &notify::Event, at: Instant, pending: &mut HashMap<
             if changes_ignores(&t.layout, &p) {
                 t.layout.ignored_dirs.clear();
             }
-            let kind = classify(&t.layout, &p);
+            let kind = classify_norm(&t.layout, &p);
             if kind == Kind::Ignore || busy.contains(&t.layout.common_dir) {
                 continue;
             }
