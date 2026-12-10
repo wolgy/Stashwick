@@ -1,6 +1,6 @@
 name: CI
 
-# Run the checks and backend tests on every push to main and on pull requests.
+# Run the checks, frontend and backend tests on every push to main and on pull requests.
 on:
   push:
     branches: [main]
@@ -45,6 +45,11 @@ jobs:
       - name: Frontend check
         if: startsWith(matrix.platform, 'ubuntu')
         run: npm run check
+
+      # the pure TypeScript modules (merge, file tree, graph…), with Node's own test runner
+      - name: Frontend tests
+        if: startsWith(matrix.platform, 'ubuntu')
+        run: npm run test:ui
 
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:

@@ -1,0 +1,51 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { merge3, buildResult, type Chunk } from '../src/lib/diff3.ts'
+
+const conflicts = (cs: Chunk[]) => cs.filter((c) => c.kind === 'conflict')
+
+test('a change on one side only merges cleanly', () => {
+  const base = 'a\nb\nc\n'
+  assert.equal(buildResult(merge3(base, 'a\nB\nc\n', base)), 'a\nB\nc\n')
+  assert.equal(buildResult(merge3(base, base, 'a\nb\nC\n')), 'a\nb\nC\n')
+  assert.equal(buildResult(merge3(base, 'A\nb\nc\n', 'a\nb\nC\n')), 'A\nb\nC\n')
+})
+
+test('the same change on both sides is no conflict', () => {
+  const cs = merge3('a\nb\nc\n', 'a\nX\nc\n', 'a\nX\nc\n')
+  assert.equal(conflicts(cs).length, 0)
+  assert.equal(buildResult(cs), 'a\nX\nc\n')
+})
+
+test('different changes to the same line conflict, with markers until resolved', () => {
+  const cs = merge3('a\nb\nc\n', 'a\nB1\nc\n', 'a\nB2\nc\n')
+  assert.equal(conflicts(cs).length, 1)
+  assert.equal(buildResult(cs, 'HEAD', 'feature'), 'a\n<<<<<<< HEAD\nB1\n=======\nB2\n>>>>>>> feature\nc\n')
+  const c = conflicts(cs)[0] as Extract<Chunk, { kind: 'conflict' }>
+  for (const [r, want] of [
+    ['ours', 'a\nB1\nc\n'],
+    ['theirs', 'a\nB2\nc\n'],
+    ['ours+theirs', 'a\nB1\nB2\nc\n'],
+    ['theirs+ours', 'a\nB2\nB1\nc\n'],
+    ['base', 'a\nb\nc\n'],
+  ] as const) {
+    c.resolution = r
+    assert.equal(buildResult(cs), want, r)
+  }
+})
+
+test('a missing final newline is kept, and blocks are not glued onto it', () => {
+  const cs = merge3('a\nb', 'a\nB1', 'a\nB2')
+  const c = conflicts(cs)[0] as Extract<Chunk, { kind: 'conflict' }>
+  c.resolution = 'ours'
+  assert.equal(buildResult(cs), 'a\nB1')
+  c.resolution = 'ours+theirs'
+  assert.equal(buildResult(cs), 'a\nB1\nB2')
+  c.resolution = null
+  assert.equal(buildResult(cs), 'a\n<<<<<<< ours\nB1\n=======\nB2\n>>>>>>> theirs\n')
+})
+
+test('empty base: two added files', () => {
+  const cs = merge3('', 'x\n', 'y\n')
+  assert.equal(conflicts(cs).length, 1)
+})

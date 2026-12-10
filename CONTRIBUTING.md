@@ -6,7 +6,7 @@ By contributing you agree that your contributions are licensed under the project
 
 ## Build from source
 
-Prerequisites: [Rust](https://rustup.rs), Node.js 20+, and the [Tauri system dependencies](https://tauri.app/start/prerequisites/) (Xcode CLT on macOS, WebView2 + MSVC build tools on Windows, `libwebkit2gtk-4.1-dev` etc. on Linux).
+Prerequisites: [Rust](https://rustup.rs), Node.js 22.18+ (it runs the frontend tests' TypeScript directly), and the [Tauri system dependencies](https://tauri.app/start/prerequisites/) (Xcode CLT on macOS, WebView2 + MSVC build tools on Windows, `libwebkit2gtk-4.1-dev` etc. on Linux).
 
 ```sh
 npm install
@@ -20,7 +20,8 @@ Run these before opening a pull request:
 
 ```sh
 npm run check            # svelte-check + TypeScript
-npm test                 # backend tests (they create temporary git repos)
+npm test                 # frontend tests (tests/*.test.ts) and backend tests
+                         # (they create temporary git repos); or test:ui / test:rust alone
 ```
 
 ## Code map
