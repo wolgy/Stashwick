@@ -1,0 +1,173 @@
+//! A checkout's git dirs and what is in progress in it.
+
+use super::*;
+use super::finish::pending_squash;
+
+str_enum!(
+    /// What is in progress in a checkout (repo_state); `None`: nothing.
+    StateKind { #[default] None = "", Merging = "merging", Rebasing = "rebasing", CherryPicking = "cherry-picking", Reverting = "reverting" }
+);
+
+impl StateKind {
+    pub fn in_progress(self) -> bool {
+        self != StateKind::None
+    }
+    /// The word in messages: Merging → "merge".
+    pub fn op(self) -> &'static str {
+        match self {
+            StateKind::None => "",
+            StateKind::Merging => "merge",
+            StateKind::Rebasing => "rebase",
+            StateKind::CherryPicking => "cherry-pick",
+            StateKind::Reverting => "revert",
+        }
+    }
+}
+
+pub fn toplevel(path: &Path) -> R<String> {
+    let s = run_s(path, &["rev-parse", "--show-toplevel"]).map_err(|_| format!("{} is not inside a git repository", path.display()))?;
+    Ok(s.trim().to_string())
+}
+
+/// Where a checkout keeps its git data.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Dirs {
+    /// its own git dir (`.git`, or `<common>/worktrees/<name>` for a linked worktree)
+    pub git_dir: PathBuf,
+    /// the shared git dir (refs, config, the list of linked worktrees)
+    pub common_dir: PathBuf,
+    /// a linked worktree (not the main working tree)
+    pub linked: bool,
+}
+
+/// `dirs` per checkout path, valid while `<path>/.git` still leads to the same git dir.
+static DIRS: LazyLock<Mutex<HashMap<PathBuf, Dirs>>> = LazyLock::new(Default::default);
+
+/// The checkout's git dirs: one `git rev-parse` the first time, then from the cache.
+pub fn dirs(repo: &Path) -> R<Dirs> {
+    if let Some(d) = lock(&DIRS).get(repo).filter(|d| dot_git_leads_to(repo, &d.git_dir)).cloned() {
+        return Ok(d);
+    }
+    // (`--path-format=absolute` would need git 2.31: the common dir may be relative to `repo`)
+    let out = run_s(repo, &["rev-parse", "--absolute-git-dir", "--git-common-dir"])?;
+    let mut l = out.lines();
+    let (Some(gd), Some(common)) = (l.next(), l.next()) else {
+        return Err(format!("{}: could not find the git dir", repo.display()));
+    };
+    let (git_dir, common_dir) = (PathBuf::from(gd), repo.join(common));
+    let d = Dirs { linked: canonical(&git_dir) != canonical(&common_dir), git_dir, common_dir };
+    lock(&DIRS).insert(repo.to_path_buf(), d.clone());
+    Ok(d)
+}
+
+/// Is `<repo>/.git` the folder `git_dir`, or a file pointing to it (linked worktree, submodule)?
+/// False when it is missing, e.g. for a subfolder of a working tree (no caching for those).
+fn dot_git_leads_to(repo: &Path, git_dir: &Path) -> bool {
+    let dot = repo.join(".git");
+    let target = if dot.is_dir() {
+        dot
+    } else {
+        let Some(gd) = std::fs::read_to_string(&dot).ok().and_then(|s| s.strip_prefix("gitdir:").map(|g| g.trim().to_string())) else {
+            return false;
+        };
+        repo.join(gd)
+    };
+    matches!((std::fs::canonicalize(target), std::fs::canonicalize(git_dir)), (Ok(a), Ok(b)) if a == b)
+}
+
+pub fn git_dir(repo: &Path) -> R<PathBuf> {
+    Ok(dirs(repo)?.git_dir)
+}
+
+pub(super) fn has_head(repo: &Path) -> bool {
+    run(repo, &["rev-parse", "--verify", "-q", "HEAD"]).is_ok()
+}
+
+pub(super) fn has_branch(repo: &Path, name: &str) -> bool {
+    run(repo, &["rev-parse", "--verify", "-q", &format!("refs/heads/{name}")]).is_ok()
+}
+
+/// Which of `paths` (relative to `repo`; a folder with a trailing `/`) git ignores, as given.
+pub fn check_ignore<S: AsRef<str>>(repo: &Path, paths: &[S]) -> R<HashSet<String>> {
+    let input: Vec<u8> = paths.iter().flat_map(|p| format!("{}\0", p.as_ref()).into_bytes()).collect();
+    // exit code 1 = nothing ignored
+    let o = run_full(repo, &["check-ignore", "-z", "--stdin"], Some(input))?;
+    Ok(o.stdout.split(|b| *b == 0).filter(|s| !s.is_empty()).map(|s| String::from_utf8_lossy(s).into_owned()).collect())
+}
+
+#[derive(Serialize, Debug, Clone, Default)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct RepoState {
+    pub kind: StateKind,
+    pub detail: Option<String>,
+    pub ours_label: String,
+    pub theirs_label: String,
+}
+
+pub fn repo_state(repo: &Path) -> R<RepoState> {
+    Ok(repo_state_in(&git_dir(repo)?))
+}
+
+/// The state of the checkout whose git dir is `gd`.
+pub(super) fn repo_state_in(gd: &Path) -> RepoState {
+    let read = |p: &str| std::fs::read_to_string(gd.join(p)).ok().map(|s| s.trim().to_string());
+    let branch = |s: String| s.trim_start_matches("refs/heads/").to_string();
+    let mut st = RepoState {
+        ours_label: "Yours (HEAD)".into(),
+        theirs_label: "Theirs".into(),
+        ..Default::default()
+    };
+    for dir in ["rebase-merge", "rebase-apply"] {
+        if gd.join(dir).is_dir() && (dir == "rebase-merge" || !gd.join(dir).join("applying").exists()) {
+            st.kind = StateKind::Rebasing;
+            let head = read(&format!("{dir}/head-name")).map(branch).unwrap_or_else(|| "detached".into());
+            let onto = read(&format!("{dir}/onto")).map(|s| short(&s).to_string()).unwrap_or_default();
+            let (n, e) = if dir == "rebase-merge" {
+                (read("rebase-merge/msgnum"), read("rebase-merge/end"))
+            } else {
+                (read("rebase-apply/next"), read("rebase-apply/last"))
+            };
+            let step = match (n, e) {
+                (Some(n), Some(e)) => format!(" (step {n}/{e})"),
+                _ => String::new(),
+            };
+            // an `edit` line stopped it (git writes `amend` with the commit to amend)
+            let edit = read("rebase-merge/amend")
+                .filter(|_| dir == "rebase-merge")
+                .map(|h| format!(" — stopped to edit {}: amend it, then Continue", short(&h)))
+                .unwrap_or_default();
+            st.detail = Some(format!("Rebasing {head} onto {onto}{step}{edit}"));
+            st.ours_label = "Upstream (rebasing onto)".into();
+            st.theirs_label = format!("Yours ({head})");
+            return st;
+        }
+    }
+    if gd.join("MERGE_HEAD").exists() {
+        st.kind = StateKind::Merging;
+        let msg = read("MERGE_MSG").and_then(|m| m.lines().next().map(|s| s.to_string()));
+        st.detail = msg.clone();
+        let theirs = msg
+            .as_deref()
+            .and_then(|m| m.split('\'').nth(1))
+            .map(|s| s.to_string())
+            .unwrap_or_else(|| "merged branch".into());
+        st.theirs_label = format!("Theirs ({theirs})");
+    } else if gd.join("CHERRY_PICK_HEAD").exists() {
+        st.kind = StateKind::CherryPicking;
+        let h = read("CHERRY_PICK_HEAD").unwrap_or_default();
+        st.detail = Some(format!("Cherry-picking {}", short(&h)));
+        st.theirs_label = "Cherry-picked commit".into();
+    } else if gd.join("REVERT_HEAD").exists() {
+        st.kind = StateKind::Reverting;
+        let h = read("REVERT_HEAD").unwrap_or_default();
+        st.detail = Some(format!("Reverting {}", short(&h)));
+        st.theirs_label = "Reverted commit (inverse)".into();
+    } else if let Some((b, t)) = pending_squash(gd) {
+        // shown as a merge: Continue commits with the prepared message, Abort resets (see sequencer)
+        st.kind = StateKind::Merging;
+        st.detail = Some(format!("Squash merge of {b} into {t} (Finish Worktree): resolve the conflicts, then Continue to commit"));
+        st.theirs_label = format!("Theirs ({b})");
+    }
+    st
+}

@@ -1,0 +1,355 @@
+//! Thin layer over the user's installed `git` executable.
+//! Every function is synchronous; lib.rs runs them on a blocking thread pool.
+
+use crate::lock;
+use crate::patch::{self, FileDiff};
+use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::{Arc, LazyLock, Mutex, RwLock};
+
+pub type R<T> = Result<T, String>;
+
+mod locks;
+mod repo;
+mod status;
+mod diff;
+mod blame;
+mod index;
+mod ignore;
+mod log;
+mod compare;
+mod branches;
+mod rebase;
+mod remote;
+mod workspace;
+mod stash;
+mod conflicts;
+mod worktrees;
+mod finish;
+mod clone;
+#[cfg(test)]
+mod test_util;
+
+pub use locks::*;
+pub use repo::*;
+pub use status::*;
+pub use diff::*;
+pub use blame::*;
+pub use index::*;
+pub use ignore::*;
+pub use log::*;
+pub use compare::*;
+pub use branches::*;
+pub use rebase::*;
+pub use remote::*;
+pub use workspace::*;
+pub use stash::*;
+pub use conflicts::*;
+pub use worktrees::*;
+pub use finish::*;
+pub use clone::*;
+
+static GIT_EXE: RwLock<String> = RwLock::new(String::new());
+const MAX_DIFF_BYTES: usize = 8 * 1024 * 1024;
+
+pub fn set_git_exe(path: &str) {
+    // a panic elsewhere while holding it leaves a plain string: still usable (like `lock`)
+    *GIT_EXE.write().unwrap_or_else(|e| e.into_inner()) = path.trim().to_string();
+}
+
+fn exe() -> String {
+    let g = GIT_EXE.read().unwrap_or_else(|e| e.into_inner());
+    if g.is_empty() { "git".into() } else { g.clone() }
+}
+
+/// `git --version` of the git that runs (Settings' path, else the one on PATH).
+pub fn version() -> R<String> {
+    run_s(&std::env::temp_dir(), &["--version"]).map(|s| s.trim().to_string())
+}
+
+/// `p` with links resolved, or as given when it doesn't exist (for comparing paths).
+fn canonical(p: &Path) -> PathBuf {
+    std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf())
+}
+
+pub struct Out {
+    pub ok: bool,
+    pub stdout: Vec<u8>,
+    pub stderr: String,
+}
+
+pub fn run_full(repo: &Path, args: &[&str], input: Option<Vec<u8>>) -> R<Out> {
+    run_full_env(repo, args, input, &[])
+}
+
+/// Like `run_full`, with extra environment variables that override the defaults below.
+fn run_full_env(repo: &Path, args: &[&str], input: Option<Vec<u8>>, envs: &[(&str, &str)]) -> R<Out> {
+    let mut child = git_command(repo, args, input.is_some(), envs).spawn().map_err(spawn_error)?;
+    let writer = if let Some(data) = input {
+        let mut stdin = child.stdin.take().unwrap();
+        Some(std::thread::spawn(move || {
+            let _ = stdin.write_all(&data);
+        }))
+    } else {
+        None
+    };
+    let out = child.wait_with_output().map_err(|e| e.to_string())?;
+    if let Some(w) = writer {
+        let _ = w.join();
+    }
+    Ok(Out {
+        ok: out.status.success(),
+        stdout: out.stdout,
+        stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+    })
+}
+
+/// Like `run`, reading at most `cap` bytes of output: None when there is more (git is stopped then,
+/// instead of holding all of a huge diff or file in memory first).
+fn run_capped(repo: &Path, args: &[&str], cap: usize) -> R<Option<Vec<u8>>> {
+    use std::io::Read;
+    let mut child = git_command(repo, args, false, &[]).spawn().map_err(spawn_error)?;
+    // stderr is read alongside: a full pipe would stop git before stdout ends
+    let mut stderr = child.stderr.take().unwrap();
+    let errs = std::thread::spawn(move || {
+        let mut e = Vec::new();
+        let _ = stderr.read_to_end(&mut e);
+        e
+    });
+    let mut stdout = Vec::new();
+    let read = child.stdout.take().unwrap().take(cap as u64 + 1).read_to_end(&mut stdout);
+    let over = stdout.len() > cap;
+    if over {
+        let _ = child.kill();
+    }
+    let status = child.wait().map_err(|e| e.to_string())?;
+    let stderr = lossy(&errs.join().unwrap_or_default());
+    read.map_err(|e| e.to_string())?;
+    if over {
+        return Ok(None);
+    }
+    let o = Out { ok: status.success(), stdout, stderr };
+    if o.ok { Ok(Some(o.stdout)) } else { Err(err_of(&o)) }
+}
+
+fn spawn_error(e: std::io::Error) -> String {
+    format!("Could not run git ({}): {e}. Is git installed / is the path in Settings correct?", exe())
+}
+
+/// The git command for `args` with the settings every call gets; stdout and stderr piped.
+fn git_command(repo: &Path, args: &[&str], input: bool, envs: &[(&str, &str)]) -> Command {
+    let mut cmd = Command::new(exe());
+    cmd.arg("-C")
+        .arg(repo)
+        .args(["-c", "core.quotepath=false", "-c", "color.ui=never", "-c", "log.showSignature=false"])
+        // Read-only commands must not write: `git status` and `git diff` refresh the index's stat
+        // data when they can, and the file watcher would see that as a change (a refresh loop).
+        // `git diff` does it even with GIT_OPTIONAL_LOCKS=0; this setting stops it. Operations that
+        // change the repository still take their locks and refresh the index as usual.
+        .args(["-c", "diff.autoRefreshIndex=false"])
+        // `core.fsmonitor=<cmd>` in a downloaded repository's .git/config would run <cmd> on open:
+        // status, diff, blame, check-attr, check-ignore and ls-files all start the monitor
+        .args(["-c", "core.fsmonitor=false"])
+        .args(args)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GIT_EDITOR", "true")
+        .env("GIT_SEQUENCE_EDITOR", "true")
+        .env("GIT_MERGE_AUTOEDIT", "no")
+        .env("GIT_PAGER", "cat")
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .env("LANGUAGE", "C")
+        .env("LC_MESSAGES", "C")
+        .env_remove("LC_ALL") // would override LC_MESSAGES; we parse some git messages
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .stdin(if input { Stdio::piped() } else { Stdio::null() });
+    cmd.envs(envs.iter().copied());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    cmd
+}
+
+fn err_of(o: &Out) -> String {
+    let e = o.stderr.trim();
+    if !e.is_empty() {
+        return e.to_string();
+    }
+    let s = String::from_utf8_lossy(&o.stdout).trim().to_string();
+    if s.is_empty() { "git command failed".into() } else { s }
+}
+
+pub fn run(repo: &Path, args: &[&str]) -> R<Vec<u8>> {
+    let o = run_full(repo, args, None)?;
+    if o.ok { Ok(o.stdout) } else { Err(err_of(&o)) }
+}
+
+pub fn run_s(repo: &Path, args: &[&str]) -> R<String> {
+    run(repo, args).map(|b| String::from_utf8_lossy(&b).into_owned())
+}
+
+/// Run and return combined stdout+stderr (for user-facing output of mutating ops).
+pub fn run_op(repo: &Path, args: &[&str]) -> R<String> {
+    run_op_in(repo, args, None)
+}
+
+fn run_op_in(repo: &Path, args: &[&str], input: Option<Vec<u8>>) -> R<String> {
+    run_op_env(repo, args, input, &[])
+}
+
+fn run_op_env(repo: &Path, args: &[&str], input: Option<Vec<u8>>, envs: &[(&str, &str)]) -> R<String> {
+    let o = run_full_env(repo, args, input, envs)?;
+    let mut s = String::from_utf8_lossy(&o.stdout).trim().to_string();
+    let e = o.stderr.trim();
+    if !e.is_empty() {
+        if !s.is_empty() {
+            s.push('\n');
+        }
+        s.push_str(e);
+    }
+    if o.ok { Ok(s) } else { Err(if s.is_empty() { "git command failed".into() } else { s }) }
+}
+
+fn lossy(b: &[u8]) -> String {
+    String::from_utf8_lossy(b).into_owned()
+}
+
+/// Resolve a repo-relative path, refusing anything that would escape the
+/// working tree (absolute paths, `..`, drive prefixes). `Path::join` silently
+/// discards the base for absolute input, so every filesystem access to a
+/// caller-supplied path must go through here.
+pub fn in_repo(repo: &Path, rel: &str) -> R<PathBuf> {
+    use std::path::Component;
+    let p = Path::new(rel);
+    if rel.is_empty() || p.components().any(|c| !matches!(c, Component::Normal(_) | Component::CurDir)) {
+        return Err(format!("{rel}: path is outside the repository"));
+    }
+    Ok(repo.join(p))
+}
+
+/// `path` as a pathspec git takes literally: a file named `a[12].txt` would otherwise also match
+/// `a1.txt` and `a2.txt` (and a rollback would discard their changes too). Per path instead of
+/// GIT_LITERAL_PATHSPECS, which git would pass on to the user's hooks.
+fn lit(path: &str) -> String {
+    format!(":(literal){path}")
+}
+
+fn lits<S: AsRef<str>>(paths: impl IntoIterator<Item = S>) -> Vec<String> {
+    paths.into_iter().map(|p| lit(p.as_ref())).collect()
+}
+
+/// Refuse user-supplied names/revisions that git would parse as an option.
+fn not_option<'a>(what: &str, v: &'a str) -> R<&'a str> {
+    if v.starts_with('-') { Err(format!("Invalid {what} \"{v}\": must not start with '-'")) } else { Ok(v) }
+}
+
+/// A hash shortened to 8 characters for messages.
+fn short(h: &str) -> &str {
+    h.char_indices().nth(8).map_or(h, |(i, _)| &h[..i])
+}
+
+/// `n word` or `n words`.
+fn plural(n: usize, word: &str) -> String {
+    format!("{n} {word}{}", if n == 1 { "" } else { "s" })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::finish::changed_count;
+    use super::*;
+    use crate::git::test_util::*;
+    use std::fs;
+
+    #[test]
+    fn repository_fsmonitor_command_never_runs() {
+        let d = tmp_repo("fsmonitor");
+        fs::write(d.join("a.txt"), "a\n").unwrap();
+        sh(&d, &["add", "a.txt"]);
+        sh(&d, &["commit", "-q", "-m", "init"]);
+        fs::write(d.join("a.txt"), "b\n").unwrap();
+        let marker = d.join(".git").join("RAN");
+        // what a downloaded repository's .git/config could hold
+        sh(&d, &["config", "core.fsmonitor", &format!("touch '{}'; false", marker.display())]);
+        status(&d).unwrap();
+        file_diff(&d, "a.txt", None, false, false).unwrap();
+        blame(&d, "a.txt", None).unwrap();
+        run(&d, &["check-ignore", "-q", "a.txt"]).ok();
+        assert!(!marker.exists(), "the repository's core.fsmonitor command ran");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn capped_output_stops_past_the_cap() {
+        let d = tmp_repo("capped");
+        fs::write(d.join("f.txt"), "x".repeat(100_000)).unwrap();
+        sh(&d, &["add", "f.txt"]);
+        sh(&d, &["commit", "-q", "-m", "init"]);
+        assert_eq!(run_capped(&d, &["show", "HEAD:f.txt"], 1000), Ok(None));
+        assert_eq!(run_capped(&d, &["show", "HEAD:f.txt"], 100_000).unwrap().map(|v| v.len()), Some(100_000));
+        assert!(run_capped(&d, &["show", "HEAD:nope.txt"], 1000).unwrap_err().contains("nope.txt"));
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn rejects_escaping_paths_and_option_names() {
+        let r = tmp_repo("guard");
+        fs::write(r.join("a"), "a\n").unwrap();
+        stage(&r, &["a".into()]).unwrap();
+        commit(&r, "init", false, false).unwrap();
+        assert!(in_repo(&r, "/etc/passwd").is_err());
+        assert!(in_repo(&r, "../x").is_err());
+        assert!(in_repo(&r, "sub/../../x").is_err());
+        assert!(in_repo(&r, "sub/file.txt").is_ok());
+        assert!(resolve_conflict(&r, "/tmp/stashwick-should-not-exist", "x").is_err());
+        assert!(file_diff(&r, "../../etc/hosts", None, false, true).is_err());
+        assert!(create_tag(&r, "-d", "HEAD", "").is_err());
+        assert!(create_branch(&r, "--force", "", false).is_err());
+        assert!(serde_json::from_str::<SequencerOp>("\"gc\"").is_err());
+        assert!(serde_json::from_str::<ResetMode>("\"bogus\"").is_err());
+        // untracked fingerprint is stable, so polling doesn't re-render
+        fs::write(r.join("u.txt"), "u\n").unwrap();
+        let a = file_diff(&r, "u.txt", None, false, true).unwrap();
+        assert!(!a.fingerprint.is_empty());
+        assert_eq!(a.fingerprint, file_diff(&r, "u.txt", None, false, true).unwrap().fingerprint);
+        // force-delete detection relies on this (English) message
+        create_branch(&r, "side", "", true).unwrap();
+        fs::write(r.join("a"), "b\n").unwrap();
+        stage(&r, &["a".into()]).unwrap();
+        commit(&r, "side", false, false).unwrap();
+        checkout(&r, "main", CheckoutKind::Local).unwrap();
+        let e = delete_branch(&r, "side", BranchScope::Local, false).unwrap_err();
+        assert!(e.contains("not fully merged"), "{e}");
+        delete_branch(&r, "side", BranchScope::Local, true).unwrap();
+        fs::remove_dir_all(&r).ok();
+    }
+
+    /// The file watcher refreshes on index writes, so refreshing must not write the index.
+    #[test]
+    fn reads_leave_the_index_alone() {
+        let r = tmp_repo("reads-no-write");
+        fs::write(r.join("a.txt"), "a\n").unwrap();
+        fs::write(r.join("b.txt"), "b\n").unwrap();
+        sh(&r, &["add", "."]);
+        commit(&r, "base", false, false).unwrap();
+        // same content, newer stat data: git would like to refresh the index
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        fs::write(r.join("a.txt"), "a\n").unwrap();
+        fs::write(r.join("b.txt"), "b changed\n").unwrap();
+        let idx = r.join(".git/index");
+        let before = fs::metadata(&idx).unwrap().modified().unwrap();
+        assert_eq!(status(&r).unwrap().files.len(), 1);
+        summary(&r);
+        assert!(file_diff(&r, "a.txt", None, false, false).unwrap().hunks.is_empty());
+        assert!(!file_diff(&r, "b.txt", None, false, false).unwrap().hunks.is_empty());
+        let paths = |c: CompareFiles| c.files.into_iter().map(|f| f.path).collect::<Vec<_>>();
+        assert_eq!(paths(compare_files(&r, "HEAD", None, CompareMode::Direct).unwrap()), ["b.txt"]);
+        compare_file_diff(&r, "HEAD", None, "a.txt", None).unwrap();
+        changed_count(&r, true).unwrap();
+        assert_eq!(fs::metadata(&idx).unwrap().modified().unwrap(), before, "the index was rewritten");
+    }
+}

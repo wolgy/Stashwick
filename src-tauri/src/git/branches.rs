@@ -1,0 +1,362 @@
+//! Branches and tags: list, check out, create, delete, merge, rebase, reset.
+
+use super::*;
+use super::finish::end_pending_squash;
+use super::log::commit_parents;
+use super::remote::{split_remote, split_remote_ref};
+use super::repo::has_branch;
+
+str_enum!(
+    /// A branch list entry: `Stash` is refs/stash (the latest stash; the frontend only keeps its hash).
+    BranchKind { #[default] Local = "local", Remote = "remote", Tag = "tag", Stash = "stash" }
+);
+
+str_enum!(
+    /// What checkout is given: a local or remote branch, a tag or any commit (the last two detach).
+    CheckoutKind { #[default] Local = "local", Remote = "remote", Tag = "tag", Commit = "commit" }
+);
+str_enum!(
+    /// A local branch, or a remote-tracking one (delete it on the server, pull it into the current one).
+    BranchScope { #[default] Local = "local", Remote = "remote" }
+);
+str_enum!(ResetMode { #[default] Mixed = "mixed", Soft = "soft", Keep = "keep", Hard = "hard" });
+str_enum!(
+    /// What the banner continues, skips or aborts.
+    SequencerOp { #[default] Merge = "merge", Rebase = "rebase", CherryPick = "cherry-pick", Revert = "revert" }
+);
+str_enum!(SequencerAction { #[default] Continue = "continue", Abort = "abort", Skip = "skip" });
+
+#[derive(Serialize, Debug, Clone)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct BranchInfo {
+    pub name: String,
+    pub full: String,
+    pub kind: BranchKind,
+    pub hash: String,
+    pub upstream: Option<String>,
+    /// a remote-tracking branch's remote (names may contain '/', so don't split `name` at the first one)
+    pub remote: Option<String>,
+    pub ahead: i64,
+    pub behind: i64,
+    pub gone: bool,
+    pub current: bool,
+    /// the creator date: the tagger's for an annotated tag, else the commit's
+    pub time: i64,
+    /// Path of the worktree that has this branch checked out (local branches only).
+    pub worktree: Option<String>,
+    /// tags only: an annotated tag (vs a lightweight one)
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(test, ts(as = "Option<bool>", optional))]
+    pub annotated: bool,
+    /// tags only: subject of the tag message (annotated) or of the commit (lightweight)
+    #[serde(skip_serializing_if = "String::is_empty")]
+    #[cfg_attr(test, ts(as = "Option<String>", optional))]
+    pub subject: String,
+}
+
+const BRANCH_FORMAT: &str = "--format=%(refname)%1f%(if)%(*objectname)%(then)%(*objectname)%(else)%(objectname)%(end)%1f%(upstream:short)%1f%(upstream:track,nobracket)%1f%(HEAD)%1f%(creatordate:unix)%1f%(worktreepath)%1f%(objecttype)%1f%(if:equals=refs/tags)%(refname:rstrip=-2)%(then)%(contents:subject)%(end)";
+
+/// The tags' entries by repository, with the tag list (names and ids) they were read for: the
+/// branches are read again on every ref move, and each tag's date and subject mean reading its
+/// tag object, thousands of them in some repositories, while the tags themselves rarely change.
+type KeptTags = (PathBuf, String, Vec<BranchInfo>);
+static TAGS: LazyLock<Mutex<Vec<KeptTags>>> = LazyLock::new(Default::default);
+const TAGS_KEPT: usize = 8;
+
+fn tags(repo: &Path) -> R<Vec<BranchInfo>> {
+    // only the refs themselves, no objects read
+    let list = run_s(repo, &["for-each-ref", "--format=%(refname) %(objectname)", "refs/tags"])?;
+    if let Some((_, _, t)) = lock(&TAGS).iter().find(|(r, l, _)| r == repo && *l == list) {
+        return Ok(t.clone());
+    }
+    let t = parse_branches(&run_s(repo, &["for-each-ref", BRANCH_FORMAT, "refs/tags"])?, &[]);
+    let mut kept = lock(&TAGS);
+    kept.retain(|(r, _, _)| r != repo);
+    if kept.len() >= TAGS_KEPT {
+        kept.remove(0);
+    }
+    kept.push((repo.to_path_buf(), list, t.clone()));
+    Ok(t)
+}
+
+pub fn branches(repo: &Path) -> R<Vec<BranchInfo>> {
+    let raw = run_s(repo, &["for-each-ref", BRANCH_FORMAT, "refs/heads", "refs/remotes", "refs/stash"])?;
+    let remotes = if raw.lines().any(|l| l.starts_with("refs/remotes/")) { remote_names(repo)? } else { Vec::new() };
+    let mut out = parse_branches(&raw, &remotes);
+    out.extend(tags(repo)?);
+    // newest first, like for-each-ref --sort=-creatordate (ties by name)
+    out.sort_by(|a, b| b.time.cmp(&a.time).then_with(|| a.full.cmp(&b.full)));
+    Ok(out)
+}
+
+/// for-each-ref lines in BRANCH_FORMAT; `remotes`: the remote names, to split remote branches.
+fn parse_branches(raw: &str, remotes: &[String]) -> Vec<BranchInfo> {
+    let mut out = Vec::new();
+    for line in raw.lines() {
+        let f: Vec<&str> = line.splitn(9, '\x1f').collect();
+        if f.len() < 9 {
+            continue;
+        }
+        let full = f[0];
+        let (kind, name) = if let Some(n) = full.strip_prefix("refs/heads/") {
+            (BranchKind::Local, n)
+        } else if let Some(n) = full.strip_prefix("refs/remotes/") {
+            if n.ends_with("/HEAD") {
+                continue;
+            }
+            (BranchKind::Remote, n)
+        } else if let Some(n) = full.strip_prefix("refs/tags/") {
+            (BranchKind::Tag, n)
+        } else if full == "refs/stash" {
+            (BranchKind::Stash, "stash")
+        } else {
+            continue;
+        };
+        let (mut ahead, mut behind) = (0, 0);
+        for p in f[3].split(", ") {
+            if let Some(a) = p.strip_prefix("ahead ") {
+                ahead = a.parse().unwrap_or(0);
+            } else if let Some(b) = p.strip_prefix("behind ") {
+                behind = b.parse().unwrap_or(0);
+            }
+        }
+        out.push(BranchInfo {
+            name: name.into(),
+            full: full.into(),
+            kind,
+            hash: f[1].into(),
+            upstream: if f[2].is_empty() { None } else { Some(f[2].into()) },
+            remote: if kind == BranchKind::Remote { split_remote(remotes, name).map(|(r, _)| r.to_string()) } else { None },
+            ahead,
+            behind,
+            gone: f[3] == "gone",
+            current: f[4] == "*",
+            time: f[5].parse().unwrap_or(0),
+            worktree: if f[6].is_empty() { None } else { Some(f[6].into()) },
+            annotated: kind == BranchKind::Tag && f[7] == "tag",
+            subject: f[8].into(),
+        });
+    }
+    out
+}
+
+/// The names of the configured remotes (remote_list has their URLs too).
+pub fn remote_names(repo: &Path) -> R<Vec<String>> {
+    Ok(run_s(repo, &["remote"])?.lines().map(String::from).filter(|s| !s.is_empty()).collect())
+}
+
+pub fn checkout(repo: &Path, name: &str, kind: CheckoutKind) -> R<String> {
+    not_option("branch", name)?;
+    if kind == CheckoutKind::Remote {
+        let (_, local) = split_remote_ref(repo, name)?;
+        // `origin/--x` passes the check above; its branch half becomes an argument of its own
+        not_option("branch", &local)?;
+        if has_branch(repo, &local) {
+            return run_op(repo, &["checkout", &local]);
+        }
+        return run_op(repo, &["checkout", "-b", &local, "--track", name]);
+    }
+    if matches!(kind, CheckoutKind::Tag | CheckoutKind::Commit) {
+        return run_op(repo, &["checkout", "--detach", name]);
+    }
+    run_op(repo, &["checkout", name])
+}
+
+pub fn create_branch(repo: &Path, name: &str, start: &str, do_checkout: bool) -> R<String> {
+    not_option("branch name", name)?;
+    let start = if start.is_empty() { "HEAD" } else { not_option("start point", start)? };
+    if do_checkout {
+        run_op(repo, &["checkout", "-b", name, start])
+    } else {
+        run_op(repo, &["branch", name, start])
+    }
+}
+
+pub fn delete_branch(repo: &Path, name: &str, kind: BranchScope, force: bool) -> R<String> {
+    match kind {
+        BranchScope::Remote => {
+            let (r, b) = split_remote_ref(repo, name).map_err(|_| format!("{name}: not a remote branch"))?;
+            run_op(repo, &["push", not_option("remote", &r)?, "--delete", &format!("refs/heads/{b}")])
+        }
+        BranchScope::Local => run_op(repo, &["branch", if force { "-D" } else { "-d" }, "--", name]),
+    }
+}
+
+pub fn delete_tag(repo: &Path, name: &str) -> R<String> {
+    run_op(repo, &["tag", "-d", "--", name])
+}
+
+pub fn rename_branch(repo: &Path, old: &str, new: &str) -> R<String> {
+    run_op(repo, &["branch", "-m", "--", old, not_option("branch name", new)?])
+}
+
+pub fn merge(repo: &Path, rev: &str) -> R<String> {
+    run_op(repo, &["merge", "--no-edit", not_option("revision", rev)?])
+}
+
+pub fn rebase(repo: &Path, onto: &str) -> R<String> {
+    run_op(repo, &["rebase", not_option("revision", onto)?])
+}
+
+/// op: merge | rebase | cherry-pick | revert ; action: continue | abort | skip
+pub fn sequencer(repo: &Path, op: SequencerOp, action: SequencerAction) -> R<String> {
+    if op == SequencerOp::Merge {
+        if let Some(res) = end_pending_squash(repo, action)? {
+            return res;
+        }
+        return match action {
+            SequencerAction::Abort => run_op(repo, &["merge", "--abort"]),
+            SequencerAction::Continue => run_op(repo, &["commit", "--no-edit"]),
+            SequencerAction::Skip => Err("A merge can't be skipped.".into()),
+        };
+    }
+    run_op(repo, &[op.as_str(), &format!("--{action}")])
+}
+
+pub fn cherry_pick(repo: &Path, hash: &str) -> R<String> {
+    not_option("commit", hash)?;
+    if commit_parents(repo, hash)?.len() > 1 {
+        run_op(repo, &["cherry-pick", "-m", "1", hash])
+    } else {
+        run_op(repo, &["cherry-pick", hash])
+    }
+}
+
+pub fn revert(repo: &Path, hash: &str) -> R<String> {
+    not_option("commit", hash)?;
+    if commit_parents(repo, hash)?.len() > 1 {
+        run_op(repo, &["revert", "--no-edit", "-m", "1", hash])
+    } else {
+        run_op(repo, &["revert", "--no-edit", hash])
+    }
+}
+
+pub fn reset(repo: &Path, hash: &str, mode: ResetMode) -> R<String> {
+    run_op(repo, &["reset", &format!("--{mode}"), not_option("commit", hash)?, "--"])
+}
+
+pub fn create_tag(repo: &Path, name: &str, rev: &str, message: &str) -> R<String> {
+    not_option("tag name", name)?;
+    not_option("revision", rev)?;
+    if message.trim().is_empty() {
+        run_op(repo, &["tag", name, rev])
+    } else {
+        run_op(repo, &["tag", "-a", name, "-m", message, rev])
+    }
+}
+
+fn tag_args<'a>(remote: &'a str, name: &str) -> R<(&'a str, String)> {
+    let name = not_option("tag name", name.trim())?;
+    if name.is_empty() {
+        return Err("No tag name given.".into());
+    }
+    Ok((not_option("remote", remote)?, format!("refs/tags/{name}")))
+}
+
+/// `git push <remote> refs/tags/<name>`
+pub fn push_tag(repo: &Path, remote: &str, name: &str) -> R<String> {
+    let (remote, refspec) = tag_args(remote, name)?;
+    run_op(repo, &["push", remote, &refspec])
+}
+
+/// Delete the tag on the remote (`git push <remote> --delete refs/tags/<name>`); the local tag stays.
+pub fn delete_remote_tag(repo: &Path, remote: &str, name: &str) -> R<String> {
+    let (remote, refspec) = tag_args(remote, name)?;
+    run_op(repo, &["push", remote, "--delete", &refspec])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::git::test_util::*;
+    use std::fs;
+
+    #[test]
+    fn branches_list_tags_read_once_per_tag_list() {
+        let d = tmp_repo("branch-tags");
+        sh(&d, &["commit", "-q", "--allow-empty", "-m", "one"]);
+        sh(&d, &["tag", "-a", "v1", "-m", "first release"]);
+        let tags = |d: &Path| branches(d).unwrap().into_iter().filter(|b| b.kind == "tag").map(|b| (b.name, b.annotated, b.subject)).collect::<Vec<_>>();
+        assert_eq!(tags(&d), [("v1".to_string(), true, "first release".to_string())]);
+        assert_eq!(tags(&d).len(), 1, "from what was kept");
+        // a new tag, and one moved: read again
+        sh(&d, &["tag", "light"]);
+        sh(&d, &["commit", "-q", "--allow-empty", "-m", "two"]);
+        sh(&d, &["tag", "-f", "-a", "v1", "-m", "moved"]);
+        let mut t = tags(&d);
+        t.sort();
+        assert_eq!(t, [("light".to_string(), false, "one".to_string()), ("v1".to_string(), true, "moved".to_string())]); // a light tag: its commit's subject
+        // local branches still come along, newest first overall
+        let all = branches(&d).unwrap();
+        assert!(all.iter().any(|b| b.kind == "local" && b.name == "main" && b.current));
+        assert!(all.windows(2).all(|w| w[0].time >= w[1].time));
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn manage_tags() {
+        let r = tmp_repo("tags");
+        fs::write(r.join("a.txt"), "a\n").unwrap();
+        stage(&r, &["a.txt".into()]).unwrap();
+        commit(&r, "first", false, false).unwrap();
+        let c1 = run_s(&r, &["rev-parse", "HEAD"]).unwrap().trim().to_string();
+        create_tag(&r, "light", "HEAD", "").unwrap();
+        create_tag(&r, "v1", "HEAD", "Release one\n\nNotes").unwrap();
+        fs::write(r.join("a.txt"), "b\n").unwrap();
+        stage(&r, &["a.txt".into()]).unwrap();
+        commit(&r, "second", false, false).unwrap();
+        let c2 = run_s(&r, &["rev-parse", "HEAD"]).unwrap().trim().to_string();
+        create_tag(&r, "rel/v2", "HEAD", "Release two").unwrap();
+
+        // lightweight vs annotated: the hash is the commit, the subject the tag message or commit subject
+        let tag_list = |r: &Path| branches(r).unwrap().into_iter().filter(|b| b.kind == "tag").collect::<Vec<_>>();
+        let tags = tag_list(&r);
+        let get = |l: &[BranchInfo], n: &str| l.iter().find(|t| t.name == n).map(|t| (t.hash.clone(), t.annotated, t.time, t.subject.clone()));
+        let names = |l: &[BranchInfo]| { let mut v: Vec<String> = l.iter().map(|t| t.name.clone()).collect(); v.sort(); v };
+        assert_eq!(names(&tags), ["light", "rel/v2", "v1"]);
+        let light = get(&tags, "light").unwrap();
+        assert_eq!((light.0.as_str(), light.1, light.3.as_str()), (c1.as_str(), false, "first"));
+        assert!(light.2 > 0);
+        let v1 = get(&tags, "v1").unwrap();
+        assert_eq!((v1.0.as_str(), v1.1, v1.3.as_str()), (c1.as_str(), true, "Release one"));
+        assert_eq!(get(&tags, "rel/v2").unwrap().0, c2);
+        // branches get neither
+        let main = branches(&r).unwrap().into_iter().find(|b| b.kind == "local").unwrap();
+        assert!(!main.annotated && main.subject.is_empty());
+
+        // push to a bare remote: annotated tags stay annotated
+        let bare = std::env::temp_dir().join(format!("stashwick-test-tags-bare-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&bare);
+        fs::create_dir_all(&bare).unwrap();
+        sh(&bare, &["init", "-q", "--bare"]);
+        remote_add(&r, "origin", &bare.to_string_lossy()).unwrap();
+        push_tag(&r, "origin", "v1").unwrap();
+        push_tag(&r, "origin", "light").unwrap();
+        push_tag(&r, "origin", "rel/v2").unwrap();
+        let remote = tag_list(&bare);
+        assert_eq!(names(&remote), ["light", "rel/v2", "v1"]);
+        assert_eq!(get(&remote, "v1").unwrap(), v1);
+        assert!(push_tag(&r, "origin", "missing").is_err());
+        assert!(push_tag(&r, "-x", "v1").is_err());
+        assert!(push_tag(&r, "origin", "--all").is_err());
+        assert!(push_tag(&r, "origin", " ").is_err());
+
+        // delete on the remote keeps the local tag; deleting it again is harmless (git only warns)
+        delete_remote_tag(&r, "origin", "v1").unwrap();
+        assert_eq!(names(&tag_list(&bare)), ["light", "rel/v2"]);
+        assert!(get(&tag_list(&r), "v1").is_some());
+        delete_remote_tag(&r, "origin", "v1").unwrap();
+        assert!(get(&tag_list(&bare), "v1").is_none());
+        assert!(delete_remote_tag(&r, "nope", "light").is_err());
+        assert!(delete_remote_tag(&r, "--x", "light").is_err());
+
+        // delete locally keeps the remote tag
+        delete_tag(&r, "light").unwrap();
+        assert_eq!(names(&tag_list(&r)), ["rel/v2", "v1"]);
+        assert!(get(&tag_list(&bare), "light").is_some());
+        assert!(serde_json::from_str::<BranchScope>("\"tag\"").is_err(), "a tag isn't deleted as a branch");
+        fs::remove_dir_all(&r).ok();
+        fs::remove_dir_all(&bare).ok();
+    }
+}

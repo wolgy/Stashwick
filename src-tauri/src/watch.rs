@@ -18,7 +18,7 @@
 //!   them are dropped without asking git (until `.gitignore`, `info/exclude` or the index changes);
 //! - other watched checkouts nested in the working tree (they report their own changes);
 //! - changes made by Stashwick's own git operations (`own_op`): the frontend refreshes after them
-//!   anyway. Read-only git calls don't write at all (GIT_OPTIONAL_LOCKS=0 in git.rs), otherwise a
+//!   anyway. Read-only git calls don't write at all (GIT_OPTIONAL_LOCKS=0 in git/mod.rs), otherwise a
 //!   status refresh could rewrite the index and trigger itself again.
 //!
 //! macOS (FSEvents) and Windows watch each tree recursively with one OS handle. Linux (inotify)

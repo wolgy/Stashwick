@@ -75,7 +75,7 @@ impl From<String> for IpcError {
     }
 }
 
-/// The code for an error message from git (LC_MESSAGES=C keeps it in English) or from git.rs.
+/// The code for an error message from git (LC_MESSAGES=C keeps it in English) or from the git module.
 /// One place for the wordings the UI depends on; the tests run the real commands.
 fn error_code(message: &str) -> Option<ErrorCode> {
     [
@@ -149,7 +149,7 @@ cmd!(commit_detail(hash: String) -> git::CommitDetail => |r| git::commit_detail(
 cmd!(commit_file_diff(hash: String, parents: Option<Vec<String>>, path: String, orig_path: Option<String>) -> patch::FileDiff
     => |r| git::commit_file_diff(r, &hash, parents, &path, orig_path.as_deref()));
 cmd!(blame(path: String, rev: Option<String>) -> git::Blame => |r| git::blame(r, &path, rev.as_deref()));
-// Compare A with B (None = working tree); see the compare section in git.rs.
+// Compare A with B (None = working tree); see git/compare.rs.
 cmd!(compare_commits(a: String, b: Option<String>) -> git::CompareCommits => |r| git::compare_commits(r, &a, b.as_deref()));
 cmd!(compare_files(a: String, b: Option<String>, mode: git::CompareMode) -> git::CompareFiles
     => |r| git::compare_files(r, &a, b.as_deref(), mode));
@@ -200,7 +200,7 @@ cmd_mut!(worktree_action(action: git::WorktreeAction, path: String, arg: String)
     git::worktree_action(r, action, &path, &arg)
 });
 cmd_index!(accept_side(path: String, side: git::ConflictSide) -> String => |r| git::accept_side(r, &path, side));
-// Finish Worktree (see the finish section in git.rs); `repo` is the linked worktree.
+// Finish Worktree (see git/finish.rs); `repo` is the linked worktree.
 cmd!(finish_plan(target: Option<String>) -> git::FinishPlan => |r| git::finish_plan(r, target.as_deref()));
 cmd_mut!(finish_delete_branch(branch: String, target: String, squashed: bool) -> String
     => |r| git::finish_delete_branch(r, &branch, &target, squashed));

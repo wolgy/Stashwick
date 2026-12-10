@@ -27,7 +27,8 @@ npm test                 # frontend tests (tests/*.test.ts) and backend tests
 ## Code map
 
 ```
-src-tauri/src/git.rs     every git operation (status, diff, log, branches, merge, stash, conflicts…) + tests
+src-tauri/src/git/       every git operation, one module per area (status, diff, log, branches, rebase, finish…),
+                         each with its tests; mod.rs runs git (fixed settings, option-like names refused)
 src-tauri/src/patch.rs   unified-diff parser and partial-patch builder for hunk/line staging
 src-tauri/src/watch.rs   file watching: which changes count, debouncing, repo-changed events
 src-tauri/src/cli.rs     `stashwick [path]` command line: arguments, detaching from the terminal, macOS install script

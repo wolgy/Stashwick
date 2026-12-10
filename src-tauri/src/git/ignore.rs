@@ -1,0 +1,180 @@
+//! Add paths to .gitignore or .git/info/exclude.
+
+use super::*;
+
+/// Escape gitignore glob characters so a file name matches literally.
+fn ignore_escape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        if matches!(c, '*' | '?' | '[' | '\\') {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    // trailing spaces are dropped by git unless escaped
+    let kept = out.trim_end_matches(' ').len();
+    let spaces = out.len() - kept;
+    out.truncate(kept);
+    out.push_str(&"\\ ".repeat(spaces));
+    out
+}
+
+/// The `.gitignore` line for a repo-relative path (as git status prints it):
+/// - `file`: `/dir/name` (anchored to the repository root)
+/// - `dir`:  `/dir/sub/` (the path is a folder)
+/// - `ext`:  `*.ext` anywhere; `None` when the file name has no extension (`Makefile`, `.env`)
+pub fn ignore_pattern(path: &str, kind: &str) -> Option<String> {
+    let p = if cfg!(windows) { path.replace('\\', "/") } else { path.to_string() };
+    let p = p.trim_start_matches("./").trim_matches('/');
+    if p.is_empty() || p.split('/').any(|s| s == ".." || s.contains(['\n', '\r'])) {
+        return None;
+    }
+    match kind {
+        "file" => Some(format!("/{}", p.split('/').map(ignore_escape).collect::<Vec<_>>().join("/"))),
+        "dir" => Some(format!("/{}/", p.split('/').map(ignore_escape).collect::<Vec<_>>().join("/"))),
+        "ext" => {
+            let name = p.rsplit('/').next().unwrap_or(p);
+            match name.rsplit_once('.') {
+                Some((stem, ext)) if !stem.is_empty() && !ext.is_empty() => Some(format!("*.{}", ignore_escape(ext))),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
+/// Distinct patterns for `paths` (paths without one for `kind` are skipped).
+pub fn ignore_patterns(paths: &[String], kind: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for p in paths.iter().filter_map(|p| ignore_pattern(p, kind)) {
+        if !out.contains(&p) {
+            out.push(p);
+        }
+    }
+    out
+}
+
+/// Append the lines that are not in `file` yet (creating it and its folder if needed).
+/// Keeps the file's line ending style; adds a newline first if the last line lacks one.
+/// Returns how many lines were added.
+pub fn append_ignore_lines(file: &Path, patterns: &[String]) -> R<usize> {
+    let old = match std::fs::read(file) {
+        Ok(b) => lossy(&b),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(format!("{}: {e}", file.display())),
+    };
+    let have: HashSet<&str> = old.lines().map(str::trim_end).collect();
+    let mut add: Vec<&str> = Vec::new();
+    for p in patterns {
+        let p = p.trim_end();
+        if p.is_empty() || p.contains(['\n', '\r']) {
+            return Err(format!("Invalid ignore pattern {p:?}"));
+        }
+        if !have.contains(p) && !add.contains(&p) {
+            add.push(p);
+        }
+    }
+    if add.is_empty() {
+        return Ok(0);
+    }
+    let eol = if old.contains("\r\n") { "\r\n" } else { "\n" };
+    let mut text = String::new();
+    if !old.is_empty() && !old.ends_with('\n') {
+        text.push_str(eol);
+    }
+    for p in &add {
+        text.push_str(p);
+        text.push_str(eol);
+    }
+    if let Some(dir) = file.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    }
+    let mut f = std::fs::OpenOptions::new().create(true).append(true).open(file).map_err(|e| format!("{}: {e}", file.display()))?;
+    f.write_all(text.as_bytes()).map_err(|e| format!("{}: {e}", file.display()))?;
+    Ok(add.len())
+}
+
+/// Add patterns to the repository root `.gitignore`, or with `local` to `.git/info/exclude`
+/// (not shared; for a linked worktree that is the main repository's file).
+pub fn add_to_ignore(repo: &Path, patterns: &[String], local: bool) -> R<String> {
+    let (file, label) = if local {
+        let p = run_s(repo, &["rev-parse", "--git-path", "info/exclude"])?;
+        (repo.join(p.trim()), ".git/info/exclude")
+    } else {
+        (repo.join(".gitignore"), ".gitignore")
+    };
+    Ok(match append_ignore_lines(&file, patterns)? {
+        0 => format!("Already in {label}"),
+        n => format!("Added {} to {label}", plural(n, "line")),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::git::test_util::*;
+    use std::fs;
+
+    #[test]
+    fn ignore_patterns_anchor_and_escape() {
+        assert_eq!(ignore_pattern("a.log", "file").unwrap(), "/a.log");
+        assert_eq!(ignore_pattern("src/lib/a.log", "file").unwrap(), "/src/lib/a.log");
+        assert_eq!(ignore_pattern("src/lib", "dir").unwrap(), "/src/lib/");
+        assert_eq!(ignore_pattern("src/lib/", "dir").unwrap(), "/src/lib/");
+        assert_eq!(ignore_pattern("src/lib/a.tar.gz", "ext").unwrap(), "*.gz");
+        assert_eq!(ignore_pattern("#notes", "file").unwrap(), "/#notes");
+        assert_eq!(ignore_pattern("!x", "file").unwrap(), "/!x");
+        assert_eq!(ignore_pattern("a[1]*?.txt", "file").unwrap(), "/a\\[1]\\*\\?.txt");
+        assert_eq!(ignore_pattern("dir/trail  ", "file").unwrap(), "/dir/trail\\ \\ ");
+        assert_eq!(ignore_pattern(".env", "ext"), None);
+        assert_eq!(ignore_pattern("dir/Makefile", "ext"), None);
+        assert_eq!(ignore_pattern("dir.d/x", "ext"), None);
+        assert_eq!(ignore_pattern("", "file"), None);
+        assert_eq!(ignore_pattern("../x", "file"), None);
+        assert_eq!(ignore_pattern("a\nb", "file"), None);
+        assert_eq!(ignore_patterns(&["a/x.log".into(), "b/y.log".into(), "c.txt".into(), "Makefile".into()], "ext"), ["*.log", "*.txt"]);
+    }
+
+    #[test]
+    fn add_to_ignore_files() {
+        let r = tmp_repo("ignore");
+        fs::create_dir_all(r.join("build/out")).unwrap();
+        fs::write(r.join("build/out/a.o"), "x").unwrap();
+        fs::write(r.join("notes.txt"), "x").unwrap();
+        let untracked = |r: &Path| status(r).unwrap().files.into_iter().filter(|f| f.untracked).map(|f| f.path).collect::<Vec<_>>();
+        assert_eq!(untracked(&r), ["build/out/a.o", "notes.txt"]);
+
+        // creates the file; the anchored nested path ignores only that file
+        let gi = r.join(".gitignore");
+        assert_eq!(add_to_ignore(&r, &ignore_patterns(&["build/out/a.o".into()], "file"), false).unwrap(), "Added 1 line to .gitignore");
+        assert_eq!(fs::read_to_string(&gi).unwrap(), "/build/out/a.o\n");
+        assert_eq!(untracked(&r), [".gitignore", "notes.txt"]);
+        // no duplicates, also within one call
+        assert_eq!(add_to_ignore(&r, &["/build/out/a.o".into()], false).unwrap(), "Already in .gitignore");
+        add_to_ignore(&r, &["*.txt".into(), "*.txt".into(), "/build/out/a.o".into()], false).unwrap();
+        assert_eq!(fs::read_to_string(&gi).unwrap(), "/build/out/a.o\n*.txt\n");
+        assert_eq!(untracked(&r), [".gitignore"]);
+
+        // a last line without newline gets one first; CRLF files stay CRLF
+        fs::write(&gi, "a").unwrap();
+        append_ignore_lines(&gi, &["b".into()]).unwrap();
+        assert_eq!(fs::read_to_string(&gi).unwrap(), "a\nb\n");
+        fs::write(&gi, "a\r\nb").unwrap();
+        assert_eq!(append_ignore_lines(&gi, &["b".into(), "c".into()]).unwrap(), 1);
+        assert_eq!(fs::read_to_string(&gi).unwrap(), "a\r\nb\r\nc\r\n");
+        fs::write(&gi, "a\r\n").unwrap();
+        assert_eq!(append_ignore_lines(&gi, &["a".into()]).unwrap(), 0);
+        assert!(append_ignore_lines(&gi, &["x\ny".into()]).is_err());
+        assert!(append_ignore_lines(&gi, &[" ".into()]).is_err());
+        assert_eq!(fs::read_to_string(&gi).unwrap(), "a\r\n");
+
+        // local: .git/info/exclude, also when info/ is missing; .gitignore is untouched
+        fs::remove_file(&gi).unwrap();
+        fs::remove_dir_all(r.join(".git/info")).ok();
+        add_to_ignore(&r, &["/build/".into()], true).unwrap();
+        assert_eq!(fs::read_to_string(r.join(".git/info/exclude")).unwrap(), "/build/\n");
+        assert!(!gi.exists());
+        assert_eq!(untracked(&r), ["notes.txt"]);
+        fs::remove_dir_all(&r).ok();
+    }
+}

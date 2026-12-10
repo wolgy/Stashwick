@@ -1,0 +1,435 @@
+//! The workspace: Fetch All / Pull All, repository details, finding repositories.
+
+use super::*;
+use super::finish::current_branch;
+use super::remote::{branch_config, left_right, split_remote_ref};
+use super::repo::{has_branch, has_head};
+
+str_enum!(
+    /// What Fetch All / Pull All did in one checkout.
+    BulkOutcome { #[default] Fetched = "fetched", Updated = "updated", UpToDate = "up-to-date", Skipped = "skipped", Error = "error" }
+);
+
+/// How many repositories Fetch All, Pull All and the summaries work on at once: enough to
+/// overlap network waits, few enough not to spawn dozens of git processes in a big workspace.
+pub const BULK_LIMIT: usize = 4;
+
+/// Run `f` on every item on at most `limit` threads. Results come back in input order.
+pub fn for_each_limited<T: Sync, U: Send>(items: &[T], limit: usize, f: impl Fn(&T) -> U + Sync) -> Vec<U> {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let next = AtomicUsize::new(0);
+    let out: Mutex<Vec<Option<U>>> = Mutex::new(items.iter().map(|_| None).collect());
+    std::thread::scope(|s| {
+        for _ in 0..limit.max(1).min(items.len()) {
+            s.spawn(|| loop {
+                let i = next.fetch_add(1, Ordering::Relaxed);
+                let Some(item) = items.get(i) else { break };
+                let r = f(item);
+                lock(&out)[i] = Some(r);
+            });
+        }
+    });
+    out.into_inner().unwrap_or_else(|e| e.into_inner()).into_iter().map(|r| r.expect("every item was processed")).collect()
+}
+
+/// What Fetch All / Pull All did in one repository or worktree.
+#[derive(Serialize, Debug, Clone)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct BulkResult {
+    pub path: String,
+    pub outcome: BulkOutcome,
+    /// git's output, or why it was skipped or failed
+    pub message: String,
+}
+
+fn bulk(path: &str, outcome: BulkOutcome, message: impl Into<String>) -> BulkResult {
+    BulkResult { path: path.to_string(), outcome, message: message.into() }
+}
+
+/// `git fetch --all --prune` (like the toolbar's Fetch) under the repository's lock.
+fn fetch_one(path: &str) -> BulkResult {
+    with_repo_locks(&[path], || {
+        let repo = Path::new(path);
+        match remote_names(repo) {
+            Err(e) => bulk(path, BulkOutcome::Error, e),
+            Ok(r) if r.is_empty() => bulk(path, BulkOutcome::Skipped, "no remotes"),
+            Ok(_) => match run_op(repo, &["fetch", "--all", "--prune"]) {
+                Ok(out) => bulk(path, BulkOutcome::Fetched, out),
+                Err(e) => bulk(path, BulkOutcome::Error, e),
+            },
+        }
+    })
+}
+
+/// Fetch every repository, `BULK_LIMIT` at a time; `done` is called as each one finishes.
+pub fn fetch_all(paths: &[String], done: impl Fn(&BulkResult) + Sync) -> Vec<BulkResult> {
+    for_each_limited(paths, BULK_LIMIT, |p| {
+        let r = fetch_one(p);
+        done(&r);
+        r
+    })
+}
+
+/// Fast-forward the current branch to its upstream when that is safe, or say why not:
+/// skipped when detached, without an upstream, during a merge/rebase/cherry-pick/revert,
+/// or when the branch has diverged. Doesn't fetch (callers fetch first) and never stashes:
+/// if local changes would be overwritten, git refuses and that is reported as an error.
+pub fn pull_ff(repo: &Path) -> BulkResult {
+    let path = &repo.to_string_lossy();
+    match repo_state(repo) {
+        Err(e) => return bulk(path, BulkOutcome::Error, e),
+        Ok(s) if s.kind.in_progress() => return bulk(path, BulkOutcome::Skipped, format!("{} in progress", s.kind.op())),
+        Ok(_) => {}
+    }
+    let Some(branch) = current_branch(repo) else {
+        return bulk(path, BulkOutcome::Skipped, "detached HEAD");
+    };
+    if !has_head(repo) {
+        return bulk(path, BulkOutcome::Skipped, format!("{branch} has no commits yet"));
+    }
+    let upstream = match run_s(repo, &["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"]) {
+        Ok(u) => u.trim().to_string(),
+        Err(_) => {
+            let tracking = branch_config(repo, &branch, "merge").is_some();
+            let why = if tracking { "its upstream branch is gone" } else { "no upstream branch" };
+            return bulk(path, BulkOutcome::Skipped, format!("{branch}: {why}"));
+        }
+    };
+    let (ahead, behind) = match left_right(repo, "HEAD...@{u}") {
+        Ok(c) => c,
+        Err(e) => return bulk(path, BulkOutcome::Error, e),
+    };
+    if behind == 0 {
+        let push = if ahead > 0 { format!(" ({} to push)", plural(ahead, "commit")) } else { String::new() };
+        return bulk(path, BulkOutcome::UpToDate, format!("{branch} is up to date with {upstream}{push}"));
+    }
+    if ahead > 0 {
+        return bulk(
+            path,
+            BulkOutcome::Skipped,
+            format!("{branch} and {upstream} have diverged ({ahead} ahead, {behind} behind): needs merge or rebase"),
+        );
+    }
+    match run_op(repo, &["merge", "--ff-only", "@{u}"]) {
+        Ok(out) => bulk(path, BulkOutcome::Updated, format!("{branch}: fast-forwarded {} from {upstream}\n{out}", plural(behind, "commit"))),
+        Err(e) => bulk(path, BulkOutcome::Error, e),
+    }
+}
+
+/// A repository for Pull All, with the linked worktrees to fast-forward along with it.
+#[derive(Deserialize, Debug, Clone)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct PullGroup {
+    pub repo: String,
+    pub worktrees: Vec<String>,
+}
+
+/// Pull All: per repository (`BULK_LIMIT` at a time) fetch once, as its worktrees share the
+/// refs, then `pull_ff` it and each of its worktrees in turn. One result per checkout, in order;
+/// `done` is called as each checkout finishes.
+pub fn pull_all(groups: &[PullGroup], done: impl Fn(&BulkResult) + Sync) -> Vec<BulkResult> {
+    for_each_limited(groups, BULK_LIMIT, |g| {
+        let fetched = fetch_one(&g.repo);
+        let mut out = Vec::with_capacity(1 + g.worktrees.len());
+        for (i, p) in std::iter::once(&g.repo).chain(&g.worktrees).enumerate() {
+            let r = if fetched.outcome == "error" {
+                if i == 0 {
+                    bulk(p, BulkOutcome::Error, format!("fetch failed: {}", fetched.message))
+                } else {
+                    bulk(p, BulkOutcome::Skipped, format!("fetch failed in {}", g.repo))
+                }
+            } else {
+                with_repo_locks(&[p], || pull_ff(Path::new(p)))
+            };
+            done(&r);
+            out.push(r);
+        }
+        out
+    })
+    .into_iter()
+    .flatten()
+    .collect()
+}
+
+/// Extra columns for the workspace overview, loaded only while it is open.
+#[derive(Serialize, Debug, Clone, Default)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct RepoDetails {
+    pub path: String,
+    /// committer time of HEAD (0 = no commits)
+    pub last_commit: i64,
+    /// the branch to compare work against: the remote's default branch, else main/master
+    pub base: Option<String>,
+}
+
+/// Two cheap git calls: HEAD's time and a filtered `for-each-ref`.
+pub fn repo_details(repo: &Path) -> RepoDetails {
+    let last_commit = run_s(repo, &["log", "-1", "--format=%ct"]).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(0);
+    RepoDetails { path: repo.to_string_lossy().into_owned(), last_commit, base: base_branch(repo) }
+}
+
+/// The branch work is compared with and merged into (short name, e.g. `origin/main`; see pick_base).
+fn base_branch(repo: &Path) -> Option<String> {
+    let pats = ["refs/remotes/*/HEAD", "refs/remotes/*/main", "refs/remotes/*/master", "refs/heads/main", "refs/heads/master"];
+    let mut args = vec!["for-each-ref", "--format=%(refname)%00%(symref)"];
+    args.extend(pats);
+    run_s(repo, &args).ok().and_then(|raw| pick_base(&raw))
+}
+
+/// The local branch of the base branch (`origin/main` → `main`), when there is one; else local main/master.
+pub(super) fn local_base(repo: &Path) -> Option<String> {
+    let base = base_branch(repo)?;
+    let local = split_remote_ref(repo, &base).map_or(base, |(_, b)| b);
+    if has_branch(repo, &local) {
+        return Some(local);
+    }
+    ["main", "master"].into_iter().find(|b| has_branch(repo, b)).map(String::from)
+}
+
+/// From `refname\0symref` lines: origin's default branch (`origin/HEAD`), another remote's,
+/// origin/main|master, another remote's main|master, then local main|master.
+fn pick_base(raw: &str) -> Option<String> {
+    let refs: Vec<(&str, &str)> = raw.lines().filter_map(|l| l.split_once('\0')).collect();
+    let name = |r: &str| r.strip_prefix("refs/remotes/").or_else(|| r.strip_prefix("refs/heads/")).unwrap_or(r).to_string();
+    let is_origin = |r: &str| r == "refs/remotes/origin/HEAD";
+    let head = |origin: bool| refs.iter().find(|(r, sym)| r.ends_with("/HEAD") && !sym.is_empty() && is_origin(r) == origin).map(|(_, sym)| name(sym));
+    let exact = |full: &str| refs.iter().any(|(r, _)| *r == full).then(|| name(full));
+    let remote = |b: &str| refs.iter().find(|(r, _)| r.starts_with("refs/remotes/") && r.ends_with(&format!("/{b}"))).map(|(r, _)| name(r));
+    head(true)
+        .or_else(|| head(false))
+        .or_else(|| exact("refs/remotes/origin/main"))
+        .or_else(|| exact("refs/remotes/origin/master"))
+        .or_else(|| remote("main"))
+        .or_else(|| remote("master"))
+        .or_else(|| exact("refs/heads/main"))
+        .or_else(|| exact("refs/heads/master"))
+}
+
+pub fn scan_repos(root: &Path, depth: usize) -> Vec<String> {
+    let mut out = Vec::new();
+    fn walk(dir: &Path, depth: usize, out: &mut Vec<String>) {
+        let dot_git = dir.join(".git");
+        if dot_git.exists() {
+            // a linked worktree has a `.git` file pointing into <repo>/.git/worktrees/…;
+            // list only main checkouts (submodules, also `.git` files, are kept)
+            let linked = dot_git.is_file()
+                && std::fs::read_to_string(&dot_git)
+                    .map(|t| t.replace('\\', "/").contains("/worktrees/"))
+                    .unwrap_or(false);
+            if !linked {
+                out.push(dir.to_string_lossy().into_owned());
+            }
+            return;
+        }
+        if depth == 0 {
+            return;
+        }
+        let Ok(rd) = std::fs::read_dir(dir) else { return };
+        let mut entries: Vec<_> = rd.flatten().collect();
+        entries.sort_by_key(|e| e.file_name());
+        for e in entries {
+            let name = e.file_name().to_string_lossy().into_owned();
+            if name.starts_with('.') || ["node_modules", "target", "vendor", "build", "dist"].contains(&name.as_str()) {
+                continue;
+            }
+            if e.file_type().map(|t| t.is_dir()).unwrap_or(false) {
+                walk(&e.path(), depth - 1, out);
+            }
+        }
+    }
+    walk(root, depth, &mut out);
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::git::test_util::*;
+    use std::fs;
+
+    #[test]
+    fn scan_skips_linked_worktrees() {
+        let root = std::env::temp_dir().join(format!("stashwick-test-scan-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let r = root.join("repo");
+        fs::create_dir_all(&r).unwrap();
+        sh(&r, &["init", "-q", "-b", "main"]);
+        sh(&r, &["-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "x"]);
+        sh(&r, &["worktree", "add", "-q", "-b", "feat", "../repo-feat"]);
+        let found = scan_repos(&root, 2);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].ends_with("repo"));
+    }
+
+    #[test]
+    fn for_each_limited_keeps_order_and_limit() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let items: Vec<usize> = (0..24).collect();
+        let (running, peak) = (AtomicUsize::new(0), AtomicUsize::new(0));
+        let out = for_each_limited(&items, 3, |&i| {
+            let now = running.fetch_add(1, Ordering::SeqCst) + 1;
+            peak.fetch_max(now, Ordering::SeqCst);
+            std::thread::sleep(std::time::Duration::from_millis(3));
+            running.fetch_sub(1, Ordering::SeqCst);
+            i * 2
+        });
+        assert_eq!(out, items.iter().map(|i| i * 2).collect::<Vec<_>>());
+        assert!(peak.load(Ordering::SeqCst) <= 3, "peak {}", peak.load(Ordering::SeqCst));
+        assert!(for_each_limited(&[] as &[u8], 4, |_| 0).is_empty());
+        // limit 0 still runs everything (one worker)
+        assert_eq!(for_each_limited(&[1, 2], 0, |x| x + 1), [2, 3]);
+    }
+
+    #[test]
+    fn base_branch_choice() {
+        let l = |v: &[(&str, &str)]| v.iter().map(|(r, s)| format!("{r}\0{s}\n")).collect::<String>();
+        assert_eq!(pick_base(&l(&[("refs/heads/main", ""), ("refs/remotes/origin/HEAD", "refs/remotes/origin/develop")])).as_deref(), Some("origin/develop"));
+        assert_eq!(pick_base(&l(&[("refs/remotes/up/HEAD", "refs/remotes/up/trunk"), ("refs/remotes/origin/main", "")])).as_deref(), Some("up/trunk"));
+        assert_eq!(pick_base(&l(&[("refs/heads/main", ""), ("refs/remotes/origin/master", "")])).as_deref(), Some("origin/master"));
+        assert_eq!(pick_base(&l(&[("refs/heads/master", ""), ("refs/remotes/fork/main", "")])).as_deref(), Some("fork/main"));
+        assert_eq!(pick_base(&l(&[("refs/heads/master", "")])).as_deref(), Some("master"));
+        assert_eq!(pick_base(""), None);
+    }
+
+    #[test]
+    fn workspace_fetch_and_pull_all() {
+        let root = std::env::temp_dir().join(format!("stashwick-test-bulk-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        let bare = root.join("remote.git");
+        fs::create_dir_all(&bare).unwrap();
+        sh(&bare, &["init", "-q", "--bare", "-b", "main"]);
+        let url = bare.to_string_lossy().into_owned();
+        let clone = |name: &str| {
+            // core.autocrlf set at clone time, before the checkout (Windows runners default to true)
+            sh(&root, &["clone", "-q", "-c", "core.autocrlf=false", &url, name]);
+            let d = root.join(name);
+            for (k, v) in [("user.name", "T"), ("user.email", "t@example.com"), ("commit.gpgsign", "false")] {
+                sh(&d, &["config", k, v]);
+            }
+            d
+        };
+        let commit_file = |d: &Path, f: &str, text: &str| {
+            fs::write(d.join(f), text).unwrap();
+            sh(d, &["add", "--", f]);
+            sh(d, &["commit", "-q", "-m", text]);
+        };
+        let head = |d: &Path| run_s(d, &["rev-parse", "HEAD"]).unwrap().trim().to_string();
+
+        // the upstream history: main and a feature branch
+        let seed = tmp_repo("bulk-seed");
+        commit_file(&seed, "a.txt", "one\n");
+        sh(&seed, &["remote", "add", "origin", &url]);
+        sh(&seed, &["push", "-q", "origin", "main", "main:feature"]);
+
+        let ff = clone("ff"); // fast-forwardable, with a linked worktree on `feature`
+        let wt = root.join("ff-feature");
+        sh(&ff, &["worktree", "add", "-q", "--track", "-b", "feature", &wt.to_string_lossy(), "origin/feature"]);
+        let diverged = clone("diverged");
+        commit_file(&diverged, "local.txt", "mine\n");
+        let detached = clone("detached");
+        sh(&detached, &["checkout", "-q", "--detach"]);
+        let no_up = clone("noup");
+        sh(&no_up, &["checkout", "-q", "-b", "local-only"]);
+        let dirty = clone("dirty"); // a local edit to the file the upstream changes
+        fs::write(dirty.join("a.txt"), "edited\n").unwrap();
+        let merging = clone("merging");
+        sh(&merging, &["checkout", "-q", "-b", "side"]);
+        commit_file(&merging, "a.txt", "side\n");
+        sh(&merging, &["checkout", "-q", "main"]);
+        commit_file(&merging, "a.txt", "main\n");
+        assert!(run(&merging, &["merge", "side"]).is_err());
+        let no_remote = tmp_repo("bulk-noremote");
+        commit_file(&no_remote, "x.txt", "x\n");
+        let broken = clone("broken");
+        sh(&broken, &["remote", "set-url", "origin", &root.join("missing.git").to_string_lossy()]);
+
+        // new upstream commits on both branches
+        commit_file(&seed, "a.txt", "two\n");
+        sh(&seed, &["push", "-q", "origin", "main", "main:feature"]);
+        let tip = head(&seed);
+
+        let s = |p: &Path| p.to_string_lossy().into_owned();
+        let paths: Vec<String> = [&ff, &diverged, &no_remote, &broken].iter().map(|p| s(p)).collect();
+        let calls = Mutex::new(Vec::new());
+        let res = fetch_all(&paths, |r| calls.lock().unwrap().push(r.path.clone()));
+        let outcomes: Vec<&str> = res.iter().map(|r| r.outcome.as_str()).collect();
+        assert_eq!(outcomes, ["fetched", "fetched", "skipped", "error"], "{res:?}");
+        assert_eq!(res[2].message, "no remotes");
+        assert_eq!(calls.lock().unwrap().len(), 4);
+        // fetched, not merged
+        assert_eq!(run_s(&ff, &["rev-parse", "origin/main"]).unwrap().trim(), tip);
+        assert_ne!(head(&ff), tip);
+
+        let group = |p: &Path, wts: &[&Path]| PullGroup { repo: s(p), worktrees: wts.iter().map(|w| s(w)).collect() };
+        let groups = [
+            group(&ff, &[&wt]),
+            group(&diverged, &[]),
+            group(&detached, &[]),
+            group(&no_up, &[]),
+            group(&dirty, &[]),
+            group(&merging, &[]),
+            group(&broken, &[]),
+        ];
+        let n = AtomicCount::default();
+        let res = pull_all(&groups, |_| n.bump());
+        let got: Vec<(&str, &str)> = res.iter().map(|r| (r.path.rsplit(['/', '\\']).next().unwrap(), r.outcome.as_str())).collect();
+        assert_eq!(
+            got,
+            [
+                ("ff", "updated"),
+                ("ff-feature", "updated"),
+                ("diverged", "skipped"),
+                ("detached", "skipped"),
+                ("noup", "skipped"),
+                ("dirty", "error"),
+                ("merging", "skipped"),
+                ("broken", "error"),
+            ],
+            "{res:?}"
+        );
+        assert_eq!(n.get(), res.len());
+        assert_eq!(head(&ff), tip);
+        assert_eq!(head(&wt), tip);
+        assert!(res[2].message.contains("needs merge or rebase"), "{}", res[2].message);
+        assert_eq!(res[3].message, "detached HEAD");
+        assert_eq!(res[4].message, "local-only: no upstream branch");
+        assert!(res[5].message.contains("would be overwritten"), "{}", res[5].message);
+        assert_eq!(res[6].message, "merge in progress");
+        assert!(res[7].message.starts_with("fetch failed"), "{}", res[7].message);
+        // nothing was stashed or reset
+        assert_eq!(fs::read_to_string(dirty.join("a.txt")).unwrap(), "edited\n");
+        assert!(run_s(&dirty, &["stash", "list"]).unwrap().is_empty());
+        assert_ne!(head(&diverged), tip);
+
+        // a second run: up to date (and the diverged one still waits)
+        let again = pull_ff(&ff);
+        assert_eq!(again.outcome, "up-to-date", "{again:?}");
+        commit_file(&ff, "b.txt", "b\n");
+        assert!(pull_ff(&ff).message.contains("1 commit to push"));
+
+        // overview details
+        let d = repo_details(&ff);
+        assert_eq!(d.base.as_deref(), Some("origin/main"));
+        assert!(d.last_commit > 0);
+        assert_eq!(repo_details(&no_remote).base.as_deref(), Some("main"));
+        assert_eq!(summary(&wt).upstream.as_deref(), Some("origin/feature"));
+
+        for d in [&root, &seed, &no_remote] {
+            fs::remove_dir_all(d).ok();
+        }
+    }
+
+    #[derive(Default)]
+    struct AtomicCount(std::sync::atomic::AtomicUsize);
+    impl AtomicCount {
+        fn bump(&self) {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
+        fn get(&self) -> usize {
+            self.0.load(std::sync::atomic::Ordering::SeqCst)
+        }
+    }
+}

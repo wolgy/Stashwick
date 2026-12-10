@@ -1,0 +1,279 @@
+//! Fetch, pull, push, and the list of remotes.
+
+use super::*;
+use super::finish::current_branch;
+
+pub fn fetch(repo: &Path) -> R<String> {
+    run_op(repo, &["fetch", "--all", "--prune", "--progress"])
+}
+
+/// `git pull` merging or rebasing, whatever `pull.rebase` says.
+fn pull_args(rebase: bool) -> &'static [&'static str] {
+    if rebase { &["pull", "--rebase"] } else { &["pull", "--no-rebase", "--no-edit"] }
+}
+
+pub fn pull(repo: &Path, rebase: bool) -> R<String> {
+    run_op(repo, pull_args(rebase))
+}
+
+/// `branch.<branch>.<key>` from the config (None when unset or empty).
+pub(super) fn branch_config(repo: &Path, branch: &str, key: &str) -> Option<String> {
+    run_s(repo, &["config", "--get", &format!("branch.{branch}.{key}")]).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+}
+
+/// Split `<remote>/<branch>` at the longest configured remote that prefixes it (remote names may
+/// contain '/'), or None when no remote does.
+pub(super) fn split_remote<'a>(remotes: &[String], name: &'a str) -> Option<(&'a str, &'a str)> {
+    let r = remotes
+        .iter()
+        .filter(|r| name.len() > r.len() + 1 && name.starts_with(r.as_str()) && name.as_bytes()[r.len()] == b'/')
+        .max_by_key(|r| r.len())?;
+    Some((&name[..r.len()], &name[r.len() + 1..]))
+}
+
+/// A remote-tracking branch's remote and branch name: `origin/feature/x` → (`origin`, `feature/x`).
+pub(super) fn split_remote_ref(repo: &Path, name: &str) -> R<(String, String)> {
+    let rs = remote_names(repo)?;
+    let (r, b) = split_remote(&rs, name).ok_or_else(|| format!("No remote found for {name}"))?;
+    Ok((r.to_string(), b.to_string()))
+}
+
+/// Commits only on the left and only on the right of `range` (`A...B`).
+pub(super) fn left_right(repo: &Path, range: &str) -> R<(usize, usize)> {
+    let counts = run_s(repo, &["rev-list", "--left-right", "--count", range])?;
+    let mut n = counts.split_whitespace().map(|x| x.parse::<usize>().unwrap_or(0));
+    Ok((n.next().unwrap_or(0), n.next().unwrap_or(0)))
+}
+
+/// Pull from the branch context menu.
+/// - `remote` branch: pull it into the current branch (merge or rebase).
+/// - `local`, non-current branch: fast-forward it from its upstream without checking it out.
+/// - current branch: plain `pull`.
+pub fn pull_branch(repo: &Path, name: &str, kind: BranchScope, rebase: bool) -> R<String> {
+    not_option("branch", name)?;
+    match kind {
+        BranchScope::Remote => {
+            let (remote, branch) = split_remote_ref(repo, name)?;
+            // `origin/--upload-pack=<cmd>` passes the check above, its branch half would run <cmd>
+            not_option("branch", &branch)?;
+            let mut a = pull_args(rebase).to_vec();
+            a.extend([remote.as_str(), &branch]);
+            run_op(repo, &a)
+        }
+        BranchScope::Local => {
+            if current_branch(repo).as_deref() == Some(name) {
+                return pull(repo, rebase);
+            }
+            let (Some(remote), Some(merge)) = (branch_config(repo, name, "remote"), branch_config(repo, name, "merge")) else {
+                return Err(format!("{name} has no upstream branch to pull from."));
+            };
+            // No leading '+': git refuses anything but a fast-forward.
+            run_op(repo, &["fetch", not_option("remote", &remote)?, &format!("{merge}:refs/heads/{name}")])
+        }
+    }
+}
+
+/// Push `branch` (None = current). Sets upstream when missing.
+pub fn push(repo: &Path, branch: Option<&str>, force: bool, tags: bool) -> R<String> {
+    let br = match branch.map(String::from).or_else(|| current_branch(repo)) {
+        Some(b) if !b.is_empty() => b,
+        _ => return Err("HEAD is detached — create a branch first.".into()),
+    };
+    let (up_remote, up_merge) = (branch_config(repo, &br, "remote"), branch_config(repo, &br, "merge"));
+    let mut a: Vec<String> = vec!["push".into(), "--porcelain".into()];
+    if force {
+        a.push("--force-with-lease".into());
+    }
+    if tags {
+        a.push("--follow-tags".into());
+    }
+    match (up_remote, up_merge) {
+        // Remote names may contain '/', so read the config instead of splitting `@{upstream}`.
+        (Some(remote), Some(merge)) if remote != "." => {
+            not_option("remote", &remote)?;
+            a.push(remote);
+            a.push(format!("refs/heads/{br}:{merge}"));
+        }
+        (local_upstream, _) => {
+            let rs = remote_names(repo)?;
+            let remote = if rs.iter().any(|r| r == "origin") { "origin".to_string() } else { rs.first().cloned().ok_or("No remote configured")? };
+            // Publishing: set upstream, unless the branch deliberately tracks a local branch.
+            if local_upstream.is_none() {
+                a.push("-u".into());
+            }
+            a.push(remote);
+            a.push(format!("refs/heads/{br}:refs/heads/{br}"));
+        }
+    }
+    let args: Vec<&str> = a.iter().map(|s| s.as_str()).collect();
+    run_op(repo, &args)
+}
+
+#[derive(Serialize, Debug, Clone, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct Remote {
+    pub name: String,
+    /// `remote.<name>.url` (fetch, and push when there is no push URL)
+    pub urls: Vec<String>,
+    /// `remote.<name>.pushurl`; empty = pushes go to the fetch URL
+    pub push_urls: Vec<String>,
+}
+
+/// Configured remotes with their URLs as written in the config (before `insteadOf` rewriting).
+pub fn remote_list(repo: &Path) -> R<Vec<Remote>> {
+    let mut out: Vec<Remote> = remote_names(repo)?.into_iter().map(|name| Remote { name, ..Default::default() }).collect();
+    // exit code 1 = no URL configured at all
+    let o = run_full(repo, &["config", "-z", "--get-regexp", r"^remote\..*\.(url|pushurl)$"], None)?;
+    for rec in o.stdout.split(|&b| b == 0).filter(|r| !r.is_empty()) {
+        let rec = lossy(rec);
+        let (key, val) = rec.split_once('\n').unwrap_or((&rec, ""));
+        let Some(k) = key.strip_prefix("remote.") else { continue };
+        let (name, push) = match (k.strip_suffix(".pushurl"), k.strip_suffix(".url")) {
+            (Some(n), _) => (n, true),
+            (_, Some(n)) => (n, false),
+            _ => continue,
+        };
+        if let Some(r) = out.iter_mut().find(|r| r.name == name) {
+            if push { &mut r.push_urls } else { &mut r.urls }.push(val.to_string());
+        }
+    }
+    Ok(out)
+}
+
+pub fn remote_add(repo: &Path, name: &str, url: &str) -> R<String> {
+    let (name, url) = (name.trim(), url.trim());
+    if name.is_empty() || url.is_empty() {
+        return Err("Enter a name and a URL for the remote.".into());
+    }
+    run_op(repo, &["remote", "add", "--", not_option("remote name", name)?, not_option("URL", url)?])
+}
+
+/// Renames the remote, its remote-tracking branches and the upstream config of branches that track it.
+pub fn remote_rename(repo: &Path, old: &str, new: &str) -> R<String> {
+    let new = new.trim();
+    if new.is_empty() {
+        return Err("Enter the new remote name.".into());
+    }
+    run_op(repo, &["remote", "rename", "--", not_option("remote", old)?, not_option("remote name", new)?])
+}
+
+/// Removes the remote and its remote-tracking branches (nothing on the server).
+pub fn remote_remove(repo: &Path, name: &str) -> R<String> {
+    run_op(repo, &["remote", "remove", "--", not_option("remote", name)?])
+}
+
+/// Set the fetch URL, or with `push` the push URL; an empty push URL clears it (push to the fetch URL).
+pub fn remote_set_url(repo: &Path, name: &str, url: &str, push: bool) -> R<String> {
+    not_option("remote", name)?;
+    let url = not_option("URL", url.trim())?;
+    if !remote_names(repo)?.iter().any(|r| r == name) {
+        return Err(format!("No such remote: {name}"));
+    }
+    if !push {
+        if url.is_empty() {
+            return Err("The URL is empty.".into());
+        }
+        return run_op(repo, &["remote", "set-url", "--", name, url]);
+    }
+    // replace every push URL (`set-url --push` refuses to overwrite several)
+    let key = format!("remote.{name}.pushurl");
+    if run(repo, &["config", "--get-all", &key]).is_ok() {
+        run_op(repo, &["config", "--unset-all", &key])?;
+    }
+    if url.is_empty() {
+        return Ok(String::new());
+    }
+    run_op(repo, &["remote", "set-url", "--push", "--", name, url])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::git::test_util::*;
+    use std::fs;
+
+    #[test]
+    fn pull_refuses_a_remote_branch_that_looks_like_an_option() {
+        let up = tmp_repo("pull-option-up");
+        sh(&up, &["commit", "-q", "--allow-empty", "-m", "init"]);
+        let marker = up.join("PWNED");
+        let evil = format!("--upload-pack=touch${{IFS}}{};false", marker.display()); // no spaces in ref names
+        sh(&up, &["update-ref", &format!("refs/heads/{evil}"), "HEAD"]);
+        let d = tmp_repo("pull-option");
+        sh(&d, &["remote", "add", "origin", &up.display().to_string()]);
+        sh(&d, &["fetch", "-q", "origin"]);
+        let name = format!("origin/{evil}");
+        assert!(pull_branch(&d, &name, BranchScope::Remote, false).is_err());
+        assert!(checkout(&d, &name, CheckoutKind::Remote).is_err());
+        assert!(!marker.exists(), "git pull ran the command in the branch name");
+        let _ = fs::remove_dir_all(&d);
+        let _ = fs::remove_dir_all(&up);
+    }
+
+    #[test]
+    fn manage_remotes() {
+        let up = tmp_repo("remotes-up");
+        fs::write(up.join("a.txt"), "a\n").unwrap();
+        stage(&up, &["a.txt".into()]).unwrap();
+        commit(&up, "first", false, false).unwrap();
+        let r = tmp_repo("remotes");
+        assert!(remote_list(&r).unwrap().is_empty());
+        let url = up.to_string_lossy().into_owned();
+        remote_add(&r, "origin", &url).unwrap();
+        remote_add(&r, "other", "https://example.com/x.git").unwrap();
+        assert!(remote_add(&r, "origin", &url).is_err());
+        assert!(remote_add(&r, "-x", &url).is_err());
+        assert!(remote_add(&r, "x", "--upload-pack=y").is_err());
+        assert!(remote_add(&r, "", &url).is_err());
+        let l = remote_list(&r).unwrap();
+        assert_eq!(l.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(), ["origin", "other"]);
+        assert_eq!(l[0].urls, std::slice::from_ref(&url));
+        assert!(l[0].push_urls.is_empty());
+
+        // push URL: set, replace (also when there are several), clear
+        remote_set_url(&r, "other", "https://example.com/push.git", true).unwrap();
+        sh(&r, &["remote", "set-url", "--add", "--push", "other", "https://example.com/push2.git"]);
+        remote_set_url(&r, "other", "https://example.com/push3.git", true).unwrap();
+        let other = |r: &Path| remote_list(r).unwrap().into_iter().find(|x| x.name == "other").unwrap();
+        assert_eq!(other(&r).push_urls, ["https://example.com/push3.git"]);
+        remote_set_url(&r, "other", "", true).unwrap();
+        assert!(other(&r).push_urls.is_empty());
+        remote_set_url(&r, "other", "https://example.com/y.git", false).unwrap();
+        assert_eq!(other(&r).urls, ["https://example.com/y.git"]);
+        assert!(remote_set_url(&r, "other", "", false).is_err());
+        assert!(remote_set_url(&r, "nope", "https://example.com/z.git", false).is_err());
+        assert!(remote_set_url(&r, "-x", "https://example.com/z.git", false).is_err());
+
+        // rename moves the remote-tracking branches; remove deletes them
+        sh(&r, &["fetch", "-q", "origin"]);
+        let remote_branches = |r: &Path| {
+            branches(r).unwrap().into_iter().filter(|b| b.kind == "remote").map(|b| b.name).collect::<Vec<_>>()
+        };
+        assert_eq!(remote_branches(&r), ["origin/main"]);
+        remote_rename(&r, "origin", "upstream").unwrap();
+        assert_eq!(remote_branches(&r), ["upstream/main"]);
+        assert!(remote_rename(&r, "upstream", "-x").is_err());
+        assert!(remote_rename(&r, "upstream", " ").is_err());
+        remote_remove(&r, "upstream").unwrap();
+        assert!(remote_branches(&r).is_empty());
+        assert!(remote_remove(&r, "upstream").is_err());
+        assert!(remote_remove(&r, "--all").is_err());
+        assert_eq!(remote_list(&r).unwrap().len(), 1);
+        fs::remove_dir_all(&up).ok();
+        fs::remove_dir_all(&r).ok();
+    }
+
+    #[test]
+    fn small_helpers() {
+        let rs = ["origin".to_string(), "my".to_string(), "my/fork".to_string()];
+        assert_eq!(split_remote(&rs, "origin/feature/x"), Some(("origin", "feature/x")));
+        assert_eq!(split_remote(&rs, "my/fork/main"), Some(("my/fork", "main")));
+        assert_eq!(split_remote(&rs, "my/main"), Some(("my", "main")));
+        assert_eq!(split_remote(&rs, "origin/"), None);
+        assert_eq!(split_remote(&rs, "originx/main"), None);
+        assert_eq!(split_remote(&rs, "main"), None);
+        assert_eq!((plural(0, "file"), plural(1, "file"), plural(2, "commit")), ("0 files".into(), "1 file".into(), "2 commits".into()));
+        assert_eq!((short("0123456789abcdef"), short("abc"), short("")), ("01234567", "abc", ""));
+    }
+}

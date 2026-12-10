@@ -1,0 +1,576 @@
+//! Rewriting history: squash, reword and the interactive rebase.
+
+use super::*;
+use super::compare::resolve_commit;
+use super::finish::is_ancestor;
+use super::log::commit_parents;
+
+str_enum!(
+    /// A row of the interactive rebase's todo list.
+    RebaseAction { #[default] Pick = "pick", Reword = "reword", Edit = "edit", Squash = "squash", Fixup = "fixup", Drop = "drop" }
+);
+
+/// Quote for the POSIX shell git uses for editors and `exec` lines (also on Windows, with `/`).
+fn sh_quote(s: &str) -> String {
+    crate::cli::sh_quote(&if cfg!(windows) { s.replace('\\', "/") } else { s.to_string() })
+}
+
+/// Refuse to rewrite history while a merge / rebase / cherry-pick / revert is in progress.
+fn ensure_idle(repo: &Path) -> R<()> {
+    if repo_state(repo)?.kind.in_progress() {
+        return Err("Finish or abort the current merge / rebase / cherry-pick first.".into());
+    }
+    Ok(())
+}
+
+/// Full hash of commit `rev`, which must be on the current branch (an ancestor of HEAD).
+fn commit_on_head(repo: &Path, rev: &str) -> R<String> {
+    not_option("commit", rev)?;
+    let full = resolve_commit(repo, rev).map_err(|_| format!("Unknown commit {rev}"))?;
+    if !is_ancestor(repo, &full, "HEAD")? {
+        return Err(format!("Commit {} is not on the current branch.", short(&full)));
+    }
+    Ok(full)
+}
+
+/// Squash commits of the current branch into one, with `message`.
+///
+/// The commits don't have to be adjacent: the later ones are moved up to the
+/// oldest selected commit (like IntelliJ), and the commits in between are
+/// replayed after it. Runs `git rebase -i` with a prepared todo list, so a
+/// conflict stops the rebase normally and can be resolved / continued / aborted.
+pub fn squash(repo: &Path, hashes: &[String], message: &str) -> R<String> {
+    if message.trim().is_empty() {
+        return Err("The commit message is empty.".into());
+    }
+    ensure_idle(repo)?;
+    let mut sel: Vec<String> = Vec::new();
+    for h in hashes {
+        let full = commit_on_head(repo, h)?;
+        if !sel.contains(&full) {
+            sel.push(full);
+        }
+    }
+    if sel.len() < 2 {
+        return Err("Select at least two commits to squash.".into());
+    }
+    rewrite_commits(repo, &sel, message, "squashed")
+}
+
+/// Change the message of one commit on the current branch. HEAD is amended in
+/// place (staged changes stay staged); older commits are rewritten with a rebase.
+pub fn reword(repo: &Path, hash: &str, message: &str) -> R<String> {
+    if message.trim().is_empty() {
+        return Err("The commit message is empty.".into());
+    }
+    ensure_idle(repo)?;
+    let full = commit_on_head(repo, hash)?;
+    if resolve_commit(repo, "HEAD").is_ok_and(|head| head == full) {
+        // --only with no paths: amend just the message, leave the index alone
+        return run_op_in(
+            repo,
+            &["commit", "--amend", "--only", "--no-verify", "--allow-empty", "--cleanup=whitespace", "-F", "-"],
+            Some(message.as_bytes().to_vec()),
+        );
+    }
+    rewrite_commits(repo, &[full], message, "reworded")
+}
+
+/// The commits a rebase starting at `from` (inclusive) rewrites, oldest first, and
+/// the base it replays them onto (None: `from` is a root commit, use `--root`).
+/// `what` completes "merge commits can't be …" in the errors.
+fn rebase_range(repo: &Path, from: &str, what: &str) -> R<(Option<String>, Vec<String>)> {
+    let full = commit_on_head(repo, from)?;
+    let base = commit_parents(repo, &full)?;
+    if base.len() > 1 {
+        return Err(format!("{} is a merge commit; merge commits can't be {what}.", short(&full)));
+    }
+    let range_spec = base.first().map(|p| format!("{p}..HEAD")).unwrap_or_else(|| "HEAD".into());
+    let mut range = Vec::new();
+    for line in run_s(repo, &["rev-list", "--reverse", "--parents", &range_spec])?.lines() {
+        let mut it = line.split_whitespace();
+        let Some(h) = it.next() else { continue };
+        if it.count() > 1 {
+            return Err(format!(
+                "There is a merge commit ({}) between {} and HEAD; history with merges can't be {what}.",
+                short(h),
+                short(&full)
+            ));
+        }
+        range.push(h.to_string());
+    }
+    Ok((base.into_iter().next(), range))
+}
+
+/// One line of a generated rebase todo list.
+enum Todo {
+    /// a plain command such as `pick <hash>`
+    Line(String),
+    /// set the message of the commit just made (amends HEAD; no editor)
+    Message(String),
+}
+
+/// Run `git rebase -i --autostash` onto `base` (None = `--root`) with a prepared todo
+/// list instead of opening an editor. Messages are written to files and applied by
+/// `exec git commit --amend -F <file>` lines. The files are moved into the rebase's
+/// own state directory when it starts, so git deletes them when the rebase ends,
+/// whether it finishes, is aborted, or is continued in a terminal. A conflict or an
+/// `edit` line stops the rebase normally (rebase banner: continue / skip / abort).
+fn run_rebase_todo(repo: &Path, base: Option<&str>, todo: &[Todo]) -> R<String> {
+    let gd = git_dir(repo)?;
+    let stage = gd.join("stashwick-rebase");
+    let dest = gd.join("rebase-merge").join("stashwick");
+    let _ = std::fs::remove_dir_all(&stage);
+    std::fs::create_dir_all(&stage).map_err(|e| e.to_string())?;
+    let mut text = String::new();
+    let mut n = 0;
+    for t in todo {
+        match t {
+            Todo::Line(l) => text.push_str(l),
+            Todo::Message(m) => {
+                n += 1;
+                let name = format!("msg-{n}");
+                std::fs::write(stage.join(&name), format!("{}\n", m.trim_end())).map_err(|e| e.to_string())?;
+                // --no-verify: the content was already committed; a failing pre-commit hook would only strand the rebase
+                text.push_str(&format!(
+                    "exec {} commit --amend --no-verify --allow-empty --cleanup=whitespace -F {}",
+                    sh_quote(&exe()),
+                    sh_quote(&dest.join(&name).to_string_lossy())
+                ));
+            }
+        }
+        text.push('\n');
+    }
+    std::fs::write(stage.join("todo"), text).map_err(|e| e.to_string())?;
+    // git runs the editor through its POSIX shell (Git's own sh on Windows) as `<editor> "$@"`
+    // with the todo file as $1; the trailing `:` swallows that argument
+    let editor = format!(
+        "cp {} \"$1\" && mv {} {} && :",
+        sh_quote(&stage.join("todo").to_string_lossy()),
+        sh_quote(&stage.to_string_lossy()),
+        sh_quote(&dest.to_string_lossy())
+    );
+    let mut args = vec!["rebase", "-i", "--autostash"];
+    match base {
+        Some(p) => args.push(p),
+        None => args.push("--root"),
+    }
+    let res = run_op_env(repo, &args, None, &[("GIT_SEQUENCE_EDITOR", &editor)]);
+    // still here only if git refused to start
+    let _ = std::fs::remove_dir_all(&stage);
+    res
+}
+
+/// Rebase that folds `sel` (full hashes, all ancestors of HEAD) into the oldest of
+/// them with `message`, replaying the other commits after it. With a single
+/// commit this just rewords it.
+fn rewrite_commits(repo: &Path, sel: &[String], message: &str, what: &str) -> R<String> {
+    // the oldest selected commit is the one furthest from HEAD
+    let mut oldest = (0usize, String::new());
+    for h in sel {
+        let d: usize = run_s(repo, &["rev-list", "--count", &format!("{h}..HEAD")])?.trim().parse().unwrap_or(0);
+        if d >= oldest.0 {
+            oldest = (d, h.clone());
+        }
+    }
+    let oldest = oldest.1;
+    let (base, range) = rebase_range(repo, &oldest, what)?;
+    if let Some(h) = sel.iter().find(|h| !range.contains(h)) {
+        return Err(format!("Commit {} is not on the current branch.", short(h)));
+    }
+    let mut todo = vec![Todo::Line(format!("pick {oldest}"))];
+    for h in range.iter().filter(|h| **h != oldest && sel.contains(h)) {
+        todo.push(Todo::Line(format!("fixup {h}")));
+    }
+    todo.push(Todo::Message(message.to_string()));
+    for h in range.iter().filter(|h| !sel.contains(h)) {
+        todo.push(Todo::Line(format!("pick {h}")));
+    }
+    run_rebase_todo(repo, base.as_deref(), &todo)
+}
+
+
+#[derive(Serialize, Debug, Clone)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct RebaseCommit {
+    pub hash: String,
+    pub author: String,
+    pub time: i64,
+    pub subject: String,
+    /// full message
+    pub message: String,
+}
+
+/// The commits an interactive rebase from `from` (inclusive) up to HEAD would rewrite, oldest first.
+pub fn rebase_plan(repo: &Path, from: &str) -> R<Vec<RebaseCommit>> {
+    let (base, range) = rebase_range(repo, from, "rebased interactively")?;
+    // the range is linear, so this lists the same commits in the same order
+    let spec = base.map(|p| format!("{p}..HEAD")).unwrap_or_else(|| "HEAD".into());
+    let raw = run_s(repo, &["log", "--reverse", "--format=%H%x1f%an%x1f%at%x1f%s%x1f%B%x1e", &spec, "--"])?;
+    let list: Vec<RebaseCommit> = raw
+        .split('\x1e')
+        .filter_map(|rec| {
+            let f: Vec<&str> = rec.trim_start_matches('\n').splitn(5, '\x1f').collect();
+            (f.len() == 5).then(|| RebaseCommit {
+                hash: f[0].into(),
+                author: f[1].into(),
+                time: f[2].parse().unwrap_or(0),
+                subject: f[3].into(),
+                message: f[4].trim_end().into(),
+            })
+        })
+        .collect();
+    if list.iter().map(|c| &c.hash).ne(range.iter()) {
+        return Err("Could not list the commits to rebase.".into());
+    }
+    Ok(list)
+}
+
+#[derive(Deserialize, Debug, Clone)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct RebaseStep {
+    pub hash: String,
+    pub action: RebaseAction,
+    /// For the first commit of a group (it and the squash/fixup rows after it): the
+    /// group's final message. Required when it is reworded or the group has a squash.
+    #[serde(default)]
+    pub message: Option<String>,
+}
+
+/// Interactive rebase of the commits from `from` (inclusive) to HEAD, in the order and
+/// with the actions of `steps` (which must list each of those commits exactly once).
+///
+/// No editor is opened: reword and squash become `pick` / `fixup` followed by an
+/// `exec git commit --amend -F <file>` with the message chosen in the dialog, so
+/// they behave the same with any `core.editor`. `edit` stops the rebase after
+/// that commit; conflicts stop it as usual. Uncommitted changes are autostashed.
+pub fn interactive_rebase(repo: &Path, from: &str, steps: &[RebaseStep]) -> R<String> {
+    ensure_idle(repo)?;
+    for s in steps {
+        not_option("commit", &s.hash)?;
+    }
+    let (base, range) = rebase_range(repo, from, "rebased interactively")?;
+    let mut seen = HashSet::new();
+    if steps.len() != range.len() || steps.iter().any(|s| !range.contains(&s.hash) || !seen.insert(s.hash.as_str())) {
+        return Err("The branch changed since the list was made. Open Interactively Rebase from Here… again.".into());
+    }
+    let empty_msg = |s: &RebaseStep| s.message.as_deref().is_none_or(|m| m.trim().is_empty());
+    let mut todo = Vec::new();
+    // the first row of the current group (pick / reword / edit) and whether the group has a squash
+    let mut lead: Option<(&RebaseStep, bool)> = None;
+    let close = |lead: Option<(&RebaseStep, bool)>, todo: &mut Vec<Todo>| -> R<()> {
+        if let Some((l, squashed)) = lead
+            && (l.action == RebaseAction::Reword || squashed)
+        {
+            if empty_msg(l) {
+                return Err(format!("The message for {} is empty.", short(&l.hash)));
+            }
+            todo.push(Todo::Message(l.message.clone().unwrap_or_default()));
+        }
+        Ok(())
+    };
+    for s in steps {
+        use RebaseAction::*;
+        match s.action {
+            Drop => todo.push(Todo::Line(format!("drop {}", s.hash))),
+            Squash | Fixup => {
+                let Some(l) = lead.as_mut() else {
+                    return Err(format!("{} can't be {}: there is no commit before it to combine it into.", short(&s.hash), s.action));
+                };
+                l.1 |= s.action == Squash;
+                // squash too: its message is part of the one the dialog sends
+                todo.push(Todo::Line(format!("fixup {}", s.hash)));
+            }
+            Pick | Reword | Edit => {
+                close(lead.take(), &mut todo)?;
+                lead = Some((s, false));
+                todo.push(Todo::Line(format!("{} {}", if s.action == Edit { "edit" } else { "pick" }, s.hash)));
+            }
+        }
+    }
+    if lead.is_none() {
+        return Err("All commits are dropped. Keep at least one (or use Reset instead).".into());
+    }
+    close(lead, &mut todo)?;
+    run_rebase_todo(repo, base.as_deref(), &todo)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::git::test_util::*;
+    use std::fs;
+
+    #[test]
+    fn reword_commits() {
+        let r = tmp_repo("reword");
+        for i in 1..=3 {
+            fs::write(r.join(format!("f{i}.txt")), format!("{i}\n")).unwrap();
+            stage(&r, &[format!("f{i}.txt")]).unwrap();
+            commit(&r, &format!("c{i}"), false, false).unwrap();
+        }
+        let subjects = |r: &Path| log(r, &LogQuery { branch: Some("HEAD".into()), ..Default::default() }).unwrap().into_iter().map(|c| c.subject).collect::<Vec<_>>();
+        let tree = run_s(&r, &["rev-parse", "HEAD^{tree}"]).unwrap();
+        // HEAD: amended in place, staged changes stay staged and out of the commit
+        fs::write(r.join("f1.txt"), "staged\n").unwrap();
+        stage(&r, &["f1.txt".into()]).unwrap();
+        let head = run_s(&r, &["rev-parse", "HEAD"]).unwrap().trim().to_string();
+        reword(&r, &head, "c3 new\n\n#7 body").unwrap();
+        assert_eq!(subjects(&r), ["c3 new", "c2", "c1"]);
+        assert_eq!(run_s(&r, &["log", "-1", "--format=%B"]).unwrap().trim_end(), "c3 new\n\n#7 body");
+        assert_eq!(run_s(&r, &["rev-parse", "HEAD^{tree}"]).unwrap(), tree);
+        assert!(status(&r).unwrap().files.iter().any(|f| f.path == "f1.txt" && f.index == 'M'));
+        // older commit: rewritten by rebase, working tree changes survive
+        let c1 = run_s(&r, &["rev-parse", "HEAD~2"]).unwrap().trim().to_string();
+        reword(&r, &c1, "c1 new").unwrap();
+        assert_eq!(subjects(&r), ["c3 new", "c2", "c1 new"]);
+        assert_eq!(run_s(&r, &["rev-parse", "HEAD^{tree}"]).unwrap(), tree);
+        assert_eq!(fs::read_to_string(r.join("f1.txt")).unwrap(), "staged\n");
+        assert_eq!(status(&r).unwrap().state.kind, "");
+        assert!(reword(&r, "HEAD", "  ").is_err());
+    }
+
+    #[test]
+    fn squash_commits() {
+        let r = tmp_repo("squash");
+        let mut ids = Vec::new();
+        for i in 1..=5 {
+            fs::write(r.join(format!("f{i}.txt")), format!("{i}\n")).unwrap();
+            stage(&r, &[format!("f{i}.txt")]).unwrap();
+            commit(&r, &format!("c{i}"), false, false).unwrap();
+            ids.push(run_s(&r, &["rev-parse", "HEAD"]).unwrap().trim().to_string());
+        }
+        let tree = |r: &Path| run_s(r, &["rev-parse", "HEAD^{tree}"]).unwrap();
+        let subjects = |r: &Path| log(r, &LogQuery { branch: Some("HEAD".into()), ..Default::default() }).unwrap().into_iter().map(|c| c.subject).collect::<Vec<_>>();
+        let before = tree(&r);
+        // uncommitted changes survive (autostash)
+        fs::write(r.join("f1.txt"), "dirty\n").unwrap();
+
+        // not adjacent: c4 moves up into c2, c3 and c5 are replayed after it
+        squash(&r, &[ids[3].clone(), ids[1].clone()], "c2+c4\n\n#123 body").unwrap();
+        assert_eq!(subjects(&r), ["c5", "c3", "c2+c4", "c1"]);
+        assert_eq!(tree(&r), before);
+        assert_eq!(run_s(&r, &["log", "-1", "--format=%B", "HEAD~2"]).unwrap().trim_end(), "c2+c4\n\n#123 body");
+        assert_eq!(fs::read_to_string(r.join("f1.txt")).unwrap(), "dirty\n");
+        assert_eq!(status(&r).unwrap().state.kind, "");
+        assert!(!git_dir(&r).unwrap().join("stashwick-rebase").exists());
+
+        // including the root commit
+        let h = |rev: &str| run_s(&r, &["rev-parse", rev]).unwrap().trim().to_string();
+        squash(&r, &[h("HEAD~3"), h("HEAD~2")], "start").unwrap();
+        assert_eq!(subjects(&r), ["c5", "c3", "start"]);
+        assert_eq!(tree(&r), before);
+
+        // refused: one commit, empty message, commit not on the branch, merge in the range
+        assert!(squash(&r, &[h("HEAD")], "x").is_err());
+        assert!(squash(&r, &[h("HEAD"), h("HEAD~1")], "  ").is_err());
+        create_branch(&r, "side", "HEAD~1", true).unwrap();
+        fs::write(r.join("side.txt"), "s\n").unwrap();
+        stage(&r, &["side.txt".into()]).unwrap();
+        commit(&r, "side", false, false).unwrap();
+        let side = h("HEAD");
+        checkout(&r, "main", CheckoutKind::Local).unwrap();
+        assert!(squash(&r, &[side.clone(), h("HEAD")], "x").unwrap_err().contains("not on the current branch"));
+        merge(&r, "side").unwrap();
+        assert!(squash(&r, &[h("HEAD~1"), h("HEAD~2")], "x").unwrap_err().contains("merge"));
+        fs::remove_dir_all(&r).ok();
+    }
+
+    #[test]
+    fn squash_conflict_then_continue() {
+        let r = tmp_repo("squash-conflict");
+        let mut ids = Vec::new();
+        for (i, v) in ["a", "b", "c", "d"].iter().enumerate() {
+            fs::write(r.join("f.txt"), format!("{v}\n")).unwrap();
+            stage(&r, &["f.txt".into()]).unwrap();
+            commit(&r, &format!("c{}", i + 1), false, false).unwrap();
+            ids.push(run_s(&r, &["rev-parse", "HEAD"]).unwrap().trim().to_string());
+        }
+        // moving c4 (c->d) up to c2 (a->b) can't apply without c3
+        assert!(squash(&r, &[ids[1].clone(), ids[3].clone()], "b and d").is_err());
+        assert_eq!(status(&r).unwrap().state.kind, "rebasing");
+        resolve_conflict(&r, "f.txt", "d\n").unwrap();
+        sequencer(&r, SequencerOp::Rebase, SequencerAction::Continue).unwrap_or_else(|e| {
+            // c3 (b->c) now conflicts too; keep "d"
+            assert!(e.contains("onflict"), "{e}");
+            resolve_conflict(&r, "f.txt", "d\n").unwrap();
+            sequencer(&r, SequencerOp::Rebase, SequencerAction::Continue).unwrap()
+        });
+        assert_eq!(status(&r).unwrap().state.kind, "");
+        // the pending exec still applied the new message (c3 became empty with "d" kept, so git dropped it)
+        assert_eq!(run_s(&r, &["log", "--format=%s", "HEAD"]).unwrap(), "b and d\nc1\n");
+        assert!(!git_dir(&r).unwrap().join("stashwick-rebase").exists());
+        fs::remove_dir_all(&r).ok();
+    }
+
+    fn step(hash: &str, action: &str, message: Option<&str>) -> RebaseStep {
+        RebaseStep { hash: hash.into(), action: action.parse().unwrap(), message: message.map(String::from) }
+    }
+
+    fn rebase_leftovers(r: &Path) -> bool {
+        let gd = git_dir(r).unwrap();
+        gd.join("stashwick-rebase").exists() || gd.join("rebase-merge").exists()
+    }
+
+    #[test]
+    fn interactive_rebase_reorder_drop_reword() {
+        let r = tmp_repo("irebase");
+        commit_with(&r, &[("base.txt", "0\n")], "c0");
+        let ids: Vec<String> = (1..=5).map(|i| commit_with(&r, &[(&format!("f{i}.txt"), &format!("{i}\n"))], &format!("c{i}"))).collect();
+        // the plan: oldest first, with full messages
+        let plan = rebase_plan(&r, &ids[0]).unwrap();
+        assert_eq!(plan.iter().map(|c| c.hash.clone()).collect::<Vec<_>>(), ids);
+        assert_eq!((plan[0].subject.as_str(), plan[0].message.as_str(), plan[0].author.as_str()), ("c1", "c1", "T"));
+        assert_eq!(rebase_plan(&r, "HEAD").unwrap().len(), 1);
+        // uncommitted changes survive (autostash)
+        fs::write(r.join("f1.txt"), "dirty\n").unwrap();
+        fs::write(r.join("untracked.txt"), "u\n").unwrap();
+
+        let steps = [
+            step(&ids[2], "pick", None),
+            step(&ids[0], "reword", Some("c1 new\n\n#5 body\n")),
+            step(&ids[1], "drop", None),
+            step(&ids[4], "pick", Some("ignored: not reworded")),
+            step(&ids[3], "pick", None),
+        ];
+        interactive_rebase(&r, &ids[0], &steps).unwrap();
+        assert_eq!(subjects_of(&r), ["c4", "c5", "c1 new", "c3", "c0"]);
+        assert_eq!(run_s(&r, &["log", "-1", "--format=%B", "HEAD~2"]).unwrap().trim_end(), "c1 new\n\n#5 body");
+        assert!(run(&r, &["cat-file", "-e", "HEAD:f2.txt"]).is_err(), "c2 was dropped");
+        assert_eq!(fs::read_to_string(r.join("f1.txt")).unwrap(), "dirty\n");
+        assert!(r.join("untracked.txt").exists());
+        assert_eq!(status(&r).unwrap().state.kind, "");
+        assert!(!rebase_leftovers(&r));
+
+        // from the root commit (--root): c0 moves to the top
+        let all = rebase_plan(&r, run_s(&r, &["rev-list", "--max-parents=0", "HEAD"]).unwrap().trim()).unwrap();
+        assert_eq!(all.len(), 5);
+        let mut steps: Vec<RebaseStep> = all.iter().skip(1).map(|c| step(&c.hash, "pick", None)).collect();
+        steps.push(step(&all[0].hash, "pick", None));
+        interactive_rebase(&r, &all[0].hash, &steps).unwrap();
+        assert_eq!(subjects_of(&r), ["c0", "c4", "c5", "c1 new", "c3"]);
+        assert_eq!(fs::read_to_string(r.join("f1.txt")).unwrap(), "dirty\n");
+        fs::remove_dir_all(&r).ok();
+    }
+
+    #[test]
+    fn interactive_rebase_squash_and_fixup() {
+        let r = tmp_repo("irebase-squash");
+        commit_with(&r, &[("base.txt", "0\n")], "c0");
+        let ids: Vec<String> = (1..=5).map(|i| commit_with(&r, &[(&format!("f{i}.txt"), &format!("{i}\n"))], &format!("c{i}\n\nbody {i}"))).collect();
+        let tree = run_s(&r, &["rev-parse", "HEAD^{tree}"]).unwrap();
+        let steps = [
+            step(&ids[0], "pick", Some("c1 + c2\n\nbody 1\n\nbody 2")),
+            step(&ids[1], "squash", None),
+            step(&ids[2], "reword", Some("c3 + c4 fixed")),
+            step(&ids[3], "fixup", None),
+            step(&ids[4], "fixup", None),
+        ];
+        interactive_rebase(&r, &ids[0], &steps).unwrap();
+        assert_eq!(subjects_of(&r), ["c3 + c4 fixed", "c1 + c2", "c0"]);
+        assert_eq!(run_s(&r, &["log", "-1", "--format=%B", "HEAD~1"]).unwrap().trim_end(), "c1 + c2\n\nbody 1\n\nbody 2");
+        assert_eq!(run_s(&r, &["log", "-1", "--format=%B", "HEAD"]).unwrap().trim_end(), "c3 + c4 fixed");
+        assert_eq!(run_s(&r, &["rev-parse", "HEAD^{tree}"]).unwrap(), tree);
+        assert!(!rebase_leftovers(&r));
+
+        // fixup only: the first commit keeps its message
+        let h = |rev: &str| run_s(&r, &["rev-parse", rev]).unwrap().trim().to_string();
+        let (a, b) = (h("HEAD~1"), h("HEAD"));
+        interactive_rebase(&r, &a, &[step(&a, "pick", None), step(&b, "fixup", None)]).unwrap();
+        assert_eq!(subjects_of(&r), ["c1 + c2", "c0"]);
+        assert_eq!(run_s(&r, &["rev-parse", "HEAD^{tree}"]).unwrap(), tree);
+        fs::remove_dir_all(&r).ok();
+    }
+
+    #[test]
+    fn interactive_rebase_edit_stops_then_continue() {
+        let r = tmp_repo("irebase-edit");
+        commit_with(&r, &[("base.txt", "0\n")], "c0");
+        let ids: Vec<String> = (1..=3).map(|i| commit_with(&r, &[(&format!("f{i}.txt"), &format!("{i}\n"))], &format!("c{i}"))).collect();
+        // a squash after the edited commit still gets its message once the rebase goes on
+        let steps = [step(&ids[0], "edit", Some("c1 and c3")), step(&ids[2], "squash", None), step(&ids[1], "pick", None)];
+        let out = interactive_rebase(&r, &ids[0], &steps).unwrap();
+        assert!(out.contains("Stopped"), "{out}");
+        let st = status(&r).unwrap().state;
+        assert_eq!(st.kind, "rebasing");
+        assert!(st.detail.as_deref().unwrap_or("").contains("stopped to edit"), "{:?}", st.detail);
+        assert_eq!(subjects_of(&r), ["c1", "c0"]);
+        // amend the stopped commit, then continue
+        fs::write(r.join("f1.txt"), "1 edited\n").unwrap();
+        stage(&r, &["f1.txt".into()]).unwrap();
+        sequencer(&r, SequencerOp::Rebase, SequencerAction::Continue).unwrap();
+        assert_eq!(status(&r).unwrap().state.kind, "");
+        assert_eq!(subjects_of(&r), ["c2", "c1 and c3", "c0"]);
+        assert_eq!(run_s(&r, &["show", "HEAD~1:f1.txt"]).unwrap(), "1 edited\n");
+        assert_eq!(run_s(&r, &["show", "HEAD~1:f3.txt"]).unwrap(), "3\n");
+        assert!(!rebase_leftovers(&r));
+        fs::remove_dir_all(&r).ok();
+    }
+
+    #[test]
+    fn interactive_rebase_conflict_stops_then_abort() {
+        let r = tmp_repo("irebase-conflict");
+        commit_with(&r, &[("f.txt", "a\n")], "c0");
+        let ids: Vec<String> = ["b", "c", "d"].iter().enumerate().map(|(i, v)| commit_with(&r, &[("f.txt", &format!("{v}\n"))], &format!("c{}", i + 1))).collect();
+        let head = ids[2].clone();
+        fs::write(r.join("dirty.txt"), "x\n").unwrap();
+        stage(&r, &["dirty.txt".into()]).unwrap();
+        // c3 (c -> d) can't apply before c2 (b -> c)
+        let steps = [step(&ids[0], "pick", None), step(&ids[2], "reword", Some("c3 first")), step(&ids[1], "pick", None)];
+        assert!(interactive_rebase(&r, &ids[0], &steps).is_err());
+        let st = status(&r).unwrap();
+        assert_eq!(st.state.kind, "rebasing");
+        assert!(st.files.iter().any(|f| f.path == "f.txt" && f.conflict), "{:?}", st.files);
+        // the pending message is kept with the rebase state
+        assert!(git_dir(&r).unwrap().join("rebase-merge/stashwick/msg-1").exists());
+        sequencer(&r, SequencerOp::Rebase, SequencerAction::Abort).unwrap();
+        assert_eq!(status(&r).unwrap().state.kind, "");
+        assert_eq!(run_s(&r, &["rev-parse", "HEAD"]).unwrap().trim(), head);
+        assert_eq!(fs::read_to_string(r.join("dirty.txt")).unwrap(), "x\n");
+        assert!(!rebase_leftovers(&r));
+        fs::remove_dir_all(&r).ok();
+    }
+
+    #[test]
+    fn interactive_rebase_rejects_bad_plans() {
+        let r = tmp_repo("irebase-bad");
+        commit_with(&r, &[("base.txt", "0\n")], "c0");
+        let ids: Vec<String> = (1..=3).map(|i| commit_with(&r, &[(&format!("f{i}.txt"), &format!("{i}\n"))], &format!("c{i}"))).collect();
+        let head = ids[2].clone();
+        let all = |a: [&str; 3]| ids.iter().zip(a).map(|(h, a)| step(h, a, None)).collect::<Vec<_>>();
+        let err = |from: &str, steps: &[RebaseStep]| interactive_rebase(&r, from, steps).unwrap_err();
+        // option-like hashes
+        assert!(err("--root", &all(["pick"; 3])).contains("must not start with '-'"));
+        assert!(rebase_plan(&r, "--all").is_err());
+        let mut s = all(["pick"; 3]);
+        s[1].hash = "--exec=touch pwned".into();
+        assert!(err(&ids[0], &s).contains("must not start with '-'"));
+        // nothing before a squash / fixup, all dropped, empty or missing messages, unknown action
+        assert!(err(&ids[0], &all(["squash", "pick", "pick"])).contains("no commit before"));
+        assert!(err(&ids[0], &all(["drop", "fixup", "pick"])).contains("no commit before"));
+        assert!(err(&ids[0], &all(["drop"; 3])).contains("Keep at least one"));
+        assert!(err(&ids[0], &all(["reword", "pick", "pick"])).contains("message"));
+        assert!(err(&ids[0], &all(["pick", "squash", "pick"])).contains("message"));
+        // an unknown action is refused when the command's arguments are read
+        assert!(serde_json::from_str::<RebaseStep>(r#"{"hash":"x","action":"exec"}"#).is_err());
+        // the list must name each commit in the range exactly once
+        assert!(err(&ids[0], &all(["pick"; 3])[..2]).contains("changed"));
+        let mut dup = all(["pick"; 3]);
+        dup[2].hash = ids[0].clone();
+        assert!(err(&ids[0], &dup).contains("changed"));
+        assert!(err(&ids[1], &all(["pick"; 3])).contains("changed"));
+        // merges in the range are refused
+        create_branch(&r, "side", &ids[1], true).unwrap();
+        commit_with(&r, &[("side.txt", "s\n")], "side");
+        checkout(&r, "main", CheckoutKind::Local).unwrap();
+        merge(&r, "side").unwrap();
+        assert!(rebase_plan(&r, &ids[0]).unwrap_err().contains("merge"));
+        assert!(rebase_plan(&r, "HEAD").unwrap_err().contains("merge commit"));
+        sh(&r, &["reset", "-q", "--hard", &head]);
+        assert_eq!(run_s(&r, &["rev-parse", "HEAD"]).unwrap().trim(), head);
+        assert_eq!(status(&r).unwrap().state.kind, "");
+        assert!(!rebase_leftovers(&r));
+        fs::remove_dir_all(&r).ok();
+    }
+}
