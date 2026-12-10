@@ -376,12 +376,9 @@ fn repo_state_in(gd: &Path) -> RepoState {
         let h = read("REVERT_HEAD").unwrap_or_default();
         st.detail = Some(format!("Reverting {}", short(&h)));
         st.theirs_label = "Reverted commit (inverse)".into();
-    } else if finish_squash_pending(gd) {
+    } else if let Some((b, t)) = pending_squash(gd) {
         // shown as a merge: Continue commits with the prepared message, Abort resets (see sequencer)
         st.kind = "merging".into();
-        let m = read(SQUASH_MARKER).unwrap_or_default();
-        let mut l = m.lines();
-        let (b, t) = (l.next().unwrap_or("the branch").to_string(), l.next().unwrap_or("the target").to_string());
         st.detail = Some(format!("Squash merge of {b} into {t} (Finish Worktree): resolve the conflicts, then Continue to commit"));
         st.theirs_label = format!("Theirs ({b})");
     }
@@ -2020,20 +2017,14 @@ pub fn rebase(repo: &Path, onto: &str) -> R<String> {
 /// op: merge | rebase | cherry-pick | revert ; action: continue | abort | skip
 pub fn sequencer(repo: &Path, op: &str, action: &str) -> R<String> {
     if op == "merge" {
-        // a squash merge stopped by Finish Worktree has no MERGE_HEAD: commit it with
-        // SQUASH_MSG (MERGE_MSG was removed), or reset it like `merge --abort` would
-        let gd = git_dir(repo)?;
-        let squash = finish_squash_pending(&gd);
-        let res = match action {
-            "abort" if squash => run_op(repo, &["reset", "--merge"]),
+        if let Some(res) = end_pending_squash(repo, action)? {
+            return res;
+        }
+        return match action {
             "abort" => run_op(repo, &["merge", "--abort"]),
             "continue" => run_op(repo, &["commit", "--no-edit"]),
             _ => Err(format!("unknown merge action: {action}")),
         };
-        if squash && res.is_ok() {
-            let _ = std::fs::remove_file(gd.join(SQUASH_MARKER));
-        }
-        return res;
     }
     if !["rebase", "cherry-pick", "revert"].contains(&op) || !["continue", "abort", "skip"].contains(&action) {
         return Err(format!("unknown sequencer operation: {op} {action}"));
@@ -3019,8 +3010,41 @@ pub fn worktree_action(repo: &Path, action: &str, path: &str, arg: &str) -> R<St
 /// banner's Continue commits it with the prepared message, Abort resets it.
 pub(crate) const SQUASH_MARKER: &str = "stashwick-squash";
 
-fn finish_squash_pending(git_dir: &Path) -> bool {
-    !git_dir.join("MERGE_HEAD").exists() && git_dir.join("SQUASH_MSG").exists() && git_dir.join(SQUASH_MARKER).exists()
+/// A squash merge Finish Worktree left for the banner: its branch and target.
+fn pending_squash(git_dir: &Path) -> Option<(String, String)> {
+    if git_dir.join("MERGE_HEAD").exists() || !git_dir.join("SQUASH_MSG").exists() {
+        return None;
+    }
+    let m = std::fs::read_to_string(git_dir.join(SQUASH_MARKER)).ok()?;
+    let mut l = m.lines();
+    Some((l.next().unwrap_or("the branch").to_string(), l.next().unwrap_or("the target").to_string()))
+}
+
+/// Leave a stopped squash merge of `branch` into `target` for the banner: Continue commits it with
+/// `message` (SQUASH_MSG; MERGE_MSG would win over it), Abort resets it (end_pending_squash).
+fn leave_pending_squash(git_dir: &Path, branch: &str, target: &str, message: &str) -> R<()> {
+    std::fs::write(git_dir.join("SQUASH_MSG"), format!("{}\n", message.trim_end())).map_err(|e| e.to_string())?;
+    let _ = std::fs::remove_file(git_dir.join("MERGE_MSG"));
+    std::fs::write(git_dir.join(SQUASH_MARKER), format!("{branch}\n{target}\n")).map_err(|e| e.to_string())
+}
+
+/// The banner's Continue / Abort for a pending squash (it has no MERGE_HEAD, so `merge --abort`
+/// doesn't know it): commit with SQUASH_MSG, or reset like `merge --abort` would. None when there
+/// is no pending squash.
+fn end_pending_squash(repo: &Path, action: &str) -> R<Option<R<String>>> {
+    let gd = git_dir(repo)?;
+    if pending_squash(&gd).is_none() {
+        return Ok(None);
+    }
+    let res = match action {
+        "abort" => run_op(repo, &["reset", "--merge"]),
+        "continue" => run_op(repo, &["commit", "--no-edit"]),
+        _ => Err(format!("unknown merge action: {action}")),
+    };
+    if res.is_ok() {
+        let _ = std::fs::remove_file(gd.join(SQUASH_MARKER));
+    }
+    Ok(Some(res))
 }
 
 #[derive(Serialize, Debug, Clone, Default)]
@@ -3328,7 +3352,7 @@ fn finish_steps(s: &mut Steps, wt: &Path, target: &str, method: &str, no_ff: boo
         }
         _ => {
             let gd = git_dir(&c)?;
-            let _ = std::fs::remove_file(gd.join(SQUASH_MARKER));
+            let _ = std::fs::remove_file(gd.join(SQUASH_MARKER)); // a leftover from an earlier squash
             let merged = s.run(&c, &["merge", "--squash", &b], None).is_ok();
             let unmerged = !run(&c, &["ls-files", "-u"])?.is_empty();
             if !merged && !unmerged {
@@ -3339,9 +3363,7 @@ fn finish_steps(s: &mut Steps, wt: &Path, target: &str, method: &str, no_ff: boo
                 let _ = std::fs::remove_file(gd.join("SQUASH_MSG"));
             } else if unmerged || s.run(&c, &["commit", "--cleanup=whitespace", "-F", "-"], Some(message)).is_err() {
                 // leave it for the banner: Continue commits with this message
-                std::fs::write(gd.join("SQUASH_MSG"), format!("{}\n", message.trim_end())).map_err(|e| e.to_string())?;
-                let _ = std::fs::remove_file(gd.join("MERGE_MSG"));
-                std::fs::write(gd.join(SQUASH_MARKER), format!("{b}\n{t}\n")).map_err(|e| e.to_string())?;
+                leave_pending_squash(&gd, &b, &t, message)?;
                 res.stopped = res.checkout.clone();
             }
         }
