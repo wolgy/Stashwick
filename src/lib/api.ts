@@ -263,6 +263,11 @@ export interface Remote {
   pushUrls: string[]
 }
 export type WorktreeMode = 'new' | 'existing' | 'remote' | 'detached'
+/** the values the backend's `match` arms accept (git.rs) */
+export type ResetMode = 'soft' | 'mixed' | 'keep' | 'hard'
+export type SequencerOp = 'merge' | 'rebase' | 'cherry-pick' | 'revert'
+export type SequencerAction = 'continue' | 'abort' | 'skip'
+export type StashAction = 'pop' | 'apply' | 'drop'
 /** Finish Worktree: how the worktree's branch lands on the target */
 export type FinishMethod = 'merge' | 'squash' | 'rebase'
 /** what Finish Worktree found for a linked worktree and a target branch */
@@ -389,18 +394,18 @@ export const api = {
   remoteRename: (repo: string, old: string, newName: string) => call<string>('remote_rename', { repo, old, new: newName }),
   remoteRemove: (repo: string, name: string) => call<string>('remote_remove', { repo, name }),
   remoteSetUrl: (repo: string, name: string, url: string, push: boolean) => call<string>('remote_set_url', { repo, name, url, push }),
-  checkout: (repo: string, name: string, kind: string) => call<string>('checkout', { repo, name, kind }),
+  checkout: (repo: string, name: string, kind: BranchInfo['kind'] | 'commit') => call<string>('checkout', { repo, name, kind }),
   createBranch: (repo: string, name: string, start: string, checkout: boolean) =>
     call<string>('create_branch', { repo, name, start, checkout }),
-  deleteBranch: (repo: string, name: string, kind: string, force: boolean) =>
+  deleteBranch: (repo: string, name: string, kind: BranchInfo['kind'], force: boolean) =>
     call<string>('delete_branch', { repo, name, kind, force }),
   renameBranch: (repo: string, old: string, newName: string) => call<string>('rename_branch', { repo, old, new: newName }),
   merge: (repo: string, rev: string) => call<string>('merge', { repo, rev }),
   rebase: (repo: string, onto: string) => call<string>('rebase', { repo, onto }),
-  sequencer: (repo: string, op: string, action: string) => call<string>('sequencer', { repo, op, action }),
+  sequencer: (repo: string, op: SequencerOp, action: SequencerAction) => call<string>('sequencer', { repo, op, action }),
   cherryPick: (repo: string, hash: string) => call<string>('cherry_pick', { repo, hash }),
   revert: (repo: string, hash: string) => call<string>('revert', { repo, hash }),
-  reset: (repo: string, hash: string, mode: string) => call<string>('reset', { repo, hash, mode }),
+  reset: (repo: string, hash: string, mode: ResetMode) => call<string>('reset', { repo, hash, mode }),
   squash: (repo: string, hashes: string[], message: string) => call<string>('squash', { repo, hashes, message }),
   reword: (repo: string, hash: string, message: string) => call<string>('reword', { repo, hash, message }),
   /** commits from `from` (inclusive) to HEAD, oldest first, for the interactive rebase dialog */
@@ -412,13 +417,13 @@ export const api = {
   deleteRemoteTag: (repo: string, remote: string, name: string) => call<string>('delete_remote_tag', { repo, remote, name }),
   fetch: (repo: string) => call<string>('fetch', { repo }),
   pull: (repo: string, rebase: boolean) => call<string>('pull', { repo, rebase }),
-  pullBranch: (repo: string, name: string, kind: string, rebase: boolean) =>
+  pullBranch: (repo: string, name: string, kind: 'local' | 'remote', rebase: boolean) =>
     call<string>('pull_branch', { repo, name, kind, rebase }),
   push: (repo: string, branch: string | null, force: boolean, tags: boolean) =>
     call<string>('push', { repo, branch, force, tags }),
   stashList: (repo: string) => call<StashEntry[]>('stash_list', { repo }),
   stashPush: (repo: string, message: string, untracked: boolean) => call<string>('stash_push', { repo, message, untracked }),
-  stashAction: (repo: string, action: string, stash: string) => call<string>('stash_action', { repo, action, stash }),
+  stashAction: (repo: string, action: StashAction, stash: string) => call<string>('stash_action', { repo, action, stash }),
   conflictVersions: (repo: string, path: string) => call<ConflictVersions>('conflict_versions', { repo, path }),
   resolveConflict: (repo: string, path: string, content: string) => call<string>('resolve_conflict', { repo, path, content }),
   acceptSide: (repo: string, path: string, side: 'ours' | 'theirs') => call<string>('accept_side', { repo, path, side }),

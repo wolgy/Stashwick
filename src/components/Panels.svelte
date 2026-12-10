@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { api, type CliInfo, type Remote, type StashEntry, type Worktree } from '../lib/api'
+  import { api, type CliInfo, type Remote, type StashAction, type StashEntry, type Worktree } from '../lib/api'
   import { app, repo, op, confirm, dialog, fmtDate, saveConfig, applyTheme, toast, showMenu, repoName, openWorktree, openInEditor, short } from '../lib/store.svelte'
   import {
     stashChanges, newWorktree, removeWorktree, lockWorktree, moveWorktree, pruneWorktrees, worktreeMenuItems,
@@ -84,7 +84,7 @@
       api.stashList(repo()!).then((s) => (stashes = s)).catch(() => (stashes = []))
     }
   })
-  async function stashAct(action: 'pop' | 'apply' | 'drop', s: StashEntry) {
+  async function stashAct(action: StashAction, s: StashEntry) {
     if (action === 'drop' && !(await confirm('Drop Stash', `Delete ${s.ref} "${s.message}"? This cannot be undone.`, 'Drop', true))) return
     await op(`Stash ${action} ${s.ref}`, (r) => api.stashAction(r, action, s.ref))
     if (action !== 'apply') stashesEdited++

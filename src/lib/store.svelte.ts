@@ -1,4 +1,4 @@
-import { api, type Launch, type WatchFailure, type BranchInfo, type BulkResult, type CompareMode, type RebaseCommit, type RepoStatus, type RepoSummary, type Worktree } from './api'
+import { api, type Launch, type WatchFailure, type BranchInfo, type BulkResult, type CompareMode, type RebaseCommit, type RepoStatus, type RepoSummary, type SequencerOp, type Worktree } from './api'
 import { singleFlight } from './singleFlight'
 import { normPath, samePath, plural } from './ui'
 
@@ -111,7 +111,7 @@ export interface BulkRun {
 }
 
 /** The git command of each in-progress state (RepoState.kind), e.g. for the banner and Continue / Abort. */
-export const stateOp: Record<string, string> = { merging: 'merge', rebasing: 'rebase', 'cherry-picking': 'cherry-pick', reverting: 'revert' }
+export const stateOp: Record<string, SequencerOp> = { merging: 'merge', rebasing: 'rebase', 'cherry-picking': 'cherry-pick', reverting: 'revert' }
 
 export interface MenuItem {
   label: string

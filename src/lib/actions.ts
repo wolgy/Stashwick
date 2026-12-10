@@ -1,6 +1,6 @@
 import { open } from '@tauri-apps/plugin-dialog'
 import { listen } from '@tauri-apps/api/event'
-import { api, type BulkProgress, type BulkResult, type PullGroup, type BlameCommit, type BranchInfo, type Commit, type CompareMode, type FinishMethod, type FinishPlan, type FinishResult, type RebaseStep, type Remote, type Worktree, type WorktreeMode } from './api'
+import { api, type BulkProgress, type BulkResult, type PullGroup, type BlameCommit, type BranchInfo, type Commit, type CompareMode, type FinishMethod, type FinishPlan, type FinishResult, type RebaseStep, type Remote, type ResetMode, type SequencerAction, type Worktree, type WorktreeMode } from './api'
 import {
   app, op, dialog, confirm, promptText, repo, short, toast, repoName, openWorktree, forgetRepoPath, saveConfig,
   addRepoPaths, workspace, openCompare, logConsole, refreshAll, visibleWorktrees, stateOp, openInEditor, logFilter, type MenuItem, type Field,
@@ -193,7 +193,7 @@ export function otherWorktree(b: { kind: string; worktree?: string | null }) {
   return b.kind === 'local' && b.worktree && r && !samePath(b.worktree, r) ? b.worktree : null
 }
 
-export async function checkout(b: { name: string; kind: string; worktree?: string | null; remote?: string | null }) {
+export async function checkout(b: { name: string; kind: BranchInfo['kind'] | 'commit'; worktree?: string | null; remote?: string | null }) {
   if (b.kind === 'remote') {
     const local = app.branches.find((x) => x.kind === 'local' && x.name === splitRemote(b).branch)
     if (local && otherWorktree(local)) return checkout(local)
@@ -662,7 +662,7 @@ export async function resetTo(hash: string) {
     ok: 'Reset',
     danger: true,
   })
-  if (r) await op(`Reset (${r.mode})`, (x) => api.reset(x, hash, r.mode))
+  if (r) await op(`Reset (${r.mode})`, (x) => api.reset(x, hash, r.mode as ResetMode))
 }
 
 /**
@@ -769,7 +769,7 @@ export async function runInteractiveRebase(from: string, steps: RebaseStep[]) {
   return !failed || stopped
 }
 
-export async function sequencer(action: 'continue' | 'abort' | 'skip') {
+export async function sequencer(action: SequencerAction) {
   const kind = app.status?.state.kind
   const opName = kind && stateOp[kind]
   if (!opName) return
