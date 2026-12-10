@@ -2,10 +2,10 @@
   import { untrack } from 'svelte'
   import { api, type BulkResult, type RepoDetails, type RepoSummary } from '../lib/api'
   import {
-    app, workspace, repoName, setActiveRepo, showMenu, openInEditor, openCompare, fmtDate, closeTab, visibleWorktrees, refreshSummaries, stateOp,
-  } from '../lib/store.svelte'
+    app, workspace, setActiveRepo, showMenu, openInEditor, openCompare, closeTab, visibleWorktrees, refreshSummaries, stateOp,
+} from '../lib/store.svelte'
   import { fetchWorkspace, pullWorkspace, fetchOne, pullOne, reviewWorktree, finishWorktree, worktreeMenuItems } from '../lib/actions'
-  import { plural, samePath } from '../lib/ui'
+  import { plural, samePath, repoName, fmtDate } from '../lib/ui'
   import { singleFlight } from '../lib/singleFlight'
 
   // The Overview tab: every repository of the workspace and each linked worktree the sidebar shows.

@@ -1,12 +1,10 @@
 <script lang="ts">
   import { open } from '@tauri-apps/plugin-dialog'
   import {
-    app, workspace, repoName, setActiveRepo, selectWorkspace, addRepoPaths, removeRepo, newWorkspace,
-    saveConfig, showMenu, promptText, confirm, toast, openInEditor, modLabel, dialog, listedRepo, visibleWorktrees,
-    refreshSummaries,
-  } from '../lib/store.svelte'
+    app, workspace, setActiveRepo, selectWorkspace, addRepoPaths, removeRepo, newWorkspace, saveConfig, showMenu, promptText, confirm, toast, openInEditor, dialog, listedRepo, visibleWorktrees, refreshSummaries,
+} from '../lib/store.svelte'
   import { api, type Worktree } from '../lib/api'
-  import { copyText, plural, samePath } from '../lib/ui'
+  import { copyText, plural, samePath, repoName, modLabel } from '../lib/ui'
   import { removeWorktree, lockWorktree, cloneRepository, initRepository, fetchWorkspace, pullWorkspace, worktreeMenuItems } from '../lib/actions'
 
   let filter = $state('')

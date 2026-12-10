@@ -1,9 +1,9 @@
 <script lang="ts">
   import { api, noteDiff, type BranchInfo, type Commit, type CommitDetail, type FileDiff, type ChangedFile } from '../lib/api'
-  import { app, repo, op, fmtDate, short, showMenu, mod, type MenuItem } from '../lib/store.svelte'
+  import { app, repo, op, showMenu, type MenuItem } from '../lib/store.svelte'
   import { layoutGraph, newGraphState, laneColor, MAIN, type GraphRow, type GraphState } from '../lib/graph'
   import { branchMenuItems, tagMenuItems, annotate, compareWithCurrent, compareWithWorkingTree, compareTwoCommits, checkout, newBranch, newTag, resetTo, mergeInto, rebaseOnto, newWorktree, otherWorktree, squashCommits, rewordCommit, interactiveRebaseFrom } from '../lib/actions'
-  import { splitter, sizeStore, copyText, splitRemote } from '../lib/ui'
+  import { splitter, sizeStore, copyText, splitRemote, fmtDate, short, mod } from '../lib/ui'
   import { resizable } from '../lib/resizable.svelte'
   import { untrack } from 'svelte'
   import DiffView from './DiffView.svelte'

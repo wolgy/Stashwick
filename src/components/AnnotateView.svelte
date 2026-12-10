@@ -1,9 +1,9 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte'
   import { api, type Blame, type BlameCommit, type CommitDetail } from '../lib/api'
-  import { app, repo, short, fmtDate, showMenu, openInEditor, closeTab, type AnnotateTarget, type MenuItem } from '../lib/store.svelte'
+  import { app, repo, showMenu, openInEditor, closeTab, type AnnotateTarget, type MenuItem } from '../lib/store.svelte'
   import { annotatePrevious, annotateBack, showInLog } from '../lib/actions'
-  import { copyText } from '../lib/ui'
+  import { copyText, short, fmtDate } from '../lib/ui'
 
   const ROW = 18
 

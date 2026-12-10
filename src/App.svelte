@@ -3,12 +3,12 @@
   import { listen } from '@tauri-apps/api/event'
   import type { RepoChanged, WatchFailure } from './lib/api'
   import {
-    app, initApp, refreshAll, refreshStatus, refreshSummaries, repoName, workspace, setActiveRepo, mod, modLabel, short, closeTab,
-    revLabel, stateOp, watching, watchPaths, syncWatch, watchFailed, onRepoChanged, refreshActive,
+    app, initApp, refreshAll, refreshStatus, refreshSummaries, workspace, setActiveRepo, closeTab,
+    stateOp, watching, watchPaths, syncWatch, watchFailed, onRepoChanged, refreshActive,
     refreshPolled, polled, openLaunches,
   } from './lib/store.svelte'
   import { fetchAll, pull, pullDialog, pushDialog, sequencer, stashChanges, fetchWorkspace, pullWorkspace, reviewWorktree, finishWorktree } from './lib/actions'
-  import { splitter, plural } from './lib/ui'
+  import { splitter, plural, repoName, mod, modLabel, short, revLabel } from './lib/ui'
   import { resizable } from './lib/resizable.svelte'
   import Sidebar from './components/Sidebar.svelte'
   import CommitView from './components/CommitView.svelte'

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick } from 'svelte'
-  import { app, revLabel } from '../lib/store.svelte'
-  import { fuzzyMatch, filterRefs, listNav } from '../lib/ui'
+  import { app } from '../lib/store.svelte'
+  import { fuzzyMatch, filterRefs, listNav, revLabel } from '../lib/ui'
 
   // Pick a branch, tag or any revision for one side of a comparison (same fuzzy search as the
   // Branches popup). With `worktree`, "Working tree" (null) can be picked too.

@@ -1,11 +1,11 @@
 <script lang="ts">
   import { api, type CliInfo, type Remote, type StashAction, type StashEntry, type Worktree } from '../lib/api'
-  import { app, repo, op, confirm, dialog, fmtDate, saveConfig, applyTheme, toast, showMenu, repoName, openWorktree, openInEditor, short } from '../lib/store.svelte'
+  import { app, repo, op, confirm, dialog, saveConfig, applyTheme, toast, showMenu, openWorktree, openInEditor } from '../lib/store.svelte'
   import {
     stashChanges, newWorktree, removeWorktree, lockWorktree, moveWorktree, pruneWorktrees, worktreeMenuItems,
     addRemote, renameRemote, removeRemote, editRemoteUrls,
   } from '../lib/actions'
-  import { copyText, parentDir } from '../lib/ui'
+  import { copyText, parentDir, fmtDate, repoName, short } from '../lib/ui'
 
   // ───── worktrees ─────
   let worktrees = $state<Worktree[]>([])

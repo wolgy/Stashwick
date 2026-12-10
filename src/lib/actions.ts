@@ -2,10 +2,9 @@ import { open } from '@tauri-apps/plugin-dialog'
 import { listen } from '@tauri-apps/api/event'
 import { api, type BulkProgress, type BulkResult, type PullGroup, type BlameCommit, type BranchInfo, type Commit, type CompareMode, type FinishMethod, type FinishPlan, type FinishResult, type RebaseStep, type Remote, type ResetMode, type SequencerAction, type Worktree, type WorktreeMode } from './api'
 import {
-  app, op, dialog, confirm, promptText, repo, short, toast, repoName, openWorktree, forgetRepoPath, saveConfig,
-  addRepoPaths, workspace, openCompare, logConsole, refreshAll, visibleWorktrees, stateOp, openInEditor, logFilter, type MenuItem, type Field,
+  app, op, dialog, confirm, promptText, repo, toast, openWorktree, forgetRepoPath, saveConfig, addRepoPaths, workspace, openCompare, logConsole, refreshAll, visibleWorktrees, stateOp, openInEditor, logFilter, type MenuItem, type Field,
 } from './store.svelte'
-import { copyText, plural, samePath, joinPath, parentDir, splitRemote } from './ui'
+import { copyText, plural, samePath, joinPath, parentDir, splitRemote, short, repoName } from './ui'
 
 export async function fetchAll() {
   await op('Fetch', (r) => api.fetch(r), { success: 'Fetched all remotes' })

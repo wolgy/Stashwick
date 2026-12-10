@@ -1,6 +1,6 @@
 import { api, type Launch, type WatchFailure, type BranchInfo, type BulkResult, type CompareMode, type RebaseCommit, type RepoStatus, type RepoSummary, type SequencerOp, type Worktree } from './api'
 import { singleFlight } from './singleFlight'
-import { normPath, samePath, plural } from './ui'
+import { normPath, samePath, plural, repoName } from './ui'
 
 export interface Workspace {
   id: string
@@ -178,7 +178,6 @@ export const app = $state({
 
 export const repo = () => app.config.activeRepo
 export const workspace = () => app.config.workspaces.find((w) => w.id === app.config.activeWorkspace) ?? app.config.workspaces[0]
-export const repoName = (p: string) => p.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || p
 
 // ───────── config persistence ─────────
 let saveTimer: ReturnType<typeof setTimeout> | undefined
@@ -805,22 +804,3 @@ export async function openInEditor(paths: string[]) {
     toast('error', String(e))
   }
 }
-
-// ───────── formatting ─────────
-export function fmtDate(unix: number) {
-  const d = new Date(unix * 1000)
-  const now = new Date()
-  const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-  const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString()
-  if (sameDay(d, now)) return `Today ${time}`
-  const y = new Date(now)
-  y.setDate(now.getDate() - 1)
-  if (sameDay(d, y)) return `Yesterday ${time}`
-  return d.toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' }) + ' ' + time
-}
-export const short = (h: string) => h.slice(0, 8)
-/** A compare side for display: the ref name, a short hash, or "Working tree" (null). */
-export const revLabel = (rev: string | null) => (rev === null ? 'Working tree' : /^[0-9a-f]{40}$/i.test(rev) ? short(rev) : rev)
-const isMac = navigator.platform.toLowerCase().includes('mac')
-export const mod = (e: KeyboardEvent | MouseEvent) => (isMac ? e.metaKey : e.ctrlKey)
-export const modLabel = isMac ? '⌘' : 'Ctrl+'

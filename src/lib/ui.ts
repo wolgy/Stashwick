@@ -129,5 +129,26 @@ export const normPath = (p: string) => p.replace(/[\\/]+$/, '').replace(/\\/g, '
 export const samePath = (a: string, b: string) => normPath(a) === normPath(b)
 /** `name` inside `dir`, with the separator `dir` uses. */
 export const joinPath = (dir: string, name: string) => dir.replace(/[\\/]+$/, '') + (dir.includes('\\') && !dir.includes('/') ? '\\' : '/') + name
+/** The last part of a path (a repository's folder name), with either separator. */
+export const repoName = (p: string) => p.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || p
 /** The folder `p` is in. */
 export const parentDir = (p: string) => p.replace(/[\\/]+$/, '').replace(/[\\/][^\\/]*$/, '')
+
+// ───────── formatting ─────────
+export function fmtDate(unix: number) {
+  const d = new Date(unix * 1000)
+  const now = new Date()
+  const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString()
+  if (sameDay(d, now)) return `Today ${time}`
+  const y = new Date(now)
+  y.setDate(now.getDate() - 1)
+  if (sameDay(d, y)) return `Yesterday ${time}`
+  return d.toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' }) + ' ' + time
+}
+export const short = (h: string) => h.slice(0, 8)
+/** A compare side for display: the ref name, a short hash, or "Working tree" (null). */
+export const revLabel = (rev: string | null) => (rev === null ? 'Working tree' : /^[0-9a-f]{40}$/i.test(rev) ? short(rev) : rev)
+const isMac = (globalThis.navigator?.platform ?? '').toLowerCase().includes('mac')
+export const mod = (e: KeyboardEvent | MouseEvent) => (isMac ? e.metaKey : e.ctrlKey)
+export const modLabel = isMac ? '⌘' : 'Ctrl+'

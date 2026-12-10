@@ -1,9 +1,9 @@
 <script lang="ts">
   import { untrack } from 'svelte'
   import { api, type ChangedFile, type Commit, type CompareCommits, type CompareFiles, type CompareMode, type FileDiff, noteDiff } from '../lib/api'
-  import { app, short, fmtDate, showMenu, revLabel, closeTab, toast, viewedKey, loadViewed, saveViewed, type CompareTarget } from '../lib/store.svelte'
+  import { app, showMenu, closeTab, toast, viewedKey, loadViewed, saveViewed, type CompareTarget } from '../lib/store.svelte'
   import { showInLog, showHistory, annotate, reviewWorktree } from '../lib/actions'
-  import { splitter, copyText, splitRemote } from '../lib/ui'
+  import { splitter, copyText, splitRemote, short, fmtDate, revLabel } from '../lib/ui'
   import { resizable } from '../lib/resizable.svelte'
   import DiffView from './DiffView.svelte'
   import ChangedFiles from './ChangedFiles.svelte'

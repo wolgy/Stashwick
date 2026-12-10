@@ -1,8 +1,8 @@
 <script lang="ts">
   import { api, noteDiff, type FileDiff, type FileStatus } from '../lib/api'
-  import { app, op, repo, confirm, toast, showMenu, openInEditor, mod, modLabel, refreshStatus, toggleGroupByDir, type MenuItem } from '../lib/store.svelte'
+  import { app, op, repo, confirm, toast, showMenu, openInEditor, refreshStatus, toggleGroupByDir, type MenuItem } from '../lib/store.svelte'
   import { pushDialog, addToGitignore, annotate, showHistory, acceptSide } from '../lib/actions'
-  import { splitter, copyText, splitPath, plural, statusLetter, statusClass } from '../lib/ui'
+  import { splitter, copyText, splitPath, plural, statusLetter, statusClass, mod, modLabel } from '../lib/ui'
   import { fileTree, inDir, type TreeRow } from '../lib/filetree'
   import { resizable } from '../lib/resizable.svelte'
   import DiffView from './DiffView.svelte'

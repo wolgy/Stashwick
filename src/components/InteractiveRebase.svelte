@@ -1,9 +1,9 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte'
   import type { RebaseAction, RebaseCommit, RebaseStep } from '../lib/api'
-  import { app, fmtDate, short, mod, modLabel } from '../lib/store.svelte'
+  import { app } from '../lib/store.svelte'
   import { runInteractiveRebase } from '../lib/actions'
-  import { plural } from '../lib/ui'
+  import { plural, fmtDate, short, mod, modLabel } from '../lib/ui'
 
   interface Row {
     c: RebaseCommit
