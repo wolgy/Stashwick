@@ -8,8 +8,41 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use tauri::{Emitter, Manager};
 
-async fn bg<T: Send + 'static>(f: impl FnOnce() -> R<T> + Send + 'static) -> R<T> {
-    tauri::async_runtime::spawn_blocking(f).await.map_err(|e| e.to_string())?
+async fn bg<T: Send + 'static>(f: impl FnOnce() -> R<T> + Send + 'static) -> Ipc<T> {
+    tauri::async_runtime::spawn_blocking(f).await.map_err(|e| e.to_string())?.map_err(IpcError::from)
+}
+
+/// An error as the frontend gets it: the message, and a code for the cases the UI offers something
+/// for (force-delete an unmerged branch, force-remove a worktree with changes…), so it doesn't
+/// have to match git's wording itself. See `error_code`.
+#[derive(serde::Serialize, Debug, PartialEq)]
+struct IpcError {
+    code: Option<&'static str>,
+    message: String,
+}
+
+type Ipc<T> = Result<T, IpcError>;
+
+impl From<String> for IpcError {
+    fn from(message: String) -> Self {
+        IpcError { code: error_code(&message), message }
+    }
+}
+
+/// The code for an error message from git (LC_MESSAGES=C keeps it in English) or from git.rs.
+/// One place for the wordings the UI depends on; the tests run the real commands.
+fn error_code(message: &str) -> Option<&'static str> {
+    [
+        // git branch -d
+        ("is not fully merged", "branch-not-merged"),
+        // git worktree remove
+        ("contains modified or untracked files", "worktree-dirty"),
+        // git::init_repo without `nested`
+        ("is inside the repository", "inside-repository"),
+    ]
+    .into_iter()
+    .find(|(text, _)| message.contains(text))
+    .map(|(_, code)| code)
 }
 
 /// Lock a mutex even if a thread panicked while holding it (the data here stays usable).
@@ -22,7 +55,7 @@ fn lock<T>(m: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 macro_rules! cmd {
     ($name:ident ( $($arg:ident : $ty:ty),* ) -> $ret:ty => $body:expr) => {
         #[tauri::command]
-        async fn $name(repo: String, $($arg: $ty),*) -> R<$ret> {
+        async fn $name(repo: String, $($arg: $ty),*) -> Ipc<$ret> {
             bg(move || { let repo = PathBuf::from(repo); let repo: &Path = &repo; let f = $body; f(repo) }).await
         }
     };
@@ -33,7 +66,7 @@ macro_rules! cmd_mut {
     };
     (@ $locks:ident $name:ident ( $($arg:ident : $ty:ty),* ) -> $ret:ty => $body:expr) => {
         #[tauri::command]
-        async fn $name(repo: String, $($arg: $ty),*) -> R<$ret> {
+        async fn $name(repo: String, $($arg: $ty),*) -> Ipc<$ret> {
             bg(move || {
                 git::$locks(&[&repo], || {
                     let repo = PathBuf::from(&repo);
@@ -129,7 +162,7 @@ cmd_mut!(finish_delete_branch(branch: String, target: String, squashed: bool) ->
 /// Integrate a worktree's branch into `target`. It may change the worktree, the target's checkout
 /// and the main worktree, so all three are locked.
 #[tauri::command]
-async fn finish_worktree(repo: String, target: String, method: String, no_ff: bool, message: String) -> R<git::FinishResult> {
+async fn finish_worktree(repo: String, target: String, method: String, no_ff: bool, message: String) -> Ipc<git::FinishResult> {
     bg(move || {
         let wt = PathBuf::from(&repo);
         let paths = git::finish_paths(&wt, &target);
@@ -139,12 +172,12 @@ async fn finish_worktree(repo: String, target: String, method: String, no_ff: bo
 }
 
 #[tauri::command]
-async fn open_repo(path: String) -> R<String> {
+async fn open_repo(path: String) -> Ipc<String> {
     bg(move || git::toplevel(Path::new(&path))).await
 }
 
 #[tauri::command]
-async fn summaries(paths: Vec<String>) -> R<Vec<git::RepoSummary>> {
+async fn summaries(paths: Vec<String>) -> Ipc<Vec<git::RepoSummary>> {
     // A few workers rather than a thread per repo: each summary spawns several
     // git processes, and big workspaces would otherwise hit the disk all at once.
     bg(move || Ok(git::summaries(&paths))).await
@@ -152,7 +185,7 @@ async fn summaries(paths: Vec<String>) -> R<Vec<git::RepoSummary>> {
 
 /// Workspace overview columns (last commit time, base branch); only loaded while it is open.
 #[tauri::command]
-async fn repo_details(paths: Vec<String>) -> R<Vec<git::RepoDetails>> {
+async fn repo_details(paths: Vec<String>) -> Ipc<Vec<git::RepoDetails>> {
     bg(move || Ok(git::for_each_limited(&paths, git::BULK_LIMIT, |p| git::repo_details(Path::new(p))))).await
 }
 
@@ -176,7 +209,7 @@ fn bulk_progress(app: &tauri::AppHandle, run: u32, done: &AtomicUsize, total: us
 /// Fetch All for a workspace: the whole run happens here on a few threads (see git::fetch_all),
 /// with a `bulk-progress` event per repository.
 #[tauri::command]
-async fn fetch_repos(app: tauri::AppHandle, run: u32, paths: Vec<String>) -> R<Vec<git::BulkResult>> {
+async fn fetch_repos(app: tauri::AppHandle, run: u32, paths: Vec<String>) -> Ipc<Vec<git::BulkResult>> {
     bg(move || {
         let done = AtomicUsize::new(0);
         Ok(git::fetch_all(&paths, bulk_progress(&app, run, &done, paths.len())))
@@ -186,7 +219,7 @@ async fn fetch_repos(app: tauri::AppHandle, run: u32, paths: Vec<String>) -> R<V
 
 /// Pull All (fast-forward only) for a workspace; see git::pull_all.
 #[tauri::command]
-async fn pull_repos(app: tauri::AppHandle, run: u32, groups: Vec<git::PullGroup>) -> R<Vec<git::BulkResult>> {
+async fn pull_repos(app: tauri::AppHandle, run: u32, groups: Vec<git::PullGroup>) -> Ipc<Vec<git::BulkResult>> {
     bg(move || {
         let done = AtomicUsize::new(0);
         let total = groups.iter().map(|g| 1 + g.worktrees.len()).sum();
@@ -211,7 +244,7 @@ struct RepoChanged {
 /// Watch exactly these repositories and worktrees (empty = stop watching). Returns the ones that
 /// can't be watched; the frontend polls those. Later failures arrive as `watch-failed` events.
 #[tauri::command]
-async fn watch_repos(app: tauri::AppHandle, paths: Vec<String>) -> R<Vec<watch::Failed>> {
+async fn watch_repos(app: tauri::AppHandle, paths: Vec<String>) -> Ipc<Vec<watch::Failed>> {
     bg(move || {
         let mut w = lock(&WATCH);
         if paths.is_empty() {
@@ -238,7 +271,7 @@ fn unwatch(path: &str) {
 }
 
 #[tauri::command]
-async fn scan_repos(dir: String, depth: usize) -> R<Vec<String>> {
+async fn scan_repos(dir: String, depth: usize) -> Ipc<Vec<String>> {
     bg(move || Ok(git::scan_repos(Path::new(&dir), depth))).await
 }
 
@@ -249,7 +282,7 @@ fn ignore_patterns(paths: Vec<String>, kind: String) -> Vec<String> {
 
 /// Which of `paths` are existing folders (review state of deleted worktrees is forgotten).
 #[tauri::command]
-async fn existing_dirs(paths: Vec<String>) -> R<Vec<String>> {
+async fn existing_dirs(paths: Vec<String>) -> Ipc<Vec<String>> {
     bg(move || Ok(paths.into_iter().filter(|p| Path::new(p).is_dir()).collect())).await
 }
 
@@ -259,12 +292,12 @@ fn clone_dir_name(url: String) -> String {
 }
 
 #[tauri::command]
-async fn clone_repo(parent: String, url: String, name: String) -> R<String> {
+async fn clone_repo(parent: String, url: String, name: String) -> Ipc<String> {
     bg(move || git::clone_repo(Path::new(&parent), &url, &name)).await
 }
 
 #[tauri::command]
-async fn init_repo(path: String, nested: bool) -> R<String> {
+async fn init_repo(path: String, nested: bool) -> Ipc<String> {
     bg(move || git::init_repo(Path::new(&path), nested)).await
 }
 
@@ -274,20 +307,24 @@ fn set_git_path(path: String) {
 }
 
 #[tauri::command]
-async fn git_version() -> R<String> {
+async fn git_version() -> Ipc<String> {
     bg(git::version).await
 }
 
 /// Launch an editor command (e.g. `zed`) with the given file/dir arguments.
 #[tauri::command]
-fn open_in_editor(command: String, args: Vec<String>, cwd: String) -> R<()> {
-    let parts = split_command(&command);
+fn open_in_editor(command: String, args: Vec<String>, cwd: String) -> Ipc<()> {
+    launch_editor(&command, &args, &cwd).map_err(IpcError::from)
+}
+
+fn launch_editor(command: &str, args: &[String], cwd: &str) -> R<()> {
+    let parts = split_command(command);
     let mut parts = parts.iter();
     let prog = parts.next().ok_or("No editor command configured")?;
     let mut c = std::process::Command::new(prog);
     // Absolute paths, so a repo file named e.g. `--some-flag` can't become an editor option.
-    let base = Path::new(&cwd);
-    c.args(parts).args(args.iter().map(|a| base.join(a))).current_dir(&cwd);
+    let base = Path::new(cwd);
+    c.args(parts).args(args.iter().map(|a| base.join(a))).current_dir(cwd);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -328,7 +365,7 @@ fn config_path(app: &tauri::AppHandle) -> R<PathBuf> {
 static CONFIG_IO: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 #[tauri::command]
-async fn load_config(app: tauri::AppHandle) -> R<serde_json::Value> {
+async fn load_config(app: tauri::AppHandle) -> Ipc<serde_json::Value> {
     bg(move || {
         let _io = lock(&CONFIG_IO);
         read_config(&app)
@@ -352,7 +389,7 @@ fn read_config(app: &tauri::AppHandle) -> R<serde_json::Value> {
 }
 
 #[tauri::command]
-async fn save_config(app: tauri::AppHandle, config: serde_json::Value) -> R<()> {
+async fn save_config(app: tauri::AppHandle, config: serde_json::Value) -> Ipc<()> {
     bg(move || {
         let _io = lock(&CONFIG_IO);
         let p = config_path(&app)?;
@@ -405,7 +442,7 @@ fn on_launch(app: &tauri::AppHandle, args: &[String], cwd: &str, raise: bool) {
 /// The repositories asked for on the command line since the last call, resolved with the git set
 /// in Settings (the frontend calls this once it has loaded its config, and on `cli-open`).
 #[tauri::command]
-async fn take_launches() -> R<Vec<cli::Launch>> {
+async fn take_launches() -> Ipc<Vec<cli::Launch>> {
     let paths = std::mem::take(&mut *lock(&LAUNCHES));
     bg(move || Ok(paths.iter().map(|p| cli::launch(p)).collect())).await
 }
@@ -433,7 +470,7 @@ fn cli_info() -> CliInfo {
 
 /// Settings → Install Command Line Tool… (macOS); see cli::install_tool.
 #[tauri::command]
-async fn install_cli(app: tauri::AppHandle) -> R<cli::Installed> {
+async fn install_cli(app: tauri::AppHandle) -> Ipc<cli::Installed> {
     let fallback = app.path().app_config_dir().map_err(|e| e.to_string())?.join("bin");
     bg(move || cli::install_tool(&fallback)).await
 }
@@ -469,6 +506,39 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The error codes come from git's own messages: run the commands, so a git that words them
+    /// differently fails here rather than in the UI.
+    #[test]
+    fn error_codes_from_real_failures() {
+        let d = std::env::temp_dir().join(format!("stashwick-test-codes-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let git = |args: &[&str]| git::run(&d, args).unwrap_or_else(|e| panic!("git {args:?}: {e}"));
+        git(&["init", "-q", "-b", "main"]);
+        git(&["-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "one"]);
+        git(&["checkout", "-q", "-b", "side"]);
+        git(&["-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "two"]);
+        git(&["checkout", "-q", "main"]);
+        let code = |r: R<String>| IpcError::from(r.unwrap_err()).code;
+        assert_eq!(code(git::delete_branch(&d, "side", "local", false)), Some("branch-not-merged"));
+
+        let wt = d.with_file_name(format!("{}-wt", d.file_name().unwrap().to_string_lossy()));
+        let _ = std::fs::remove_dir_all(&wt);
+        let wts = wt.to_string_lossy().into_owned();
+        git::worktree_add(&d, &wts, "new", "wt", "main").unwrap();
+        std::fs::write(wt.join("new.txt"), "x").unwrap();
+        assert_eq!(code(git::worktree_action(&d, "remove", &wts, "")), Some("worktree-dirty"));
+
+        let sub = d.join("sub");
+        std::fs::create_dir_all(&sub).unwrap();
+        assert_eq!(code(git::init_repo(&sub, false)), Some("inside-repository"));
+
+        assert_eq!(IpcError::from("anything else".to_string()), IpcError { code: None, message: "anything else".into() });
+        let _ = git::worktree_action(&d, "force-remove", &wts, "");
+        let _ = std::fs::remove_dir_all(&wt);
+        let _ = std::fs::remove_dir_all(&d);
+    }
 
     #[test]
     fn editor_command_words() {

@@ -1,4 +1,4 @@
-import { api, type Launch, type WatchFailure, type BranchInfo, type BulkResult, type CompareMode, type RebaseCommit, type RepoStatus, type RepoSummary, type SequencerOp, type Worktree } from './api'
+import { api, IpcError, type ErrorCode, type Launch, type WatchFailure, type BranchInfo, type BulkResult, type CompareMode, type RebaseCommit, type RepoStatus, type RepoSummary, type SequencerOp, type Worktree } from './api'
 import { singleFlight } from './singleFlight'
 import { normPath, samePath, plural, repoName } from './ui'
 
@@ -494,8 +494,8 @@ function setBusy(title: string, on: boolean) {
 
 /**
  * Run a git operation with busy indicator, console log, toast on error and refresh.
- * `handled`: called with the error text; return true when the caller deals with
- * this specific failure itself (no error toast), e.g. to offer a force variant.
+ * `handled`: called with the error text and its code (api.ts, ErrorCode); return true when the
+ * caller deals with this specific failure itself (no error toast), e.g. to offer a force variant.
  * `global`: the operation doesn't need an active repository (clone, init); `fn` gets ''.
  * `affects`: checkouts it changes besides the active repository's (see refreshAffected).
  * The Console entry and the refresh go to the repository it started in, also when another one was
@@ -504,7 +504,7 @@ function setBusy(title: string, on: boolean) {
 export async function op<T>(
   title: string,
   fn: (repo: string) => Promise<T>,
-  opts: { success?: string; handled?: (err: string) => boolean; global?: boolean; affects?: string[] } = {},
+  opts: { success?: string; handled?: (err: string, code: ErrorCode | null) => boolean; global?: boolean; affects?: string[] } = {},
 ) {
   const r = repo()
   if (!r && !opts.global) return undefined
@@ -519,7 +519,7 @@ export async function op<T>(
   } catch (e) {
     const msg = String(e)
     log(msg, false)
-    if (!opts.handled?.(msg)) toast('error', `${title} failed:\n${msg}`)
+    if (!opts.handled?.(msg, e instanceof IpcError ? e.code : null)) toast('error', `${title} failed:\n${msg}`)
     return undefined
   } finally {
     setBusy(title, false)

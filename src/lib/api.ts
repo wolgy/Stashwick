@@ -353,7 +353,25 @@ export interface LogQuery {
   inMain?: boolean
 }
 
-const call = <T>(cmd: string, args: Record<string, unknown> = {}) => invoke<T>(cmd, args)
+/** Codes the backend gives the errors the UI offers something for (lib.rs, error_code). */
+export type ErrorCode = 'branch-not-merged' | 'worktree-dirty' | 'inside-repository'
+
+/** A failed command: git's (or Stashwick's) message, shown as is (`String(e)`), and its code. */
+export class IpcError extends Error {
+  code: ErrorCode | null
+  constructor(message: string, code: ErrorCode | null) {
+    super(message)
+    this.code = code
+  }
+  override toString() {
+    return this.message
+  }
+}
+
+const call = <T>(cmd: string, args: Record<string, unknown> = {}) =>
+  invoke<T>(cmd, args).catch((e: unknown) => {
+    throw e && typeof e === 'object' && 'message' in e ? new IpcError(String(e.message), ((e as { code?: ErrorCode | null }).code ?? null)) : e
+  })
 
 export const api = {
   status: (repo: string) => call<RepoStatus>('status', { repo }),

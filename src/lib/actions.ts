@@ -229,10 +229,9 @@ export async function deleteBranch(b: BranchInfo) {
   const kind = b.kind === 'remote' ? 'remote' : 'local'
   const what = b.kind === 'remote' ? 'remote branch' : 'branch'
   if (!(await confirm(`Delete ${what}`, `Delete ${what} "${b.name}"?${b.kind === 'remote' ? '\nThis deletes it on the server.' : ''}`, 'Delete', true))) return
-  // git messages are forced to English (LC_MESSAGES=C), so matching the text is reliable
   let notMerged = false
   await op(`Delete ${b.name}`, (r) => api.deleteBranch(r, b.name, kind, false), {
-    handled: (e) => (notMerged = b.kind === 'local' && /not fully merged/i.test(e)),
+    handled: (_, code) => (notMerged = code === 'branch-not-merged'),
   })
   if (notMerged) {
     if (await confirm('Branch not fully merged', `"${b.name}" is not fully merged. Delete anyway? Its unmerged commits will only be reachable via reflog.`, 'Force Delete', true))
@@ -977,7 +976,7 @@ async function removeWorktreeAt(main: string, path: string, affects?: string[]) 
   const name = repoName(path)
   let dirty = false
   const ok = await op(`Remove worktree ${name}`, () => api.worktreeAction(main, 'remove', path), {
-    handled: (e) => (dirty = /modified or untracked files/i.test(e)),
+    handled: (_, code) => (dirty = code === 'worktree-dirty'),
     affects,
   })
   if (!dirty || !(await confirm('Worktree has local changes', `"${name}" has modified or untracked files. Remove it anyway? Those changes will be lost.`, 'Force Remove', true))) return ok
@@ -1126,7 +1125,7 @@ export async function initRepository() {
   if (!dir || Array.isArray(dir)) return
   const title = `Init ${repoName(dir)}`
   let inside = ''
-  let out = await op(title, () => api.initRepo(dir, false), { global: true, handled: (e) => !!(inside = /is inside the repository/.test(e) ? e : '') })
+  let out = await op(title, () => api.initRepo(dir, false), { global: true, handled: (e, code) => !!(inside = code === 'inside-repository' ? e : '') })
   if (inside) {
     if (!(await confirm('Folder is inside a repository', `${inside}.\n\nCreate a separate repository in this folder anyway?`, 'Create Repository'))) return
     out = await op(title, () => api.initRepo(dir, true), { global: true })
