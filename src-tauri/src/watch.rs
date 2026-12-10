@@ -22,9 +22,11 @@
 //!   status refresh could rewrite the index and trigger itself again.
 //!
 //! macOS (FSEvents) and Windows watch each tree recursively with one OS handle. Linux (inotify)
-//! needs one watch per directory, so there the top of the working tree and the git dir are watched
-//! without recursion and only the folders git doesn't ignore recursively. When a watch can't be
-//! added (inotify's limit), that checkout is reported as failed and the frontend polls it instead.
+//! needs one watch per directory, so there each folder of the working tree is watched without
+//! recursion, leaving out what git ignores at any depth (one `git ls-files --directory` per probe),
+//! noise folders, symlinks and other watched checkouts (`tree_dirs`); a new folder that isn't
+//! ignored has the checkout probed again. When a watch can't be added (inotify's limit), that
+//! checkout is reported as failed and the frontend polls it instead.
 
 use crate::git;
 use crate::lock;
@@ -167,8 +169,8 @@ pub fn relevant(kind: &EventKind) -> bool {
     }
 }
 
-/// Paths to watch for a checkout: (path, recursive). `dirs` are its top-level folders that git
-/// doesn't ignore; on Linux each gets its own recursive watch (see the module comment).
+/// Paths to watch for a checkout: (path, recursive). `dirs`: on Linux every folder of the working
+/// tree to watch (relative, see `tree_dirs`), each without recursion; unused elsewhere.
 fn specs(l: &Layout, dirs: &[String], linux: bool) -> Vec<(String, bool)> {
     let main = l.git_dir == l.common_dir;
     let mut v = Vec::new();
@@ -183,9 +185,9 @@ fn specs(l: &Layout, dirs: &[String], linux: bool) -> Vec<(String, bool)> {
     }
     v.push((l.root.clone(), false));
     for d in dirs {
-        // a folder holding another watched checkout: that one watches itself
-        if !l.nested.iter().any(|n| under(n, d).is_some()) {
-            v.push((format!("{}/{d}", l.root), true));
+        // another watched checkout (and what is inside it) watches itself
+        if !l.nested.iter().any(|n| under(d, n).is_some()) {
+            v.push((format!("{}/{d}", l.root), false));
         }
     }
     v.push((l.git_dir.clone(), false));
@@ -222,7 +224,45 @@ fn canon(p: &str) -> String {
     norm(&c)
 }
 
-/// A checkout's layout and its top-level folders that git doesn't ignore.
+/// Linux: the folders of a working tree to watch, relative to `root`: the top-level folders `top`
+/// (git doesn't ignore them) and every folder below them except noise (`NOISE`), symlinks and the
+/// folders git ignores (`ignored`, relative, from `git ls-files --directory`). Other watched
+/// checkouts are left out later, in `specs`.
+fn tree_dirs(root: &str, top: &[String], ignored: &HashSet<String>) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut stack: Vec<String> = top.to_vec();
+    while let Some(rel) = stack.pop() {
+        if ignored.contains(&rel) {
+            continue;
+        }
+        let Ok(entries) = std::fs::read_dir(format!("{root}/{rel}")) else { continue };
+        for e in entries.flatten() {
+            // file_type doesn't follow symlinks: a link to a folder isn't walked (it may lead
+            // anywhere, a package store or back up the tree)
+            if !e.file_type().is_ok_and(|t| t.is_dir()) {
+                continue;
+            }
+            let name = e.file_name().to_string_lossy().into_owned();
+            if !NOISE.contains(&name.as_str()) {
+                stack.push(format!("{rel}/{name}"));
+            }
+        }
+        out.push(rel);
+    }
+    out.sort();
+    out
+}
+
+/// The folders git ignores in the working tree at `root`, at any depth (relative, no trailing `/`):
+/// `ls-files --directory` names an ignored folder once instead of its files, and a folder holding
+/// tracked files isn't one.
+fn ignored_folders(root: &str) -> Result<HashSet<String>, String> {
+    let raw = git::run(Path::new(root), &["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"])?;
+    Ok(raw.split(|b| *b == 0).filter_map(|s| String::from_utf8_lossy(s).strip_suffix('/').map(str::to_string)).collect())
+}
+
+/// A checkout's layout and the folders to watch on Linux (its top-level folders that git doesn't
+/// ignore elsewhere).
 fn probe(key: &str) -> Result<(Layout, Vec<String>), String> {
     let repo = Path::new(key);
     // not `--path-format=absolute`, which needs git 2.31: the common dir may be relative to `repo`
@@ -245,7 +285,10 @@ fn probe(key: &str) -> Result<(Layout, Vec<String>), String> {
     // exit code 1 = nothing ignored
     let o = git::run_full(repo, &["check-ignore", "-z", "--stdin"], Some(input))?;
     let ignored: HashSet<String> = o.stdout.split(|b| *b == 0).filter(|s| !s.is_empty()).map(|s| String::from_utf8_lossy(s).trim_end_matches('/').to_string()).collect();
-    let dirs = names.iter().filter(|(n, d)| *d && !ignored.contains(n)).map(|(n, _)| n.clone()).collect();
+    let mut dirs: Vec<String> = names.iter().filter(|(n, d)| *d && !ignored.contains(n)).map(|(n, _)| n.clone()).collect();
+    if cfg!(target_os = "linux") {
+        dirs = tree_dirs(&l.root, &dirs, &ignored_folders(&l.root)?);
+    }
     l.ignored = ignored.into_iter().collect();
     l.ignored.sort();
     Ok((l, dirs))
@@ -582,7 +625,10 @@ fn note(shared: &Shared, ev: &notify::Event, at: Instant, pending: &mut HashMap<
             let top = under(&p, &t.layout.root).is_some_and(|r| !r.is_empty() && !r.contains('/'))
                 || under(&p, &t.layout.git_dir) == Some("worktrees");
             let file = if kind == Kind::WorkTree { tree_path(&t.layout, &p) } else { None };
-            add(&t.key, kind == Kind::Refs, (created && top && path.is_dir()).then_some(p.as_str()), file);
+            // Linux watches each folder on its own: a new one anywhere needs a watch (when git
+            // doesn't ignore it); elsewhere only the top level matters (its ignored entries)
+            let probe_again = top || (cfg!(target_os = "linux") && file.is_some());
+            add(&t.key, kind == Kind::Refs, (created && probe_again && path.is_dir()).then_some(p.as_str()), file);
         }
     }
 }
@@ -940,16 +986,23 @@ mod tests {
         let mut u: Vec<_> = u.into_iter().collect();
         u.sort();
         assert_eq!(u, vec![("/r".to_string(), true), ("/wt/b".to_string(), true)]);
-        // Linux: top level and git dir without recursion, folders that hold another checkout skipped
-        let l = specs(&main, &["src".into(), ".worktrees".into()], true);
+        // Linux: every folder without recursion, another checkout and its folders left out
+        let l = specs(&main, &["src".into(), "src/lib".into(), ".worktrees".into(), ".worktrees/a".into(), ".worktrees/a/x".into()], true);
         assert_eq!(
             l,
-            vec![("/r".into(), false), ("/r/src".into(), true), ("/r/.git".into(), false), ("/r/.git/refs".into(), true)]
+            vec![
+                ("/r".into(), false),
+                ("/r/src".into(), false),
+                ("/r/src/lib".into(), false),
+                ("/r/.worktrees".into(), false),
+                ("/r/.git".into(), false),
+                ("/r/.git/refs".into(), true)
+            ]
         );
         let l = specs(&away, &["src".into()], true);
         assert_eq!(
             l,
-            vec![("/wt/b".into(), false), ("/wt/b/src".into(), true), ("/r/.git/worktrees/b".into(), false), ("/r/.git".into(), false), ("/r/.git/refs".into(), true)]
+            vec![("/wt/b".into(), false), ("/wt/b/src".into(), false), ("/r/.git/worktrees/b".into(), false), ("/r/.git".into(), false), ("/r/.git/refs".into(), true)]
         );
         // the same path from two checkouts once; recursive wins
         let u = union([vec![("/r/.git".to_string(), false)], vec![("/r/.git".to_string(), true)]].iter());
@@ -959,6 +1012,29 @@ mod tests {
 
     fn sh(repo: &Path, args: &[&str]) {
         git::run(repo, args).unwrap_or_else(|e| panic!("git {args:?}: {e}"));
+    }
+
+    #[test]
+    fn linux_tree_folders() {
+        let d: PathBuf = std::env::temp_dir().join(format!("stashwick-test-treedirs-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        for f in ["src/lib", "src/target/debug", "pkg/a/node_modules/x", "pkg/a/dist/js", "pkg/a/src", "keep/dist"] {
+            fs::create_dir_all(d.join(f)).unwrap();
+        }
+        sh(&d, &["init", "-q"]);
+        fs::write(d.join(".gitignore"), "target/\ndist/\n").unwrap();
+        // a folder holding a tracked file isn't ignored as a whole
+        fs::write(d.join("keep/dist/tracked.js"), "x").unwrap();
+        sh(&d, &["add", "-f", ".gitignore", "keep/dist/tracked.js"]);
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(d.join("pkg"), d.join("src/link")).unwrap();
+        let root = norm(&d.to_string_lossy());
+        let ignored = ignored_folders(&root).unwrap();
+        assert!(ignored.contains("src/target") && ignored.contains("pkg/a/dist"), "{ignored:?}");
+        let got = tree_dirs(&root, &["src".into(), "pkg".into(), "keep".into()], &ignored);
+        // ignored folders, node_modules and the symlink are left out
+        assert_eq!(got, ["keep", "keep/dist", "pkg", "pkg/a", "pkg/a/src", "src", "src/lib"]);
+        let _ = fs::remove_dir_all(&d);
     }
 
     /// Wait for the next notice; None after `ms` without one.
@@ -1015,7 +1091,13 @@ mod tests {
         assert_eq!(next(&rx, 2000), None, "ignored folder below the top");
         fs::write(d.join("src/out/deep/y.o"), "y").unwrap();
         assert_eq!(next(&rx, 2000), None, "remembered ignored folder");
-        assert!(lock(&w.shared.inner).targets[0].layout.ignored_dirs.contains(&"src/out".to_string()));
+        if cfg!(target_os = "linux") {
+            // not even watched there: the new folder was probed and git ignores it
+            let watched = lock(&w.shared.inner).watched.keys().cloned().collect::<Vec<_>>();
+            assert!(watched.iter().any(|p| p.ends_with("/src")) && !watched.iter().any(|p| p.contains("/src/out")), "{watched:?}");
+        } else {
+            assert!(lock(&w.shared.inner).targets[0].layout.ignored_dirs.contains(&"src/out".to_string()));
+        }
 
         // the refresh itself writes nothing (a.txt is stat-dirty: plain `git diff` would rewrite the index)
         git::status(&d).unwrap();
