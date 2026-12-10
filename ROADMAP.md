@@ -4,9 +4,7 @@ Stashwick's goal: a free, open-source Git client with the JetBrains Git workflow
 
 Sizes are rough: **S** = a day or two, **M** = about a week, **L** = more.
 
-## Done, in the next release
-
-Built on `main`, not released yet:
+## Done in 1.2.0
 
 - **Easy to try:** Clone and Init, a Remotes panel, CI that runs the tests on Linux, macOS and Windows.
 - **What other clients have:** Annotate (git blame), Compare branches, tags and commits, an interactive rebase dialog, tag management, Add to .gitignore.
