@@ -272,7 +272,8 @@ async fn git_version() -> R<String> {
 /// Launch an editor command (e.g. `zed`) with the given file/dir arguments.
 #[tauri::command]
 fn open_in_editor(command: String, args: Vec<String>, cwd: String) -> R<()> {
-    let mut parts = command.split_whitespace();
+    let parts = split_command(&command);
+    let mut parts = parts.iter();
     let prog = parts.next().ok_or("No editor command configured")?;
     let mut c = std::process::Command::new(prog);
     // Absolute paths, so a repo file named e.g. `--some-flag` can't become an editor option.
@@ -284,6 +285,28 @@ fn open_in_editor(command: String, args: Vec<String>, cwd: String) -> R<()> {
         c.creation_flags(0x0800_0000);
     }
     c.spawn().map(|_| ()).map_err(|e| format!("Could not launch '{prog}': {e}. Set the editor command in Settings."))
+}
+
+/// The editor command's words: split at spaces, except inside "double" or 'single' quotes, so a
+/// program in `C:\Program Files\…` or an argument with spaces can be given. No other shell syntax.
+fn split_command(command: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut word: Option<String> = None;
+    let mut quote: Option<char> = None;
+    for ch in command.chars() {
+        match (quote, ch) {
+            (Some(q), c) if c == q => quote = None,
+            (Some(_), c) => word.get_or_insert_default().push(c),
+            (None, '"' | '\'') => {
+                quote = Some(ch);
+                word.get_or_insert_default();
+            }
+            (None, c) if c.is_whitespace() => words.extend(word.take()),
+            (None, c) => word.get_or_insert_default().push(c),
+        }
+    }
+    words.extend(word);
+    words
 }
 
 fn config_path(app: &tauri::AppHandle) -> R<PathBuf> {
@@ -432,4 +455,21 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running Stashwick");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn editor_command_words() {
+        let w = |s: &str| split_command(s);
+        assert_eq!(w("zed"), ["zed"]);
+        assert_eq!(w("  code   --goto "), ["code", "--goto"]);
+        assert_eq!(w(r#""C:\Program Files\Sublime Text\subl.exe" -n"#), [r"C:\Program Files\Sublime Text\subl.exe", "-n"]);
+        assert_eq!(w("'/Applications/My Editor.app/bin/ed' --wait"), ["/Applications/My Editor.app/bin/ed", "--wait"]);
+        assert_eq!(w(r#"ed --title="a b""#), ["ed", "--title=a b"]);
+        assert_eq!(w(r#"ed """#), ["ed", ""]);
+        assert!(w("   ").is_empty());
+    }
 }

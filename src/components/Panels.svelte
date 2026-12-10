@@ -262,7 +262,7 @@
         <label>
           <span>Editor command <span class="dim">(file paths are appended)</span></span>
           <input type="text" bind:value={app.config.settings.editor} placeholder="zed" spellcheck="false" />
-          <span class="dim small">e.g. <code>zed</code>, <code>code</code>, <code>subl</code>, <code>idea</code></span>
+          <span class="dim small">e.g. <code>zed</code>, <code>code</code>, <code>subl</code>, <code>idea</code>; quote a path with spaces: <code>"C:\Program Files\…\subl.exe"</code></span>
         </label>
         <label>
           <span>Pull strategy</span>
