@@ -138,7 +138,7 @@ export interface Commit {
   time: number
   subject: string
   refs: RefLabel[]
-  /** reachable from main/master (local or remote); false unless LogQuery.inMain */
+  /** reachable from main/master or a remote's default branch (local or remote); false unless LogQuery.inMain */
   inMain: boolean
 }
 export interface ChangedFile {

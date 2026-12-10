@@ -25,7 +25,7 @@ export interface GraphState {
 }
 export const newGraphState = (): GraphState => ({ lanes: [], colors: [], nextColor: 0 })
 
-/** Color index for commits (and the lines below them) that are already in main/master. */
+/** Color index for commits (and the lines below them) that are already in a main branch (main/master, a remote's default branch). */
 export const MAIN = -1
 
 /**

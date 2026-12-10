@@ -1211,8 +1211,9 @@ type NotInMain = Arc<Option<HashSet<String>>>;
 static NOT_IN_MAIN: LazyLock<Mutex<Vec<(u64, NotInMain)>>> = LazyLock::new(Default::default);
 const NOT_IN_MAIN_KEPT: usize = 4;
 
-/// Commits of `revs` that are not reachable from main/master (local or remote),
-/// or None when the repository has no such branch. Reused until HEAD or a ref moves.
+/// Commits of `revs` that are not reachable from the main branches (local or remote: main, master
+/// and each remote's default branch, see default_branches), or None when the repository has none.
+/// Reused until HEAD or a ref moves.
 fn not_in_main(repo: &Path, revs: &[String]) -> R<NotInMain> {
     use std::hash::{Hash, Hasher};
     // every ref and HEAD with its commit: the cache key, and where the main branches are found
@@ -1224,7 +1225,8 @@ fn not_in_main(repo: &Path, revs: &[String]) -> R<NotInMain> {
     if let Some((_, hit)) = lock(&NOT_IN_MAIN).iter().find(|(k, _)| *k == key) {
         return Ok(hit.clone());
     }
-    let mains: Vec<&str> = refs.lines().filter_map(|l| l.split_once(' ')).map(|(_, r)| r).filter(|r| is_main_ref(r)).collect();
+    let defaults = default_branches(repo);
+    let mains: Vec<&str> = refs.lines().filter_map(|l| l.split_once(' ')).map(|(_, r)| r).filter(|r| is_main_ref(r) || defaults.iter().any(|d| d == r)).collect();
     let set = if mains.is_empty() || revs.is_empty() {
         None
     } else {
@@ -1252,6 +1254,24 @@ fn is_main_ref(r: &str) -> bool {
         (_, Some((remote, b))) => !remote.is_empty() && main(b),
         _ => false,
     }
+}
+
+/// The remotes' default branches (`origin/HEAD` → `refs/remotes/origin/develop`) and the local
+/// branches of the same name (`refs/heads/develop`): a repository whose main line is `develop` or
+/// `trunk` has it as base branch in Compare and Finish (base_branch), so the Log greys it too.
+fn default_branches(repo: &Path) -> Vec<String> {
+    let raw = run_s(repo, &["for-each-ref", "--format=%(refname)%00%(symref)", "refs/remotes/*/HEAD"]).unwrap_or_default();
+    let mut out = Vec::new();
+    for (head, target) in raw.lines().filter_map(|l| l.split_once('\0')) {
+        let Some(branch) = head.strip_suffix("HEAD").and_then(|remote| target.strip_prefix(remote)) else {
+            continue;
+        };
+        if !branch.is_empty() {
+            out.push(format!("refs/heads/{branch}"));
+            out.push(target.to_string());
+        }
+    }
+    out
 }
 
 fn commit_parents(repo: &Path, hash: &str) -> R<Vec<String>> {
@@ -4298,6 +4318,13 @@ mod tests {
         sh(&t, &["checkout", "-q", "-b", "trunk"]);
         c(&t, "t1");
         assert_eq!(in_main(&t), pairs(&[("t1", false)]));
+        // trunk is the remote's default branch: it counts, on the remote and locally
+        c(&t, "t2");
+        sh(&t, &["update-ref", "refs/remotes/origin/trunk", "HEAD~1"]);
+        sh(&t, &["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk"]);
+        create_branch(&t, "feat", "", true).unwrap();
+        c(&t, "t3");
+        assert_eq!(in_main(&t), pairs(&[("t3", false), ("t2", true), ("t1", true)]));
         fs::remove_dir_all(&r).ok();
         fs::remove_dir_all(&t).ok();
     }
