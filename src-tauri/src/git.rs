@@ -553,11 +553,11 @@ pub fn summaries(paths: &[String]) -> Vec<RepoSummary> {
         let once = lock(&lists).entry(key).or_default().clone();
         once.get_or_init(|| run(repo, &["worktree", "list", "--porcelain", "-z"]).ok()).clone()
     };
-    for_each_limited(paths, BULK_LIMIT, |p| summary_with(Path::new(p), &list))
+    for_each_limited(paths, BULK_LIMIT, |p| summary_with(Path::new(p), list))
 }
 
 /// `worktree_list`: the raw `git worktree list` of `repo` (whose common dir is the second argument).
-fn summary_with(repo: &Path, worktree_list: &dyn Fn(&Path, Option<&Path>) -> Option<Vec<u8>>) -> RepoSummary {
+fn summary_with(repo: &Path, worktree_list: impl Fn(&Path, Option<&Path>) -> Option<Vec<u8>>) -> RepoSummary {
     let mut s = RepoSummary { path: repo.to_string_lossy().into_owned(), ..Default::default() };
     match run(repo, &["--no-optional-locks", "status", "--porcelain=v2", "-z", "--branch", "--untracked-files=all"]) {
         Ok(raw) => {

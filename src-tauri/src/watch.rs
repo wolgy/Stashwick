@@ -88,8 +88,9 @@ fn under<'a>(path: &'a str, base: &str) -> Option<&'a str> {
     if rest.is_empty() { Some("") } else { rest.strip_prefix('/') }
 }
 
-/// What a change at `path` means for the checkout `l`.
-pub fn classify(l: &Layout, path: &str) -> Kind {
+/// What a change at `path` means for the checkout `l` (the watcher normalizes once, see classify_norm).
+#[cfg(test)]
+fn classify(l: &Layout, path: &str) -> Kind {
     classify_norm(l, &norm(path))
 }
 
