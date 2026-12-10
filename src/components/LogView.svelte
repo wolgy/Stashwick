@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { api, type BranchInfo, type Commit, type CommitDetail, type FileDiff, type ChangedFile } from '../lib/api'
-  import { app, repo, op, fmtDate, short, showMenu, toast, mod, type MenuItem } from '../lib/store.svelte'
+  import { api, noteDiff, type BranchInfo, type Commit, type CommitDetail, type FileDiff, type ChangedFile } from '../lib/api'
+  import { app, repo, op, fmtDate, short, showMenu, mod, type MenuItem } from '../lib/store.svelte'
   import { layoutGraph, newGraphState, laneColor, MAIN, type GraphRow, type GraphState } from '../lib/graph'
   import { branchMenuItems, tagMenuItems, annotate, compareWithCurrent, compareWithWorkingTree, compareTwoCommits, checkout, newBranch, newTag, resetTo, mergeInto, rebaseOnto, newWorktree, otherWorktree, squashCommits, rewordCommit, interactiveRebaseFrom } from '../lib/actions'
   import { splitter, sizeStore, copyText, splitRemote } from '../lib/ui'
@@ -260,6 +260,7 @@
   function clear() {
     reqId++
     detailReq++
+    fileReq++
     commits = []
     graph = []
     exhausted = false
@@ -310,15 +311,19 @@
     } else select(c.hash)
   }
 
+  /** a newer file (or commit, or repository) wins over a slower diff still loading */
+  let fileReq = 0
   async function openFile(f: ChangedFile) {
     const r = repo()
     if (!r || !detail) return
     diffFile = f
     fileDiff = null
+    const id = ++fileReq
     try {
-      fileDiff = await api.commitFileDiff(r, detail.hash, detail.parents, f.path, f.origPath)
+      const d = await api.commitFileDiff(r, detail.hash, detail.parents, f.path, f.origPath)
+      if (id === fileReq) fileDiff = d
     } catch (e) {
-      toast('error', String(e))
+      if (id === fileReq) fileDiff = noteDiff(String(e))
     }
   }
   function stepFile(d: number) {
