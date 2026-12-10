@@ -173,6 +173,12 @@ export function resolvedLines(c: Extract<Chunk, { kind: 'conflict' }>, oursLabel
 
 export function buildResult(chunks: Chunk[], oursLabel?: string, theirsLabel?: string): string {
   return chunks
-    .map((c) => (c.kind === 'conflict' ? resolvedLines(c, oursLabel, theirsLabel) : c.lines).join(''))
+    .map((c, i) => {
+      if (c.kind !== 'conflict') return c.lines.join('')
+      const lines = resolvedLines(c, oursLabel, theirsLabel)
+      // text typed without a final newline must not run into the next line; at the end of the
+      // file it stays as typed
+      return (i < chunks.length - 1 ? nl(lines) : lines).join('')
+    })
     .join('')
 }

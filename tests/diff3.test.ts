@@ -49,3 +49,23 @@ test('empty base: two added files', () => {
   const cs = merge3('', 'x\n', 'y\n')
   assert.equal(conflicts(cs).length, 1)
 })
+
+test('a custom resolution without a final newline does not run into the next line', () => {
+  const cs = merge3('a\nb\nc\n', 'a\nB1\nc\n', 'a\nB2\nc\n')
+  const c = conflicts(cs)[0] as Extract<Chunk, { kind: 'conflict' }>
+  c.resolution = 'custom'
+  c.custom = 'merged'
+  assert.equal(buildResult(cs), 'a\nmerged\nc\n')
+  c.custom = 'merged\n'
+  assert.equal(buildResult(cs), 'a\nmerged\nc\n')
+  c.custom = ''
+  assert.equal(buildResult(cs), 'a\nc\n')
+})
+
+test('a custom resolution at the end of the file stays as typed', () => {
+  const cs = merge3('a\nb\n', 'a\nB1\n', 'a\nB2\n')
+  const c = conflicts(cs)[0] as Extract<Chunk, { kind: 'conflict' }>
+  c.resolution = 'custom'
+  c.custom = 'merged'
+  assert.equal(buildResult(cs), 'a\nmerged')
+})
