@@ -17,11 +17,9 @@
 // the install script is for macOS (and works on Linux); Windows only uses the argument handling
 #![cfg_attr(not(unix), allow(dead_code))]
 
-use crate::git;
+use crate::git::{self, R};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
-
-type R<T> = Result<T, String>;
 
 /// The command line as strings (anything not valid Unicode is replaced, like the single-instance
 /// plugin does for a second launch).
@@ -120,7 +118,7 @@ pub fn detach() -> Option<i32> {
     let mut code = 0;
     if let Err(e) = resolve(&path) {
         // a git that doesn't run here may be set in Settings: the app reports it then
-        if !path.exists() || git::run_s(&std::env::temp_dir(), &["--version"]).is_ok() {
+        if !path.exists() || git::version().is_ok() {
             eprintln!("stashwick: {e}");
             code = 1;
         }
@@ -448,10 +446,10 @@ mod tests {
         assert_eq!(fs::metadata(&f).unwrap().permissions().mode() & 0o777, 0o755);
         assert!(!usr.join(".stashwick.tmp").exists());
         // nothing writable
-        assert_eq!(install(&[brew.clone()], &s).unwrap(), None);
+        assert_eq!(install(std::slice::from_ref(&brew), &s).unwrap(), None);
         fs::set_permissions(&brew, fs::Permissions::from_mode(0o755)).unwrap();
         // our own script is replaced, anybody else's `stashwick` is not
-        install(&[usr.clone()], &script(Path::new("/elsewhere/stashwick"))).unwrap().unwrap();
+        install(std::slice::from_ref(&usr), &script(Path::new("/elsewhere/stashwick"))).unwrap().unwrap();
         assert!(fs::read_to_string(&f).unwrap().contains("/elsewhere/stashwick"));
         fs::write(brew.join("stashwick"), "#!/bin/sh\necho other tool\n").unwrap();
         let e = install(&[brew.clone(), usr.clone()], &s).unwrap_err();

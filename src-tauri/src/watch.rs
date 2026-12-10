@@ -261,14 +261,14 @@ fn tree_dirs(root: &str, top: &[String], ignored: &HashSet<String>) -> Vec<Strin
 /// The folders git ignores in the working tree at `root`, at any depth (relative, no trailing `/`):
 /// `ls-files --directory` names an ignored folder once instead of its files, and a folder holding
 /// tracked files isn't one.
-fn ignored_folders(root: &str) -> Result<HashSet<String>, String> {
+fn ignored_folders(root: &str) -> git::R<HashSet<String>> {
     let raw = git::run(Path::new(root), &["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"])?;
     Ok(raw.split(|b| *b == 0).filter_map(|s| String::from_utf8_lossy(s).strip_suffix('/').map(str::to_string)).collect())
 }
 
 /// A checkout's layout and the folders to watch on Linux (its top-level folders that git doesn't
 /// ignore elsewhere).
-fn probe(key: &str) -> Result<(Layout, Vec<String>), String> {
+fn probe(key: &str) -> git::R<(Layout, Vec<String>)> {
     let repo = Path::new(key);
     // not `--path-format=absolute`, which needs git 2.31: the common dir may be relative to `repo`
     let out = git::run_s(repo, &["rev-parse", "--show-toplevel", "--absolute-git-dir", "--git-common-dir"])?;

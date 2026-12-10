@@ -3,12 +3,10 @@ mod git;
 mod patch;
 mod watch;
 
-use git::{FileStatus, LineSel, LogQuery};
+use git::{FileStatus, LineSel, LogQuery, R};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use tauri::{Emitter, Manager};
-
-type R<T> = Result<T, String>;
 
 async fn bg<T: Send + 'static>(f: impl FnOnce() -> R<T> + Send + 'static) -> R<T> {
     tauri::async_runtime::spawn_blocking(f).await.map_err(|e| e.to_string())?
@@ -266,7 +264,7 @@ fn set_git_path(path: String) {
 
 #[tauri::command]
 async fn git_version() -> R<String> {
-    bg(|| git::run_s(&std::env::temp_dir(), &["--version"]).map(|s| s.trim().to_string())).await
+    bg(git::version).await
 }
 
 /// Launch an editor command (e.g. `zed`) with the given file/dir arguments.

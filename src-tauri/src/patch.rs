@@ -325,10 +325,8 @@ impl RawDiff {
                     }
                     b'+' | b'-' => None,
                     b'\\' => {
-                        if last_kept {
-                            if let Some(last) = body.last_mut() {
-                                last.1 = Some(l.clone());
-                            }
+                        if last_kept && let Some(last) = body.last_mut() {
+                            last.1 = Some(l.clone());
                         }
                         continue;
                     }

@@ -16,12 +16,23 @@ static GIT_EXE: RwLock<String> = RwLock::new(String::new());
 const MAX_DIFF_BYTES: usize = 8 * 1024 * 1024;
 
 pub fn set_git_exe(path: &str) {
-    *GIT_EXE.write().unwrap() = path.trim().to_string();
+    // a panic elsewhere while holding it leaves a plain string: still usable (like `lock`)
+    *GIT_EXE.write().unwrap_or_else(|e| e.into_inner()) = path.trim().to_string();
 }
 
 fn exe() -> String {
-    let g = GIT_EXE.read().unwrap();
+    let g = GIT_EXE.read().unwrap_or_else(|e| e.into_inner());
     if g.is_empty() { "git".into() } else { g.clone() }
+}
+
+/// `git --version` of the git that runs (Settings' path, else the one on PATH).
+pub fn version() -> R<String> {
+    run_s(&std::env::temp_dir(), &["--version"]).map(|s| s.trim().to_string())
+}
+
+/// `p` with links resolved, or as given when it doesn't exist (for comparing paths).
+fn canonical(p: &Path) -> PathBuf {
+    std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf())
 }
 
 /// One lock per repository path: mutating git commands on the same repo run
@@ -257,8 +268,7 @@ pub fn dirs(repo: &Path) -> R<Dirs> {
         return Err(format!("{}: could not find the git dir", repo.display()));
     };
     let (git_dir, common_dir) = (PathBuf::from(gd), repo.join(common));
-    let canon = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
-    let d = Dirs { linked: canon(&git_dir) != canon(&common_dir), git_dir, common_dir };
+    let d = Dirs { linked: canonical(&git_dir) != canonical(&common_dir), git_dir, common_dir };
     lock(&DIRS).insert(repo.to_path_buf(), d.clone());
     Ok(d)
 }
@@ -561,7 +571,7 @@ pub fn summaries(paths: &[String]) -> Vec<RepoSummary> {
         let Some(common) = common else {
             return run(repo, &["worktree", "list", "--porcelain", "-z"]).ok();
         };
-        let key = std::fs::canonicalize(common).unwrap_or_else(|_| common.to_path_buf());
+        let key = canonical(common);
         let once = lock(&lists).entry(key).or_default().clone();
         once.get_or_init(|| run(repo, &["worktree", "list", "--porcelain", "-z"]).ok()).clone()
     };
@@ -1177,10 +1187,10 @@ fn parse_refs(d: &str) -> Vec<RefLabel> {
             out.push(RefLabel { name: r.trim_start_matches("refs/tags/").into(), kind: "tag".into(), current: false });
         } else if let Some(r) = item.strip_prefix("refs/heads/") {
             out.push(RefLabel { name: r.into(), kind: "local".into(), current: false });
-        } else if let Some(r) = item.strip_prefix("refs/remotes/") {
-            if !r.ends_with("/HEAD") {
-                out.push(RefLabel { name: r.into(), kind: "remote".into(), current: false });
-            }
+        } else if let Some(r) = item.strip_prefix("refs/remotes/")
+            && !r.ends_with("/HEAD")
+        {
+            out.push(RefLabel { name: r.into(), kind: "remote".into(), current: false });
         }
     }
     out
@@ -1872,7 +1882,8 @@ const BRANCH_FORMAT: &str = "--format=%(refname)%1f%(if)%(*objectname)%(then)%(*
 /// The tags' entries by repository, with the tag list (names and ids) they were read for: the
 /// branches are read again on every ref move, and each tag's date and subject mean reading its
 /// tag object, thousands of them in some repositories, while the tags themselves rarely change.
-static TAGS: LazyLock<Mutex<Vec<(PathBuf, String, Vec<BranchInfo>)>>> = LazyLock::new(Default::default);
+type KeptTags = (PathBuf, String, Vec<BranchInfo>);
+static TAGS: LazyLock<Mutex<Vec<KeptTags>>> = LazyLock::new(Default::default);
 const TAGS_KEPT: usize = 8;
 
 fn tags(repo: &Path) -> R<Vec<BranchInfo>> {
@@ -2919,8 +2930,7 @@ pub fn main_worktree(repo: &Path) -> Option<String> {
 }
 
 fn same_path(a: &str, b: &str) -> bool {
-    let canon = |p: &str| std::fs::canonicalize(p).unwrap_or_else(|_| PathBuf::from(p));
-    canon(a) == canon(b)
+    canonical(Path::new(a)) == canonical(Path::new(b))
 }
 
 pub fn parse_worktrees(raw: &[u8], current: &str) -> Vec<Worktree> {
@@ -3965,7 +3975,7 @@ mod tests {
         assert!(remote_add(&r, "", &url).is_err());
         let l = remote_list(&r).unwrap();
         assert_eq!(l.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(), ["origin", "other"]);
-        assert_eq!(l[0].urls, [url.clone()]);
+        assert_eq!(l[0].urls, std::slice::from_ref(&url));
         assert!(l[0].push_urls.is_empty());
 
         // push URL: set, replace (also when there are several), clear
@@ -4470,7 +4480,7 @@ mod tests {
         assert!(!rebase_leftovers(&r));
 
         // from the root commit (--root): c0 moves to the top
-        let all = rebase_plan(&r, &run_s(&r, &["rev-list", "--max-parents=0", "HEAD"]).unwrap().trim().to_string()).unwrap();
+        let all = rebase_plan(&r, run_s(&r, &["rev-list", "--max-parents=0", "HEAD"]).unwrap().trim()).unwrap();
         assert_eq!(all.len(), 5);
         let mut steps: Vec<RebaseStep> = all.iter().skip(1).map(|c| step(&c.hash, "pick", None)).collect();
         steps.push(step(&all[0].hash, "pick", None));
