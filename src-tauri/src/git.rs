@@ -163,6 +163,17 @@ pub fn in_repo(repo: &Path, rel: &str) -> R<PathBuf> {
     Ok(repo.join(p))
 }
 
+/// `path` as a pathspec git takes literally: a file named `a[12].txt` would otherwise also match
+/// `a1.txt` and `a2.txt` (and a rollback would discard their changes too). Per path instead of
+/// GIT_LITERAL_PATHSPECS, which git would pass on to the user's hooks.
+fn lit(path: &str) -> String {
+    format!(":(literal){path}")
+}
+
+fn lits<S: AsRef<str>>(paths: impl IntoIterator<Item = S>) -> Vec<String> {
+    paths.into_iter().map(|p| lit(p.as_ref())).collect()
+}
+
 /// Refuse user-supplied names/revisions that git would parse as an option.
 fn not_option<'a>(what: &str, v: &'a str) -> R<&'a str> {
     if v.starts_with('-') { Err(format!("Invalid {what} \"{v}\": must not start with '-'")) } else { Ok(v) }
@@ -511,10 +522,8 @@ fn worktree_raw_diff(repo: &Path, path: &str, orig: Option<&str>, staged: bool) 
         args.push("--cached");
     }
     args.push("--");
-    if let (true, Some(o)) = (staged, orig) {
-        args.push(o);
-    }
-    args.push(path);
+    let specs = lits(orig.filter(|_| staged).into_iter().chain([path]));
+    args.extend(specs.iter().map(String::as_str));
     let bytes = run(repo, &args)?;
     let raw = if bytes.len() > MAX_DIFF_BYTES {
         patch::RawDiff { fingerprint: patch::fingerprint(&bytes), ..Default::default() }
@@ -585,8 +594,8 @@ fn tree_diff<'a>(old: &'a str, new: Option<&'a str>) -> Vec<&'a str> {
 fn diff_view(repo: &Path, args: &[&str], path: &str, orig: Option<&str>) -> R<FileDiff> {
     let mut a = args.to_vec();
     a.push("--");
-    a.extend(orig.filter(|o| *o != path));
-    a.push(path);
+    let specs = lits(orig.filter(|o| *o != path).into_iter().chain([path]));
+    a.extend(specs.iter().map(String::as_str));
     let bytes = run(repo, &a)?;
     if bytes.len() > MAX_DIFF_BYTES {
         return Ok(FileDiff { too_large: true, ..Default::default() });
@@ -847,14 +856,16 @@ fn blame_capped(repo: &Path, path: &str, rev: Option<&str>, cap: usize) -> R<Bla
 // ───────────────────────────── index ops ─────────────────────────────
 
 pub fn stage(repo: &Path, paths: &[String]) -> R<String> {
+    let specs = lits(paths);
     let mut a = vec!["add", "-A", "--"];
-    a.extend(paths.iter().map(|s| s.as_str()));
+    a.extend(specs.iter().map(String::as_str));
     run_op(repo, &a)
 }
 
 pub fn unstage(repo: &Path, paths: &[String]) -> R<String> {
+    let specs = lits(paths);
     let mut a: Vec<&str> = if has_head(repo) { vec!["reset", "-q", "HEAD", "--"] } else { vec!["rm", "--cached", "-r", "-q", "--"] };
-    a.extend(paths.iter().map(|s| s.as_str()));
+    a.extend(specs.iter().map(String::as_str));
     run_op(repo, &a)
 }
 
@@ -890,13 +901,15 @@ pub fn rollback(repo: &Path, files: &[FileStatus]) -> R<String> {
     }
     let mut out = String::new();
     if !remove_idx.is_empty() {
+        let specs = lits(remove_idx);
         let mut a = vec!["rm", "-f", "-q", "--"];
-        a.extend(remove_idx);
+        a.extend(specs.iter().map(String::as_str));
         out.push_str(&run_op(repo, &a)?);
     }
     if !restore.is_empty() {
+        let specs = lits(restore);
         let mut a = vec!["restore", "--source=HEAD", "--staged", "--worktree", "--"];
-        a.extend(restore);
+        a.extend(specs.iter().map(String::as_str));
         out.push_str(&run_op(repo, &a)?);
     }
     Ok(out)
@@ -1575,7 +1588,7 @@ fn file_mode(m: &std::fs::Metadata) -> String {
 }
 
 fn is_untracked(repo: &Path, path: &str) -> R<bool> {
-    let raw = run(repo, &["ls-files", "-z", "--others", "--exclude-standard", "--", path])?;
+    let raw = run(repo, &["ls-files", "-z", "--others", "--exclude-standard", "--", &lit(path)])?;
     Ok(raw.split(|c| *c == 0).any(|p| p == path.as_bytes()))
 }
 
@@ -2558,7 +2571,7 @@ pub fn conflict_versions(repo: &Path, path: &str) -> R<ConflictVersions> {
 
 pub fn resolve_conflict(repo: &Path, path: &str, content: &str) -> R<String> {
     std::fs::write(in_repo(repo, path)?, content.as_bytes()).map_err(|e| e.to_string())?;
-    run_op(repo, &["add", "--", path])
+    run_op(repo, &["add", "--", &lit(path)])
 }
 
 pub fn accept_side(repo: &Path, path: &str, side: &str) -> R<String> {
@@ -2568,10 +2581,10 @@ pub fn accept_side(repo: &Path, path: &str, side: &str) -> R<String> {
         _ => return Err(format!("unknown side: {side}")),
     };
     if run(repo, &["cat-file", "-e", &format!(":{n}:{path}")]).is_ok() {
-        run_op(repo, &["checkout", &format!("--{}", if side == "ours" { "ours" } else { "theirs" }), "--", path])?;
-        run_op(repo, &["add", "--", path])
+        run_op(repo, &["checkout", &format!("--{}", if side == "ours" { "ours" } else { "theirs" }), "--", &lit(path)])?;
+        run_op(repo, &["add", "--", &lit(path)])
     } else {
-        run_op(repo, &["rm", "-q", "--", path])
+        run_op(repo, &["rm", "-q", "--", &lit(path)])
     }
 }
 
@@ -3213,6 +3226,32 @@ mod tests {
         blame(&d, "a.txt", None).unwrap();
         run(&d, &["check-ignore", "-q", "a.txt"]).ok();
         assert!(!marker.exists(), "the repository's core.fsmonitor command ran");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn paths_with_glob_characters_are_taken_literally() {
+        let d = tmp_repo("literal-paths");
+        for f in ["a1.txt", "a2.txt", "a[12].txt"] {
+            fs::write(d.join(f), "x\n").unwrap();
+        }
+        sh(&d, &["add", "."]);
+        sh(&d, &["commit", "-q", "-m", "init"]);
+        for f in ["a1.txt", "a2.txt", "a[12].txt"] {
+            fs::write(d.join(f), "y\n").unwrap();
+        }
+        let glob = "a[12].txt".to_string();
+        stage(&d, std::slice::from_ref(&glob)).unwrap();
+        let staged = || run_s(&d, &["diff", "--cached", "--name-only"]).unwrap();
+        assert_eq!(staged().trim(), "a[12].txt");
+        assert!(file_diff(&d, &glob, None, true, false).unwrap().header.iter().any(|h| h.contains("a[12].txt")));
+        unstage(&d, std::slice::from_ref(&glob)).unwrap();
+        assert_eq!(staged().trim(), "");
+        let f = status(&d).unwrap().files.into_iter().find(|f| f.path == glob).unwrap();
+        rollback(&d, &[f]).unwrap();
+        assert_eq!(fs::read_to_string(d.join("a[12].txt")).unwrap(), "x\n");
+        assert_eq!(fs::read_to_string(d.join("a1.txt")).unwrap(), "y\n", "rollback discarded another file's change");
+        assert_eq!(fs::read_to_string(d.join("a2.txt")).unwrap(), "y\n", "rollback discarded another file's change");
         let _ = fs::remove_dir_all(&d);
     }
 
