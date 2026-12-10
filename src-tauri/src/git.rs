@@ -12,6 +12,87 @@ use std::sync::{Arc, LazyLock, Mutex, RwLock};
 
 pub type R<T> = Result<T, String>;
 
+/// A fixed set of values that crosses the IPC boundary as strings: (de)serialized as the given
+/// names, so the frontend's unions and Rust's matches can't drift apart, and an unknown value is
+/// refused when a command's arguments are read. Compares equal to its name (`kind == "merging"`).
+macro_rules! str_enum {
+    ($(#[$m:meta])* $name:ident { $($(#[$vm:meta])* $v:ident = $s:literal),+ $(,)? }) => {
+        $(#[$m])*
+        #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
+        pub enum $name {
+            $($(#[$vm])* #[serde(rename = $s)] $v),+
+        }
+        impl $name {
+            pub fn as_str(self) -> &'static str {
+                match self {
+                    $(Self::$v => $s),+
+                }
+            }
+        }
+        impl PartialEq<&str> for $name {
+            fn eq(&self, other: &&str) -> bool {
+                self.as_str() == *other
+            }
+        }
+        impl std::str::FromStr for $name {
+            type Err = String;
+            fn from_str(v: &str) -> Result<Self, String> {
+                match v {
+                    $($s => Ok(Self::$v),)+
+                    _ => Err(format!("unknown {}: \"{v}\"", stringify!($name))),
+                }
+            }
+        }
+        impl std::fmt::Display for $name {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str(self.as_str())
+            }
+        }
+    };
+}
+
+str_enum!(
+    /// What is in progress in a checkout (repo_state); `None`: nothing.
+    StateKind { #[default] None = "", Merging = "merging", Rebasing = "rebasing", CherryPicking = "cherry-picking", Reverting = "reverting" }
+);
+
+str_enum!(
+    /// A ref label on a commit in the Log.
+    RefKind { #[default] Head = "head", Local = "local", Remote = "remote", Tag = "tag" }
+);
+str_enum!(
+    /// A branch list entry: `Stash` is refs/stash (the latest stash; the frontend only keeps its hash).
+    BranchKind { #[default] Local = "local", Remote = "remote", Tag = "tag", Stash = "stash" }
+);
+str_enum!(
+    /// What Fetch All / Pull All did in one checkout.
+    BulkOutcome { #[default] Fetched = "fetched", Updated = "updated", UpToDate = "up-to-date", Skipped = "skipped", Error = "error" }
+);
+str_enum!(
+    /// Compare A with B: "merge-base" diffs merge-base(A, B) → B, "direct" diffs A → B.
+    CompareMode { #[default] MergeBase = "merge-base", Direct = "direct" }
+);
+str_enum!(
+    /// A row of the interactive rebase's todo list.
+    RebaseAction { #[default] Pick = "pick", Reword = "reword", Edit = "edit", Squash = "squash", Fixup = "fixup", Drop = "drop" }
+);
+
+impl StateKind {
+    pub fn in_progress(self) -> bool {
+        self != StateKind::None
+    }
+    /// The word in messages: Merging → "merge".
+    pub fn op(self) -> &'static str {
+        match self {
+            StateKind::None => "",
+            StateKind::Merging => "merge",
+            StateKind::Rebasing => "rebase",
+            StateKind::CherryPicking => "cherry-pick",
+            StateKind::Reverting => "revert",
+        }
+    }
+}
+
 static GIT_EXE: RwLock<String> = RwLock::new(String::new());
 const MAX_DIFF_BYTES: usize = 8 * 1024 * 1024;
 
@@ -336,8 +417,7 @@ pub fn check_ignore<S: AsRef<str>>(repo: &Path, paths: &[S]) -> R<HashSet<String
 #[derive(Serialize, Debug, Clone, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct RepoState {
-    /// "", "merging", "rebasing", "cherry-picking", "reverting"
-    pub kind: String,
+    pub kind: StateKind,
     pub detail: Option<String>,
     pub ours_label: String,
     pub theirs_label: String,
@@ -358,7 +438,7 @@ fn repo_state_in(gd: &Path) -> RepoState {
     };
     for dir in ["rebase-merge", "rebase-apply"] {
         if gd.join(dir).is_dir() && (dir == "rebase-merge" || !gd.join(dir).join("applying").exists()) {
-            st.kind = "rebasing".into();
+            st.kind = StateKind::Rebasing;
             let head = read(&format!("{dir}/head-name")).map(branch).unwrap_or_else(|| "detached".into());
             let onto = read(&format!("{dir}/onto")).map(|s| short(&s).to_string()).unwrap_or_default();
             let (n, e) = if dir == "rebase-merge" {
@@ -382,7 +462,7 @@ fn repo_state_in(gd: &Path) -> RepoState {
         }
     }
     if gd.join("MERGE_HEAD").exists() {
-        st.kind = "merging".into();
+        st.kind = StateKind::Merging;
         let msg = read("MERGE_MSG").and_then(|m| m.lines().next().map(|s| s.to_string()));
         st.detail = msg.clone();
         let theirs = msg
@@ -392,33 +472,22 @@ fn repo_state_in(gd: &Path) -> RepoState {
             .unwrap_or_else(|| "merged branch".into());
         st.theirs_label = format!("Theirs ({theirs})");
     } else if gd.join("CHERRY_PICK_HEAD").exists() {
-        st.kind = "cherry-picking".into();
+        st.kind = StateKind::CherryPicking;
         let h = read("CHERRY_PICK_HEAD").unwrap_or_default();
         st.detail = Some(format!("Cherry-picking {}", short(&h)));
         st.theirs_label = "Cherry-picked commit".into();
     } else if gd.join("REVERT_HEAD").exists() {
-        st.kind = "reverting".into();
+        st.kind = StateKind::Reverting;
         let h = read("REVERT_HEAD").unwrap_or_default();
         st.detail = Some(format!("Reverting {}", short(&h)));
         st.theirs_label = "Reverted commit (inverse)".into();
     } else if let Some((b, t)) = pending_squash(gd) {
         // shown as a merge: Continue commits with the prepared message, Abort resets (see sequencer)
-        st.kind = "merging".into();
+        st.kind = StateKind::Merging;
         st.detail = Some(format!("Squash merge of {b} into {t} (Finish Worktree): resolve the conflicts, then Continue to commit"));
         st.theirs_label = format!("Theirs ({b})");
     }
     st
-}
-
-/// The words for a repo_state kind in messages: "merging" → "merge".
-fn state_op(kind: &str) -> &str {
-    match kind {
-        "merging" => "merge",
-        "rebasing" => "rebase",
-        "cherry-picking" => "cherry-pick",
-        "reverting" => "revert",
-        k => k,
-    }
 }
 
 // ───────────────────────────── status ─────────────────────────────
@@ -567,7 +636,7 @@ pub struct RepoSummary {
     /// active repository)
     pub changes: usize,
     pub conflicts: usize,
-    pub state: String,
+    pub state: StateKind,
     pub error: Option<String>,
     /// true when this checkout is a linked worktree (not the main working tree)
     pub linked: bool,
@@ -1164,7 +1233,7 @@ pub fn last_message(repo: &Path) -> R<String> {
 #[serde(rename_all = "camelCase")]
 pub struct RefLabel {
     pub name: String,
-    pub kind: String, // head | local | remote | tag
+    pub kind: RefKind,
     pub current: bool,
 }
 
@@ -1202,17 +1271,17 @@ fn parse_refs(d: &str) -> Vec<RefLabel> {
     let mut out = Vec::new();
     for item in d.split(", ").filter(|s| !s.is_empty()) {
         if item == "HEAD" {
-            out.push(RefLabel { name: "HEAD".into(), kind: "head".into(), current: true });
+            out.push(RefLabel { name: "HEAD".into(), kind: RefKind::Head, current: true });
         } else if let Some(r) = item.strip_prefix("HEAD -> ") {
-            out.push(RefLabel { name: r.trim_start_matches("refs/heads/").into(), kind: "local".into(), current: true });
+            out.push(RefLabel { name: r.trim_start_matches("refs/heads/").into(), kind: RefKind::Local, current: true });
         } else if let Some(r) = item.strip_prefix("tag: ") {
-            out.push(RefLabel { name: r.trim_start_matches("refs/tags/").into(), kind: "tag".into(), current: false });
+            out.push(RefLabel { name: r.trim_start_matches("refs/tags/").into(), kind: RefKind::Tag, current: false });
         } else if let Some(r) = item.strip_prefix("refs/heads/") {
-            out.push(RefLabel { name: r.into(), kind: "local".into(), current: false });
+            out.push(RefLabel { name: r.into(), kind: RefKind::Local, current: false });
         } else if let Some(r) = item.strip_prefix("refs/remotes/")
             && !r.ends_with("/HEAD")
         {
-            out.push(RefLabel { name: r.into(), kind: "remote".into(), current: false });
+            out.push(RefLabel { name: r.into(), kind: RefKind::Remote, current: false });
         }
     }
     out
@@ -1632,47 +1701,43 @@ pub struct CompareFiles {
     /// old side of the diff: the merge base, or A itself in direct mode
     pub base: String,
     pub merge_base: Option<String>,
-    /// the mode actually used: "direct" when "merge-base" was asked for but there is no common ancestor
-    pub mode: String,
+    /// the mode actually used: Direct when MergeBase was asked for but there is no common ancestor
+    pub mode: CompareMode,
     pub note: Option<String>,
     pub files: Vec<ChangedFile>,
 }
 
-fn compare_sides(repo: &Path, a: &str, b: Option<&str>, mode: &str) -> R<CompareFiles> {
-    let direct = match mode {
-        "merge-base" => false,
-        "direct" => true,
-        _ => return Err(format!("Unknown compare mode \"{mode}\"")),
-    };
+fn compare_sides(repo: &Path, a: &str, b: Option<&str>, mode: CompareMode) -> R<CompareFiles> {
+    let direct = mode == CompareMode::Direct;
     let a = resolve_commit(repo, a)?;
     let b = b.map(|b| resolve_commit(repo, b)).transpose()?;
-    let side = |base: String, merge_base: Option<String>, mode: &str, note: Option<&str>| CompareFiles {
+    let side = |base: String, merge_base: Option<String>, mode: CompareMode, note: Option<&str>| CompareFiles {
         a: a.clone(),
         b: b.clone(),
         base,
         merge_base,
-        mode: mode.into(),
+        mode,
         note: note.map(String::from),
         files: vec![],
     };
     if direct {
-        return Ok(side(a.clone(), None, "direct", None));
+        return Ok(side(a.clone(), None, CompareMode::Direct, None));
     }
     // B's commit: B itself (resolved above), or HEAD for the working tree
     let tip = match &b {
         Some(b) => b.clone(),
         None => match compare_tip(repo, None) {
             Ok(head) => head,
-            Err(_) => return Ok(side(a.clone(), None, "direct", Some("The current branch has no commits yet: showing the direct diff"))),
+            Err(_) => return Ok(side(a.clone(), None, CompareMode::Direct, Some("The current branch has no commits yet: showing the direct diff"))),
         },
     };
     Ok(match merge_base(repo, &a, &tip)? {
-        Some(mb) => side(mb.clone(), Some(mb), "merge-base", None),
-        None => side(a.clone(), None, "direct", Some("No common ancestor (unrelated histories): showing the direct diff")),
+        Some(mb) => side(mb.clone(), Some(mb), CompareMode::MergeBase, None),
+        None => side(a.clone(), None, CompareMode::Direct, Some("No common ancestor (unrelated histories): showing the direct diff")),
     })
 }
 
-pub fn compare_files(repo: &Path, a: &str, b: Option<&str>, mode: &str) -> R<CompareFiles> {
+pub fn compare_files(repo: &Path, a: &str, b: Option<&str>, mode: CompareMode) -> R<CompareFiles> {
     let mut s = compare_sides(repo, a, b, mode)?;
     let mut args: Vec<&str> = vec!["diff", "--no-ext-diff", "-z", "--raw", "--no-abbrev", "-M", &s.base];
     if let Some(b) = &s.b {
@@ -1877,8 +1942,7 @@ pub fn compare_file_diff(repo: &Path, base: &str, b: Option<&str>, path: &str, o
 pub struct BranchInfo {
     pub name: String,
     pub full: String,
-    /// local | remote | tag, or stash for `refs/stash` (the latest stash; the frontend only watches its hash)
-    pub kind: String,
+    pub kind: BranchKind,
     pub hash: String,
     pub upstream: Option<String>,
     /// a remote-tracking branch's remote (names may contain '/', so don't split `name` at the first one)
@@ -1944,16 +2008,16 @@ fn parse_branches(raw: &str, remotes: &[String]) -> Vec<BranchInfo> {
         }
         let full = f[0];
         let (kind, name) = if let Some(n) = full.strip_prefix("refs/heads/") {
-            ("local", n)
+            (BranchKind::Local, n)
         } else if let Some(n) = full.strip_prefix("refs/remotes/") {
             if n.ends_with("/HEAD") {
                 continue;
             }
-            ("remote", n)
+            (BranchKind::Remote, n)
         } else if let Some(n) = full.strip_prefix("refs/tags/") {
-            ("tag", n)
+            (BranchKind::Tag, n)
         } else if full == "refs/stash" {
-            ("stash", "stash")
+            (BranchKind::Stash, "stash")
         } else {
             continue;
         };
@@ -1968,17 +2032,17 @@ fn parse_branches(raw: &str, remotes: &[String]) -> Vec<BranchInfo> {
         out.push(BranchInfo {
             name: name.into(),
             full: full.into(),
-            kind: kind.into(),
+            kind,
             hash: f[1].into(),
             upstream: if f[2].is_empty() { None } else { Some(f[2].into()) },
-            remote: if kind == "remote" { split_remote(remotes, name).map(|(r, _)| r.to_string()) } else { None },
+            remote: if kind == BranchKind::Remote { split_remote(remotes, name).map(|(r, _)| r.to_string()) } else { None },
             ahead,
             behind,
             gone: f[3] == "gone",
             current: f[4] == "*",
             time: f[5].parse().unwrap_or(0),
             worktree: if f[6].is_empty() { None } else { Some(f[6].into()) },
-            annotated: kind == "tag" && f[7] == "tag",
+            annotated: kind == BranchKind::Tag && f[7] == "tag",
             subject: f[8].into(),
         });
     }
@@ -2098,7 +2162,7 @@ fn sh_quote(s: &str) -> String {
 
 /// Refuse to rewrite history while a merge / rebase / cherry-pick / revert is in progress.
 fn ensure_idle(repo: &Path) -> R<()> {
-    if !repo_state(repo)?.kind.is_empty() {
+    if repo_state(repo)?.kind.in_progress() {
         return Err("Finish or abort the current merge / rebase / cherry-pick first.".into());
     }
     Ok(())
@@ -2311,8 +2375,7 @@ pub fn rebase_plan(repo: &Path, from: &str) -> R<Vec<RebaseCommit>> {
 #[derive(Deserialize, Debug, Clone)]
 pub struct RebaseStep {
     pub hash: String,
-    /// pick | reword | edit | squash | fixup | drop
-    pub action: String,
+    pub action: RebaseAction,
     /// For the first commit of a group (it and the squash/fixup rows after it): the
     /// group's final message. Required when it is reworded or the group has a squash.
     #[serde(default)]
@@ -2342,7 +2405,7 @@ pub fn interactive_rebase(repo: &Path, from: &str, steps: &[RebaseStep]) -> R<St
     let mut lead: Option<(&RebaseStep, bool)> = None;
     let close = |lead: Option<(&RebaseStep, bool)>, todo: &mut Vec<Todo>| -> R<()> {
         if let Some((l, squashed)) = lead
-            && (l.action == "reword" || squashed)
+            && (l.action == RebaseAction::Reword || squashed)
         {
             if empty_msg(l) {
                 return Err(format!("The message for {} is empty.", short(&l.hash)));
@@ -2352,22 +2415,22 @@ pub fn interactive_rebase(repo: &Path, from: &str, steps: &[RebaseStep]) -> R<St
         Ok(())
     };
     for s in steps {
-        match s.action.as_str() {
-            "drop" => todo.push(Todo::Line(format!("drop {}", s.hash))),
-            "squash" | "fixup" => {
+        use RebaseAction::*;
+        match s.action {
+            Drop => todo.push(Todo::Line(format!("drop {}", s.hash))),
+            Squash | Fixup => {
                 let Some(l) = lead.as_mut() else {
                     return Err(format!("{} can't be {}: there is no commit before it to combine it into.", short(&s.hash), s.action));
                 };
-                l.1 |= s.action == "squash";
+                l.1 |= s.action == Squash;
                 // squash too: its message is part of the one the dialog sends
                 todo.push(Todo::Line(format!("fixup {}", s.hash)));
             }
-            "pick" | "reword" | "edit" => {
+            Pick | Reword | Edit => {
                 close(lead.take(), &mut todo)?;
                 lead = Some((s, false));
-                todo.push(Todo::Line(format!("{} {}", if s.action == "edit" { "edit" } else { "pick" }, s.hash)));
+                todo.push(Todo::Line(format!("{} {}", if s.action == Edit { "edit" } else { "pick" }, s.hash)));
             }
-            a => return Err(format!("Unknown rebase action: {a}")),
         }
     }
     if lead.is_none() {
@@ -2545,14 +2608,13 @@ pub fn for_each_limited<T: Sync, U: Send>(items: &[T], limit: usize, f: impl Fn(
 #[serde(rename_all = "camelCase")]
 pub struct BulkResult {
     pub path: String,
-    /// "fetched", "updated", "up-to-date", "skipped" or "error"
-    pub outcome: String,
+    pub outcome: BulkOutcome,
     /// git's output, or why it was skipped or failed
     pub message: String,
 }
 
-fn bulk(path: &str, outcome: &str, message: impl Into<String>) -> BulkResult {
-    BulkResult { path: path.to_string(), outcome: outcome.into(), message: message.into() }
+fn bulk(path: &str, outcome: BulkOutcome, message: impl Into<String>) -> BulkResult {
+    BulkResult { path: path.to_string(), outcome, message: message.into() }
 }
 
 /// `git fetch --all --prune` (like the toolbar's Fetch) under the repository's lock.
@@ -2560,11 +2622,11 @@ fn fetch_one(path: &str) -> BulkResult {
     with_repo_locks(&[path], || {
         let repo = Path::new(path);
         match remote_names(repo) {
-            Err(e) => bulk(path, "error", e),
-            Ok(r) if r.is_empty() => bulk(path, "skipped", "no remotes"),
+            Err(e) => bulk(path, BulkOutcome::Error, e),
+            Ok(r) if r.is_empty() => bulk(path, BulkOutcome::Skipped, "no remotes"),
             Ok(_) => match run_op(repo, &["fetch", "--all", "--prune"]) {
-                Ok(out) => bulk(path, "fetched", out),
-                Err(e) => bulk(path, "error", e),
+                Ok(out) => bulk(path, BulkOutcome::Fetched, out),
+                Err(e) => bulk(path, BulkOutcome::Error, e),
             },
         }
     })
@@ -2586,42 +2648,42 @@ pub fn fetch_all(paths: &[String], done: impl Fn(&BulkResult) + Sync) -> Vec<Bul
 pub fn pull_ff(repo: &Path) -> BulkResult {
     let path = &repo.to_string_lossy();
     match repo_state(repo) {
-        Err(e) => return bulk(path, "error", e),
-        Ok(s) if !s.kind.is_empty() => return bulk(path, "skipped", format!("{} in progress", state_op(&s.kind))),
+        Err(e) => return bulk(path, BulkOutcome::Error, e),
+        Ok(s) if s.kind.in_progress() => return bulk(path, BulkOutcome::Skipped, format!("{} in progress", s.kind.op())),
         Ok(_) => {}
     }
     let Some(branch) = current_branch(repo) else {
-        return bulk(path, "skipped", "detached HEAD");
+        return bulk(path, BulkOutcome::Skipped, "detached HEAD");
     };
     if !has_head(repo) {
-        return bulk(path, "skipped", format!("{branch} has no commits yet"));
+        return bulk(path, BulkOutcome::Skipped, format!("{branch} has no commits yet"));
     }
     let upstream = match run_s(repo, &["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"]) {
         Ok(u) => u.trim().to_string(),
         Err(_) => {
             let tracking = branch_config(repo, &branch, "merge").is_some();
             let why = if tracking { "its upstream branch is gone" } else { "no upstream branch" };
-            return bulk(path, "skipped", format!("{branch}: {why}"));
+            return bulk(path, BulkOutcome::Skipped, format!("{branch}: {why}"));
         }
     };
     let (ahead, behind) = match left_right(repo, "HEAD...@{u}") {
         Ok(c) => c,
-        Err(e) => return bulk(path, "error", e),
+        Err(e) => return bulk(path, BulkOutcome::Error, e),
     };
     if behind == 0 {
         let push = if ahead > 0 { format!(" ({} to push)", plural(ahead, "commit")) } else { String::new() };
-        return bulk(path, "up-to-date", format!("{branch} is up to date with {upstream}{push}"));
+        return bulk(path, BulkOutcome::UpToDate, format!("{branch} is up to date with {upstream}{push}"));
     }
     if ahead > 0 {
         return bulk(
             path,
-            "skipped",
+            BulkOutcome::Skipped,
             format!("{branch} and {upstream} have diverged ({ahead} ahead, {behind} behind): needs merge or rebase"),
         );
     }
     match run_op(repo, &["merge", "--ff-only", "@{u}"]) {
-        Ok(out) => bulk(path, "updated", format!("{branch}: fast-forwarded {} from {upstream}\n{out}", plural(behind, "commit"))),
-        Err(e) => bulk(path, "error", e),
+        Ok(out) => bulk(path, BulkOutcome::Updated, format!("{branch}: fast-forwarded {} from {upstream}\n{out}", plural(behind, "commit"))),
+        Err(e) => bulk(path, BulkOutcome::Error, e),
     }
 }
 
@@ -2642,9 +2704,9 @@ pub fn pull_all(groups: &[PullGroup], done: impl Fn(&BulkResult) + Sync) -> Vec<
         for (i, p) in std::iter::once(&g.repo).chain(&g.worktrees).enumerate() {
             let r = if fetched.outcome == "error" {
                 if i == 0 {
-                    bulk(p, "error", format!("fetch failed: {}", fetched.message))
+                    bulk(p, BulkOutcome::Error, format!("fetch failed: {}", fetched.message))
                 } else {
-                    bulk(p, "skipped", format!("fetch failed in {}", g.repo))
+                    bulk(p, BulkOutcome::Skipped, format!("fetch failed in {}", g.repo))
                 }
             } else {
                 with_repo_locks(&[p], || pull_ff(Path::new(p)))
@@ -3158,8 +3220,8 @@ fn changed_count(repo: &Path, untracked: bool) -> R<usize> {
 /// Untracked files are fine: git itself refuses a merge that would overwrite one.
 fn checkout_problem(repo: &Path) -> R<Option<String>> {
     let st = repo_state(repo)?;
-    if !st.kind.is_empty() {
-        return Ok(Some(format!("has a {} in progress", state_op(&st.kind))));
+    if st.kind.in_progress() {
+        return Ok(Some(format!("has a {} in progress", st.kind.op())));
     }
     let n = changed_count(repo, false)?;
     Ok((n > 0).then(|| format!("has uncommitted changes ({})", plural(n, "file"))))
@@ -3190,8 +3252,8 @@ pub fn finish_plan(wt: &Path, target: Option<&str>) -> R<FinishPlan> {
         p.problems.push("The worktree is on a detached HEAD: create a branch for its commits first.".into());
     }
     let st = repo_state(wt)?;
-    if !st.kind.is_empty() {
-        p.problems.push(format!("A {} is in progress in the worktree: finish or abort it first.", state_op(&st.kind)));
+    if st.kind.in_progress() {
+        p.problems.push(format!("A {} is in progress in the worktree: finish or abort it first.", st.kind.op()));
     }
     let n = changed_count(wt, true)?;
     if n > 0 {
@@ -3328,7 +3390,7 @@ fn finish_steps(s: &mut Steps, wt: &Path, target: &str, method: &str, no_ff: boo
         if plan.behind == 0 {
             s.note(&format!("{b} is already based on {t}: no rebase needed"));
         } else if s.run(wt, &["rebase", &t], None).is_err() {
-            if repo_state(wt)?.kind == "rebasing" {
+            if repo_state(wt)?.kind == StateKind::Rebasing {
                 res.stopped = Some(wt.to_string_lossy().into_owned());
                 return Ok(res);
             }
@@ -3374,7 +3436,7 @@ fn finish_steps(s: &mut Steps, wt: &Path, target: &str, method: &str, no_ff: boo
             }
             args.push(&b);
             if s.run(&c, &args, None).is_err() {
-                if repo_state(&c)?.kind != "merging" {
+                if repo_state(&c)?.kind != StateKind::Merging {
                     return Err(s.fail());
                 }
                 res.stopped = res.checkout.clone();
@@ -4555,7 +4617,7 @@ mod tests {
     }
 
     fn step(hash: &str, action: &str, message: Option<&str>) -> RebaseStep {
-        RebaseStep { hash: hash.into(), action: action.into(), message: message.map(String::from) }
+        RebaseStep { hash: hash.into(), action: action.parse().unwrap(), message: message.map(String::from) }
     }
 
     fn subjects_of(r: &Path) -> Vec<String> {
@@ -4706,7 +4768,8 @@ mod tests {
         assert!(err(&ids[0], &all(["drop"; 3])).contains("Keep at least one"));
         assert!(err(&ids[0], &all(["reword", "pick", "pick"])).contains("message"));
         assert!(err(&ids[0], &all(["pick", "squash", "pick"])).contains("message"));
-        assert!(err(&ids[0], &all(["pick", "exec", "pick"])).contains("Unknown"));
+        // an unknown action is refused when the command's arguments are read
+        assert!(serde_json::from_str::<RebaseStep>(r#"{"hash":"x","action":"exec"}"#).is_err());
         // the list must name each commit in the range exactly once
         assert!(err(&ids[0], &all(["pick"; 3])[..2]).contains("changed"));
         let mut dup = all(["pick"; 3]);
@@ -4813,15 +4876,15 @@ mod tests {
 
         // merge-base mode shows only what feat added; direct mode also shows main's b.txt change (reversed)
         let list = |f: &CompareFiles| f.files.iter().map(|x| format!("{} {}{}", x.status, x.orig_path.as_deref().map(|o| format!("{o} → ")).unwrap_or_default(), x.path)).collect::<Vec<_>>();
-        let mb = compare_files(&r, "main", Some("feat"), "merge-base").unwrap();
+        let mb = compare_files(&r, "main", Some("feat"), CompareMode::MergeBase).unwrap();
         assert_eq!((mb.mode.as_str(), mb.base.as_str(), mb.note.is_none()), ("merge-base", base.as_str(), true));
         assert_eq!(list(&mb), ["M a.txt", "A img.bin", "A new.txt", "R r.txt → s.txt"]);
-        let direct = compare_files(&r, "main", Some("feat"), "direct").unwrap();
+        let direct = compare_files(&r, "main", Some("feat"), CompareMode::Direct).unwrap();
         assert_eq!(direct.mode, "direct");
         assert_eq!(list(&direct), ["M a.txt", "M b.txt", "A img.bin", "A new.txt", "R r.txt → s.txt"]);
         // the diff of one file between the sides compare_files resolved
         let file_diff = |a: &str, b: Option<&str>, mode: &str, path: &str, orig: Option<&str>| {
-            let s = compare_files(&r, a, b, mode).unwrap();
+            let s = compare_files(&r, a, b, mode.parse().unwrap()).unwrap();
             compare_file_diff(&r, &s.base, s.b.as_deref(), path, orig).unwrap()
         };
         let d = file_diff("main", Some("feat"), "direct", "b.txt", None);
@@ -4837,14 +4900,14 @@ mod tests {
         // identical refs: nothing on either side
         let same = compare_commits(&r, "feat", Some(&c.b)).unwrap();
         assert!(same.a == same.b && same.only_a.is_empty() && same.only_b.is_empty());
-        assert!(compare_files(&r, "feat", Some("feat"), "merge-base").unwrap().files.is_empty());
+        assert!(compare_files(&r, "feat", Some("feat"), CompareMode::MergeBase).unwrap().files.is_empty());
 
         // working tree (on main): a modification, a staged new file and an untracked one
         fs::write(r.join("a.txt"), "a local\n").unwrap();
         fs::write(r.join("staged.txt"), "s\n").unwrap();
         stage(&r, &["staged.txt".into()]).unwrap();
         fs::write(r.join("u.txt"), "u1\nu2\n").unwrap();
-        let wt = compare_files(&r, &base, None, "direct").unwrap();
+        let wt = compare_files(&r, &base, None, CompareMode::Direct).unwrap();
         assert_eq!(wt.b, None);
         assert_eq!(list(&wt), ["M a.txt", "M b.txt", "A staged.txt", "? u.txt"]);
         let d = file_diff(&base, None, "direct", "a.txt", None);
@@ -4853,7 +4916,7 @@ mod tests {
         assert!(d.untracked);
         assert_eq!(lines(&d), ["+u1", "+u2"]);
         // feat vs the working tree since they forked: main's commit plus the local changes, not feat's
-        let wt = compare_files(&r, "feat", None, "merge-base").unwrap();
+        let wt = compare_files(&r, "feat", None, CompareMode::MergeBase).unwrap();
         assert_eq!(wt.base, base);
         assert_eq!(list(&wt), ["M a.txt", "M b.txt", "A staged.txt", "? u.txt"]);
         let wc = compare_commits(&r, "feat", None).unwrap();
@@ -4865,7 +4928,7 @@ mod tests {
         sh(&r, &["checkout", "-q", "--orphan", "other"]);
         sh(&r, &["rm", "-rfq", "."]);
         commit_files(&r, &[("o.txt", b"o\n")], "o1");
-        let u = compare_files(&r, "main", Some("other"), "merge-base").unwrap();
+        let u = compare_files(&r, "main", Some("other"), CompareMode::MergeBase).unwrap();
         assert_eq!((u.mode.as_str(), u.merge_base.is_none(), u.note.is_some()), ("direct", true, true));
         assert!(list(&u).contains(&"A o.txt".to_string()) && list(&u).contains(&"D a.txt".to_string()));
         let uc = compare_commits(&r, "main", Some("other")).unwrap();
@@ -4874,11 +4937,11 @@ mod tests {
         // option-like or unknown refs and bad modes are rejected
         assert!(compare_commits(&r, "--output=/tmp/x", Some("main")).is_err());
         assert!(compare_commits(&r, "main", Some("-p")).is_err());
-        assert!(compare_files(&r, "main", Some("--no-index"), "direct").is_err());
+        assert!(compare_files(&r, "main", Some("--no-index"), CompareMode::Direct).is_err());
         assert!(compare_file_diff(&r, "-R", None, "a.txt", None).is_err());
         assert!(compare_file_diff(&r, "main", Some("--output=x"), "a.txt", None).is_err());
-        assert!(compare_files(&r, "main", Some("feat"), "sideways").is_err());
-        let e = compare_files(&r, "no-such-branch", Some("main"), "direct").unwrap_err();
+        assert!(serde_json::from_str::<CompareMode>("\"sideways\"").is_err(), "refused when the command's arguments are read");
+        let e = compare_files(&r, "no-such-branch", Some("main"), CompareMode::Direct).unwrap_err();
         assert!(e.contains("Unknown revision"), "{e}");
         fs::remove_dir_all(&r).ok();
     }
@@ -4902,7 +4965,7 @@ mod tests {
         assert!(file_diff(&r, "a.txt", None, false, false).unwrap().hunks.is_empty());
         assert!(!file_diff(&r, "b.txt", None, false, false).unwrap().hunks.is_empty());
         let paths = |c: CompareFiles| c.files.into_iter().map(|f| f.path).collect::<Vec<_>>();
-        assert_eq!(paths(compare_files(&r, "HEAD", None, "direct").unwrap()), ["b.txt"]);
+        assert_eq!(paths(compare_files(&r, "HEAD", None, CompareMode::Direct).unwrap()), ["b.txt"]);
         compare_file_diff(&r, "HEAD", None, "a.txt", None).unwrap();
         changed_count(&r, true).unwrap();
         assert_eq!(fs::metadata(&idx).unwrap().modified().unwrap(), before, "the index was rewritten");
@@ -4926,7 +4989,7 @@ mod tests {
         fs::remove_file(wt.join("gone.txt")).unwrap();
         fs::write(wt.join("new.txt"), "n1\n").unwrap();
         let fps = |wt: &Path| -> HashMap<String, String> {
-            let f = compare_files(wt, "main", None, "merge-base").unwrap();
+            let f = compare_files(wt, "main", None, CompareMode::MergeBase).unwrap();
             f.files.into_iter().map(|f| (format!("{} {}", f.status, f.path), f.fingerprint.expect("compare files have a fingerprint"))).collect()
         };
         let first = fps(&wt);
@@ -4955,7 +5018,7 @@ mod tests {
         assert_ne!(fourth["M a.txt"], first["M a.txt"]);
         assert_eq!(fourth["? new.txt"], second["? new.txt"]);
         // the same file content compared as a branch (committed side) matches across calls too
-        let committed = |r: &Path| compare_files(r, "main", Some("agent"), "merge-base").unwrap().files.into_iter().map(|f| (f.path, f.fingerprint.unwrap())).collect::<HashMap<_, _>>();
+        let committed = |r: &Path| compare_files(r, "main", Some("agent"), CompareMode::MergeBase).unwrap().files.into_iter().map(|f| (f.path, f.fingerprint.unwrap())).collect::<HashMap<_, _>>();
         assert_eq!(committed(&r), committed(&r));
         let before = committed(&r)["a.txt"].clone();
         fs::write(wt.join("a.txt"), "a agent 3\n").unwrap();
@@ -5130,14 +5193,14 @@ mod tests {
         let st = repo_state(&r).unwrap();
         assert!(st.kind == "merging" && st.detail.as_deref().unwrap().contains("Squash merge of agent into main"), "{st:?}");
         sequencer(&r, "merge", "abort").unwrap();
-        assert!(repo_state(&r).unwrap().kind.is_empty() && status(&r).unwrap().files.is_empty());
+        assert!(repo_state(&r).unwrap().kind == StateKind::None && status(&r).unwrap().files.is_empty());
         finish_worktree(&wt, "main", "squash", false, msg).unwrap();
         fs::write(r.join("a.txt"), "a resolved\n").unwrap();
         stage(&r, &["a.txt".into()]).unwrap();
         sequencer(&r, "merge", "continue").unwrap();
         assert_eq!(run_s(&r, &["log", "-1", "--format=%B"]).unwrap().trim_end(), msg);
         assert_eq!(parents(&r, "main"), 1);
-        assert!(repo_state(&r).unwrap().kind.is_empty() && !git_dir(&r).unwrap().join(SQUASH_MARKER).exists());
+        assert!(repo_state(&r).unwrap().kind == StateKind::None && !git_dir(&r).unwrap().join(SQUASH_MARKER).exists());
         finish_cleanup(&r, &wt);
 
         // rebase: the worktree is left rebasing, main doesn't move

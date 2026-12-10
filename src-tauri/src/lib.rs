@@ -105,8 +105,8 @@ cmd!(commit_file_diff(hash: String, parents: Option<Vec<String>>, path: String, 
 cmd!(blame(path: String, rev: Option<String>) -> git::Blame => |r| git::blame(r, &path, rev.as_deref()));
 // Compare A with B (None = working tree); see the compare section in git.rs.
 cmd!(compare_commits(a: String, b: Option<String>) -> git::CompareCommits => |r| git::compare_commits(r, &a, b.as_deref()));
-cmd!(compare_files(a: String, b: Option<String>, mode: String) -> git::CompareFiles
-    => |r| git::compare_files(r, &a, b.as_deref(), &mode));
+cmd!(compare_files(a: String, b: Option<String>, mode: git::CompareMode) -> git::CompareFiles
+    => |r| git::compare_files(r, &a, b.as_deref(), mode));
 cmd!(compare_file_diff(base: String, b: Option<String>, path: String, orig_path: Option<String>) -> patch::FileDiff
     => |r| git::compare_file_diff(r, &base, b.as_deref(), &path, orig_path.as_deref()));
 cmd!(branches() -> Vec<git::BranchInfo> => |r| git::branches(r));
