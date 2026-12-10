@@ -138,7 +138,7 @@ async fn open_repo(path: String) -> R<String> {
 async fn summaries(paths: Vec<String>) -> R<Vec<git::RepoSummary>> {
     // A few workers rather than a thread per repo: each summary spawns several
     // git processes, and big workspaces would otherwise hit the disk all at once.
-    bg(move || Ok(git::for_each_limited(&paths, git::BULK_LIMIT, |p| git::summary(Path::new(p))))).await
+    bg(move || Ok(git::summaries(&paths))).await
 }
 
 /// Workspace overview columns (last commit time, base branch); only loaded while it is open.

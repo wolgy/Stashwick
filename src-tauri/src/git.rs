@@ -535,7 +535,29 @@ pub struct RepoSummary {
     pub worktrees: Vec<Worktree>,
 }
 
+#[cfg(test)]
 pub fn summary(repo: &Path) -> RepoSummary {
+    summaries(&[repo.to_string_lossy().into_owned()]).remove(0)
+}
+
+/// Sidebar summaries of `paths`, `BULK_LIMIT` at a time. The checkouts of one repository share its
+/// worktree list: one `git worktree list` per repository rather than one per checkout.
+pub fn summaries(paths: &[String]) -> Vec<RepoSummary> {
+    type Shared = Arc<std::sync::OnceLock<Option<Vec<u8>>>>;
+    let lists: Mutex<HashMap<PathBuf, Shared>> = Mutex::default();
+    let list = |repo: &Path, common: Option<&Path>| {
+        let Some(common) = common else {
+            return run(repo, &["worktree", "list", "--porcelain", "-z"]).ok();
+        };
+        let key = std::fs::canonicalize(common).unwrap_or_else(|_| common.to_path_buf());
+        let once = lock(&lists).entry(key).or_default().clone();
+        once.get_or_init(|| run(repo, &["worktree", "list", "--porcelain", "-z"]).ok()).clone()
+    };
+    for_each_limited(paths, BULK_LIMIT, |p| summary_with(Path::new(p), &list))
+}
+
+/// `worktree_list`: the raw `git worktree list` of `repo` (whose common dir is the second argument).
+fn summary_with(repo: &Path, worktree_list: &dyn Fn(&Path, Option<&Path>) -> Option<Vec<u8>>) -> RepoSummary {
     let mut s = RepoSummary { path: repo.to_string_lossy().into_owned(), ..Default::default() };
     match run(repo, &["--no-optional-locks", "status", "--porcelain=v2", "-z", "--branch", "--untracked-files=all"]) {
         Ok(raw) => {
@@ -551,7 +573,8 @@ pub fn summary(repo: &Path) -> RepoSummary {
                 s.state = repo_state_in(&d.git_dir).kind;
                 s.linked = d.linked;
             }
-            let wts = worktree_list(repo).unwrap_or_default();
+            let raw = worktree_list(repo, dirs.as_ref().map(|d| d.common_dir.as_path()));
+            let wts = raw.map(|r| parse_worktrees(&r, &repo.to_string_lossy())).unwrap_or_default();
             if s.linked {
                 s.main = wts.into_iter().find(|w| w.main && !w.bare).map(|w| w.path);
             } else {
@@ -3762,6 +3785,11 @@ mod tests {
         assert!(summary(&r).last_activity > 0);
         assert_eq!(summary(&r).worktrees.len(), 1);
         assert!(summary(&wt).worktrees.is_empty());
+        // together, sharing one worktree list: the same answers
+        let both = summaries(&[r.to_string_lossy().into_owned(), wt.to_string_lossy().into_owned()]);
+        assert!(both[0].main.is_none() && both[0].worktrees.len() == 1);
+        assert!(both[1].main.is_some() && both[1].worktrees.is_empty());
+        assert!(!both[0].worktrees[0].current, "the shared list is parsed per checkout");
         let b = branches(&r).unwrap();
         let feat = b.iter().find(|b| b.name == "feat").unwrap();
         assert!(same_path(feat.worktree.as_deref().unwrap(), &wts));
