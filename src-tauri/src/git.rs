@@ -1183,11 +1183,7 @@ pub fn log(repo: &Path, q: &LogQuery) -> R<Vec<Commit>> {
         "--topo-order".into(),
         "--decorate=full".into(),
         "--format=%H%x1f%P%x1f%an%x1f%at%x1f%D%x1f%s%x1e".into(),
-        format!("--skip={}", q.skip),
     ];
-    if q.limit > 0 {
-        a.push(format!("--max-count={}", q.limit));
-    }
     let author = q.author.as_ref().map(|s| s.trim()).filter(|s| !s.is_empty());
     let text = q.text.as_ref().map(|s| s.trim()).filter(|s| !s.is_empty());
     if let Some(au) = author {
@@ -1201,12 +1197,15 @@ pub fn log(repo: &Path, q: &LogQuery) -> R<Vec<Commit>> {
         a.push("--regexp-ignore-case".into());
         a.push("--fixed-strings".into());
     }
+    // every ref and HEAD with its commit (show-ref exits 1 when there are none): whether HEAD and
+    // any branch exist, the key of a kept `git log` (log_page) and of the in-main set
+    let refs = run_s(repo, &["show-ref", "--head"]).unwrap_or_default();
     let revs: Vec<String> = match q.branch.as_ref().filter(|s| !s.is_empty()) {
         // a ref name from the repository (`--output=…` is a valid tag name) must not become an option
         Some(b) => vec![not_option("revision", b)?.to_string()],
         None => {
-            let head = has_head(repo);
-            if !head && run_s(repo, &["for-each-ref", "--count=1", "refs/heads", "refs/remotes"])?.trim().is_empty() {
+            let head = refs.lines().any(|l| l.ends_with(" HEAD"));
+            if !head && !refs.lines().any(|l| l.contains(" refs/heads/") || l.contains(" refs/remotes/")) {
                 return Ok(vec![]);
             }
             let mut v: Vec<String> = ["--branches", "--remotes", "--tags"].map(String::from).into();
@@ -1221,11 +1220,10 @@ pub fn log(repo: &Path, q: &LogQuery) -> R<Vec<Commit>> {
     if let Some(p) = q.path.as_ref().filter(|s| !s.trim().is_empty()) {
         a.push(p.trim().into());
     }
-    let args: Vec<&str> = a.iter().map(|s| s.as_str()).collect();
     // the in-main check runs alongside the log
     let (raw, outside_main) = std::thread::scope(|s| -> R<_> {
-        let check = q.in_main.then(|| s.spawn(|| not_in_main(repo, &revs)));
-        let raw = run_s(repo, &args)?;
+        let check = q.in_main.then(|| s.spawn(|| not_in_main(repo, &revs, &refs)));
+        let raw = log_page(repo, &a, &refs, q.skip, q.limit)?;
         let outside_main = match check {
             Some(t) => t.join().map_err(|_| "The in-main check failed.".to_string())??,
             None => Arc::new(None),
@@ -1256,6 +1254,100 @@ pub fn log(repo: &Path, q: &LogQuery) -> R<Vec<Commit>> {
     Ok(out)
 }
 
+/// A `git log` kept running between pages of the Log: the next page reads on where the previous
+/// one stopped. With `--skip` instead, every page walked all the commits before it again, and
+/// without a commit-graph file `--topo-order` walks the whole history before printing anything.
+struct LogCursor {
+    /// repository, arguments and refs (`show-ref --head`): any change starts a new `git log`
+    key: u64,
+    /// commits read so far
+    next: usize,
+    used: std::time::Instant,
+    child: std::process::Child,
+    out: std::io::BufReader<std::process::ChildStdout>,
+}
+
+impl Drop for LogCursor {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+static LOG_CURSORS: LazyLock<Mutex<Vec<LogCursor>>> = LazyLock::new(|| {
+    // an idle `git log` holds pack files open (Windows can't delete them in a gc meanwhile)
+    std::thread::Builder::new()
+        .name("log-cursors".into())
+        .spawn(|| {
+            loop {
+                std::thread::sleep(std::time::Duration::from_secs(10));
+                lock(&LOG_CURSORS).retain(|c| c.used.elapsed() < LOG_CURSOR_IDLE);
+            }
+        })
+        .ok();
+    Mutex::default()
+});
+const LOG_CURSORS_KEPT: usize = 2;
+const LOG_CURSOR_IDLE: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// Up to `limit` records (0 = all) of `git <args>` after the first `skip`, raw. Continues a kept
+/// `git log` when the previous page of the same query and refs ended at `skip`.
+fn log_page(repo: &Path, args: &[String], refs: &str, skip: usize, limit: usize) -> R<String> {
+    use std::hash::{Hash, Hasher};
+    use std::io::{BufRead, Read};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (repo, args, refs).hash(&mut h);
+    let key = h.finish();
+    let found = {
+        let mut kept = lock(&LOG_CURSORS);
+        kept.iter().position(|c| c.key == key && c.next == skip).map(|i| kept.remove(i))
+    };
+    let mut c = match found {
+        Some(c) => c,
+        None => {
+            let mut a: Vec<&str> = vec![args[0].as_str()];
+            let skip_arg = format!("--skip={skip}");
+            a.push(&skip_arg);
+            a.extend(args[1..].iter().map(String::as_str));
+            let mut child = git_command(repo, &a, false, &[]).spawn().map_err(spawn_error)?;
+            let out = std::io::BufReader::new(child.stdout.take().unwrap());
+            LogCursor { key, next: skip, used: std::time::Instant::now(), child, out }
+        }
+    };
+    let mut raw = Vec::new();
+    let mut n = 0;
+    let mut ended = false;
+    while limit == 0 || n < limit {
+        let before = raw.len();
+        if c.out.read_until(0x1e, &mut raw).map_err(|e| e.to_string())? == 0 {
+            ended = true;
+            break;
+        }
+        if raw[before..].iter().any(|b| !b.is_ascii_whitespace() && *b != 0x1e) {
+            n += 1;
+        }
+    }
+    c.next += n;
+    c.used = std::time::Instant::now();
+    if ended {
+        let status = c.child.wait().map_err(|e| e.to_string())?;
+        if !status.success() {
+            let mut err = String::new();
+            if let Some(mut e) = c.child.stderr.take() {
+                let _ = e.read_to_string(&mut err);
+            }
+            return Err(if err.trim().is_empty() { "git log failed".into() } else { err.trim().to_string() });
+        }
+    } else {
+        let mut kept = lock(&LOG_CURSORS);
+        if kept.len() >= LOG_CURSORS_KEPT {
+            kept.remove(0);
+        }
+        kept.push(c);
+    }
+    Ok(lossy(&raw))
+}
+
 type NotInMain = Arc<Option<HashSet<String>>>;
 /// Recent not_in_main results by repository, revisions and ref tips (most recent last): the Log asks
 /// for every page and after every filter change, and the rev-list walks all the branches.
@@ -1265,13 +1357,11 @@ const NOT_IN_MAIN_KEPT: usize = 4;
 /// Commits of `revs` that are not reachable from the main branches (local or remote: main, master
 /// and each remote's default branch, see default_branches), or None when the repository has none.
 /// Reused until HEAD or a ref moves.
-fn not_in_main(repo: &Path, revs: &[String]) -> R<NotInMain> {
+/// `refs`: `git show-ref --head`, the cache key and where the main branches are found.
+fn not_in_main(repo: &Path, revs: &[String], refs: &str) -> R<NotInMain> {
     use std::hash::{Hash, Hasher};
-    // every ref and HEAD with its commit: the cache key, and where the main branches are found
-    // (show-ref exits 1 when there are no refs at all)
-    let refs = run_s(repo, &["show-ref", "--head"]).unwrap_or_default();
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    (repo, revs, &refs).hash(&mut h);
+    (repo, revs, refs).hash(&mut h);
     let key = h.finish();
     if let Some((_, hit)) = lock(&NOT_IN_MAIN).iter().find(|(k, _)| *k == key) {
         return Ok(hit.clone());
@@ -3463,6 +3553,33 @@ mod tests {
         // written again (a new time): hashed again
         set_time(hour_ago + std::time::Duration::from_secs(1));
         assert_ne!(hash(), first);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn log_pages_continue_where_the_previous_one_stopped() {
+        let d = tmp_repo("log-pages");
+        for i in 0..25 {
+            sh(&d, &["commit", "-q", "--allow-empty", "-m", &format!("c{i}")]);
+        }
+        let page = |skip: usize, limit: usize| log(&d, &LogQuery { skip, limit, ..Default::default() }).unwrap().into_iter().map(|c| c.subject).collect::<Vec<_>>();
+        let all = page(0, 0);
+        assert_eq!(all.len(), 25);
+        // in order (continuing a kept git log), out of order and again (a new one with --skip)
+        let mut paged = Vec::new();
+        for skip in [0, 10, 20] {
+            paged.extend(page(skip, 10));
+        }
+        assert_eq!(paged, all);
+        assert_eq!(page(20, 10), all[20..]);
+        assert_eq!(page(5, 3), all[5..8]);
+        assert_eq!(page(8, 3), all[8..11]);
+        // a ref moved: not continued from the kept one
+        sh(&d, &["commit", "-q", "--allow-empty", "-m", "new"]);
+        assert_eq!(page(0, 2), ["new", "c24"]);
+        assert_eq!(page(2, 2), ["c23", "c22"]);
+        // a bad revision still reports git's error
+        assert!(log(&d, &LogQuery { branch: Some("nope".into()), limit: 5, ..Default::default() }).is_err());
         let _ = fs::remove_dir_all(&d);
     }
 
