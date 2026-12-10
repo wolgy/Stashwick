@@ -77,6 +77,39 @@ str_enum!(
     RebaseAction { #[default] Pick = "pick", Reword = "reword", Edit = "edit", Squash = "squash", Fixup = "fixup", Drop = "drop" }
 );
 
+// what the commands are asked to do (the frontend's api.ts uses the generated types)
+str_enum!(
+    /// apply_lines: stage the selected lines, unstage them, or discard them from the working tree.
+    LineMode { #[default] Stage = "stage", Unstage = "unstage", Discard = "discard" }
+);
+str_enum!(
+    /// What checkout is given: a local or remote branch, a tag or any commit (the last two detach).
+    CheckoutKind { #[default] Local = "local", Remote = "remote", Tag = "tag", Commit = "commit" }
+);
+str_enum!(
+    /// A local branch, or a remote-tracking one (delete it on the server, pull it into the current one).
+    BranchScope { #[default] Local = "local", Remote = "remote" }
+);
+str_enum!(ResetMode { #[default] Mixed = "mixed", Soft = "soft", Keep = "keep", Hard = "hard" });
+str_enum!(
+    /// What the banner continues, skips or aborts.
+    SequencerOp { #[default] Merge = "merge", Rebase = "rebase", CherryPick = "cherry-pick", Revert = "revert" }
+);
+str_enum!(SequencerAction { #[default] Continue = "continue", Abort = "abort", Skip = "skip" });
+str_enum!(StashAction { #[default] Pop = "pop", Apply = "apply", Drop = "drop" });
+str_enum!(ConflictSide { #[default] Ours = "ours", Theirs = "theirs" });
+str_enum!(
+    /// worktree_add: a new branch, an existing local one, a remote one (a tracking branch), or detached.
+    WorktreeMode { #[default] New = "new", Existing = "existing", Remote = "remote", Detached = "detached" }
+);
+str_enum!(
+    WorktreeAction { #[default] Remove = "remove", ForceRemove = "force-remove", Lock = "lock", Unlock = "unlock", Move = "move", Prune = "prune" }
+);
+str_enum!(
+    /// Finish Worktree: how the worktree's branch lands on the target.
+    FinishMethod { #[default] Merge = "merge", Squash = "squash", Rebase = "rebase" }
+);
+
 impl StateKind {
     pub fn in_progress(self) -> bool {
         self != StateKind::None
@@ -746,17 +779,17 @@ pub struct LineSel {
 
 /// mode: "stage" (worktree diff → index), "unstage" (cached diff, reversed),
 /// "discard" (worktree diff, reversed into worktree)
-pub fn apply_lines(repo: &Path, path: &str, orig: Option<&str>, mode: &str, fingerprint: &str, sel: Vec<LineSel>) -> R<String> {
-    let staged = mode == "unstage";
+pub fn apply_lines(repo: &Path, path: &str, orig: Option<&str>, mode: LineMode, fingerprint: &str, sel: Vec<LineSel>) -> R<String> {
+    let staged = mode == LineMode::Unstage;
     let raw = worktree_raw_diff(repo, path, orig, staged)?.ok_or("The diff is too large to stage or roll back lines.")?;
     if raw.fingerprint != fingerprint {
         return Err("The file changed since the diff was shown. Refreshed — please select again.".into());
     }
     let set: HashSet<(usize, usize)> = sel.into_iter().map(|s| (s.hunk, s.line)).collect();
-    let reverse = mode != "stage";
+    let reverse = mode != LineMode::Stage;
     let p = raw.build_partial(&set, reverse).ok_or("Nothing selected")?;
     let mut args = vec!["apply", "--whitespace=nowarn", "--recount"];
-    if mode != "discard" {
+    if mode != LineMode::Discard {
         args.push("--cached");
     }
     if reverse {
@@ -2054,9 +2087,9 @@ pub fn remote_names(repo: &Path) -> R<Vec<String>> {
     Ok(run_s(repo, &["remote"])?.lines().map(String::from).filter(|s| !s.is_empty()).collect())
 }
 
-pub fn checkout(repo: &Path, name: &str, kind: &str) -> R<String> {
+pub fn checkout(repo: &Path, name: &str, kind: CheckoutKind) -> R<String> {
     not_option("branch", name)?;
-    if kind == "remote" {
+    if kind == CheckoutKind::Remote {
         let (_, local) = split_remote_ref(repo, name)?;
         // `origin/--x` passes the check above; its branch half becomes an argument of its own
         not_option("branch", &local)?;
@@ -2065,7 +2098,7 @@ pub fn checkout(repo: &Path, name: &str, kind: &str) -> R<String> {
         }
         return run_op(repo, &["checkout", "-b", &local, "--track", name]);
     }
-    if kind == "tag" || kind == "commit" {
+    if matches!(kind, CheckoutKind::Tag | CheckoutKind::Commit) {
         return run_op(repo, &["checkout", "--detach", name]);
     }
     run_op(repo, &["checkout", name])
@@ -2081,14 +2114,13 @@ pub fn create_branch(repo: &Path, name: &str, start: &str, do_checkout: bool) ->
     }
 }
 
-pub fn delete_branch(repo: &Path, name: &str, kind: &str, force: bool) -> R<String> {
+pub fn delete_branch(repo: &Path, name: &str, kind: BranchScope, force: bool) -> R<String> {
     match kind {
-        "remote" => {
+        BranchScope::Remote => {
             let (r, b) = split_remote_ref(repo, name).map_err(|_| format!("{name}: not a remote branch"))?;
             run_op(repo, &["push", not_option("remote", &r)?, "--delete", &format!("refs/heads/{b}")])
         }
-        "local" => run_op(repo, &["branch", if force { "-D" } else { "-d" }, "--", name]),
-        _ => Err(format!("Can't delete a {kind} as a branch")),
+        BranchScope::Local => run_op(repo, &["branch", if force { "-D" } else { "-d" }, "--", name]),
     }
 }
 
@@ -2109,21 +2141,18 @@ pub fn rebase(repo: &Path, onto: &str) -> R<String> {
 }
 
 /// op: merge | rebase | cherry-pick | revert ; action: continue | abort | skip
-pub fn sequencer(repo: &Path, op: &str, action: &str) -> R<String> {
-    if op == "merge" {
+pub fn sequencer(repo: &Path, op: SequencerOp, action: SequencerAction) -> R<String> {
+    if op == SequencerOp::Merge {
         if let Some(res) = end_pending_squash(repo, action)? {
             return res;
         }
         return match action {
-            "abort" => run_op(repo, &["merge", "--abort"]),
-            "continue" => run_op(repo, &["commit", "--no-edit"]),
-            _ => Err(format!("unknown merge action: {action}")),
+            SequencerAction::Abort => run_op(repo, &["merge", "--abort"]),
+            SequencerAction::Continue => run_op(repo, &["commit", "--no-edit"]),
+            SequencerAction::Skip => Err("A merge can't be skipped.".into()),
         };
     }
-    if !["rebase", "cherry-pick", "revert"].contains(&op) || !["continue", "abort", "skip"].contains(&action) {
-        return Err(format!("unknown sequencer operation: {op} {action}"));
-    }
-    run_op(repo, &[op, &format!("--{action}")])
+    run_op(repo, &[op.as_str(), &format!("--{action}")])
 }
 
 pub fn cherry_pick(repo: &Path, hash: &str) -> R<String> {
@@ -2144,15 +2173,8 @@ pub fn revert(repo: &Path, hash: &str) -> R<String> {
     }
 }
 
-pub fn reset(repo: &Path, hash: &str, mode: &str) -> R<String> {
-    let m = match mode {
-        "soft" => "--soft",
-        "hard" => "--hard",
-        "keep" => "--keep",
-        "mixed" => "--mixed",
-        _ => return Err(format!("unknown reset mode: {mode}")),
-    };
-    run_op(repo, &["reset", m, not_option("commit", hash)?, "--"])
+pub fn reset(repo: &Path, hash: &str, mode: ResetMode) -> R<String> {
+    run_op(repo, &["reset", &format!("--{mode}"), not_option("commit", hash)?, "--"])
 }
 
 /// Quote for the POSIX shell git uses for editors and `exec` lines (also on Windows, with `/`).
@@ -2518,10 +2540,10 @@ fn left_right(repo: &Path, range: &str) -> R<(usize, usize)> {
 /// - `remote` branch: pull it into the current branch (merge or rebase).
 /// - `local`, non-current branch: fast-forward it from its upstream without checking it out.
 /// - current branch: plain `pull`.
-pub fn pull_branch(repo: &Path, name: &str, kind: &str, rebase: bool) -> R<String> {
+pub fn pull_branch(repo: &Path, name: &str, kind: BranchScope, rebase: bool) -> R<String> {
     not_option("branch", name)?;
     match kind {
-        "remote" => {
+        BranchScope::Remote => {
             let (remote, branch) = split_remote_ref(repo, name)?;
             // `origin/--upload-pack=<cmd>` passes the check above, its branch half would run <cmd>
             not_option("branch", &branch)?;
@@ -2529,7 +2551,7 @@ pub fn pull_branch(repo: &Path, name: &str, kind: &str, rebase: bool) -> R<Strin
             a.extend([remote.as_str(), &branch]);
             run_op(repo, &a)
         }
-        "local" => {
+        BranchScope::Local => {
             if current_branch(repo).as_deref() == Some(name) {
                 return pull(repo, rebase);
             }
@@ -2539,7 +2561,6 @@ pub fn pull_branch(repo: &Path, name: &str, kind: &str, rebase: bool) -> R<Strin
             // No leading '+': git refuses anything but a fast-forward.
             run_op(repo, &["fetch", not_option("remote", &remote)?, &format!("{merge}:refs/heads/{name}")])
         }
-        _ => Err(format!("Can't pull a {kind}")),
     }
 }
 
@@ -2887,11 +2908,8 @@ pub fn stash_push(repo: &Path, message: &str, untracked: bool) -> R<String> {
     run_op(repo, &a)
 }
 
-pub fn stash_action(repo: &Path, action: &str, r: &str) -> R<String> {
-    match action {
-        "pop" | "apply" | "drop" => run_op(repo, &["stash", action, not_option("stash", r)?]),
-        _ => Err("unknown stash action".into()),
-    }
+pub fn stash_action(repo: &Path, action: StashAction, r: &str) -> R<String> {
+    run_op(repo, &["stash", action.as_str(), not_option("stash", r)?])
 }
 
 // ───────────────────────────── conflicts ─────────────────────────────
@@ -2949,14 +2967,11 @@ pub fn resolve_conflict(repo: &Path, path: &str, content: &str) -> R<String> {
     run_op(repo, &["add", "--", &lit(path)])
 }
 
-pub fn accept_side(repo: &Path, path: &str, side: &str) -> R<String> {
-    let n = match side {
-        "ours" => 2,
-        "theirs" => 3,
-        _ => return Err(format!("unknown side: {side}")),
-    };
+pub fn accept_side(repo: &Path, path: &str, side: ConflictSide) -> R<String> {
+    // the index stage holding that side's version
+    let n = if side == ConflictSide::Ours { 2 } else { 3 };
     if run(repo, &["cat-file", "-e", &format!(":{n}:{path}")]).is_ok() {
-        run_op(repo, &["checkout", &format!("--{}", if side == "ours" { "ours" } else { "theirs" }), "--", &lit(path)])?;
+        run_op(repo, &["checkout", &format!("--{side}"), "--", &lit(path)])?;
         run_op(repo, &["add", "--", &lit(path)])
     } else {
         run_op(repo, &["rm", "-q", "--", &lit(path)])
@@ -3051,34 +3066,33 @@ pub fn worktree_list(repo: &Path) -> R<Vec<Worktree>> {
 
 /// mode: "new" (create `branch` from `start`), "existing" (check out local `branch`),
 /// "remote" (create local tracking branch `branch` from remote `start`), "detached" (at `start`).
-pub fn worktree_add(repo: &Path, path: &str, mode: &str, branch: &str, start: &str) -> R<String> {
+pub fn worktree_add(repo: &Path, path: &str, mode: WorktreeMode, branch: &str, start: &str) -> R<String> {
     if path.trim().is_empty() {
         return Err("Worktree path is empty".into());
     }
     not_option("worktree path", path)?;
     let start = if start.trim().is_empty() { "HEAD" } else { not_option("start point", start.trim())? };
-    if mode != "detached" {
+    if mode != WorktreeMode::Detached {
         not_option("branch", branch)?;
     }
     match mode {
-        "new" => run_op(repo, &["worktree", "add", "-b", branch, path, start]),
-        "remote" => run_op(repo, &["worktree", "add", "--track", "-b", branch, path, start]),
-        "existing" => run_op(repo, &["worktree", "add", path, branch]),
-        "detached" => run_op(repo, &["worktree", "add", "--detach", path, start]),
-        _ => Err("unknown worktree mode".into()),
+        WorktreeMode::New => run_op(repo, &["worktree", "add", "-b", branch, path, start]),
+        WorktreeMode::Remote => run_op(repo, &["worktree", "add", "--track", "-b", branch, path, start]),
+        WorktreeMode::Existing => run_op(repo, &["worktree", "add", path, branch]),
+        WorktreeMode::Detached => run_op(repo, &["worktree", "add", "--detach", path, start]),
     }
 }
 
-pub fn worktree_action(repo: &Path, action: &str, path: &str, arg: &str) -> R<String> {
+pub fn worktree_action(repo: &Path, action: WorktreeAction, path: &str, arg: &str) -> R<String> {
+    use WorktreeAction::*;
     match action {
-        "remove" => run_op(repo, &["worktree", "remove", path]),
-        "force-remove" => run_op(repo, &["worktree", "remove", "--force", "--force", path]),
-        "lock" if arg.trim().is_empty() => run_op(repo, &["worktree", "lock", path]),
-        "lock" => run_op(repo, &["worktree", "lock", "--reason", arg, path]),
-        "unlock" => run_op(repo, &["worktree", "unlock", path]),
-        "move" => run_op(repo, &["worktree", "move", path, not_option("destination", arg)?]),
-        "prune" => run_op(repo, &["worktree", "prune", "-v"]),
-        _ => Err("unknown worktree action".into()),
+        Remove => run_op(repo, &["worktree", "remove", path]),
+        ForceRemove => run_op(repo, &["worktree", "remove", "--force", "--force", path]),
+        Lock if arg.trim().is_empty() => run_op(repo, &["worktree", "lock", path]),
+        Lock => run_op(repo, &["worktree", "lock", "--reason", arg, path]),
+        Unlock => run_op(repo, &["worktree", "unlock", path]),
+        Move => run_op(repo, &["worktree", "move", path, not_option("destination", arg)?]),
+        Prune => run_op(repo, &["worktree", "prune", "-v"]),
     }
 }
 
@@ -3123,15 +3137,15 @@ fn leave_pending_squash(git_dir: &Path, branch: &str, target: &str, message: &st
 /// The banner's Continue / Abort for a pending squash (it has no MERGE_HEAD, so `merge --abort`
 /// doesn't know it): commit with SQUASH_MSG, or reset like `merge --abort` would. None when there
 /// is no pending squash.
-fn end_pending_squash(repo: &Path, action: &str) -> R<Option<R<String>>> {
+fn end_pending_squash(repo: &Path, action: SequencerAction) -> R<Option<R<String>>> {
     let gd = git_dir(repo)?;
     if pending_squash(&gd).is_none() {
         return Ok(None);
     }
     let res = match action {
-        "abort" => run_op(repo, &["reset", "--merge"]),
-        "continue" => run_op(repo, &["commit", "--no-edit"]),
-        _ => Err(format!("unknown merge action: {action}")),
+        SequencerAction::Abort => run_op(repo, &["reset", "--merge"]),
+        SequencerAction::Continue => run_op(repo, &["commit", "--no-edit"]),
+        SequencerAction::Skip => Err("A merge can't be skipped.".into()),
     };
     if res.is_ok() {
         let _ = std::fs::remove_file(gd.join(SQUASH_MARKER));
@@ -3189,11 +3203,11 @@ pub struct FinishCheckouts {
 
 /// Finishing with `method` only moves the target to the branch (rebase, or a merge that can
 /// fast-forward), so it needs no checkout of the target.
-fn finish_fast_forward(plan: &FinishPlan, method: &str, no_ff: bool) -> bool {
-    method == "rebase" || (method == "merge" && !no_ff && plan.behind == 0)
+fn finish_fast_forward(plan: &FinishPlan, method: FinishMethod, no_ff: bool) -> bool {
+    method == FinishMethod::Rebase || (method == FinishMethod::Merge && !no_ff && plan.behind == 0)
 }
 
-fn finish_main_checkout(plan: &FinishPlan, method: &str, no_ff: bool) -> bool {
+fn finish_main_checkout(plan: &FinishPlan, method: FinishMethod, no_ff: bool) -> bool {
     plan.target_checkout.is_none() && plan.ahead > 0 && !finish_fast_forward(plan, method, no_ff)
 }
 
@@ -3296,10 +3310,10 @@ pub fn finish_plan(wt: &Path, target: Option<&str>) -> R<FinishPlan> {
         }
     }
     p.main_checkout = FinishCheckouts {
-        merge: finish_main_checkout(&p, "merge", false),
-        merge_no_ff: finish_main_checkout(&p, "merge", true),
-        squash: finish_main_checkout(&p, "squash", false),
-        rebase: finish_main_checkout(&p, "rebase", false),
+        merge: finish_main_checkout(&p, FinishMethod::Merge, false),
+        merge_no_ff: finish_main_checkout(&p, FinishMethod::Merge, true),
+        squash: finish_main_checkout(&p, FinishMethod::Squash, false),
+        rebase: finish_main_checkout(&p, FinishMethod::Rebase, false),
     };
     Ok(p)
 }
@@ -3359,7 +3373,7 @@ impl Steps {
 }
 
 /// Integrate the worktree's branch into `target` with `method` ("merge", "squash", "rebase"); see above.
-pub fn finish_worktree(wt: &Path, target: &str, method: &str, no_ff: bool, message: &str) -> R<FinishResult> {
+pub fn finish_worktree(wt: &Path, target: &str, method: FinishMethod, no_ff: bool, message: &str) -> R<FinishResult> {
     let mut s = Steps::default();
     let mut res = finish_steps(&mut s, wt, target, method, no_ff, message)?;
     res.log = s.log;
@@ -3367,10 +3381,7 @@ pub fn finish_worktree(wt: &Path, target: &str, method: &str, no_ff: bool, messa
 }
 
 /// `finish_worktree` without the log, which `s` keeps.
-fn finish_steps(s: &mut Steps, wt: &Path, target: &str, method: &str, no_ff: bool, message: &str) -> R<FinishResult> {
-    if !["merge", "squash", "rebase"].contains(&method) {
-        return Err(format!("Unknown method \"{method}\""));
-    }
+fn finish_steps(s: &mut Steps, wt: &Path, target: &str, method: FinishMethod, no_ff: bool, message: &str) -> R<FinishResult> {
     let plan = finish_plan(wt, Some(target))?;
     if !plan.problems.is_empty() || !plan.target_problems.is_empty() {
         return Err([plan.problems.as_slice(), &plan.target_problems].concat().join("\n"));
@@ -3383,10 +3394,10 @@ fn finish_steps(s: &mut Steps, wt: &Path, target: &str, method: &str, no_ff: boo
         s.note(&format!("{t} already has every commit of {b}: nothing to merge"));
         return Ok(res);
     }
-    if method == "squash" && message.trim().is_empty() {
+    if method == FinishMethod::Squash && message.trim().is_empty() {
         return Err("The commit message is empty.".into());
     }
-    if method == "rebase" {
+    if method == FinishMethod::Rebase {
         if plan.behind == 0 {
             s.note(&format!("{b} is already based on {t}: no rebase needed"));
         } else if s.run(wt, &["rebase", &t], None).is_err() {
@@ -3426,10 +3437,10 @@ fn finish_steps(s: &mut Steps, wt: &Path, target: &str, method: &str, no_ff: boo
         return Ok(res);
     };
     match method {
-        "rebase" => {
+        FinishMethod::Rebase => {
             s.must(&c, &["merge", "--ff-only", &b], None)?;
         }
-        "merge" => {
+        FinishMethod::Merge => {
             let mut args = vec!["merge", "--no-edit"];
             if no_ff {
                 args.push("--no-ff");
@@ -3442,7 +3453,7 @@ fn finish_steps(s: &mut Steps, wt: &Path, target: &str, method: &str, no_ff: boo
                 res.stopped = res.checkout.clone();
             }
         }
-        _ => {
+        FinishMethod::Squash => {
             let gd = git_dir(&c)?;
             let _ = std::fs::remove_file(gd.join(SQUASH_MARKER)); // a leftover from an earlier squash
             let merged = s.run(&c, &["merge", "--squash", &b], None).is_ok();
@@ -3638,8 +3649,8 @@ mod tests {
         sh(&d, &["remote", "add", "origin", &up.display().to_string()]);
         sh(&d, &["fetch", "-q", "origin"]);
         let name = format!("origin/{evil}");
-        assert!(pull_branch(&d, &name, "remote", false).is_err());
-        assert!(checkout(&d, &name, "remote").is_err());
+        assert!(pull_branch(&d, &name, BranchScope::Remote, false).is_err());
+        assert!(checkout(&d, &name, CheckoutKind::Remote).is_err());
         assert!(!marker.exists(), "git pull ran the command in the branch name");
         let _ = fs::remove_dir_all(&d);
         let _ = fs::remove_dir_all(&up);
@@ -4133,7 +4144,7 @@ mod tests {
         delete_tag(&r, "light").unwrap();
         assert_eq!(names(&tag_list(&r)), ["rel/v2", "v1"]);
         assert!(get(&tag_list(&bare), "light").is_some());
-        assert!(delete_branch(&r, "light", "tag", false).is_err());
+        assert!(serde_json::from_str::<BranchScope>("\"tag\"").is_err(), "a tag isn't deleted as a branch");
         fs::remove_dir_all(&r).ok();
         fs::remove_dir_all(&bare).ok();
     }
@@ -4200,7 +4211,7 @@ mod tests {
         let wt = r.with_file_name(format!("{}-feat", r.file_name().unwrap().to_string_lossy()));
         let _ = fs::remove_dir_all(&wt);
         let wts = wt.to_string_lossy().into_owned();
-        worktree_add(&r, &wts, "new", "feat", "main").unwrap();
+        worktree_add(&r, &wts, WorktreeMode::New, "feat", "main").unwrap();
         let l = worktree_list(&r).unwrap();
         assert_eq!(l.len(), 2);
         assert!(l[0].main && l[0].current && l[0].branch.as_deref() == Some("main"));
@@ -4219,16 +4230,16 @@ mod tests {
         let b = branches(&r).unwrap();
         let feat = b.iter().find(|b| b.name == "feat").unwrap();
         assert!(same_path(feat.worktree.as_deref().unwrap(), &wts));
-        worktree_action(&r, "lock", &wts, "usb drive").unwrap();
+        worktree_action(&r, WorktreeAction::Lock, &wts, "usb drive").unwrap();
         assert_eq!(worktree_list(&r).unwrap()[1].locked.as_deref(), Some("usb drive"));
-        worktree_action(&r, "unlock", &wts, "").unwrap();
+        worktree_action(&r, WorktreeAction::Unlock, &wts, "").unwrap();
         fs::write(wt.join("dirty.txt"), "x").unwrap();
-        assert!(worktree_action(&r, "remove", &wts, "").is_err());
+        assert!(worktree_action(&r, WorktreeAction::Remove, &wts, "").is_err());
         // the git dirs, cached per path while `.git` leads to the same git dir
         let (dm, dw) = (dirs(&r).unwrap(), dirs(&wt).unwrap());
         assert!(!dm.linked && dw.linked && same_path(&dw.common_dir.to_string_lossy(), &dm.git_dir.to_string_lossy()));
         assert_eq!(dirs(&wt).unwrap(), dw);
-        worktree_action(&r, "force-remove", &wts, "").unwrap();
+        worktree_action(&r, WorktreeAction::ForceRemove, &wts, "").unwrap();
         assert_eq!(worktree_list(&r).unwrap().len(), 1);
         // a new repository in the removed worktree's folder: not the cached linked worktree
         fs::create_dir_all(&wt).unwrap();
@@ -4262,7 +4273,7 @@ mod tests {
             .filter(|(_, l)| l.kind != ' ')
             .map(|(i, _)| LineSel { hunk: 1, line: i })
             .collect();
-        apply_lines(&r, "a.txt", None, "stage", &d.fingerprint, sel).unwrap();
+        apply_lines(&r, "a.txt", None, LineMode::Stage, &d.fingerprint, sel).unwrap();
         let staged = file_diff(&r, "a.txt", None, true, false).unwrap();
         assert_eq!(staged.hunks.len(), 1);
         assert!(staged.hunks[0].lines.iter().any(|l| l.text == "ELEVEN"));
@@ -4278,13 +4289,13 @@ mod tests {
             .filter(|(_, l)| l.kind != ' ')
             .map(|(i, _)| LineSel { hunk: 0, line: i })
             .collect();
-        apply_lines(&r, "a.txt", None, "unstage", &staged.fingerprint, sel).unwrap();
+        apply_lines(&r, "a.txt", None, LineMode::Unstage, &staged.fingerprint, sel).unwrap();
         assert!(file_diff(&r, "a.txt", None, true, false).unwrap().hunks.is_empty());
 
         // discard just the "TWO" change
         let d = file_diff(&r, "a.txt", None, false, false).unwrap();
         let sel: Vec<LineSel> = d.hunks[0].lines.iter().enumerate().filter(|(_, l)| l.kind != ' ').map(|(i, _)| LineSel { hunk: 0, line: i }).collect();
-        apply_lines(&r, "a.txt", None, "discard", &d.fingerprint, sel).unwrap();
+        apply_lines(&r, "a.txt", None, LineMode::Discard, &d.fingerprint, sel).unwrap();
         assert!(fs::read_to_string(r.join("a.txt")).unwrap().contains("\n2\n"));
         assert!(fs::read_to_string(r.join("a.txt")).unwrap().contains("ELEVEN"));
 
@@ -4311,7 +4322,7 @@ mod tests {
         fs::write(r.join("f.txt"), "a\nFEATURE\nc\n").unwrap();
         stage(&r, &["f.txt".into()]).unwrap();
         commit(&r, "feat", false, false).unwrap();
-        checkout(&r, "main", "local").unwrap();
+        checkout(&r, "main", CheckoutKind::Local).unwrap();
         fs::write(r.join("f.txt"), "a\nMAIN\nc\n").unwrap();
         stage(&r, &["f.txt".into()]).unwrap();
         commit(&r, "main change", false, false).unwrap();
@@ -4328,7 +4339,7 @@ mod tests {
         assert_eq!(v.theirs.as_deref(), Some("a\nFEATURE\nc\n"));
         assert!(v.theirs_label.contains("feature"));
         resolve_conflict(&r, "f.txt", "a\nMAIN+FEATURE\nc\n").unwrap();
-        sequencer(&r, "merge", "continue").unwrap();
+        sequencer(&r, SequencerOp::Merge, SequencerAction::Continue).unwrap();
         let st = status(&r).unwrap();
         assert_eq!(st.state.kind, "");
         let b = branches(&r).unwrap();
@@ -4349,21 +4360,21 @@ mod tests {
         fs::write(r.join("w.txt"), "ONE\r\ntwo\r\nTHREE\r\n").unwrap();
         let d = file_diff(&r, "w.txt", None, false, false).unwrap();
         let idx: Vec<usize> = d.hunks[0].lines.iter().enumerate().filter(|(_, l)| l.text == "one" || l.text == "ONE").map(|(i, _)| i).collect();
-        apply_lines(&r, "w.txt", None, "stage", &d.fingerprint, idx.into_iter().map(|line| LineSel { hunk: 0, line }).collect()).unwrap();
+        apply_lines(&r, "w.txt", None, LineMode::Stage, &d.fingerprint, idx.into_iter().map(|line| LineSel { hunk: 0, line }).collect()).unwrap();
         let idx_content = run_s(&r, &["show", ":w.txt"]).unwrap();
         assert_eq!(idx_content, "ONE\r\ntwo\r\nthree\r\n");
         // no-EOL: modify last line, stage it
         fs::write(r.join("n.txt"), "x\nY").unwrap();
         let d = file_diff(&r, "n.txt", None, false, false).unwrap();
         let idx: Vec<LineSel> = d.hunks[0].lines.iter().enumerate().filter(|(_, l)| l.kind == '+' || l.kind == '-').map(|(i, _)| LineSel { hunk: 0, line: i }).collect();
-        apply_lines(&r, "n.txt", None, "stage", &d.fingerprint, idx).unwrap();
+        apply_lines(&r, "n.txt", None, LineMode::Stage, &d.fingerprint, idx).unwrap();
         assert_eq!(run_s(&r, &["show", ":n.txt"]).unwrap(), "x\nY");
         // staged new file: unstage only one of its lines
         fs::write(r.join("z.txt"), "l1\nl2\nl3\n").unwrap();
         stage(&r, &["z.txt".into()]).unwrap();
         let d = file_diff(&r, "z.txt", None, true, false).unwrap();
         let sel = vec![LineSel { hunk: 0, line: 1 }];
-        apply_lines(&r, "z.txt", None, "unstage", &d.fingerprint, sel).unwrap();
+        apply_lines(&r, "z.txt", None, LineMode::Unstage, &d.fingerprint, sel).unwrap();
         assert_eq!(run_s(&r, &["show", ":z.txt"]).unwrap(), "l1\nl3\n");
         // rollback a modified + an untracked file
         fs::write(r.join("u.txt"), "u").unwrap();
@@ -4398,17 +4409,17 @@ mod tests {
         fs::write(r.join("n.txt"), "x\nY").unwrap();
         // stage only the addition: index gets both lines
         let d = file_diff(&r, "n.txt", None, false, false).unwrap();
-        apply_lines(&r, "n.txt", None, "stage", &d.fingerprint, sel_where(&d, |l| l.kind == '+')).unwrap();
+        apply_lines(&r, "n.txt", None, LineMode::Stage, &d.fingerprint, sel_where(&d, |l| l.kind == '+')).unwrap();
         assert_eq!(run_s(&r, &["show", ":n.txt"]).unwrap(), "x\ny\nY");
         // unstage only the addition again: back to HEAD
         let d = file_diff(&r, "n.txt", None, true, false).unwrap();
         let plus = sel_where(&d, |l| l.kind == '+' && l.text == "Y");
-        apply_lines(&r, "n.txt", None, "unstage", &d.fingerprint, plus).unwrap();
+        apply_lines(&r, "n.txt", None, LineMode::Unstage, &d.fingerprint, plus).unwrap();
         // only "Y" goes; the separate "-y / +y" change (adding y's newline) stays staged
         assert_eq!(run_s(&r, &["show", ":n.txt"]).unwrap(), "x\ny\n");
         // discard only the deletion: worktree gets the old line back, keeps the new one
         let d = file_diff(&r, "n.txt", None, false, false).unwrap();
-        apply_lines(&r, "n.txt", None, "discard", &d.fingerprint, sel_where(&d, |l| l.kind == '-')).unwrap();
+        apply_lines(&r, "n.txt", None, LineMode::Discard, &d.fingerprint, sel_where(&d, |l| l.kind == '-')).unwrap();
         assert_eq!(fs::read_to_string(r.join("n.txt")).unwrap(), "x\ny\nY");
         fs::remove_dir_all(&r).ok();
     }
@@ -4429,7 +4440,7 @@ mod tests {
         let d = file_diff(&r, "g.txt", Some("f.txt"), true, false).unwrap();
         assert_eq!(d.hunks.len(), 2);
         let first: Vec<LineSel> = sel_where(&d, |l| l.kind != ' ').into_iter().filter(|s| s.hunk == 0).collect();
-        apply_lines(&r, "g.txt", Some("f.txt"), "unstage", &d.fingerprint, first).unwrap();
+        apply_lines(&r, "g.txt", Some("f.txt"), LineMode::Unstage, &d.fingerprint, first).unwrap();
         let st = status(&r).unwrap();
         let g = st.files.iter().find(|f| f.path == "g.txt").unwrap();
         assert_eq!(g.index, 'R', "{:?}", st.files);
@@ -4452,8 +4463,8 @@ mod tests {
         assert!(file_diff(&r, "../../etc/hosts", None, false, true).is_err());
         assert!(create_tag(&r, "-d", "HEAD", "").is_err());
         assert!(create_branch(&r, "--force", "", false).is_err());
-        assert!(sequencer(&r, "gc", "continue").is_err());
-        assert!(reset(&r, "HEAD", "bogus").is_err());
+        assert!(serde_json::from_str::<SequencerOp>("\"gc\"").is_err());
+        assert!(serde_json::from_str::<ResetMode>("\"bogus\"").is_err());
         // untracked fingerprint is stable, so polling doesn't re-render
         fs::write(r.join("u.txt"), "u\n").unwrap();
         let a = file_diff(&r, "u.txt", None, false, true).unwrap();
@@ -4464,10 +4475,10 @@ mod tests {
         fs::write(r.join("a"), "b\n").unwrap();
         stage(&r, &["a".into()]).unwrap();
         commit(&r, "side", false, false).unwrap();
-        checkout(&r, "main", "local").unwrap();
-        let e = delete_branch(&r, "side", "local", false).unwrap_err();
+        checkout(&r, "main", CheckoutKind::Local).unwrap();
+        let e = delete_branch(&r, "side", BranchScope::Local, false).unwrap_err();
         assert!(e.contains("not fully merged"), "{e}");
-        delete_branch(&r, "side", "local", true).unwrap();
+        delete_branch(&r, "side", BranchScope::Local, true).unwrap();
         fs::remove_dir_all(&r).ok();
     }
 
@@ -4481,7 +4492,7 @@ mod tests {
         fs::write(r.join("f.txt"), b"a\ncaf\xe9\n").unwrap();
         stage(&r, &["f.txt".into()]).unwrap();
         commit(&r, "feat", false, false).unwrap();
-        checkout(&r, "main", "local").unwrap();
+        checkout(&r, "main", CheckoutKind::Local).unwrap();
         fs::write(r.join("f.txt"), b"a\nMAIN\n").unwrap();
         stage(&r, &["f.txt".into()]).unwrap();
         commit(&r, "main", false, false).unwrap();
@@ -4572,7 +4583,7 @@ mod tests {
         stage(&r, &["side.txt".into()]).unwrap();
         commit(&r, "side", false, false).unwrap();
         let side = h("HEAD");
-        checkout(&r, "main", "local").unwrap();
+        checkout(&r, "main", CheckoutKind::Local).unwrap();
         assert!(squash(&r, &[side.clone(), h("HEAD")], "x").unwrap_err().contains("not on the current branch"));
         merge(&r, "side").unwrap();
         assert!(squash(&r, &[h("HEAD~1"), h("HEAD~2")], "x").unwrap_err().contains("merge"));
@@ -4593,11 +4604,11 @@ mod tests {
         assert!(squash(&r, &[ids[1].clone(), ids[3].clone()], "b and d").is_err());
         assert_eq!(status(&r).unwrap().state.kind, "rebasing");
         resolve_conflict(&r, "f.txt", "d\n").unwrap();
-        sequencer(&r, "rebase", "continue").unwrap_or_else(|e| {
+        sequencer(&r, SequencerOp::Rebase, SequencerAction::Continue).unwrap_or_else(|e| {
             // c3 (b->c) now conflicts too; keep "d"
             assert!(e.contains("onflict"), "{e}");
             resolve_conflict(&r, "f.txt", "d\n").unwrap();
-            sequencer(&r, "rebase", "continue").unwrap()
+            sequencer(&r, SequencerOp::Rebase, SequencerAction::Continue).unwrap()
         });
         assert_eq!(status(&r).unwrap().state.kind, "");
         // the pending exec still applied the new message (c3 became empty with "d" kept, so git dropped it)
@@ -4715,7 +4726,7 @@ mod tests {
         // amend the stopped commit, then continue
         fs::write(r.join("f1.txt"), "1 edited\n").unwrap();
         stage(&r, &["f1.txt".into()]).unwrap();
-        sequencer(&r, "rebase", "continue").unwrap();
+        sequencer(&r, SequencerOp::Rebase, SequencerAction::Continue).unwrap();
         assert_eq!(status(&r).unwrap().state.kind, "");
         assert_eq!(subjects_of(&r), ["c2", "c1 and c3", "c0"]);
         assert_eq!(run_s(&r, &["show", "HEAD~1:f1.txt"]).unwrap(), "1 edited\n");
@@ -4740,7 +4751,7 @@ mod tests {
         assert!(st.files.iter().any(|f| f.path == "f.txt" && f.conflict), "{:?}", st.files);
         // the pending message is kept with the rebase state
         assert!(git_dir(&r).unwrap().join("rebase-merge/stashwick/msg-1").exists());
-        sequencer(&r, "rebase", "abort").unwrap();
+        sequencer(&r, SequencerOp::Rebase, SequencerAction::Abort).unwrap();
         assert_eq!(status(&r).unwrap().state.kind, "");
         assert_eq!(run_s(&r, &["rev-parse", "HEAD"]).unwrap().trim(), head);
         assert_eq!(fs::read_to_string(r.join("dirty.txt")).unwrap(), "x\n");
@@ -4779,7 +4790,7 @@ mod tests {
         // merges in the range are refused
         create_branch(&r, "side", &ids[1], true).unwrap();
         commit_with(&r, &[("side.txt", "s\n")], "side");
-        checkout(&r, "main", "local").unwrap();
+        checkout(&r, "main", CheckoutKind::Local).unwrap();
         merge(&r, "side").unwrap();
         assert!(rebase_plan(&r, &ids[0]).unwrap_err().contains("merge"));
         assert!(rebase_plan(&r, "HEAD").unwrap_err().contains("merge commit"));
@@ -4861,7 +4872,7 @@ mod tests {
         fs::write(r.join("s.txt"), format!("{long}line 21\n")).unwrap();
         commit_files(&r, &[("s.txt", format!("{long}line 21\n").as_bytes()), ("img.bin", b"\x00\x01\x02bin")], "f2");
         // main moves on after the fork: changes b.txt
-        checkout(&r, "main", "local").unwrap();
+        checkout(&r, "main", CheckoutKind::Local).unwrap();
         commit_files(&r, &[("b.txt", b"b main\n")], "m1");
 
         // commits ahead / behind
@@ -4982,7 +4993,7 @@ mod tests {
         // an agent's worktree: one commit, then uncommitted, deleted and untracked files
         let wt = r.with_file_name(format!("{}-agent", r.file_name().unwrap().to_string_lossy()));
         let _ = fs::remove_dir_all(&wt);
-        worktree_add(&r, &wt.to_string_lossy(), "new", "agent", "main").unwrap();
+        worktree_add(&r, &wt.to_string_lossy(), WorktreeMode::New, "agent", "main").unwrap();
         fs::write(wt.join("a.txt"), "a agent\n").unwrap();
         sh(&wt, &["commit", "-qam", "agent a"]);
         fs::write(wt.join("b.txt"), "b local\n").unwrap();
@@ -5026,7 +5037,7 @@ mod tests {
         assert_ne!(committed(&r)["a.txt"], before);
         // name-status users don't get one
         assert!(commit_detail(&r, "main").unwrap().files.iter().all(|f| f.fingerprint.is_none()));
-        worktree_action(&r, "force-remove", &wt.to_string_lossy(), "").unwrap();
+        worktree_action(&r, WorktreeAction::ForceRemove, &wt.to_string_lossy(), "").unwrap();
         fs::remove_dir_all(&r).ok();
     }
 
@@ -5037,7 +5048,7 @@ mod tests {
         let wt = r.with_file_name(format!("{}-agent", r.file_name().unwrap().to_string_lossy()));
         let _ = fs::remove_dir_all(&wt);
         let wts = wt.to_string_lossy().into_owned();
-        worktree_add(&r, &wts, "new", "agent", "main").unwrap();
+        worktree_add(&r, &wts, WorktreeMode::New, "agent", "main").unwrap();
         commit_with(&wt, &[("a.txt", "a agent\n")], "a1");
         commit_with(&wt, &[("n.txt", "n\n")], "a2");
         (r, wt, wts)
@@ -5048,7 +5059,7 @@ mod tests {
     }
 
     fn finish_cleanup(r: &Path, wt: &Path) {
-        let _ = worktree_action(r, "force-remove", &wt.to_string_lossy(), "");
+        let _ = worktree_action(r, WorktreeAction::ForceRemove, &wt.to_string_lossy(), "");
         let _ = fs::remove_dir_all(wt);
         fs::remove_dir_all(r).ok();
     }
@@ -5072,13 +5083,13 @@ mod tests {
         assert!(same_path(p.target_checkout.as_deref().unwrap(), &r.to_string_lossy()));
         // checked out in the main worktree already: no method checks it out
         assert_eq!(p.main_checkout, FinishCheckouts::default());
-        let res = finish_worktree(&wt, "main", "merge", true, "").unwrap();
+        let res = finish_worktree(&wt, "main", FinishMethod::Merge, true, "").unwrap();
         assert!(res.stopped.is_none(), "{}", res.log);
         assert!(res.log.contains("git merge --no-edit --no-ff agent"), "{}", res.log);
         assert_eq!(parents(&r, "main"), 2);
         assert_eq!(fs::read_to_string(r.join("a.txt")).unwrap(), "a agent\n");
         // then the frontend removes the worktree and deletes the branch (-d: it is merged)
-        worktree_action(&r, "remove", &wts, "").unwrap();
+        worktree_action(&r, WorktreeAction::Remove, &wts, "").unwrap();
         finish_delete_branch(&r, "agent", "main", false).unwrap();
         assert!(run(&r, &["rev-parse", "--verify", "-q", "refs/heads/agent"]).is_err());
         assert!(!wt.exists());
@@ -5086,16 +5097,16 @@ mod tests {
 
         // without --no-ff main just moves when it can; with it there is a merge commit anyway
         let (r, wt, _) = finish_setup("finish-merge-ff");
-        let res = finish_worktree(&wt, "main", "merge", false, "").unwrap();
+        let res = finish_worktree(&wt, "main", FinishMethod::Merge, false, "").unwrap();
         assert!(res.stopped.is_none());
         assert_eq!(rev(&r, "main"), rev(&wt, "HEAD"));
         commit_with(&wt, &[("n.txt", "n2\n")], "a3");
-        finish_worktree(&wt, "main", "merge", true, "").unwrap();
+        finish_worktree(&wt, "main", FinishMethod::Merge, true, "").unwrap();
         assert_eq!(parents(&r, "main"), 2);
         // nothing left to merge: no-op, still fine to clean up
-        let again = finish_worktree(&wt, "main", "merge", true, "").unwrap();
+        let again = finish_worktree(&wt, "main", FinishMethod::Merge, true, "").unwrap();
         assert!(again.log.contains("nothing to merge"), "{}", again.log);
-        assert!(finish_worktree(&wt, "main", "squash", false, "").unwrap().log.contains("nothing to merge"));
+        assert!(finish_worktree(&wt, "main", FinishMethod::Squash, false, "").unwrap().log.contains("nothing to merge"));
         assert!(is_ancestor(&r, "agent", "main").unwrap());
         finish_cleanup(&r, &wt);
     }
@@ -5105,8 +5116,8 @@ mod tests {
         let (r, wt, wts) = finish_setup("finish-squash");
         let main_before = rev(&r, "main");
         let msg = "Agent work\n\n* a1\n* a2";
-        assert!(finish_worktree(&wt, "main", "squash", false, " ").unwrap_err().contains("empty"));
-        let res = finish_worktree(&wt, "main", "squash", false, msg).unwrap();
+        assert!(finish_worktree(&wt, "main", FinishMethod::Squash, false, " ").unwrap_err().contains("empty"));
+        let res = finish_worktree(&wt, "main", FinishMethod::Squash, false, msg).unwrap();
         assert!(res.stopped.is_none(), "{}", res.log);
         // one new commit with the message, the branch's changes, a single parent
         assert_eq!(commit_parents(&r, &rev(&r, "main")).unwrap(), [main_before]);
@@ -5114,7 +5125,7 @@ mod tests {
         assert_eq!(fs::read_to_string(r.join("n.txt")).unwrap(), "n\n");
         assert!(!git_dir(&r).unwrap().join("SQUASH_MSG").exists());
         // the branch isn't merged as far as git can tell: deleting it needs -D
-        worktree_action(&r, "remove", &wts, "").unwrap();
+        worktree_action(&r, WorktreeAction::Remove, &wts, "").unwrap();
         assert!(finish_delete_branch(&r, "agent", "main", false).unwrap_err().contains("not merged"));
         finish_delete_branch(&r, "agent", "main", true).unwrap();
         assert!(run(&r, &["rev-parse", "--verify", "-q", "refs/heads/agent"]).is_err());
@@ -5125,14 +5136,14 @@ mod tests {
     fn finish_worktree_rebase_then_fast_forward() {
         let (r, wt, wts) = finish_setup("finish-rebase");
         let m1 = commit_with(&r, &[("b.txt", "b main\n")], "m1");
-        let res = finish_worktree(&wt, "main", "rebase", false, "").unwrap();
+        let res = finish_worktree(&wt, "main", FinishMethod::Rebase, false, "").unwrap();
         assert!(res.stopped.is_none(), "{}", res.log);
         assert_eq!(rev(&r, "main"), rev(&wt, "HEAD"));
         assert_eq!(subjects_of(&r), ["a2", "a1", "m1", "base"]);
         assert!(is_ancestor(&r, &m1, "main").unwrap() && parents(&r, "main") == 1);
         assert_eq!(fs::read_to_string(r.join("n.txt")).unwrap(), "n\n");
         // a rebased branch that was pushed before: -d checks the stale upstream, so -D is used
-        worktree_action(&r, "remove", &wts, "").unwrap();
+        worktree_action(&r, WorktreeAction::Remove, &wts, "").unwrap();
         sh(&r, &["remote", "add", "origin", "https://example.invalid/repo.git"]);
         sh(&r, &["update-ref", "refs/remotes/origin/agent", "refs/heads/main~3"]);
         sh(&r, &["config", "branch.agent.remote", "origin"]);
@@ -5151,13 +5162,13 @@ mod tests {
         fs::write(wt.join("notes.txt"), "x").unwrap();
         let p = finish_plan(&wt, None).unwrap();
         assert!(p.dirty && all_problems(&p).iter().any(|e| e.contains("uncommitted changes (1 file)")), "{:?}", all_problems(&p));
-        assert!(finish_worktree(&wt, "main", "merge", true, "").unwrap_err().contains("uncommitted"));
+        assert!(finish_worktree(&wt, "main", FinishMethod::Merge, true, "").unwrap_err().contains("uncommitted"));
         fs::remove_file(wt.join("notes.txt")).unwrap();
         // the main checkout (where main is checked out) has a modified tracked file
         fs::write(r.join("b.txt"), "local edit\n").unwrap();
         let p = finish_plan(&wt, Some("main")).unwrap();
         assert!(!p.dirty && all_problems(&p).iter().any(|e| e.contains("which has uncommitted changes")), "{:?}", all_problems(&p));
-        assert!(finish_worktree(&wt, "main", "squash", false, "m").is_err());
+        assert!(finish_worktree(&wt, "main", FinishMethod::Squash, false, "m").is_err());
         // untracked files there are fine (git refuses itself if the merge would overwrite one)
         sh(&r, &["checkout", "--", "b.txt"]);
         fs::write(r.join("scratch.txt"), "x").unwrap();
@@ -5177,27 +5188,27 @@ mod tests {
         // merge: main is left merging, the worktree and branch stay
         let (r, wt, _) = finish_setup("finish-conflict");
         commit_with(&r, &[("a.txt", "a main\n")], "m1");
-        let res = finish_worktree(&wt, "main", "merge", true, "").unwrap();
+        let res = finish_worktree(&wt, "main", FinishMethod::Merge, true, "").unwrap();
         assert!(same_path(res.stopped.as_deref().unwrap(), &r.to_string_lossy()), "{}", res.log);
         assert_eq!(repo_state(&r).unwrap().kind, "merging");
         assert!(status(&r).unwrap().files.iter().any(|f| f.conflict));
         assert!(wt.exists() && run(&r, &["rev-parse", "--verify", "-q", "refs/heads/agent"]).is_ok());
         // busy now: a second finish is refused
         assert!(all_problems(&finish_plan(&wt, None).unwrap()).iter().any(|e| e.contains("merge in progress")));
-        sequencer(&r, "merge", "abort").unwrap();
+        sequencer(&r, SequencerOp::Merge, SequencerAction::Abort).unwrap();
 
         // squash: shown as a merge with the prepared message; Abort resets, Continue commits it
         let msg = "Agent squashed";
-        let res = finish_worktree(&wt, "main", "squash", false, msg).unwrap();
+        let res = finish_worktree(&wt, "main", FinishMethod::Squash, false, msg).unwrap();
         assert!(res.stopped.is_some(), "{}", res.log);
         let st = repo_state(&r).unwrap();
         assert!(st.kind == "merging" && st.detail.as_deref().unwrap().contains("Squash merge of agent into main"), "{st:?}");
-        sequencer(&r, "merge", "abort").unwrap();
+        sequencer(&r, SequencerOp::Merge, SequencerAction::Abort).unwrap();
         assert!(repo_state(&r).unwrap().kind == StateKind::None && status(&r).unwrap().files.is_empty());
-        finish_worktree(&wt, "main", "squash", false, msg).unwrap();
+        finish_worktree(&wt, "main", FinishMethod::Squash, false, msg).unwrap();
         fs::write(r.join("a.txt"), "a resolved\n").unwrap();
         stage(&r, &["a.txt".into()]).unwrap();
-        sequencer(&r, "merge", "continue").unwrap();
+        sequencer(&r, SequencerOp::Merge, SequencerAction::Continue).unwrap();
         assert_eq!(run_s(&r, &["log", "-1", "--format=%B"]).unwrap().trim_end(), msg);
         assert_eq!(parents(&r, "main"), 1);
         assert!(repo_state(&r).unwrap().kind == StateKind::None && !git_dir(&r).unwrap().join(SQUASH_MARKER).exists());
@@ -5206,11 +5217,11 @@ mod tests {
         // rebase: the worktree is left rebasing, main doesn't move
         let (r, wt, _) = finish_setup("finish-conflict-rebase");
         let m1 = commit_with(&r, &[("a.txt", "a main\n")], "m1");
-        let res = finish_worktree(&wt, "main", "rebase", false, "").unwrap();
+        let res = finish_worktree(&wt, "main", FinishMethod::Rebase, false, "").unwrap();
         assert!(same_path(res.stopped.as_deref().unwrap(), &wt.to_string_lossy()), "{}", res.log);
         assert_eq!(repo_state(&wt).unwrap().kind, "rebasing");
         assert_eq!(rev(&r, "main"), m1);
-        sequencer(&wt, "rebase", "abort").unwrap();
+        sequencer(&wt, SequencerOp::Rebase, SequencerAction::Abort).unwrap();
         finish_cleanup(&r, &wt);
     }
 
@@ -5229,17 +5240,17 @@ mod tests {
         // not checked out anywhere and main is behind: a merge can fast-forward, --no-ff and a
         // squash need the main worktree, a rebase never
         assert_eq!(p.main_checkout, FinishCheckouts { merge: false, merge_no_ff: true, squash: true, rebase: false });
-        let res = finish_worktree(&wt, "main", "rebase", false, "").unwrap();
+        let res = finish_worktree(&wt, "main", FinishMethod::Rebase, false, "").unwrap();
         assert!(res.stopped.is_none() && res.checkout.is_none(), "{}", res.log);
         assert_eq!(rev(&r, "main"), rev(&wt, "HEAD"));
         assert_eq!((rev(&r, "HEAD"), current_branch(&r).unwrap()), (other.clone(), "other".to_string()));
         // a merge commit needs a checkout: refused while the main worktree is dirty...
         commit_with(&wt, &[("n.txt", "n2\n")], "a3");
-        let e = finish_worktree(&wt, "main", "merge", true, "").unwrap_err();
+        let e = finish_worktree(&wt, "main", FinishMethod::Merge, true, "").unwrap_err();
         assert!(e.contains("main worktree") && e.contains("uncommitted"), "{e}");
         // ...and done there once it is clean (main is checked out in it)
         sh(&r, &["checkout", "--", "b.txt"]);
-        let res = finish_worktree(&wt, "main", "merge", true, "").unwrap();
+        let res = finish_worktree(&wt, "main", FinishMethod::Merge, true, "").unwrap();
         assert!(same_path(res.checkout.as_deref().unwrap(), &r.to_string_lossy()), "{}", res.log);
         assert_eq!(current_branch(&r).as_deref(), Some("main"));
         assert_eq!(parents(&r, "main"), 2);

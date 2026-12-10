@@ -90,8 +90,8 @@ macro_rules! cmd_index {
 cmd!(status() -> git::RepoStatus => |r| git::status(r));
 cmd!(file_diff(path: String, orig_path: Option<String>, staged: bool, untracked: bool) -> patch::FileDiff
     => |r| git::file_diff(r, &path, orig_path.as_deref(), staged, untracked));
-cmd_index!(apply_lines(path: String, orig_path: Option<String>, mode: String, fingerprint: String, sel: Vec<LineSel>) -> String
-    => |r| git::apply_lines(r, &path, orig_path.as_deref(), &mode, &fingerprint, sel));
+cmd_index!(apply_lines(path: String, orig_path: Option<String>, mode: git::LineMode, fingerprint: String, sel: Vec<LineSel>) -> String
+    => |r| git::apply_lines(r, &path, orig_path.as_deref(), mode, &fingerprint, sel));
 cmd_index!(stage(paths: Vec<String>) -> String => |r| git::stage(r, &paths));
 cmd_index!(unstage(paths: Vec<String>) -> String => |r| git::unstage(r, &paths));
 cmd_index!(rollback(files: Vec<FileStatus>) -> String => |r| git::rollback(r, &files));
@@ -116,17 +116,17 @@ cmd_mut!(remote_add(name: String, url: String) -> String => |r| git::remote_add(
 cmd_mut!(remote_rename(old: String, new: String) -> String => |r| git::remote_rename(r, &old, &new));
 cmd_mut!(remote_remove(name: String) -> String => |r| git::remote_remove(r, &name));
 cmd_mut!(remote_set_url(name: String, url: String, push: bool) -> String => |r| git::remote_set_url(r, &name, &url, push));
-cmd_mut!(checkout(name: String, kind: String) -> String => |r| git::checkout(r, &name, &kind));
+cmd_mut!(checkout(name: String, kind: git::CheckoutKind) -> String => |r| git::checkout(r, &name, kind));
 cmd_mut!(create_branch(name: String, start: String, checkout: bool) -> String => |r| git::create_branch(r, &name, &start, checkout));
-cmd_mut!(delete_branch(name: String, kind: String, force: bool) -> String => |r| git::delete_branch(r, &name, &kind, force));
+cmd_mut!(delete_branch(name: String, kind: git::BranchScope, force: bool) -> String => |r| git::delete_branch(r, &name, kind, force));
 cmd_mut!(delete_tag(name: String) -> String => |r| git::delete_tag(r, &name));
 cmd_mut!(rename_branch(old: String, new: String) -> String => |r| git::rename_branch(r, &old, &new));
 cmd_mut!(merge(rev: String) -> String => |r| git::merge(r, &rev));
 cmd_mut!(rebase(onto: String) -> String => |r| git::rebase(r, &onto));
-cmd_mut!(sequencer(op: String, action: String) -> String => |r| git::sequencer(r, &op, &action));
+cmd_mut!(sequencer(op: git::SequencerOp, action: git::SequencerAction) -> String => |r| git::sequencer(r, op, action));
 cmd_mut!(cherry_pick(hash: String) -> String => |r| git::cherry_pick(r, &hash));
 cmd_mut!(revert(hash: String) -> String => |r| git::revert(r, &hash));
-cmd_mut!(reset(hash: String, mode: String) -> String => |r| git::reset(r, &hash, &mode));
+cmd_mut!(reset(hash: String, mode: git::ResetMode) -> String => |r| git::reset(r, &hash, mode));
 cmd_mut!(squash(hashes: Vec<String>, message: String) -> String => |r| git::squash(r, &hashes, &message));
 cmd_mut!(reword(hash: String, message: String) -> String => |r| git::reword(r, &hash, &message));
 cmd!(rebase_plan(from: String) -> Vec<git::RebaseCommit> => |r| git::rebase_plan(r, &from));
@@ -136,24 +136,24 @@ cmd_mut!(push_tag(remote: String, name: String) -> String => |r| git::push_tag(r
 cmd_mut!(delete_remote_tag(remote: String, name: String) -> String => |r| git::delete_remote_tag(r, &remote, &name));
 cmd_mut!(fetch() -> String => |r| git::fetch(r));
 cmd_mut!(pull(rebase: bool) -> String => |r| git::pull(r, rebase));
-cmd_mut!(pull_branch(name: String, kind: String, rebase: bool) -> String => |r| git::pull_branch(r, &name, &kind, rebase));
+cmd_mut!(pull_branch(name: String, kind: git::BranchScope, rebase: bool) -> String => |r| git::pull_branch(r, &name, kind, rebase));
 cmd_mut!(push(branch: Option<String>, force: bool, tags: bool) -> String => |r| git::push(r, branch.as_deref(), force, tags));
 cmd!(stash_list() -> Vec<git::StashEntry> => |r| git::stash_list(r));
 cmd_mut!(stash_push(message: String, untracked: bool) -> String => |r| git::stash_push(r, &message, untracked));
-cmd_mut!(stash_action(action: String, stash: String) -> String => |r| git::stash_action(r, &action, &stash));
+cmd_mut!(stash_action(action: git::StashAction, stash: String) -> String => |r| git::stash_action(r, action, &stash));
 cmd!(conflict_versions(path: String) -> git::ConflictVersions => |r| git::conflict_versions(r, &path));
 cmd_index!(resolve_conflict(path: String, content: String) -> String => |r| git::resolve_conflict(r, &path, &content));
 cmd!(worktree_list() -> Vec<git::Worktree> => |r| git::worktree_list(r));
-cmd_mut!(worktree_add(path: String, mode: String, branch: String, start: String) -> String
-    => |r| git::worktree_add(r, &path, &mode, &branch, &start));
-cmd_mut!(worktree_action(action: String, path: String, arg: String) -> String => |r| {
-    if matches!(action.as_str(), "remove" | "force-remove" | "move") {
+cmd_mut!(worktree_add(path: String, mode: git::WorktreeMode, branch: String, start: String) -> String
+    => |r| git::worktree_add(r, &path, mode, &branch, &start));
+cmd_mut!(worktree_action(action: git::WorktreeAction, path: String, arg: String) -> String => |r| {
+    if matches!(action, git::WorktreeAction::Remove | git::WorktreeAction::ForceRemove | git::WorktreeAction::Move) {
         // Windows can't delete or rename a folder that is being watched
         unwatch(&path);
     }
-    git::worktree_action(r, &action, &path, &arg)
+    git::worktree_action(r, action, &path, &arg)
 });
-cmd_index!(accept_side(path: String, side: String) -> String => |r| git::accept_side(r, &path, &side));
+cmd_index!(accept_side(path: String, side: git::ConflictSide) -> String => |r| git::accept_side(r, &path, side));
 // Finish Worktree (see the finish section in git.rs); `repo` is the linked worktree.
 cmd!(finish_plan(target: Option<String>) -> git::FinishPlan => |r| git::finish_plan(r, target.as_deref()));
 cmd_mut!(finish_delete_branch(branch: String, target: String, squashed: bool) -> String
@@ -162,11 +162,11 @@ cmd_mut!(finish_delete_branch(branch: String, target: String, squashed: bool) ->
 /// Integrate a worktree's branch into `target`. It may change the worktree, the target's checkout
 /// and the main worktree, so all three are locked.
 #[tauri::command]
-async fn finish_worktree(repo: String, target: String, method: String, no_ff: bool, message: String) -> Ipc<git::FinishResult> {
+async fn finish_worktree(repo: String, target: String, method: git::FinishMethod, no_ff: bool, message: String) -> Ipc<git::FinishResult> {
     bg(move || {
         let wt = PathBuf::from(&repo);
         let paths = git::finish_paths(&wt, &target);
-        git::with_repo_locks(&paths, || git::finish_worktree(&wt, &target, &method, no_ff, &message))
+        git::with_repo_locks(&paths, || git::finish_worktree(&wt, &target, method, no_ff, &message))
     })
     .await
 }
@@ -506,6 +506,7 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use git::{BranchScope, WorktreeAction, WorktreeMode};
 
     /// The error codes come from git's own messages: run the commands, so a git that words them
     /// differently fails here rather than in the UI.
@@ -521,21 +522,21 @@ mod tests {
         git(&["-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "two"]);
         git(&["checkout", "-q", "main"]);
         let code = |r: R<String>| IpcError::from(r.unwrap_err()).code;
-        assert_eq!(code(git::delete_branch(&d, "side", "local", false)), Some("branch-not-merged"));
+        assert_eq!(code(git::delete_branch(&d, "side", BranchScope::Local, false)), Some("branch-not-merged"));
 
         let wt = d.with_file_name(format!("{}-wt", d.file_name().unwrap().to_string_lossy()));
         let _ = std::fs::remove_dir_all(&wt);
         let wts = wt.to_string_lossy().into_owned();
-        git::worktree_add(&d, &wts, "new", "wt", "main").unwrap();
+        git::worktree_add(&d, &wts, WorktreeMode::New, "wt", "main").unwrap();
         std::fs::write(wt.join("new.txt"), "x").unwrap();
-        assert_eq!(code(git::worktree_action(&d, "remove", &wts, "")), Some("worktree-dirty"));
+        assert_eq!(code(git::worktree_action(&d, WorktreeAction::Remove, &wts, "")), Some("worktree-dirty"));
 
         let sub = d.join("sub");
         std::fs::create_dir_all(&sub).unwrap();
         assert_eq!(code(git::init_repo(&sub, false)), Some("inside-repository"));
 
         assert_eq!(IpcError::from("anything else".to_string()), IpcError { code: None, message: "anything else".into() });
-        let _ = git::worktree_action(&d, "force-remove", &wts, "");
+        let _ = git::worktree_action(&d, WorktreeAction::ForceRemove, &wts, "");
         let _ = std::fs::remove_dir_all(&wt);
         let _ = std::fs::remove_dir_all(&d);
     }
