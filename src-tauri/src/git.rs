@@ -1114,7 +1114,8 @@ pub fn log(repo: &Path, q: &LogQuery) -> R<Vec<Commit>> {
         a.push("--fixed-strings".into());
     }
     let revs: Vec<String> = match q.branch.as_ref().filter(|s| !s.is_empty()) {
-        Some(b) => vec![b.clone()],
+        // a ref name from the repository (`--output=…` is a valid tag name) must not become an option
+        Some(b) => vec![not_option("revision", b)?.to_string()],
         None => {
             let head = has_head(repo);
             if !head && run_s(repo, &["for-each-ref", "--count=1", "refs/heads", "refs/remotes"])?.trim().is_empty() {
@@ -1273,6 +1274,7 @@ fn parse_name_status(raw: &[u8]) -> Vec<ChangedFile> {
 }
 
 pub fn commit_detail(repo: &Path, hash: &str) -> R<CommitDetail> {
+    not_option("commit", hash)?;
     let raw = run_s(repo, &["show", "-s", "--format=%H%x1f%P%x1f%an%x1f%ae%x1f%at%x1f%cn%x1f%ce%x1f%ct%x1f%B", hash])?;
     let f: Vec<&str> = raw.splitn(9, '\x1f').collect();
     if f.len() < 9 {
@@ -3159,6 +3161,20 @@ mod tests {
         sh(&d, &["config", "commit.gpgsign", "false"]);
         sh(&d, &["config", "core.autocrlf", "false"]);
         d
+    }
+
+    #[test]
+    fn log_refuses_a_ref_name_that_looks_like_an_option() {
+        let d = tmp_repo("log-option-ref");
+        sh(&d, &["commit", "-q", "--allow-empty", "-m", "init"]);
+        let target = d.join("clobbered");
+        let tag = format!("--output={}", target.display());
+        // a valid ref name: `git clone` brings it along
+        sh(&d, &["update-ref", &format!("refs/tags/{tag}"), "HEAD"]);
+        assert!(log(&d, &LogQuery { branch: Some(tag), ..Default::default() }).is_err());
+        assert!(!target.exists(), "git log wrote the file named by the ref");
+        assert!(commit_detail(&d, "--output=x").is_err());
+        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]
