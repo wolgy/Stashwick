@@ -528,8 +528,8 @@ export async function finishWorktree(path: string) {
     deleteBranch = false
     toast('info', `${branch} is kept: it can't be deleted while the worktree has it checked out.`)
   }
-  const fastForward = method === 'rebase' || (method === 'merge' && !noFf && plan.behind === 0)
-  const checkoutMain = !plan.targetCheckout && !fastForward && plan.ahead > 0
+  // decided by the backend (finish_plan), which does what it says
+  const checkoutMain = method === 'merge' ? (noFf ? plan.mainCheckout.mergeNoFf : plan.mainCheckout.merge) : plan.mainCheckout[method]
   if (checkoutMain && plan.mainProblem) return finishRefused(path, plan, [`${target} is not checked out anywhere, and the main worktree can't check it out: ${plan.mainProblem}.`])
   let message = ''
   if (method === 'squash' && plan.ahead > 0) {

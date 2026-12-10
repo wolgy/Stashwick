@@ -300,6 +300,8 @@ export interface FinishPlan {
   targetProblems: string[]
   /** target not checked out anywhere: why the main worktree can't check it out (for a merge commit or squash) */
   mainProblem: string | null
+  /** per method: finishing checks the target out in the main worktree first (it isn't checked out anywhere) */
+  mainCheckout: { merge: boolean; mergeNoFf: boolean; squash: boolean; rebase: boolean }
 }
 export interface FinishResult {
   /** each git command run, where, and its output */

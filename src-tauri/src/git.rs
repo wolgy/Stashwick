@@ -3056,6 +3056,29 @@ pub struct FinishPlan {
     /// when the target isn't checked out anywhere: why the main worktree can't check it out
     /// (matters only for a merge commit or a squash)
     pub main_problem: Option<String>,
+    /// per method: the target isn't checked out anywhere and the method makes a new commit, so
+    /// finish_worktree checks it out in the main worktree first (the dialog says so)
+    pub main_checkout: FinishCheckouts,
+}
+
+/// `FinishPlan::main_checkout` for each method (a merge with and without --no-ff).
+#[derive(Serialize, Debug, Clone, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct FinishCheckouts {
+    pub merge: bool,
+    pub merge_no_ff: bool,
+    pub squash: bool,
+    pub rebase: bool,
+}
+
+/// Finishing with `method` only moves the target to the branch (rebase, or a merge that can
+/// fast-forward), so it needs no checkout of the target.
+fn finish_fast_forward(plan: &FinishPlan, method: &str, no_ff: bool) -> bool {
+    method == "rebase" || (method == "merge" && !no_ff && plan.behind == 0)
+}
+
+fn finish_main_checkout(plan: &FinishPlan, method: &str, no_ff: bool) -> bool {
+    plan.target_checkout.is_none() && plan.ahead > 0 && !finish_fast_forward(plan, method, no_ff)
 }
 
 fn current_branch(repo: &Path) -> Option<String> {
@@ -3156,6 +3179,12 @@ pub fn finish_plan(wt: &Path, target: Option<&str>) -> R<FinishPlan> {
             };
         }
     }
+    p.main_checkout = FinishCheckouts {
+        merge: finish_main_checkout(&p, "merge", false),
+        merge_no_ff: finish_main_checkout(&p, "merge", true),
+        squash: finish_main_checkout(&p, "squash", false),
+        rebase: finish_main_checkout(&p, "rebase", false),
+    };
     Ok(p)
 }
 
@@ -3252,7 +3281,7 @@ fn finish_steps(s: &mut Steps, wt: &Path, target: &str, method: &str, no_ff: boo
             return Err(s.fail());
         }
     }
-    let fast_forward = method == "rebase" || (method == "merge" && !no_ff && plan.behind == 0);
+    let fast_forward = finish_fast_forward(&plan, method, no_ff);
     let checkout = match &plan.target_checkout {
         Some(c) => Some(PathBuf::from(c)),
         None if fast_forward => None,
@@ -4889,6 +4918,8 @@ mod tests {
         assert_eq!((p.branch.as_deref(), p.base.as_deref(), p.target.as_deref()), (Some("agent"), Some("main"), Some("main")));
         assert_eq!((p.ahead, p.behind, p.subjects.clone()), (2, 1, vec!["a1".to_string(), "a2".to_string()]));
         assert!(same_path(p.target_checkout.as_deref().unwrap(), &r.to_string_lossy()));
+        // checked out in the main worktree already: no method checks it out
+        assert_eq!(p.main_checkout, FinishCheckouts::default());
         let res = finish_worktree(&wt, "main", "merge", true, "").unwrap();
         assert!(res.stopped.is_none(), "{}", res.log);
         assert!(res.log.contains("git merge --no-edit --no-ff agent"), "{}", res.log);
@@ -5043,6 +5074,9 @@ mod tests {
         assert!(all_problems(&p).is_empty() && p.target_checkout.is_none(), "{:?}", all_problems(&p));
         assert_eq!(p.main_branch.as_deref(), Some("other"));
         assert!(p.main_problem.as_deref().unwrap().contains("uncommitted"));
+        // not checked out anywhere and main is behind: a merge can fast-forward, --no-ff and a
+        // squash need the main worktree, a rebase never
+        assert_eq!(p.main_checkout, FinishCheckouts { merge: false, merge_no_ff: true, squash: true, rebase: false });
         let res = finish_worktree(&wt, "main", "rebase", false, "").unwrap();
         assert!(res.stopped.is_none() && res.checkout.is_none(), "{}", res.log);
         assert_eq!(rev(&r, "main"), rev(&wt, "HEAD"));
