@@ -402,7 +402,6 @@
   }
   .tag.bad,
   .err {
-    color: var(--danger);
     border-color: var(--danger);
   }
   .hintline {

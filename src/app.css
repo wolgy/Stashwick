@@ -208,6 +208,20 @@ button.flat:hover:not(:disabled) {
   color: var(--fg2);
   border: 1px solid var(--border2);
 }
+.badge.conflict {
+  background: var(--danger);
+  color: #fff;
+  border-color: var(--danger);
+}
+/* an error message, and a repository's merge / rebase state (sidebar, overview) */
+.err {
+  color: var(--danger);
+}
+.state {
+  font-size: 10px;
+  color: var(--warn);
+  text-transform: uppercase;
+}
 .ref {
   display: inline-flex;
   align-items: center;

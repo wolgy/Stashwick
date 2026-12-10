@@ -455,19 +455,6 @@
     font-size: 11px;
     color: var(--accent);
   }
-  .state {
-    font-size: 10px;
-    color: var(--warn);
-    text-transform: uppercase;
-  }
-  .err {
-    color: var(--danger);
-  }
-  .badge.conflict {
-    background: var(--danger);
-    color: #fff;
-    border-color: var(--danger);
-  }
   .hint {
     padding: 14px 8px;
     font-size: 12px;

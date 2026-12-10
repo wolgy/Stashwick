@@ -423,7 +423,6 @@
     color: var(--warn);
     border-color: var(--warn);
   }
-  .err,
   .bad {
     color: var(--danger);
   }

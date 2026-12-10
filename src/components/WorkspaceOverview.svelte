@@ -379,19 +379,6 @@
   .ab span + span {
     margin-left: 4px;
   }
-  .state {
-    font-size: 10px;
-    color: var(--warn);
-    text-transform: uppercase;
-  }
-  .err {
-    color: var(--danger);
-  }
-  .badge.conflict {
-    background: var(--danger);
-    color: #fff;
-    border-color: var(--danger);
-  }
   .nowrap {
     white-space: nowrap;
   }
