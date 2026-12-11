@@ -2,27 +2,28 @@
 //!
 //! We keep the raw bytes of every diff line so that rebuilt patches apply
 //! byte-for-byte (CRLF files, non-UTF-8 content), and only convert to text
-//! for display.
+//! for display. The parsed diff borrows its lines from git's output rather
+//! than copying each one (a diff can be up to MAX_DIFF_BYTES).
 
 use serde::Serialize;
 use std::collections::HashSet;
 
 #[derive(Debug, Clone)]
-pub struct RawHunk {
+pub struct RawHunk<'a> {
     pub old_start: u32,
     pub old_count: u32,
     pub new_start: u32,
     pub new_count: u32,
     /// Text after the closing `@@` (function context), raw.
-    pub context: Vec<u8>,
+    pub context: &'a [u8],
     /// Lines including their 1-byte prefix (' ', '+', '-', '\\'), without '\n'.
-    pub lines: Vec<Vec<u8>>,
+    pub lines: Vec<&'a [u8]>,
 }
 
 #[derive(Debug, Clone, Default)]
-pub struct RawDiff {
-    pub header: Vec<Vec<u8>>,
-    pub hunks: Vec<RawHunk>,
+pub struct RawDiff<'a> {
+    pub header: Vec<&'a [u8]>,
+    pub hunks: Vec<RawHunk<'a>>,
     pub binary: bool,
     pub combined: bool,
     pub fingerprint: String,
@@ -85,14 +86,14 @@ fn parse_range(s: &str) -> Option<(u32, u32)> {
 }
 
 /// Parse `@@ -a,b +c,d @@ ctx`
-fn parse_hunk_header(line: &[u8]) -> Option<(u32, u32, u32, u32, Vec<u8>)> {
+fn parse_hunk_header(line: &[u8]) -> Option<(u32, u32, u32, u32, &[u8])> {
     if !line.starts_with(b"@@ ") {
         return None;
     }
     let rest = &line[3..];
     let end = find(rest, b" @@")?;
     let ranges = std::str::from_utf8(&rest[..end]).ok()?;
-    let ctx = rest[end + 3..].to_vec();
+    let ctx = &rest[end + 3..];
     let mut parts = ranges.split(' ');
     let old = parts.next()?.strip_prefix('-')?;
     let new = parts.next()?.strip_prefix('+')?;
@@ -105,7 +106,7 @@ fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
     hay.windows(needle.len()).position(|w| w == needle)
 }
 
-pub fn parse(bytes: &[u8]) -> RawDiff {
+pub fn parse(bytes: &[u8]) -> RawDiff<'_> {
     let mut d = RawDiff {
         fingerprint: fingerprint(bytes),
         ..Default::default()
@@ -142,11 +143,11 @@ pub fn parse(bytes: &[u8]) -> RawDiff {
                 if line.starts_with(b"Binary files ") || line.starts_with(b"GIT binary patch") {
                     d.binary = true;
                 }
-                d.header.push(line.to_vec());
+                d.header.push(line);
             }
             Some(h) => {
-                let l = if line.is_empty() { b" ".to_vec() } else { line.to_vec() };
-                h.lines.push(l);
+                // an empty context line (some tools strip the trailing space)
+                h.lines.push(if line.is_empty() { b" " } else { line });
             }
         }
     }
@@ -158,7 +159,7 @@ fn display(bytes: &[u8]) -> String {
     String::from_utf8_lossy(b).into_owned()
 }
 
-impl RawDiff {
+impl RawDiff<'_> {
     pub fn to_view(&self) -> FileDiff {
         let hunks = self
             .hunks
@@ -198,7 +199,7 @@ impl RawDiff {
                         h.old_count,
                         h.new_start,
                         h.new_count,
-                        display(&h.context)
+                        display(h.context)
                     ),
                     old_start: h.old_start,
                     old_count: h.old_count,
@@ -236,6 +237,7 @@ impl RawDiff {
     /// emit a plain modification of a single path instead (the new path for
     /// renames/copies, the old path for deletions).
     fn partial_header(&self) -> Vec<Vec<u8>> {
+        let owned = || self.header.iter().map(|l| l.to_vec()).collect();
         let special = self.header.iter().any(|l| {
             l.starts_with(b"new file mode")
                 || l.starts_with(b"deleted file mode")
@@ -243,12 +245,12 @@ impl RawDiff {
                 || l.starts_with(b"copy from")
         });
         if !special {
-            return self.header.clone();
+            return owned();
         }
-        let minus = self.header.iter().find(|l| l.starts_with(b"--- ")).cloned();
-        let plus = self.header.iter().find(|l| l.starts_with(b"+++ ")).cloned();
+        let minus = self.header.iter().find(|l| l.starts_with(b"--- "));
+        let plus = self.header.iter().find(|l| l.starts_with(b"+++ "));
         let (Some(minus), Some(plus)) = (minus, plus) else {
-            return self.header.clone();
+            return owned();
         };
         let (old, new) = (&minus[4..], &plus[4..]);
         let side = if new != b"/dev/null" { new } else { old };
@@ -295,7 +297,7 @@ impl RawDiff {
             return None;
         }
         let complete = selected_changes == self.change_count();
-        let header = if complete { self.header.clone() } else { self.partial_header() };
+        let header = if complete { self.header.iter().map(|l| l.to_vec()).collect() } else { self.partial_header() };
 
         let mut out: Vec<u8> = Vec::new();
         for l in &header {
@@ -318,23 +320,23 @@ impl RawDiff {
             for (li, l) in h.lines.iter().enumerate() {
                 let selected = sel.contains(&(hi, li));
                 let kept: Option<Vec<u8>> = match l[0] {
-                    b' ' => Some(l.clone()),
-                    b'+' if selected => Some(l.clone()),
-                    b'-' if selected => Some(l.clone()),
+                    b' ' => Some(l.to_vec()),
+                    b'+' if selected => Some(l.to_vec()),
+                    b'-' if selected => Some(l.to_vec()),
                     // unselected: the side that already has the line keeps it as context
                     b'+' | b'-' if (l[0] == b'+') == reverse => {
-                        let mut c = l.clone();
+                        let mut c = l.to_vec();
                         c[0] = b' ';
                         Some(c)
                     }
                     b'+' | b'-' => None,
                     b'\\' => {
                         if last_kept && let Some(last) = body.last_mut() {
-                            last.1 = Some(l.clone());
+                            last.1 = Some(l.to_vec());
                         }
                         continue;
                     }
-                    _ => Some(l.clone()),
+                    _ => Some(l.to_vec()),
                 };
                 last_kept = kept.is_some();
                 if let Some(k) = kept {
@@ -363,7 +365,7 @@ impl RawDiff {
             };
             delta += nc as i64 - oc as i64;
             out.extend_from_slice(format!("@@ -{os},{oc} +{ns},{nc} @@").as_bytes());
-            out.extend_from_slice(&h.context);
+            out.extend_from_slice(h.context);
             out.push(b'\n');
             for l in body {
                 out.extend_from_slice(&l);

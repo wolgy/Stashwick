@@ -10,8 +10,9 @@ str_enum!(
 
 const DIFF_OPTS: [&str; 6] = ["--no-color", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", "-U3", "--no-renames"];
 
-/// The diff of one file in the working tree or the index; None when it is over MAX_DIFF_BYTES.
-fn worktree_raw_diff(repo: &Path, path: &str, orig: Option<&str>, staged: bool) -> R<Option<patch::RawDiff>> {
+/// The diff of one file in the working tree or the index (git's output, for patch::parse); None
+/// when it is over MAX_DIFF_BYTES.
+fn worktree_raw_diff(repo: &Path, path: &str, orig: Option<&str>, staged: bool) -> R<Option<Vec<u8>>> {
     let mut args: Vec<&str> = vec!["diff"];
     args.extend_from_slice(&DIFF_OPTS);
     if staged {
@@ -22,7 +23,7 @@ fn worktree_raw_diff(repo: &Path, path: &str, orig: Option<&str>, staged: bool) 
     args.push("--");
     let specs = lits(orig.filter(|_| staged).into_iter().chain([path]));
     args.extend(specs.iter().map(String::as_str));
-    Ok(run_capped(repo, &args, MAX_DIFF_BYTES)?.map(|bytes| patch::parse(&bytes)))
+    run_capped(repo, &args, MAX_DIFF_BYTES)
 }
 
 pub fn file_diff(repo: &Path, path: &str, orig: Option<&str>, staged: bool, untracked: bool) -> R<FileDiff> {
@@ -39,7 +40,7 @@ pub fn file_diff(repo: &Path, path: &str, orig: Option<&str>, staged: bool, untr
         return Ok(patch::untracked_view(&content));
     }
     match worktree_raw_diff(repo, path, orig, staged)? {
-        Some(raw) => Ok(raw.to_view()),
+        Some(bytes) => Ok(patch::parse(&bytes).to_view()),
         None => Ok(FileDiff { too_large: true, ..Default::default() }),
     }
 }
@@ -55,7 +56,8 @@ pub struct LineSel {
 /// "discard" (worktree diff, reversed into worktree)
 pub fn apply_lines(repo: &Path, path: &str, orig: Option<&str>, mode: LineMode, fingerprint: &str, sel: Vec<LineSel>) -> R<String> {
     let staged = mode == LineMode::Unstage;
-    let raw = worktree_raw_diff(repo, path, orig, staged)?.ok_or("The diff is too large to stage or roll back lines.")?;
+    let bytes = worktree_raw_diff(repo, path, orig, staged)?.ok_or("The diff is too large to stage or roll back lines.")?;
+    let raw = patch::parse(&bytes);
     if raw.fingerprint != fingerprint {
         return Err("The file changed since the diff was shown. Refreshed — please select again.".into());
     }
