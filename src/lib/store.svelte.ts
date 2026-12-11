@@ -490,8 +490,34 @@ export function onRepoChanged(path: string, refs: boolean) {
   const a = app.config.activeRepo
   if (!a || !samePath(a, path)) return void refreshSummary(path)
   refreshActive(refs, true)
+  saveIndexWhenQuiet()
   // the checkouts sharing its refs aren't watched: a commit, checkout or fetch moves their counts too
   if (refs) for (const p of sharingRefs(a)) if (!samePath(p, a)) refreshSummary(p)
+}
+
+/**
+ * Let git save its index for the active repository once it has been quiet for 10 s, at most once a
+ * minute: read-only calls never write it, so without this fsmonitor and the untracked cache stop
+ * helping, and files touched by a build are re-read on every status (see git::save_index).
+ */
+let indexTimer: ReturnType<typeof setTimeout> | undefined
+const savedAt: Record<string, number> = {}
+export function saveIndexWhenQuiet(wait = 10_000) {
+  clearTimeout(indexTimer)
+  indexTimer = setTimeout(() => {
+    const r = repo()
+    if (!r) return
+    const left = (savedAt[r] ?? 0) + 60_000 - Date.now()
+    if (app.busy || left > 0) return saveIndexWhenQuiet(Math.max(left, 10_000))
+    savedAt[r] = Date.now()
+    // the watcher drops changes during our own operations: one made while it ran shows up after
+    api
+      .saveIndex(r)
+      .then(() => {
+        if (repo() === r) refreshStatus()
+      })
+      .catch((e) => console.error('save index:', e))
+  }, wait)
 }
 
 /** Summaries of the paths that are polled because they can't be watched. */
@@ -562,6 +588,7 @@ export function setActiveRepo(path: string | null, refresh = true) {
   closeTab('compare')
   saveConfig()
   if (refresh) refreshAffected()
+  if (path) saveIndexWhenQuiet()
 }
 
 /** Close the Annotate, Compare or Overview tab, switching to Commit if it was shown. */

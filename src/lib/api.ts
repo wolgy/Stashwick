@@ -223,6 +223,8 @@ export const api = {
     call<string>('finish_delete_branch', { repo, branch, target, squashed }),
   openRepo: (path: string) => call<string>('open_repo', { path }),
   summaries: (paths: string[]) => call<RepoSummary[]>('summaries', { paths }),
+  /** let git save its index (stat data, fsmonitor token, untracked cache); see git::save_index */
+  saveIndex: (path: string) => call<null>('save_index', { path }),
   repoDetails: (paths: string[]) => call<RepoDetails[]>('repo_details', { paths }),
   /** watch exactly these paths for changes (empty = stop); returns the ones that can't be watched */
   watchRepos: (paths: string[]) => call<WatchFailure[]>('watch_repos', { paths }),

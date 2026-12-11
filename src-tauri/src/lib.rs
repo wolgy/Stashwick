@@ -222,6 +222,12 @@ async fn open_repo(path: String) -> Ipc<String> {
     bg(move || git::toplevel(Path::new(&path))).await
 }
 
+/// See git::save_index; the frontend calls it for the active repository once things are quiet.
+#[tauri::command]
+async fn save_index(path: String) -> Ipc<()> {
+    bg(move || git::save_index(Path::new(&path))).await
+}
+
 #[tauri::command]
 async fn summaries(paths: Vec<String>) -> Ipc<Vec<git::RepoSummary>> {
     // A few workers rather than a thread per repo: each summary spawns several
@@ -544,7 +550,7 @@ pub fn run() {
             status, file_diff, apply_lines, stage, unstage, rollback, commit, last_message, add_to_ignore, ignore_patterns, log, commit_detail,
             commit_file_diff, blame, compare_commits, compare_files, compare_file_diff, branches, remote_names, remote_list, remote_add, remote_rename, remote_remove, remote_set_url, checkout, create_branch, delete_branch, delete_tag, rename_branch, merge, rebase,
             sequencer, cherry_pick, revert, reset, squash, reword, rebase_plan, interactive_rebase, create_tag, push_tag, delete_remote_tag, fetch, pull, pull_branch, push, stash_list, stash_push, stash_action,
-            conflict_versions, resolve_conflict, accept_side, worktree_list, worktree_add, worktree_action, finish_plan, finish_worktree, finish_delete_branch, open_repo, summaries, watch_repos, repo_details, fetch_repos, pull_repos, scan_repos, existing_dirs, clone_dir_name, clone_repo,
+            conflict_versions, resolve_conflict, accept_side, worktree_list, worktree_add, worktree_action, finish_plan, finish_worktree, finish_delete_branch, open_repo, summaries, save_index, watch_repos, repo_details, fetch_repos, pull_repos, scan_repos, existing_dirs, clone_dir_name, clone_repo,
             init_repo, set_git_path,
             git_version, open_in_editor, load_config, save_config, take_launches, cli_info, install_cli
         ])

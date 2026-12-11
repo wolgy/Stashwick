@@ -43,6 +43,19 @@ fn xy_code(f: &str) -> [char; 2] {
     [c.next().unwrap_or(' '), c.next().unwrap_or(' ')]
 }
 
+/// Let git save what it learned about the working tree: refreshed stat data, the fsmonitor token
+/// and the untracked cache. Read-only calls never write the index (a write would trigger the file
+/// watcher), so after a build or checkout by another tool every status re-reads the files git
+/// thinks may have changed, and fsmonitor and `core.untrackedCache` stop saving anything. One
+/// `git status` with optional locks, as Stashwick's own operation (the watcher ignores the write);
+/// it skips the write when someone else holds index.lock.
+pub fn save_index(repo: &Path) -> R<()> {
+    with_checkout_locks(&[repo.to_string_lossy()], || {
+        let o = run_full_env(repo, &["status", "--porcelain=v2", "-z", "--untracked-files=all"], None, &[("GIT_OPTIONAL_LOCKS", "1")])?;
+        if o.ok { Ok(()) } else { Err(err_of(&o)) }
+    })
+}
+
 /// A `# branch.*` header of `status --porcelain=v2 --branch` into `st`; false for anything else.
 fn branch_header(st: &mut RepoStatus, r: &str) -> bool {
     if let Some(h) = r.strip_prefix("# branch.head ") {

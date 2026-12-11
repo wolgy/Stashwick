@@ -419,5 +419,9 @@ mod tests {
         compare_file_diff(&r, "HEAD", None, "a.txt", None).unwrap();
         changed_count(&r, true).unwrap();
         assert_eq!(fs::metadata(&idx).unwrap().modified().unwrap(), before, "the index was rewritten");
+        // until it is saved on purpose: a.txt's stat data refreshed, so git doesn't re-read it
+        save_index(&r).unwrap();
+        assert_ne!(fs::metadata(&idx).unwrap().modified().unwrap(), before, "save_index wrote the index");
+        assert_eq!(status(&r).unwrap().files.len(), 1);
     }
 }
