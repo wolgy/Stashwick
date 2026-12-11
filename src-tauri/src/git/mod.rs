@@ -135,6 +135,38 @@ fn run_capped(repo: &Path, args: &[&str], cap: usize) -> R<Option<Vec<u8>>> {
     if o.ok { Ok(Some(o.stdout)) } else { Err(err_of(&o)) }
 }
 
+/// Like `run`, stopping git as soon as `cancelled()` (checked every 50 ms) says so: for slow reads
+/// the user can move on from, like a blame of a long history.
+fn run_cancellable(repo: &Path, args: &[&str], cancelled: impl Fn() -> bool) -> R<Vec<u8>> {
+    use std::io::Read;
+    let mut child = git_command(repo, args, false, &[]).spawn().map_err(spawn_error)?;
+    let drain = |mut r: Box<dyn Read + Send>| {
+        std::thread::spawn(move || {
+            let mut b = Vec::new();
+            let _ = r.read_to_end(&mut b);
+            b
+        })
+    };
+    let out = drain(Box::new(child.stdout.take().unwrap()));
+    let errs = drain(Box::new(child.stderr.take().unwrap()));
+    let status = loop {
+        if let Some(s) = child.try_wait().map_err(|e| e.to_string())? {
+            break s;
+        }
+        if cancelled() {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(CANCELLED.into());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    };
+    let o = Out { ok: status.success(), stdout: out.join().unwrap_or_default(), stderr: lossy(&errs.join().unwrap_or_default()) };
+    if o.ok { Ok(o.stdout) } else { Err(err_of(&o)) }
+}
+
+/// The error of a `run_cancellable` that was cancelled (the caller no longer wants the answer).
+pub const CANCELLED: &str = "cancelled: a newer request replaced this one";
+
 fn spawn_error(e: std::io::Error) -> String {
     format!("Could not run git ({}): {e}. Is git installed / is the path in Settings correct?", exe())
 }

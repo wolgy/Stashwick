@@ -191,6 +191,11 @@ fn blame_content(repo: &Path, path: &str, rev: Option<&str>) -> R<Option<Vec<u8>
 /// `git blame --porcelain` of a file in the working tree (`rev` None, uncommitted lines included)
 /// or at a revision. Binary and very large files get a note instead of lines; files with more
 /// than 50,000 lines are annotated up to there.
+/// The latest blame per repository: Annotate shows one file at a time, so a blame still running
+/// when another starts in the same repository (clicking through files, *Annotate Previous
+/// Revision*) is stopped instead of finishing for nothing.
+static BLAME_GEN: LazyLock<Mutex<HashMap<PathBuf, u64>>> = LazyLock::new(Default::default);
+
 pub fn blame(repo: &Path, path: &str, rev: Option<&str>) -> R<Blame> {
     blame_capped(repo, path, rev, MAX_BLAME_LINES)
 }
@@ -226,7 +231,13 @@ fn blame_capped(repo: &Path, path: &str, rev: Option<&str>, cap: usize) -> R<Bla
         args.push(r);
     }
     args.extend(["--", path]);
-    match run(repo, &args) {
+    let me = {
+        let mut g = lock(&BLAME_GEN);
+        let n = g.entry(repo.to_path_buf()).or_default();
+        *n += 1;
+        *n
+    };
+    match run_cancellable(repo, &args, || lock(&BLAME_GEN).get(repo) != Some(&me)) {
         Ok(raw) => done(parse_blame(&raw)),
         // older git: a file added to the index but never committed
         Err(e) if rev.is_none() && e.contains("no such path") => done(uncommitted_blame(path, &content, cap)),
@@ -239,6 +250,32 @@ mod tests {
     use super::*;
     use crate::git::test_util::*;
     use std::fs;
+
+    #[test]
+    fn a_newer_blame_stops_the_running_one() {
+        let r = tmp_repo("blame-cancel");
+        commit_with(&r, &[("f.txt", "a\n")], "one");
+        // a git that never finishes: the newer request (bumping the generation) stops it
+        let me = {
+            let mut g = lock(&BLAME_GEN);
+            let n = g.entry(r.clone()).or_default();
+            *n += 1;
+            *n
+        };
+        let r2 = r.clone();
+        let bump = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            *lock(&BLAME_GEN).get_mut(&r2).unwrap() += 1;
+        });
+        let start = std::time::Instant::now();
+        let res = run_cancellable(&r, &["-c", "alias.slow=!sleep 30", "slow"], || lock(&BLAME_GEN).get(&r) != Some(&me));
+        bump.join().unwrap();
+        assert_eq!(res, Err(CANCELLED.to_string()));
+        assert!(start.elapsed() < std::time::Duration::from_secs(5));
+        // finished ones work as before
+        assert_eq!(blame(&r, "f.txt", None).unwrap().lines.len(), 1);
+        let _ = fs::remove_dir_all(&r);
+    }
 
     #[test]
     fn blame_files() {
