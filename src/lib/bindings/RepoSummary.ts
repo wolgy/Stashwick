@@ -11,7 +11,11 @@ upstream: string | null, ahead: number, behind: number,
  * changed files, each untracked file counted (like the commit panel, which replaces it for the
  * active repository)
  */
-changes: number, conflicts: number, state: StateKind, error: string | null, 
+changes: number, 
+/**
+ * `changes` stopped at SUMMARY_CAP: there are more
+ */
+changesCapped: boolean, conflicts: number, state: StateKind, error: string | null, 
 /**
  * true when this checkout is a linked worktree (not the main working tree)
  */

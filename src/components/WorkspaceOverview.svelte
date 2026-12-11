@@ -236,7 +236,7 @@
             </td>
             <td class="num">
               {#if s?.conflicts}<span class="badge conflict" title="Conflicts">!{s.conflicts}</span>{/if}
-              {#if s && s.changes > s.conflicts}<span class="badge" title="Changed files">{s.changes - s.conflicts}</span>{/if}
+              {#if s && s.changes > s.conflicts}<span class="badge" title="Changed files">{s.changes - s.conflicts}{s.changesCapped ? '+' : ''}</span>{/if}
             </td>
             <td class="num ab">
               {#if s?.ahead}<span title="Ahead (to push)">↑{s.ahead}</span>{/if}

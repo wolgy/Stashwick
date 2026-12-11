@@ -43,6 +43,89 @@ fn xy_code(f: &str) -> [char; 2] {
     [c.next().unwrap_or(' '), c.next().unwrap_or(' ')]
 }
 
+/// A `# branch.*` header of `status --porcelain=v2 --branch` into `st`; false for anything else.
+fn branch_header(st: &mut RepoStatus, r: &str) -> bool {
+    if let Some(h) = r.strip_prefix("# branch.head ") {
+        st.branch = if h == "(detached)" { None } else { Some(h.to_string()) };
+    } else if let Some(h) = r.strip_prefix("# branch.oid ") {
+        st.head = if h == "(initial)" { None } else { Some(h.to_string()) };
+    } else if let Some(u) = r.strip_prefix("# branch.upstream ") {
+        st.upstream = Some(u.to_string());
+    } else if let Some(ab) = r.strip_prefix("# branch.ab ") {
+        for p in ab.split(' ') {
+            if let Some(a) = p.strip_prefix('+') {
+                st.ahead = a.parse().unwrap_or(0);
+            } else if let Some(b) = p.strip_prefix('-') {
+                st.behind = b.parse().unwrap_or(0);
+            }
+        }
+    } else {
+        return false;
+    }
+    true
+}
+
+/// Changed files a sidebar summary counts at most: past it git is stopped and the count shown as
+/// "N+" (a folder of 100k untracked files would otherwise cost that much on every refresh).
+pub const SUMMARY_CAP: usize = 10_000;
+
+/// What a sidebar summary needs from `git status`: the branch headers (in `files`: nothing) and the
+/// number of changed files and conflicts, read as git writes them without keeping the records, up
+/// to `cap` files (then git is stopped; the third value is true).
+fn status_counts(repo: &Path, cap: usize) -> R<(RepoStatus, usize, usize, bool)> {
+    use std::io::{BufRead, BufReader, Read};
+    let args = ["--no-optional-locks", "status", "--porcelain=v2", "-z", "--branch", "--untracked-files=all"];
+    let mut child = git_command(repo, &args, false, &[]).spawn().map_err(spawn_error)?;
+    // stderr is read alongside: a full pipe would stop git before stdout ends
+    let mut stderr = child.stderr.take().unwrap();
+    let errs = std::thread::spawn(move || {
+        let mut e = Vec::new();
+        let _ = stderr.read_to_end(&mut e);
+        e
+    });
+    let mut out = BufReader::new(child.stdout.take().unwrap());
+    let (mut st, mut changes, mut conflicts, mut capped) = (RepoStatus::default(), 0, 0, false);
+    let mut rec = Vec::new();
+    let mut skip_next = false;
+    loop {
+        rec.clear();
+        if out.read_until(0, &mut rec).map_err(|e| e.to_string())? == 0 {
+            break;
+        }
+        if std::mem::take(&mut skip_next) {
+            continue; // a rename's original path
+        }
+        match rec.get(..2) {
+            Some(b"# ") => {
+                branch_header(&mut st, &lossy(rec.strip_suffix(b"\0").unwrap_or(&rec)));
+            }
+            Some(b"1 " | b"? ") => changes += 1,
+            Some(b"2 ") => {
+                changes += 1;
+                skip_next = true;
+            }
+            Some(b"u ") => {
+                changes += 1;
+                conflicts += 1;
+            }
+            _ => {}
+        }
+        if changes >= cap {
+            capped = true;
+            let _ = child.kill();
+            break;
+        }
+    }
+    drop(out);
+    let status = child.wait().map_err(|e| e.to_string())?;
+    let stderr = lossy(&errs.join().unwrap_or_default());
+    if !capped && !status.success() {
+        let e = stderr.trim();
+        return Err(if e.is_empty() { "git status failed".into() } else { e.to_string() });
+    }
+    Ok((st, changes, conflicts, capped))
+}
+
 fn parse_status(raw: &[u8]) -> RepoStatus {
     let mut st = RepoStatus::default();
     let raws: Vec<&[u8]> = raw.split(|b| *b == 0).collect();
@@ -56,20 +139,7 @@ fn parse_status(raw: &[u8]) -> RepoStatus {
         if r.is_empty() {
             continue;
         }
-        if let Some(h) = r.strip_prefix("# branch.head ") {
-            st.branch = if h == "(detached)" { None } else { Some(h.to_string()) };
-        } else if let Some(h) = r.strip_prefix("# branch.oid ") {
-            st.head = if h == "(initial)" { None } else { Some(h.to_string()) };
-        } else if let Some(u) = r.strip_prefix("# branch.upstream ") {
-            st.upstream = Some(u.to_string());
-        } else if let Some(ab) = r.strip_prefix("# branch.ab ") {
-            for p in ab.split(' ') {
-                if let Some(a) = p.strip_prefix('+') {
-                    st.ahead = a.parse().unwrap_or(0);
-                } else if let Some(b) = p.strip_prefix('-') {
-                    st.behind = b.parse().unwrap_or(0);
-                }
-            }
+        if branch_header(&mut st, r) {
         } else if r.starts_with("1 ") {
             let f: Vec<&str> = r.splitn(9, ' ').collect();
             if f.len() == 9 {
@@ -150,6 +220,8 @@ pub struct RepoSummary {
     /// changed files, each untracked file counted (like the commit panel, which replaces it for the
     /// active repository)
     pub changes: usize,
+    /// `changes` stopped at SUMMARY_CAP: there are more
+    pub changes_capped: bool,
     pub conflicts: usize,
     pub state: StateKind,
     pub error: Option<String>,
@@ -187,15 +259,15 @@ pub fn summaries(paths: &[String]) -> Vec<RepoSummary> {
 /// `worktree_list`: the raw `git worktree list` of `repo` (whose common dir is the second argument).
 fn summary_with(repo: &Path, worktree_list: impl Fn(&Path, Option<&Path>) -> Option<Vec<u8>>) -> RepoSummary {
     let mut s = RepoSummary { path: repo.to_string_lossy().into_owned(), ..Default::default() };
-    match run(repo, &["--no-optional-locks", "status", "--porcelain=v2", "-z", "--branch", "--untracked-files=all"]) {
-        Ok(raw) => {
-            let st = parse_status(&raw);
+    match status_counts(repo, SUMMARY_CAP) {
+        Ok((st, changes, conflicts, capped)) => {
             s.branch = st.branch.or(st.head.map(|h| format!("({})", short(&h))));
             s.upstream = st.upstream;
             s.ahead = st.ahead;
             s.behind = st.behind;
-            s.changes = st.files.len();
-            s.conflicts = st.files.iter().filter(|f| f.conflict).count();
+            s.changes = changes;
+            s.changes_capped = capped;
+            s.conflicts = conflicts;
             let dirs = dirs(repo).ok();
             if let Some(d) = &dirs {
                 s.state = repo_state_in(&d.git_dir).kind;
@@ -225,6 +297,24 @@ mod tests {
         let st = parse_status(raw);
         let flags: Vec<(&str, bool)> = st.files.iter().map(|f| (f.path.as_str(), f.bad_name)).collect();
         assert_eq!(flags, [("ok.txt", false), ("bad\u{FFFD}.txt", true), ("\u{2713}.txt", false)]);
+    }
+
+    #[test]
+    fn summary_counts_like_the_status_and_stops_at_the_cap() {
+        use crate::git::test_util::*;
+        let d = tmp_repo("summary-counts");
+        commit_with(&d, &[("a.txt", "a\n"), ("b.txt", "b\n")], "init");
+        std::fs::write(d.join("a.txt"), "x\n").unwrap();
+        run(&d, &["mv", "b.txt", "c.txt"]).unwrap();
+        for i in 0..5 {
+            std::fs::write(d.join(format!("new{i}.txt")), "n\n").unwrap();
+        }
+        let (st, changes, conflicts, capped) = status_counts(&d, SUMMARY_CAP).unwrap();
+        assert_eq!((st.branch.as_deref(), changes, conflicts, capped), (Some("main"), status(&d).unwrap().files.len(), 0, false));
+        assert_eq!(changes, 7);
+        let (_, changes, _, capped) = status_counts(&d, 3).unwrap();
+        assert_eq!((changes, capped), (3, true));
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

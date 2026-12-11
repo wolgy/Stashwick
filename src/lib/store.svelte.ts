@@ -137,6 +137,8 @@ export const app = $state({
   config: defaultConfig(),
   ready: false,
   summaries: {} as Record<string, RepoSummary>,
+  /** when each sidebar summary was loaded (ms): rows other than the active one aren't watched */
+  summaryAt: {} as Record<string, number>,
   get status(): RepoStatus | null {
     return status
   },
@@ -304,6 +306,7 @@ async function loadSummaries(paths: string[]) {
   for (const x of await api.summaries(paths)) {
     fromStatus(x)
     app.summaries[x.path] = x
+    app.summaryAt[x.path] = Date.now()
   }
 }
 
@@ -315,6 +318,7 @@ function fromStatus(s: RepoSummary) {
   const st = app.status
   if (!st || s.path !== repo() || s.error) return
   s.changes = st.files.length
+  s.changesCapped = false
   s.conflicts = st.files.filter((f) => f.conflict).length
   s.state = st.state.kind
 }

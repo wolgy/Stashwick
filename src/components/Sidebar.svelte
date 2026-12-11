@@ -4,7 +4,7 @@
     app, workspace, setActiveRepo, selectWorkspace, addRepoPaths, removeRepo, newWorkspace, saveConfig, showMenu, promptText, confirm, toast, openInEditor, dialog, listedRepo, visibleWorktrees, refreshSummaries,
 } from '../lib/store.svelte'
   import { api, type Worktree } from '../lib/api'
-  import { copyText, plural, samePath, repoName, modLabel, headLabel } from '../lib/ui'
+  import { copyText, plural, samePath, repoName, modLabel, headLabel, changesLabel } from '../lib/ui'
   import { removeWorktree, lockWorktree, cloneRepository, initRepository, fetchWorkspace, pullWorkspace, worktreeMenuItems } from '../lib/actions'
 
   let filter = $state('')
@@ -18,6 +18,11 @@
   /** list entry that is active: the active repo itself, or the main checkout of the active linked worktree */
   const activeEntry = $derived(listedRepo(active))
   const isActive = (p: string) => !!active && samePath(active, p)
+  // rows other than the active one aren't watched: say when their counts were read
+  const changesTitle = (p: string) => {
+    const at = app.summaryAt[p]
+    return isActive(p) || !at ? 'Changed files' : `Changed files (as of ${new Date(at).toLocaleTimeString()})`
+  }
 
   function shownWorktrees(r: string) {
     // the active worktree is always shown, even inside a hidden folder
@@ -283,7 +288,7 @@
           {#if app.bulk?.pending.includes(path)}<span class="dim" title="{app.bulk.title}…">⋯</span>{/if}
           {#if bulkError(path)}<span class="err" title={`Fetch / Pull failed (details in the Console):\n${bulkError(path)}`}>⚠</span>{/if}
           {#if s?.conflicts}<span class="badge conflict" title="Conflicts">!{s.conflicts}</span>
-          {:else if s?.changes}<span class="badge" title="Changed files">{s.changes}</span>{/if}
+          {:else if s?.changes}<span class="badge" title={changesTitle(path)}>{changesLabel(s)}</span>{/if}
         </div>
         <div class="row sub">
           {#if s?.error}
@@ -314,7 +319,7 @@
             {#if app.bulk?.pending.includes(w.path)}<span class="dim" title="{app.bulk.title}…">⋯</span>{/if}
             {#if bulkError(w.path)}<span class="err" title={`Pull failed (details in the Console):\n${bulkError(w.path)}`}>⚠</span>{/if}
             {#if ws_?.conflicts}<span class="badge conflict" title="Conflicts">!{ws_.conflicts}</span>
-            {:else if ws_?.changes}<span class="badge" title="Changed files">{ws_.changes}</span>{/if}
+            {:else if ws_?.changes}<span class="badge" title={changesTitle(w.path)}>{changesLabel(ws_)}</span>{/if}
           </div>
           <div class="row sub">
             {#if gone}

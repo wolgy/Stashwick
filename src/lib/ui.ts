@@ -142,6 +142,11 @@ export const repoName = (p: string) => p.replace(/[\\/]+$/, '').split(/[\\/]/).p
 export const parentDir = (p: string) => p.replace(/[\\/]+$/, '').replace(/[\\/][^\\/]*$/, '')
 
 // ───────── formatting ─────────
+/** A sidebar summary's changed-files badge: `10000+` when the count stopped at the cap. */
+export function changesLabel(s: { changes: number; changesCapped: boolean }) {
+  return s.changesCapped ? `${s.changes}+` : String(s.changes)
+}
+
 export function fmtDate(unix: number) {
   const d = new Date(unix * 1000)
   const now = new Date()
