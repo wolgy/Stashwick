@@ -47,6 +47,8 @@ const defaultConfig = (): Config => ({
 })
 
 export interface ConsoleEntry {
+  /** unique, for keying the Console's rows (new entries go on top) */
+  id: number
   time: number
   title: string
   output: string
@@ -256,8 +258,9 @@ export function toast(kind: Toast['kind'], text: string, ms = kind === 'error' ?
 }
 
 /** Add a Console entry for any repository (not only the active one). */
+let consoleId = 0
 export function logConsole(title: string, output: string, ok: boolean, repoPath: string) {
-  app.console.unshift({ time: Date.now(), title, output, ok, repo: repoPath })
+  app.console.unshift({ id: ++consoleId, time: Date.now(), title, output, ok, repo: repoPath })
   if (app.console.length > 200) app.console.length = 200
 }
 

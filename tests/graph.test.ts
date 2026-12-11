@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { layoutGraph, newGraphState, MAIN, type GraphRow } from '../src/lib/graph.ts'
+import { layoutGraph, newGraphState, MAIN, MAX_PASS_LANES, type GraphRow } from '../src/lib/graph.ts'
 import type { Commit } from '../src/lib/api.ts'
 
 const commit = (hash: string, parents: string[], inMain = false): Commit => ({ hash, parents, author: '', time: 0, refs: [], subject: hash, inMain })
@@ -55,4 +55,13 @@ test('random histories: lanes connect, and two pages lay out like one', () => {
     const paged = [...layoutGraph(commits.slice(0, cut), state), ...layoutGraph(commits.slice(cut), state)]
     assert.deepEqual(paged, whole, `round ${round}, cut at ${cut}`)
   }
+})
+
+test('lanes past MAX_PASS_LANES keep no straight-through lines', () => {
+  // a merge of 100 branches: 100 lanes pass the rows below it
+  const tips = Array.from({ length: 100 }, (_, i) => `b${i}`)
+  const rows = layoutGraph([commit('m', tips), ...tips.map((t) => commit(t, []))])
+  assert.ok(rows[1].width >= 100)
+  assert.equal(rows[1].passes.length, MAX_PASS_LANES - 1)
+  assert.ok(rows[1].passes.every((p) => p.from < MAX_PASS_LANES))
 })

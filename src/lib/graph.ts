@@ -25,6 +25,13 @@ export interface GraphState {
 }
 export const newGraphState = (): GraphState => ({ lanes: [], colors: [], nextColor: 0 })
 
+/**
+ * Lanes whose straight-through lines are kept per row. The graph column is at most a few hundred px
+ * (14 px a lane), but a history with hundreds of open branches has that many lanes passing every
+ * row: keeping them all cost hundreds of thousands of edges per page.
+ */
+export const MAX_PASS_LANES = 64
+
 /** Color index for commits (and the lines below them) that are already in a main branch (main/master, a remote's default branch). */
 export const MAIN = -1
 
@@ -82,9 +89,10 @@ export function layoutGraph(commits: Commit[], state: GraphState = newGraphState
       colors.pop()
     }
     const passes: Edge[] = []
-    top.forEach((h, i) => {
+    for (let i = 0; i < Math.min(top.length, MAX_PASS_LANES); i++) {
+      const h = top[i]
       if (h && h !== c.hash) passes.push({ from: i, to: i, color: topColors[i] })
-    })
+    }
     rows.push({
       col,
       color,
