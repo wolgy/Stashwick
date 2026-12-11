@@ -150,9 +150,7 @@ fn git_command(repo: &Path, args: &[&str], input: bool, envs: &[(&str, &str)]) -
         // `git diff` does it even with GIT_OPTIONAL_LOCKS=0; this setting stops it. Operations that
         // change the repository still take their locks and refresh the index as usual.
         .args(["-c", "diff.autoRefreshIndex=false"])
-        // `core.fsmonitor=<cmd>` in a downloaded repository's .git/config would run <cmd> on open:
-        // status, diff, blame, check-attr, check-ignore and ls-files all start the monitor
-        .args(["-c", "core.fsmonitor=false"])
+        .args(if fsmonitor_allowed(repo, args) { &[][..] } else { &["-c", "core.fsmonitor=false"][..] })
         .args(args)
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_EDITOR", "true")
@@ -173,6 +171,57 @@ fn git_command(repo: &Path, args: &[&str], input: bool, envs: &[(&str, &str)]) -
         cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
     cmd
+}
+
+/// May git use the user's `core.fsmonitor` in `repo`? It saves the whole-tree scan on every status
+/// of a large repository. But `core.fsmonitor=<cmd>` in a downloaded repository's .git/config would
+/// run <cmd> on open (status, diff, blame, check-attr, check-ignore and ls-files all start the
+/// monitor), so it is turned off when the repository's own config (local or worktree scope) sets
+/// it to anything but a boolean: git's built-in monitor (`true`), or a hook command from the
+/// user's global or system config, is used as configured.
+fn fsmonitor_allowed(repo: &Path, args: &[&str]) -> bool {
+    // the lookup's own calls, and calls outside a repository: nothing to monitor
+    if matches!(args.first(), None | Some(&("rev-parse" | "config" | "--version" | "clone" | "init" | "ls-remote"))) {
+        return false;
+    }
+    // a checkout's root only (`dirs` caches those; a subfolder would cost a rev-parse per call)
+    if !repo.join(".git").exists() {
+        return false;
+    }
+    let Ok(d) = dirs(repo) else { return false };
+    let mtime = |p: PathBuf| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+    // the repository's config files as they are now; the global config is read again every 5 min
+    let key = (mtime(d.common_dir.join("config")), mtime(d.git_dir.join("config.worktree")));
+    if let Some((k, at, ok)) = lock(&FSMONITOR).get(repo)
+        && *k == key
+        && at.elapsed() < std::time::Duration::from_secs(300)
+    {
+        return *ok;
+    }
+    let ok = match run_full(repo, &["config", "--show-scope", "--get-all", "core.fsmonitor"], None) {
+        // exit 1: not set anywhere
+        Ok(o) if o.ok || (o.stdout.is_empty() && o.stderr.trim().is_empty()) => fsmonitor_safe(&lossy(&o.stdout)),
+        _ => false,
+    };
+    lock(&FSMONITOR).insert(repo.to_path_buf(), (key, std::time::Instant::now(), ok));
+    ok
+}
+
+/// The modification times of a checkout's config and config.worktree.
+type ConfigStamp = (Option<std::time::SystemTime>, Option<std::time::SystemTime>);
+/// `fsmonitor_allowed` per checkout: the config it was read from, when, and the answer.
+type FsmonitorEntry = (ConfigStamp, std::time::Instant, bool);
+static FSMONITOR: LazyLock<Mutex<HashMap<PathBuf, FsmonitorEntry>>> = LazyLock::new(Default::default);
+
+/// From `git config --show-scope --get-all core.fsmonitor`: no local or worktree value other than
+/// a boolean.
+fn fsmonitor_safe(scoped: &str) -> bool {
+    scoped.lines().all(|l| match l.split_once('\t') {
+        Some(("local" | "worktree", v)) => {
+            matches!(v.trim().to_ascii_lowercase().as_str(), "true" | "false" | "yes" | "no" | "on" | "off" | "1" | "0" | "")
+        }
+        _ => true,
+    })
 }
 
 fn err_of(o: &Out) -> String {
@@ -280,6 +329,25 @@ mod tests {
         blame(&d, "a.txt", None).unwrap();
         run(&d, &["check-ignore", "-q", "a.txt"]).ok();
         assert!(!marker.exists(), "the repository's core.fsmonitor command ran");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn fsmonitor_is_used_unless_the_repository_sets_a_command() {
+        assert!(fsmonitor_safe(""));
+        assert!(fsmonitor_safe("local\ttrue\n"));
+        assert!(fsmonitor_safe("global\t/usr/local/bin/query-watchman\nlocal\tOn\n"));
+        assert!(fsmonitor_safe("command\tfalse\n"));
+        assert!(!fsmonitor_safe("local\t.git/hooks/query-watchman\n"));
+        assert!(!fsmonitor_safe("global\ttrue\nworktree\ttouch x\n"));
+
+        let d = tmp_repo("fsmonitor-allowed");
+        assert!(fsmonitor_allowed(&d, &["status"]));
+        sh(&d, &["config", "core.fsmonitor", "true"]);
+        assert!(fsmonitor_allowed(&d, &["status"]));
+        sh(&d, &["config", "core.fsmonitor", "touch x"]);
+        assert!(!fsmonitor_allowed(&d, &["status"]), "the config change is noticed");
+        assert!(!fsmonitor_allowed(&d, &["rev-parse", "HEAD"]));
         let _ = fs::remove_dir_all(&d);
     }
 
