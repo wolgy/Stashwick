@@ -48,8 +48,16 @@
   const rows = $derived.by((): TreeRow<ChangedFile>[] =>
     grouped ? fileTree(shown, (f) => f.path, (k) => !!collapsedDirs[k]) : shown.map((f) => ({ kind: 'file', key: f.path, item: f, depth: 0 })),
   )
+  // a vendor import can change tens of thousands of files: draw the first rows until asked
+  const ROW_LIMIT = 2000
+  let showAll = $state(false)
+  $effect.pre(() => {
+    files
+    showAll = false
+  })
+  const drawn = $derived(showAll ? rows : rows.slice(0, ROW_LIMIT))
   // ◀ ▶ in a diff window follow the order on screen
-  const visible = $derived(rows.flatMap((r) => (r.kind === 'file' ? [r.item] : [])))
+  const visible = $derived(drawn.flatMap((r) => (r.kind === 'file' ? [r.item] : [])))
 
   /** Open the previous (-1) or next (1) visible file after the selected one; `unviewed`: skip viewed files. */
   export function step(d: number, unviewed = false) {
@@ -94,7 +102,7 @@
   <div class="cfiles" bind:this={listEl} tabindex="0" onkeydown={onKey} role="listbox">
     {#if !files.length && empty}<div class="empty">{empty}</div>
     {:else if !shown.length && files.length}<div class="empty">All {files.length} files viewed</div>{/if}
-    {#each rows as row (row.key)}
+    {#each drawn as row (row.key)}
       {#if row.kind === 'dir'}
         <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
         <div class="cfile row cdir" style="padding-left:{10 + row.depth * 16}px" title={row.dir} onclick={() => (collapsedDirs[row.key] = !collapsedDirs[row.key])}>
@@ -133,10 +141,20 @@
         </div>
       {/if}
     {/each}
+    {#if drawn.length < rows.length}
+      <div class="more row dim small">
+        {(rows.length - drawn.length).toLocaleString()} more rows not shown.
+        <button class="flat small" onclick={() => (showAll = true)}>Show all</button>
+      </div>
+    {/if}
   </div>
 </div>
 
 <style>
+  .more {
+    gap: 8px;
+    padding: 4px 24px;
+  }
   .changed {
     flex: 1;
     min-height: 80px;

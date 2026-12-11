@@ -132,6 +132,8 @@ export function logFilter(path = '') {
  * Svelte doesn't proxy those).
  */
 let status = $state.raw<RepoStatus | null>(null)
+/** the active repository's branches and tags, unproxied like `status` (thousands of remote branches) */
+let branches = $state.raw<BranchInfo[]>([])
 /** see app.statusFiles */
 let statusFiles = $state.raw<string[] | null>(null)
 
@@ -155,7 +157,12 @@ export const app = $state({
   get statusFiles(): string[] | null {
     return statusFiles
   },
-  branches: [] as BranchInfo[],
+  get branches(): BranchInfo[] {
+    return branches
+  },
+  set branches(v: BranchInfo[]) {
+    branches = v
+  },
   busy: null as string | null,
   toasts: [] as Toast[],
   console: [] as ConsoleEntry[],

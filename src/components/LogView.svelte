@@ -31,9 +31,12 @@
   let marked = $state<string[]>([])
   let anchor: string | null = null
   const markedSet = $derived(new Set(marked))
-  let detail = $state<CommitDetail | null>(null)
+  // raw: only ever replaced, and a commit can list tens of thousands of files
+  let detail = $state.raw<CommitDetail | null>(null)
   let treeFilter = $state('')
   let collapsed = $state<Record<string, boolean>>({ tags: true })
+  // a remote with hundreds of branches starts folded (until opened, or a filter narrows it)
+  const remoteFolded = (name: string, n: number) => collapsed['r:' + name] ?? n > 200
 
   let scroller = $state<HTMLDivElement>()
   let scrollTop = $state(0)
@@ -276,7 +279,9 @@
   }
 
   let detailReq = 0
-  async function select(hash: string, keepMarked = false) {
+  let detailTimer: ReturnType<typeof setTimeout> | undefined
+  /** `wait` (ms): load the details only if no other commit is selected meanwhile (key repeat) */
+  async function select(hash: string, keepMarked = false, wait = 0) {
     selected = hash
     if (!keepMarked) {
       marked = [hash]
@@ -285,6 +290,11 @@
     const r = repo()
     if (!r) return
     const id = ++detailReq
+    clearTimeout(detailTimer)
+    if (wait) {
+      await new Promise((res) => (detailTimer = setTimeout(res, wait)))
+      if (id !== detailReq) return
+    }
     try {
       const d = await api.commitDetail(r, hash)
       if (id === detailReq) detail = d
@@ -355,7 +365,8 @@
     const delta = { ArrowDown: 1, ArrowUp: -1, PageDown: page, PageUp: -page, Home: -1e9, End: 1e9 }[e.key]!
     const n = Math.max(0, Math.min(commits.length - 1, i + delta))
     if (commits[n]) {
-      select(commits[n].hash)
+      // holding ↓ moves the selection at once and loads the details where it stops
+      select(commits[n].hash, false, 120)
       const top = n * ROW
       if (top < scroller!.scrollTop) scroller!.scrollTop = top
       else if (top + ROW > scroller!.scrollTop + viewH) scroller!.scrollTop = top + ROW - viewH
@@ -485,8 +496,9 @@
       <button class="node head" onclick={() => (collapsed.remote = !collapsed.remote)}>{collapsed.remote ? '▸' : '▾'} Remote</button>
       {#if !collapsed.remote}
         {#each Object.entries(remotesByName) as [rname, list] (rname)}
-          <button class="node sub" onclick={() => (collapsed['r:' + rname] = !collapsed['r:' + rname])}>{collapsed['r:' + rname] ? '▸' : '▾'} {rname} <span class="dim">{list.length}</span></button>
-          {#if !collapsed['r:' + rname]}
+          {@const folded = remoteFolded(rname, list.length)}
+          <button class="node sub" onclick={() => (collapsed['r:' + rname] = !folded)}>{folded ? '▸' : '▾'} {rname} <span class="dim">{list.length}</span></button>
+          {#if !folded}
             {#each list as b (b.full)}
               <button class="node leaf deep" class:on={app.logFilter.branch === b.name} onclick={() => setBranch(b.name)} ondblclick={() => checkout(b)} oncontextmenu={(e) => treeMenu(b, e)}>
                 <span class="ellipsis">{b.name.slice(rname.length + 1)}</span>
