@@ -16,7 +16,8 @@
 //!   working-tree-only notice goes out, one `git check-ignore` on its paths (`filter_ignored`); if
 //!   git ignores them all it is dropped, and the ignored folders are remembered so later changes in
 //!   them are dropped without asking git (until `.gitignore`, `info/exclude` or the index changes);
-//! - other watched checkouts nested in the working tree (they report their own changes);
+//! - other watched checkouts nested in the working tree (they report their own changes), and the
+//!   repository's linked worktrees inside it, watched or not (`linked_inside`);
 //! - changes made by Stashwick's own git operations (`own_op`): the frontend refreshes after them
 //!   anyway. Read-only git calls don't write at all (GIT_OPTIONAL_LOCKS=0 in git/mod.rs), otherwise a
 //!   status refresh could rewrite the index and trigger itself again.
@@ -73,6 +74,9 @@ pub struct Layout {
     pub ignored_dirs: Vec<String>,
     /// other watched checkouts inside this working tree, relative to it
     pub nested: Vec<String>,
+    /// the repository's linked worktrees inside this working tree, relative to it: left out like
+    /// `nested`, also when they aren't watched (only the active checkout is, see store.svelte.ts)
+    pub linked: Vec<String>,
 }
 
 /// Path with `/` separators and without a trailing one, so Windows paths compare like the others.
@@ -266,6 +270,26 @@ fn ignored_folders(root: &str) -> git::R<HashSet<String>> {
     Ok(raw.split(|b| *b == 0).filter_map(|s| String::from_utf8_lossy(s).strip_suffix('/').map(str::to_string)).collect())
 }
 
+/// The linked worktrees of `l`'s repository inside its working tree (relative), read from
+/// `<common>/worktrees/*/gitdir` (the path of the worktree's `.git` file, absolute or relative to
+/// that folder) without running git.
+fn linked_inside(l: &Layout) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(Path::new(&l.common_dir).join("worktrees")) else {
+        return Vec::new();
+    };
+    let mut out: Vec<String> = entries
+        .flatten()
+        .filter_map(|e| {
+            let gitdir = std::fs::read_to_string(e.path().join("gitdir")).ok()?;
+            let dot_git = e.path().join(gitdir.trim());
+            let root = canon(&dot_git.parent()?.to_string_lossy());
+            under(&root, &l.root).filter(|rel| !rel.is_empty()).map(str::to_string)
+        })
+        .collect();
+    out.sort();
+    out
+}
+
 /// A checkout's layout and the folders to watch on Linux (its top-level folders that git doesn't
 /// ignore elsewhere).
 fn probe(key: &str) -> git::R<(Layout, Vec<String>)> {
@@ -289,8 +313,11 @@ fn probe(key: &str) -> git::R<(Layout, Vec<String>)> {
     let queries: Vec<String> = names.iter().map(|(n, d)| format!("{n}{}", if *d { "/" } else { "" })).collect();
     let ignored: HashSet<String> = git::check_ignore(repo, &queries)?.into_iter().map(|s| s.trim_end_matches('/').to_string()).collect();
     let mut dirs: Vec<String> = names.iter().filter(|(n, d)| *d && !ignored.contains(n)).map(|(n, _)| n.clone()).collect();
+    l.linked = linked_inside(&l);
     if cfg!(target_os = "linux") {
-        dirs = tree_dirs(&l.root, &dirs, &ignored_folders(&l.root)?);
+        let mut skip = ignored_folders(&l.root)?;
+        skip.extend(l.linked.iter().cloned());
+        dirs = tree_dirs(&l.root, &dirs, &skip);
     }
     l.ignored = ignored.into_iter().collect();
     l.ignored.sort();
@@ -458,7 +485,10 @@ fn apply(i: &mut Inner) -> Vec<Failed> {
     loop {
         let roots: Vec<String> = i.targets.iter().map(|t| t.layout.root.clone()).collect();
         for t in &mut i.targets {
-            t.layout.nested = roots.iter().filter_map(|r| under(r, &t.layout.root).filter(|rel| !rel.is_empty()).map(str::to_string)).collect();
+            let mut nested: Vec<String> =
+                roots.iter().filter_map(|r| under(r, &t.layout.root).filter(|rel| !rel.is_empty()).map(str::to_string)).collect();
+            nested.extend(t.layout.linked.iter().filter(|w| !nested.contains(w)).cloned().collect::<Vec<_>>());
+            t.layout.nested = nested;
             t.specs = specs(&t.layout, &t.dirs, linux);
         }
         let want = union(i.targets.iter().map(|t| &t.specs));
@@ -537,7 +567,7 @@ struct Pending {
     paths: HashSet<String>,
     /// something else changed too (the index, the root folder, HEAD…) or more paths than kept
     other: bool,
-    /// folders that appeared at the top of the working tree (or `worktrees` in the git dir): the
+    /// folders that appeared at the top of the working tree (or `worktrees`, `worktrees/<name>` in the git dir): the
     /// checkout is probed again and they get a watch if needed
     created: Vec<String>,
 }
@@ -632,8 +662,9 @@ fn note(shared: &Shared, ev: &notify::Event, at: Instant, pending: &mut HashMap<
             if kind == Kind::Ignore || busy.contains(&t.layout.common_dir) {
                 continue;
             }
+            // `worktrees/<name>` too: a new linked worktree may be inside this working tree (`linked`)
             let top = under(&p, &t.layout.root).is_some_and(|r| !r.is_empty() && !r.contains('/'))
-                || under(&p, &t.layout.git_dir) == Some("worktrees");
+                || under(&p, &t.layout.git_dir).is_some_and(|r| r == "worktrees" || r.strip_prefix("worktrees/").is_some_and(|n| !n.contains('/')));
             let file = if kind == Kind::WorkTree { tree_path(&t.layout, &p) } else { None };
             // Linux watches each folder on its own: a new one anywhere needs a watch (when git
             // doesn't ignore it); elsewhere only the top level matters (its ignored entries)
@@ -783,6 +814,7 @@ mod tests {
             ignored: vec!["node_modules".into(), "target".into(), ".env".into()],
             ignored_dirs: vec!["src-tauri/target".into(), "packages/x/dist".into()],
             nested: vec![".worktrees/a".into()],
+            linked: vec![],
         }
     }
 
@@ -1047,6 +1079,27 @@ mod tests {
     /// Wait for the next notice; None after `ms` without one.
     fn next(rx: &mpsc::Receiver<Notice>, ms: u64) -> Option<Notice> {
         rx.recv_timeout(Duration::from_millis(ms)).ok()
+    }
+
+    /// A linked worktree inside the working tree is left out of it (`linked`), also when it isn't
+    /// watched itself; one elsewhere isn't listed.
+    #[test]
+    fn probe_lists_linked_worktrees_inside() {
+        let d: PathBuf = std::env::temp_dir().join(format!("stashwick-test-linked-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(d.join("r")).unwrap();
+        let r = d.join("r");
+        sh(&r, &["init", "-q", "-b", "main"]);
+        sh(&r, &["-c", "user.name=T", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "first"]);
+        sh(&r, &["worktree", "add", "-q", "-b", "a", ".worktrees/a"]);
+        sh(&r, &["worktree", "add", "-q", "-b", "b", "../b"]);
+        let (l, dirs) = probe(&r.to_string_lossy()).unwrap();
+        assert_eq!(l.linked, vec![".worktrees/a".to_string()]);
+        assert_eq!(tree_kind(".worktrees/a/x.txt", &Layout { nested: l.linked.clone(), ..l.clone() }), Kind::Ignore);
+        if cfg!(target_os = "linux") {
+            assert!(!dirs.iter().any(|x| x.starts_with(".worktrees/a")), "{dirs:?}");
+        }
+        let _ = fs::remove_dir_all(&d);
     }
 
     /// End to end with the OS watcher (FSEvents, inotify or ReadDirectoryChangesW): a change gives

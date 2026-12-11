@@ -319,13 +319,20 @@ function fromStatus(s: RepoSummary) {
   s.state = st.state.kind
 }
 
+let summariesAt = 0
+/** refreshSummaries, unless it started less than `ms` ago. */
+export function refreshStaleSummaries(ms: number) {
+  return Date.now() - summariesAt < ms ? Promise.resolve() : refreshSummaries()
+}
+
 /** Every sidebar summary: the workspace's repositories, their visible worktrees and the active repository. */
 export const refreshSummaries = singleFlight(async () => {
+  summariesAt = Date.now()
   try {
-    const paths = watchPaths()
+    const paths = summaryPaths()
     await loadSummaries(paths)
     // worktrees seen for the first time
-    await loadSummaries(watchPaths().filter((p) => !paths.includes(p)))
+    await loadSummaries(summaryPaths().filter((p) => !paths.includes(p)))
   } catch (e) {
     console.error('summaries:', e)
   }
@@ -421,9 +428,12 @@ async function refreshAffected(affects: string[] = []) {
 }
 
 // ───────── file watching ─────────
-// The backend watches every repository and visible worktree of the workspace (watch.rs) and sends
-// `repo-changed` for each change, debounced. Repositories it can't watch (inotify's limit on Linux)
-// are polled like before; see App.svelte for the timers.
+// The backend watches only the active repository (watch.rs) and sends `repo-changed` for each
+// change, debounced. Watching every checkout of a workspace cost CPU on every build or install in
+// any of them and, on Linux, an inotify watch per folder of each. The other sidebar rows are
+// refreshed when the app gets focus, now and then while it has it, and after our own operations;
+// see App.svelte for the timers. If the active repository can't be watched (inotify's limit on
+// Linux), it is polled like before.
 
 /** paths that can't be watched: polled instead */
 export const polled = new Set<string>()
@@ -432,8 +442,8 @@ const noted = new Set<string>()
 
 export const watching = () => app.ready && app.config.settings.watchFiles
 
-/** What to watch: the workspace's repositories, their visible worktrees and the active repository. */
-export function watchPaths() {
+/** The sidebar rows: the workspace's repositories, their visible worktrees and the active repository. */
+export function summaryPaths() {
   const ws = workspace()
   const a = app.config.activeRepo
   const wts = ws.repos.flatMap((r) => visibleWorktrees(r, true).map((w) => w.path))
@@ -474,8 +484,10 @@ export function watchFailed(list: WatchFailure[]) {
  */
 export function onRepoChanged(path: string, refs: boolean) {
   const a = app.config.activeRepo
-  if (a && samePath(a, path)) refreshActive(refs, true)
-  else refreshSummary(path)
+  if (!a || !samePath(a, path)) return void refreshSummary(path)
+  refreshActive(refs, true)
+  // the checkouts sharing its refs aren't watched: a commit, checkout or fetch moves their counts too
+  if (refs) for (const p of sharingRefs(a)) if (!samePath(p, a)) refreshSummary(p)
 }
 
 /** Summaries of the paths that are polled because they can't be watched. */

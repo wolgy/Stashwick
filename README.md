@@ -40,7 +40,7 @@ Built with Tauri 2 (Rust) and Svelte 5. The installer is about 2–5 MB.
 | **Editor integration** | Double-click a file or use *Open in Editor* (`zed` by default; configurable). |
 | **Console** | Every git operation and its output, for when something goes wrong. |
 
-The app watches every repository and worktree in the workspace and refreshes as soon as files, branches or HEAD change on disk, so edits from Zed, a terminal or a coding agent show up right away. Ignored folders at the top of a repository (`node_modules`, `target`…) and git's own housekeeping don't trigger a refresh. *Settings → Watch files for changes* turns this off; the app then refreshes when you switch back to it and every few seconds while focused.
+The app watches the selected repository or worktree and refreshes as soon as its files, branches or HEAD change on disk, so edits from Zed, a terminal or a coding agent show up right away. The other rows in the sidebar are not watched, which keeps the app idle in the background: they refresh when you switch back to the app, every 90 seconds while it is focused, after Stashwick's own operations, and (for worktrees of the selected repository) when its branches or HEAD change. Ignored folders at the top of a repository (`node_modules`, `target`…) and git's own housekeeping don't trigger a refresh. *Settings → Watch files for changes* turns this off; the app then refreshes when you switch back to it and every few seconds while focused.
 
 ### Keyboard shortcuts
 

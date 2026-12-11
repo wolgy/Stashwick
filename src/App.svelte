@@ -4,8 +4,8 @@
   import type { RepoChanged, WatchFailure } from './lib/api'
   import {
     app, initApp, refreshAll, refreshStatus, refreshSummaries, workspace, setActiveRepo, closeTab,
-    stateOp, watching, watchPaths, syncWatch, watchFailed, onRepoChanged, refreshActive,
-    refreshPolled, polled, openLaunches,
+    stateOp, watching, syncWatch, watchFailed, onRepoChanged, refreshActive,
+    refreshPolled, polled, openLaunches, refreshStaleSummaries,
   } from './lib/store.svelte'
   import { fetchAll, pull, pullDialog, pushDialog, sequencer, stashChanges, fetchWorkspace, pullWorkspace, reviewWorktree, finishWorktree } from './lib/actions'
   import { splitter, plural, repoName, mod, modLabel, revLabel, splitPath, headLabel } from './lib/ui'
@@ -33,38 +33,45 @@
     (app.view === 'annotate' && !app.annotate) || (app.view === 'compare' && !app.compare) || (app.view === 'overview' && !app.overview) ? 'log' : app.view,
   )
 
-  // Watch the workspace's repositories and worktrees for changes (Settings → Watch files for
-  // changes); synced again whenever that set changes. Off: watch nothing and poll as before.
-  const watchKey = $derived(watching() ? watchPaths().join('\n') : '')
+  // Watch the active repository for changes (Settings → Watch files for changes); synced again
+  // when another one is selected. Off: watch nothing and poll as before.
+  const watchKey = $derived(watching() ? (app.config.activeRepo ?? '') : '')
   $effect(() => {
     const k = watchKey
-    if (app.ready) untrack(() => syncWatch(k ? k.split('\n') : []))
+    if (app.ready) untrack(() => syncWatch(k ? [k] : []))
   })
   onMount(() => {
     // then the repositories asked for on the command line (`stashwick .`)
     initApp().then(openLaunches)
     const isPolled = (p: string | null) => !!p && polled.has(p)
-    // watched, the active repository's status only, a cheap check for anything the watcher missed;
-    // otherwise everything, edited files included (nothing else reports those)
-    const onFocus = () => (!watching() ? refreshAll(true) : isPolled(app.config.activeRepo) ? refreshActive(true, true) : refreshStatus())
+    // watched: the active repository's status, a cheap check for anything the watcher missed, and
+    // the other sidebar rows (not watched) unless they were loaded in the last 30 s; otherwise
+    // everything, edited files included (nothing else reports those)
+    const onFocus = () => {
+      if (!watching()) return void refreshAll(true)
+      if (isPolled(app.config.activeRepo)) refreshActive(true, true)
+      else refreshStatus()
+      refreshStaleSummaries(30000)
+    }
     window.addEventListener('focus', onFocus)
     const off = [
       listen<RepoChanged>('repo-changed', ({ payload: e }) => onRepoChanged(e.path, e.refs)),
       listen<WatchFailure>('watch-failed', ({ payload: f }) => watchFailed([f])),
       listen('cli-open', () => openLaunches()),
     ]
-    // Watching: the active repository's status on focus, everything every 90 s as a safety net, and
-    // repositories that can't be watched like below. Not watching: the open repository every 4 s
-    // while focused, all summaries every 30 s.
+    // Watching: the active repository's status on focus, the other sidebar rows on focus and every
+    // 90 s while focused, and a repository that can't be watched like below. Not watching: the open
+    // repository every 4 s while focused, all summaries every 30 s while focused. Nothing runs in the
+    // background but the watcher.
     const t1 = setInterval(() => {
       if (document.hasFocus() && !app.busy && (!watching() || isPolled(app.config.activeRepo))) refreshStatus()
     }, 4000)
     const t2 = setInterval(() => {
-      if (app.busy) return
+      if (app.busy || !document.hasFocus()) return
       if (watching()) refreshPolled()
       else refreshSummaries()
     }, 30000)
-    const t3 = setInterval(() => watching() && !app.busy && refreshSummaries(), 90000)
+    const t3 = setInterval(() => watching() && !app.busy && document.hasFocus() && refreshSummaries(), 90000)
     return () => {
       window.removeEventListener('focus', onFocus)
       for (const u of off) u.then((f) => f())
