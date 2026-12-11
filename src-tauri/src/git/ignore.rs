@@ -43,15 +43,12 @@ pub fn ignore_pattern(path: &str, kind: &str) -> Option<String> {
     }
 }
 
-/// Distinct patterns for `paths` (paths without one for `kind` are skipped).
+/// Distinct patterns for `paths` (paths without one for `kind` are skipped), in their order.
+/// A set for the check: this runs on the main thread, for every file selected (thousands of
+/// untracked files after a build).
 pub fn ignore_patterns(paths: &[String], kind: &str) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    for p in paths.iter().filter_map(|p| ignore_pattern(p, kind)) {
-        if !out.contains(&p) {
-            out.push(p);
-        }
-    }
-    out
+    let mut seen = HashSet::new();
+    paths.iter().filter_map(|p| ignore_pattern(p, kind)).filter(|p| seen.insert(p.clone())).collect()
 }
 
 /// Append the lines that are not in `file` yet (creating it and its folder if needed).
