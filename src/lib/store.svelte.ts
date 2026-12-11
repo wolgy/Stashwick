@@ -132,6 +132,8 @@ export function logFilter(path = '') {
  * Svelte doesn't proxy those).
  */
 let status = $state.raw<RepoStatus | null>(null)
+/** see app.statusFiles */
+let statusFiles = $state.raw<string[] | null>(null)
 
 export const app = $state({
   config: defaultConfig(),
@@ -144,6 +146,14 @@ export const app = $state({
   },
   set status(v: RepoStatus | null) {
     status = v
+  },
+  /**
+   * The working tree files that changed since the status before `status`, as the file watcher saw
+   * them; null when unknown (polling, an operation, F5, the index or HEAD changed). A view showing
+   * another file can skip its reload.
+   */
+  get statusFiles(): string[] | null {
+    return statusFiles
   },
   branches: [] as BranchInfo[],
   busy: null as string | null,
@@ -267,11 +277,20 @@ export function showMenu(e: MouseEvent, items: (MenuItem | '-')[]) {
 // Each runs one at a time (per repository: switching repos mid-refresh doesn't skip the new one);
 // asked again meanwhile, it runs once more afterwards (see singleFlight).
 
+/** files the watcher reported since the last status load started; null: unknown; undefined: none noted */
+let touched: Set<string> | null | undefined
+/** Note what changed before a status load (see app.statusFiles); null: unknown. */
+function touch(files: string[] | null) {
+  touched = files === null || touched === null ? null : new Set([...(touched ?? []), ...files])
+}
 const loadStatus = singleFlight(async (r: string) => {
   if (repo() !== r) return
+  const files = touched ? [...touched] : null
+  touched = undefined
   try {
     const st = await api.status(r)
     if (repo() !== r) return
+    statusFiles = files
     app.status = st
     if (app.summaries[r]) fromStatus(app.summaries[r])
   } catch (e) {
@@ -282,6 +301,7 @@ const loadStatus = singleFlight(async (r: string) => {
 export async function refreshStatus() {
   const r = repo()
   if (!r) return
+  touch(null)
   await loadStatus(r)
   bumpTokens(false, false)
 }
@@ -398,6 +418,7 @@ function bumpTokens(refs: boolean, touched: boolean) {
 /** Everything: the active repository and every sidebar summary. `reload`: also the working-tree views (F5). */
 export async function refreshAll(reload = false) {
   const r = repo()
+  touch(null)
   await Promise.all([r && loadStatus(r), r && loadBranches(r), refreshSummaries()])
   bumpTokens(true, reload)
 }
@@ -406,9 +427,10 @@ export async function refreshAll(reload = false) {
  * The active repository only: its status (which also updates its sidebar row) and, with `refs`
  * (HEAD, refs or config changed), its branches and summary. `touched`: see bumpTokens.
  */
-export async function refreshActive(refs: boolean, touched = false) {
+export async function refreshActive(refs: boolean, touched = false, files: string[] | null = null) {
   const r = repo()
   if (!r) return
+  touch(refs ? null : files)
   await Promise.all(refs ? [loadStatus(r), loadBranches(r), refreshSummary(r)] : [loadStatus(r)])
   if (repo() === r) bumpTokens(refs, touched)
 }
@@ -486,10 +508,10 @@ export function watchFailed(list: WatchFailure[]) {
  * during an operation or a Fetch All: the backend leaves out the checkouts our own operations
  * change (they are refreshed after it), and reading never gets in their way (GIT_OPTIONAL_LOCKS=0).
  */
-export function onRepoChanged(path: string, refs: boolean) {
+export function onRepoChanged(path: string, refs: boolean, files: string[] | null = null) {
   const a = app.config.activeRepo
   if (!a || !samePath(a, path)) return void refreshSummary(path)
-  refreshActive(refs, true)
+  refreshActive(refs, true, files)
   saveIndexWhenQuiet()
   // the checkouts sharing its refs aren't watched: a commit, checkout or fetch moves their counts too
   if (refs) for (const p of sharingRefs(a)) if (!samePath(p, a)) refreshSummary(p)

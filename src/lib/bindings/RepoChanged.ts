@@ -7,4 +7,8 @@ export type RepoChanged = { path: string,
 /**
  * HEAD or refs moved (not only files): branches and the log need a reload too
  */
-refs: boolean, };
+refs: boolean, 
+/**
+ * the working tree files that changed (relative), null when unknown or something else changed
+ */
+files: Array<string> | null, };

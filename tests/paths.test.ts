@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { fileTree, inDir } from '../src/lib/filetree.ts'
-import { splitPath } from '../src/lib/ui.ts'
+import { splitPath, maybeChanged } from '../src/lib/ui.ts'
 
 const rows = (paths: string[], collapsed: string[] = []) =>
   fileTree(paths, (p) => p, (k) => collapsed.includes(k)).map((r) => (r.kind === 'dir' ? `${'  '.repeat(r.depth)}${r.name}/ (${r.count})` : `${'  '.repeat(r.depth)}${r.item}`))
@@ -34,4 +34,14 @@ test('fileTree: a nested repository (`sub/`) is listed by its name', () => {
 
 test('inDir', () => {
   assert.deepEqual(inDir(['a/b', 'a/c/d', 'ab/e', 'a'], (p) => p, 'a'), ['a/b', 'a/c/d'])
+})
+
+test('maybeChanged: a file or a folder above it, or unknown', () => {
+  assert.equal(maybeChanged(null, 'a.txt'), true)
+  assert.equal(maybeChanged(['a.txt'], 'a.txt'), true)
+  assert.equal(maybeChanged(['src'], 'src/b.txt'), true)
+  assert.equal(maybeChanged(['b.txt'], 'a.txt'), false)
+  assert.equal(maybeChanged(['src'], 'srcx/b.txt'), false)
+  assert.equal(maybeChanged(['old.txt'], 'new.txt', 'old.txt'), true)
+  assert.equal(maybeChanged([], 'a.txt', null), false)
 })

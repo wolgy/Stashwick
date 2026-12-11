@@ -3,7 +3,7 @@
   import { api, type Blame, type BlameCommit, type CommitDetail } from '../lib/api'
   import { app, repo, showMenu, openInEditor, closeTab, type AnnotateTarget, type MenuItem } from '../lib/store.svelte'
   import { annotatePrevious, annotateBack, showInLog } from '../lib/actions'
-  import { copyText, short, fmtDate, splitPath } from '../lib/ui'
+  import { copyText, short, fmtDate, splitPath, maybeChanged } from '../lib/ui'
 
   const ROW = 18
 
@@ -31,11 +31,20 @@
     if (!t || !r) return
     t.path
     t.rev
-    // a ref (HEAD, a branch) may now point elsewhere; the working tree changes when files do
-    app.refsToken
+    // a ref (HEAD, a branch) may now point elsewhere; the working tree changes when files do, but
+    // not when the watcher saw only other files change
+    const refs = app.refsToken
     if (t.rev === null) app.treeToken
-    untrack(() => load(r, t))
+    const target = `${r}\0${t.path}\0${t.rev}`
+    untrack(() => {
+      if (target === lastTarget && refs === lastRefs && !maybeChanged(app.statusFiles, t.path)) return
+      lastTarget = target
+      lastRefs = refs
+      load(r, t)
+    })
   })
+  let lastTarget = ''
+  let lastRefs = -1
 
   async function load(r: string, t: AnnotateTarget) {
     const key = `${r}\0${t.path}\0${t.rev}`

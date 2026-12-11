@@ -293,6 +293,8 @@ struct RepoChanged {
     path: String,
     /// HEAD or refs moved (not only files): branches and the log need a reload too
     refs: bool,
+    /// the working tree files that changed (relative), null when unknown or something else changed
+    files: Option<Vec<String>>,
 }
 
 /// Watch exactly these repositories and worktrees (empty = stop watching). Returns the ones that
@@ -308,7 +310,7 @@ async fn watch_repos(app: tauri::AppHandle, paths: Vec<String>) -> Ipc<Vec<watch
         let w = w.get_or_insert_with(|| {
             watch::Watch::new(move |n| {
                 let _ = match n {
-                    watch::Notice::Changed { path, refs } => app.emit("repo-changed", RepoChanged { path, refs }),
+                    watch::Notice::Changed { path, refs, files } => app.emit("repo-changed", RepoChanged { path, refs, files }),
                     watch::Notice::Failed(f) => app.emit("watch-failed", f),
                 };
             })

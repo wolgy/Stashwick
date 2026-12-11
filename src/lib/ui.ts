@@ -142,6 +142,14 @@ export const repoName = (p: string) => p.replace(/[\\/]+$/, '').split(/[\\/]/).p
 export const parentDir = (p: string) => p.replace(/[\\/]+$/, '').replace(/[\\/][^\\/]*$/, '')
 
 // ───────── formatting ─────────
+/**
+ * Can a change to the working tree files `changed` (app.statusFiles: null = unknown) have changed
+ * `paths`? A file, or a folder above it, among them.
+ */
+export function maybeChanged(changed: string[] | null, ...paths: (string | null | undefined)[]) {
+  return !changed || paths.some((p) => p && changed.some((c) => p === c || p.startsWith(c + '/')))
+}
+
 /** A sidebar summary's changed-files badge: `10000+` when the count stopped at the cap. */
 export function changesLabel(s: { changes: number; changesCapped: boolean }) {
   return s.changesCapped ? `${s.changes}+` : String(s.changes)

@@ -358,8 +358,10 @@ fn own_busy_at(at: Instant) -> HashSet<String> {
 /// What the watcher reports.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Notice {
-    /// `path` (as passed to `sync`) changed; `refs`: HEAD or refs moved, not only files
-    Changed { path: String, refs: bool },
+    /// `path` (as passed to `sync`) changed; `refs`: HEAD or refs moved, not only files; `files`:
+    /// the working tree files that changed (relative), None when something else changed too (the
+    /// index, HEAD…) or more than PATHS_KEPT, so views showing other files can skip a reload
+    Changed { path: String, refs: bool, files: Option<Vec<String>> },
     /// `path` can't be watched (any more); the frontend polls it instead
     Failed(Failed),
 }
@@ -600,7 +602,12 @@ fn worker(shared: Arc<Shared>, rx: mpsc::Receiver<Msg>) {
             if !due_anyway && !p.paths.is_empty() && filter_ignored(&shared, &key, &p.paths) {
                 continue;
             }
-            (shared.emit)(Notice::Changed { path: key, refs: p.refs });
+            let files = (!p.other && !p.refs).then(|| {
+                let mut f: Vec<String> = p.paths.into_iter().collect();
+                f.sort();
+                f
+            });
+            (shared.emit)(Notice::Changed { path: key, refs: p.refs, files });
         }
     }
 }
@@ -1138,7 +1145,18 @@ mod tests {
         fs::write(d.join("a.txt"), "a\n").unwrap();
         fs::write(d.join("src/b.txt"), "b2\n").unwrap();
         fs::write(d.join("new.txt"), "n\n").unwrap();
-        assert_eq!(next(&rx, 20_000), Some(Notice::Changed { path: key.clone(), refs: false }));
+        match next(&rx, 20_000) {
+            Some(Notice::Changed { path, refs: false, files }) => {
+                assert_eq!(path, key);
+                // the files that changed, when nothing else did (some systems report folders too)
+                if let Some(f) = files {
+                    for want in ["a.txt", "new.txt", "src/b.txt"] {
+                        assert!(f.iter().any(|x| x == want), "{want} in {f:?}");
+                    }
+                }
+            }
+            other => panic!("expected one change notice, got {other:?}"),
+        }
         assert_eq!(next(&rx, 2000), None, "a single debounced notice");
 
         // ignored folders and git's object store are noise
@@ -1172,7 +1190,7 @@ mod tests {
         let deadline = Instant::now() + Duration::from_secs(20);
         let mut refs = false;
         while !refs && Instant::now() < deadline {
-            if let Some(Notice::Changed { path, refs: r }) = next(&rx, 1000) {
+            if let Some(Notice::Changed { path, refs: r, .. }) = next(&rx, 1000) {
                 assert_eq!(path, key);
                 refs = r;
             }

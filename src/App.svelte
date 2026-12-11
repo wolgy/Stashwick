@@ -55,7 +55,7 @@
     }
     window.addEventListener('focus', onFocus)
     const off = [
-      listen<RepoChanged>('repo-changed', ({ payload: e }) => onRepoChanged(e.path, e.refs)),
+      listen<RepoChanged>('repo-changed', ({ payload: e }) => onRepoChanged(e.path, e.refs, e.files)),
       listen<WatchFailure>('watch-failed', ({ payload: f }) => watchFailed([f])),
       listen('cli-open', () => openLaunches()),
     ]

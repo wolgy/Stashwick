@@ -1,8 +1,9 @@
 <script lang="ts">
+  import { untrack } from 'svelte'
   import { api, noteDiff, type FileDiff, type FileStatus } from '../lib/api'
   import { app, op, repo, confirm, toast, showMenu, openInEditor, refreshStatus, toggleGroupByDir, type MenuItem } from '../lib/store.svelte'
   import { addToGitignore, annotate, showHistory, acceptSide, commitChanges } from '../lib/actions'
-  import { splitter, copyText, splitPath, plural, statusLetter, statusClass, mod, modLabel, fileLabel } from '../lib/ui'
+  import { splitter, copyText, splitPath, plural, statusLetter, statusClass, mod, modLabel, fileLabel, maybeChanged } from '../lib/ui'
   import { fileTree, inDir, type TreeRow } from '../lib/filetree'
   import { resizable } from '../lib/resizable.svelte'
   import DiffView from './DiffView.svelte'
@@ -83,16 +84,22 @@
     diff = null
   })
 
-  // (re)load diff for selection whenever status changes
+  // (re)load diff for selection whenever status changes, unless the watcher saw only other files
+  // change (an editor or agent saving files would otherwise reload a big diff on every save)
   let diffReq = 0
+  let diffKey = ''
   $effect(() => {
     const e = selectedEntry
     app.status
     const r = repo()
     if (!e || !r) {
       diff = null
+      diffKey = ''
       return
     }
+    const key = `${r}\0${entryKey(e)}\0${e.f.index}${e.f.worktree}\0${e.f.origPath ?? ''}`
+    if (key === diffKey && diff && !maybeChanged(untrack(() => app.statusFiles), e.f.path, e.f.origPath)) return
+    diffKey = key
     if (e.group === 'conflicts') {
       diff = noteDiff('This file has merge conflicts. Double-click it or press "Resolve" to open the merge tool.')
       return
