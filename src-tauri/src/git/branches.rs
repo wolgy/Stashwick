@@ -55,7 +55,7 @@ pub struct BranchInfo {
     pub subject: String,
 }
 
-const BRANCH_FORMAT: &str = "--format=%(refname)%1f%(if)%(*objectname)%(then)%(*objectname)%(else)%(objectname)%(end)%1f%(upstream:short)%1f%(upstream:track,nobracket)%1f%(HEAD)%1f%(creatordate:unix)%1f%(worktreepath)%1f%(objecttype)%1f%(if:equals=refs/tags)%(refname:rstrip=-2)%(then)%(contents:subject)%(end)";
+const BRANCH_FORMAT: &str = "--format=%(refname)%1f%(if)%(*objectname)%(then)%(*objectname)%(else)%(objectname)%(end)%1f%(upstream:short)%1f%(upstream)%1f%(HEAD)%1f%(creatordate:unix)%1f%(worktreepath)%1f%(objecttype)%1f%(if:equals=refs/tags)%(refname:rstrip=-2)%(then)%(contents:subject)%(end)";
 
 /// The tags' entries by repository, with the tag list (names and ids) they were read for: the
 /// branches are read again on every ref move, and each tag's date and subject mean reading its
@@ -80,10 +80,83 @@ fn tags(repo: &Path) -> R<Vec<BranchInfo>> {
     Ok(t)
 }
 
+/// Ahead/behind by repository, branch tip and upstream tip: `%(upstream:track)` walks the history
+/// of every local branch, and the branches are read again on every ref move (a fetch, a commit),
+/// which leaves most pairs as they were.
+type TrackKey = (PathBuf, String, String);
+static TRACK: LazyLock<Mutex<HashMap<TrackKey, (i64, i64)>>> = LazyLock::new(Default::default);
+const TRACK_KEPT: usize = 4096;
+
+/// Fill in the local branches' ahead/behind and gone. `raw`: their for-each-ref lines in
+/// BRANCH_FORMAT, whose fourth field is the upstream's full name. Only pairs not seen before are
+/// asked of git, in one call.
+fn fill_tracking(repo: &Path, raw: &str, out: &mut [BranchInfo]) -> R<()> {
+    let tips: HashMap<&str, &str> = out.iter().map(|b| (b.full.as_str(), b.hash.as_str())).collect();
+    let mut found: HashMap<String, (i64, i64, bool)> = HashMap::new();
+    let mut ask: Vec<(String, Option<TrackKey>)> = Vec::new();
+    for l in raw.lines() {
+        let f: Vec<&str> = l.splitn(5, '\x1f').collect();
+        let (Some(full), Some(hash), Some(up)) = (f.first(), f.get(1), f.get(3)) else { continue };
+        if up.is_empty() || !full.starts_with("refs/heads/") {
+            continue;
+        }
+        // an upstream outside the refs listed (or gone): git says which
+        let Some(up_hash) = tips.get(up) else {
+            ask.push((full.to_string(), None));
+            continue;
+        };
+        let key = (repo.to_path_buf(), hash.to_string(), up_hash.to_string());
+        match lock(&TRACK).get(&key) {
+            Some(&(a, b)) => {
+                found.insert(full.to_string(), (a, b, false));
+            }
+            None => ask.push((full.to_string(), Some(key))),
+        }
+    }
+    if !ask.is_empty() {
+        let mut args = vec!["for-each-ref", "--format=%(refname)%1f%(upstream:track,nobracket)"];
+        args.extend(ask.iter().map(|(r, _)| r.as_str()));
+        let answer = run_s(repo, &args)?;
+        let keys: HashMap<&str, &Option<TrackKey>> = ask.iter().map(|(r, k)| (r.as_str(), k)).collect();
+        let mut kept = lock(&TRACK);
+        if kept.len() > TRACK_KEPT {
+            kept.clear();
+        }
+        for l in answer.lines() {
+            let Some((full, track)) = l.split_once('\x1f') else { continue };
+            let (ahead, behind) = parse_track(track);
+            if let Some(Some(k)) = keys.get(full) {
+                kept.insert(k.clone(), (ahead, behind));
+            }
+            found.insert(full.to_string(), (ahead, behind, track == "gone"));
+        }
+    }
+    for b in out.iter_mut() {
+        if let Some(&(a, bh, gone)) = found.get(&b.full) {
+            (b.ahead, b.behind, b.gone) = (a, bh, gone);
+        }
+    }
+    Ok(())
+}
+
+/// `ahead 2, behind 1` (from `%(upstream:track,nobracket)`) as (2, 1).
+fn parse_track(t: &str) -> (i64, i64) {
+    let (mut ahead, mut behind) = (0, 0);
+    for p in t.split(", ") {
+        if let Some(a) = p.strip_prefix("ahead ") {
+            ahead = a.parse().unwrap_or(0);
+        } else if let Some(b) = p.strip_prefix("behind ") {
+            behind = b.parse().unwrap_or(0);
+        }
+    }
+    (ahead, behind)
+}
+
 pub fn branches(repo: &Path) -> R<Vec<BranchInfo>> {
     let raw = run_s(repo, &["for-each-ref", BRANCH_FORMAT, "refs/heads", "refs/remotes", "refs/stash"])?;
     let remotes = if raw.lines().any(|l| l.starts_with("refs/remotes/")) { remote_names(repo)? } else { Vec::new() };
     let mut out = parse_branches(&raw, &remotes);
+    fill_tracking(repo, &raw, &mut out)?;
     out.extend(tags(repo)?);
     // newest first, like for-each-ref --sort=-creatordate (ties by name)
     out.sort_by(|a, b| b.time.cmp(&a.time).then_with(|| a.full.cmp(&b.full)));
@@ -113,14 +186,7 @@ fn parse_branches(raw: &str, remotes: &[String]) -> Vec<BranchInfo> {
         } else {
             continue;
         };
-        let (mut ahead, mut behind) = (0, 0);
-        for p in f[3].split(", ") {
-            if let Some(a) = p.strip_prefix("ahead ") {
-                ahead = a.parse().unwrap_or(0);
-            } else if let Some(b) = p.strip_prefix("behind ") {
-                behind = b.parse().unwrap_or(0);
-            }
-        }
+        // ahead, behind and gone: fill_tracking
         out.push(BranchInfo {
             name: name.into(),
             full: full.into(),
@@ -128,9 +194,9 @@ fn parse_branches(raw: &str, remotes: &[String]) -> Vec<BranchInfo> {
             hash: f[1].into(),
             upstream: if f[2].is_empty() { None } else { Some(f[2].into()) },
             remote: if kind == BranchKind::Remote { split_remote(remotes, name).map(|(r, _)| r.to_string()) } else { None },
-            ahead,
-            behind,
-            gone: f[3] == "gone",
+            ahead: 0,
+            behind: 0,
+            gone: false,
             current: f[4] == "*",
             time: f[5].parse().unwrap_or(0),
             worktree: if f[6].is_empty() { None } else { Some(f[6].into()) },
@@ -291,6 +357,32 @@ mod tests {
         let all = branches(&d).unwrap();
         assert!(all.iter().any(|b| b.kind == "local" && b.name == "main" && b.current));
         assert!(all.windows(2).all(|w| w[0].time >= w[1].time));
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn ahead_behind_and_gone_follow_the_tips() {
+        let d = tmp_repo("branch-track");
+        sh(&d, &["commit", "-q", "--allow-empty", "-m", "one"]);
+        sh(&d, &["branch", "up"]);
+        sh(&d, &["branch", "--track", "feat", "up"]);
+        sh(&d, &["branch", "--track", "same", "up"]);
+        let track = |d: &Path| {
+            let all = branches(d).unwrap();
+            let f = |n: &str| all.iter().find(|b| b.name == n).map(|b| (b.ahead, b.behind, b.gone)).unwrap();
+            (f("feat"), f("same"))
+        };
+        assert_eq!(track(&d), ((0, 0, false), (0, 0, false)));
+        sh(&d, &["checkout", "-q", "feat"]);
+        sh(&d, &["commit", "-q", "--allow-empty", "-m", "two"]);
+        assert_eq!(track(&d), ((1, 0, false), (0, 0, false)));
+        sh(&d, &["checkout", "-q", "up"]);
+        sh(&d, &["commit", "-q", "--allow-empty", "-m", "three"]);
+        assert_eq!(track(&d), ((1, 1, false), (0, 1, false)));
+        assert_eq!(track(&d), ((1, 1, false), (0, 1, false)), "from what was kept");
+        sh(&d, &["checkout", "-q", "main"]);
+        sh(&d, &["branch", "-D", "up"]);
+        assert_eq!(track(&d), ((0, 0, true), (0, 0, true)));
         let _ = fs::remove_dir_all(&d);
     }
 
