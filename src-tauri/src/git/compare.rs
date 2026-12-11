@@ -159,7 +159,8 @@ pub fn compare_files(repo: &Path, a: &str, b: Option<&str>, mode: CompareMode) -
         changes.sort_by(|x, y| x.file.path.cmp(&y.file.path));
         // the new side is the working tree: hash what git didn't (modified or untracked files)
         let todo: Vec<String> = changes.iter().filter(|c| c.dst.is_none() && c.file.status != "D").map(|c| c.file.path.clone()).collect();
-        let hashed = hash_worktree_files(repo, &todo);
+        let untracked: HashSet<&str> = changes.iter().filter(|c| c.file.status == "?").map(|c| c.file.path.as_str()).collect();
+        let hashed = hash_worktree_files(repo, &todo, &untracked);
         // only the file's stat data changed (touched, or rewritten with the same content): with
         // diff.autoRefreshIndex off (see run_full_env) git lists it, the content is the same
         changes.retain(|c| {
@@ -229,8 +230,11 @@ fn parse_raw(raw: &[u8]) -> Vec<RawChange> {
 /// `(mode, blob id)` of working tree files, the blob as `git add` would store it (clean filters and
 /// line endings applied, so a file reads the same whether or not its index entry is fresh; 16 hex
 /// digits like `parse_raw`). Symlinks hash their target, folders (nested repositories) get a
-/// constant; files that vanished are left out.
-fn hash_worktree_files(repo: &Path, paths: &[String]) -> HashMap<String, (String, String)> {
+/// constant; files that vanished are left out. Untracked files over MAX_DIFF_BYTES (archives,
+/// datasets, build output git doesn't ignore) aren't read: their size and modification time stand
+/// in for the hash. Only a tracked file's hash is compared with git's (to drop files only touched),
+/// and a diff isn't shown past that size anyway.
+fn hash_worktree_files(repo: &Path, paths: &[String], untracked: &HashSet<&str>) -> HashMap<String, (String, String)> {
     let mut out = HashMap::new();
     let mut files = Vec::new();
     let mut stats: HashMap<String, (u64, std::time::SystemTime)> = HashMap::new();
@@ -240,6 +244,10 @@ fn hash_worktree_files(repo: &Path, paths: &[String]) -> HashMap<String, (String
             Ok(m) if m.file_type().is_symlink() => {
                 let target = std::fs::read_link(&full).map(|t| t.to_string_lossy().into_owned()).unwrap_or_default();
                 out.insert(p.clone(), ("120000".into(), format!("link-{}", patch::fingerprint(target.as_bytes()))));
+            }
+            Ok(m) if m.is_file() && m.len() > MAX_DIFF_BYTES as u64 && untracked.contains(p.as_str()) => {
+                let at = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos());
+                out.insert(p.clone(), (file_mode(&m), format!("stat-{}-{at}", m.len())));
             }
             Ok(m) if m.is_file() => {
                 let mode = file_mode(&m);
@@ -289,7 +297,10 @@ fn hash_worktree_files(repo: &Path, paths: &[String]) -> HashMap<String, (String
     let now = std::time::SystemTime::now();
     let mut kept = lock(&WORKTREE_HASHES);
     if kept.len() > WORKTREE_HASHES_KEPT {
-        kept.clear();
+        // what this compare still needs stays (also past the limit): clearing everything would have
+        // a working tree with more changed files than that read all of them on every reload
+        let wanted: HashSet<&String> = paths.iter().collect();
+        kept.retain(|(r, p), _| r == repo && wanted.contains(p));
     }
     for (p, (len, at)) in stats {
         let settled = now.duration_since(at).is_ok_and(|d| d.as_secs() >= 2);
@@ -344,12 +355,25 @@ mod tests {
     use std::fs;
 
     #[test]
+    fn big_untracked_files_are_not_read() {
+        let d = tmp_repo("compare-big");
+        fs::write(d.join("big.bin"), vec![1u8; MAX_DIFF_BYTES + 1]).unwrap();
+        let paths = ["big.bin".to_string()];
+        let untracked: HashSet<&str> = ["big.bin"].into();
+        let (_, id) = &hash_worktree_files(&d, &paths, &untracked)["big.bin"];
+        assert!(id.starts_with(&format!("stat-{}-", MAX_DIFF_BYTES + 1)), "{id}");
+        // a tracked file is hashed as before
+        assert!(!hash_worktree_files(&d, &paths, &HashSet::new())["big.bin"].1.starts_with("stat-"));
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
     fn worktree_hashes_are_kept_until_the_file_changes() {
         let d = tmp_repo("wt-hashes");
         let f = d.join("a.txt");
         let set_time = |t: std::time::SystemTime| fs::File::options().write(true).open(&f).unwrap().set_modified(t).unwrap();
         let hour_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
-        let hash = || hash_worktree_files(&d, &["a.txt".to_string()])["a.txt"].1.clone();
+        let hash = || hash_worktree_files(&d, &["a.txt".to_string()], &HashSet::new())["a.txt"].1.clone();
         fs::write(&f, "one\n").unwrap();
         set_time(hour_ago);
         let first = hash();
