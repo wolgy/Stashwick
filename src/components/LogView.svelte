@@ -33,6 +33,12 @@
   const markedSet = $derived(new Set(marked))
   // raw: only ever replaced, and a commit can list tens of thousands of files
   let detail = $state.raw<CommitDetail | null>(null)
+  // the log row can only show the labels that fit; the details list them all (from the loaded rows, so
+  // they follow ref moves; a commit outside the loaded rows shows none)
+  const detailRefs = $derived.by(() => {
+    const h = detail?.hash
+    return h ? (commits.find((c) => c.hash === h)?.refs ?? []) : []
+  })
   let treeFilter = $state('')
   let collapsed = $state<Record<string, boolean>>({ tags: true })
   // a remote with hundreds of branches starts folded (until opened, or a filter narrows it)
@@ -609,6 +615,14 @@
           {#if detail.committer !== detail.author || detail.commitTime !== detail.authorTime}
             <span class="dim">Committer</span><span>{detail.committer} &lt;{detail.committerEmail}&gt;, {fmtDate(detail.commitTime)}</span>
           {/if}
+          {#if detailRefs.length}
+            <span class="dim">Refs</span>
+            <span class="detail-refs">
+              {#each detailRefs as r}
+                <span class="ref {r.kind}" class:current={r.current} title={r.kind}>{r.kind === 'tag' ? '🏷 ' : ''}{r.name}</span>
+              {/each}
+            </span>
+          {/if}
           {#if detail.parents.length}
             <span class="dim">Parents</span>
             <span>
@@ -864,6 +878,11 @@
     grid-template-columns: auto 1fr;
     gap: 3px 10px;
     font-size: 12px;
+  }
+  .detail-refs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 3px 0;
   }
   .tiny {
     padding: 0 4px;
