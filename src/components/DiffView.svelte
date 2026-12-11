@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { FileDiff, DiffLine } from '../lib/api'
   import { plural, flagStore } from '../lib/ui'
+  import { decorateHunk, type LineDeco } from '../lib/inlineDiff'
 
   type Mode = 'unstaged' | 'staged' | 'readonly'
   type Action = 'stage' | 'unstage' | 'discard'
@@ -47,6 +48,10 @@
   })
   const hiddenLines = $derived((diff?.hunks ?? []).reduce((acc, h, hi) => acc + h.lines.length - (caps[hi] ?? 0), 0))
 
+  // modified blocks and changed words, only for hunks that are drawn
+  const decorated = $derived((diff?.hunks ?? []).map((h, hi) => decorateHunk(h.lines, caps[hi])))
+  const lineClass = (d: LineDeco | undefined) => (d?.kind ? `${d.kind}-l` : '')
+
   const key = (h: number, l: number) => `${h}:${l}`
   const isChange = (l: DiffLine) => l.kind === '+' || l.kind === '-'
   const changeKeys = $derived(
@@ -91,29 +96,15 @@
     sbsStore.set(v)
   }
 
-  type Cell = { hi: number; li: number; line: DiffLine } | null
+  /** side-by-side rows of the drawn part of hunk hi */
   function pairRows(hi: number) {
-    const rows: { l: Cell; r: Cell }[] = []
     const lines = diff!.hunks[hi].lines
-    let i = 0
-    while (i < lines.length) {
-      const ln = lines[i]
-      if (ln.kind === ' ' || ln.kind === '\\') {
-        rows.push({ l: { hi, li: i, line: ln }, r: { hi, li: i, line: ln } })
-        i++
-        continue
-      }
-      const dels: Cell[] = []
-      const adds: Cell[] = []
-      while (i < lines.length && lines[i].kind === '-') dels.push({ hi, li: i, line: lines[i++] })
-      while (i < lines.length && lines[i].kind === '\\') i++
-      while (i < lines.length && lines[i].kind === '+') adds.push({ hi, li: i, line: lines[i++] })
-      while (i < lines.length && lines[i].kind === '\\') i++
-      for (let k = 0; k < Math.max(dels.length, adds.length); k++) rows.push({ l: dels[k] ?? null, r: adds[k] ?? null })
-    }
-    return rows
+    const cell = (li: number | null) => (li === null ? null : { hi, li, line: lines[li] })
+    return decorated[hi].rows.map(([l, r]) => ({ l: cell(l), r: cell(r) }))
   }
 </script>
+
+{#snippet code(text: string, d: LineDeco | undefined)}{#if d?.segs}{#each d.segs as s}{#if s.k}<span class="w-{s.k}">{s.t}</span>{:else}{s.t}{/if}{/each}{:else}{text}{/if}{/snippet}
 
 <div class="diffview">
   <div class="bar">
@@ -171,7 +162,7 @@
         {#if sideBySide}
           <table class="sbs">
             <tbody>
-              {#each pairRows(hi).slice(0, caps[hi]) as row}
+              {#each pairRows(hi) as row}
                 <tr>
                   {#each [row.l, row.r] as c, side}
                     {#if c}
@@ -183,7 +174,8 @@
                         class:clickable={selectable && ch}
                         onclick={(e) => ch && toggle(c.hi, c.li, e)}
                       >{side === 0 ? (c.line.oldNo ?? '') : (c.line.newNo ?? '')}</td>
-                      <td class="code {ch ? (c.line.kind === '+' ? 'add-l' : 'del-l') : ''}" class:selrow={selected.has(k)}>{c.line.text}</td>
+                      {@const d = decorated[c.hi].decos[c.li]}
+                      <td class="code {lineClass(d)}" class:selrow={selected.has(k)}>{@render code(c.line.text, d)}</td>
                     {:else}
                       <td class="gut empty-cell"></td><td class="code empty-cell"></td>
                     {/if}
@@ -198,11 +190,12 @@
               {#each h.lines.slice(0, caps[hi]) as l, li}
                 {@const k = key(hi, li)}
                 {@const ch = isChange(l)}
-                <tr class={l.kind === '+' ? 'add-l' : l.kind === '-' ? 'del-l' : l.kind === '\\' ? 'noeol' : ''} class:selrow={selected.has(k)}>
+                {@const d = decorated[hi].decos[li]}
+                <tr class={l.kind === '\\' ? 'noeol' : lineClass(d)} class:selrow={selected.has(k)}>
                   <td class="gut" class:sel={selected.has(k)} class:clickable={selectable && ch} onclick={(e) => ch && toggle(hi, li, e)}>{l.oldNo ?? ''}</td>
                   <td class="gut" class:sel={selected.has(k)} class:clickable={selectable && ch} onclick={(e) => ch && toggle(hi, li, e)}>{l.newNo ?? ''}</td>
                   <td class="sign">{l.kind === '\\' ? '' : l.kind}</td>
-                  <td class="code">{l.text}</td>
+                  <td class="code">{@render code(l.text, d)}</td>
                 </tr>
               {/each}
             </tbody>
@@ -372,6 +365,29 @@
   tr.del-l,
   td.del-l {
     background: var(--del-bg);
+  }
+  tr.mod-l,
+  td.mod-l {
+    background: var(--mod-bg);
+  }
+  tr.mod-l.selrow,
+  td.mod-l.selrow {
+    background: var(--mod-strong);
+  }
+  /* changed words inside a modified line */
+  .w-mod,
+  .w-add,
+  .w-del {
+    border-radius: 2px;
+  }
+  .w-mod {
+    background: var(--mod-strong);
+  }
+  .w-add {
+    background: var(--add-strong);
+  }
+  .w-del {
+    background: var(--del-strong);
   }
   tr.add-l.selrow,
   td.add-l.selrow {

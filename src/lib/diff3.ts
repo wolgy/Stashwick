@@ -5,7 +5,7 @@ function splitLines(s: string): string[] {
   return s.match(/[^\n]*\n|[^\n]+$/g) ?? []
 }
 
-interface Change {
+export interface Change {
   aStart: number
   aEnd: number
   bStart: number
@@ -75,7 +75,7 @@ function myers(a: number[], b: number[]): [number, number][] {
   return res.reverse()
 }
 
-function diffChanges(a: string[], b: string[]): Change[] {
+export function diffChanges(a: string[], b: string[]): Change[] {
   // one number per distinct line: Myers compares lines up to (N+M)·D times, and two equal strings
   // are compared character by character
   const ids = new Map<string, number>()
