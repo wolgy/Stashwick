@@ -1,11 +1,11 @@
 <script lang="ts">
   import { open } from '@tauri-apps/plugin-dialog'
   import {
-    app, workspace, setActiveRepo, selectWorkspace, addRepoPaths, removeRepo, newWorkspace, saveConfig, showMenu, promptText, confirm, toast, openInEditor, dialog, listedRepo, visibleWorktrees, refreshSummaries,
+    app, workspace, setActiveRepo, selectWorkspace, addRepoPaths, removeRepo, newWorkspace, saveConfig, showMenu, promptText, confirm, toast, openInEditor, dialog, listedRepo, visibleWorktrees, refreshSummaries, setCopySource,
 } from '../lib/store.svelte'
   import { api, type Worktree } from '../lib/api'
-  import { copyText, plural, samePath, repoName, modLabel, headLabel, changesLabel } from '../lib/ui'
-  import { removeWorktree, lockWorktree, cloneRepository, initRepository, fetchWorkspace, pullWorkspace, worktreeMenuItems } from '../lib/actions'
+  import { plural, samePath, repoName, summaryBranch, modLabel, headLabel, changesLabel } from '../lib/ui'
+  import { removeWorktree, lockWorktree, cloneRepository, initRepository, fetchWorkspace, pullWorkspace, worktreeMenuItems, copyItems } from '../lib/actions'
 
   let filter = $state('')
   const ws = $derived(workspace())
@@ -45,6 +45,7 @@
     const gone = w.prunable !== null
     showMenu(e, worktreeMenuItems(w.path, {
       open: { label: 'Open', disabled: gone || isActive(w.path), action: () => openWt(w) },
+      branch: w.branch,
       noEditor: gone,
       noReview: gone,
       noFinish: gone,
@@ -191,7 +192,8 @@
     const others = app.config.workspaces.filter((w) => w.id !== ws.id)
     showMenu(e, [
       { label: 'Open in Editor', action: () => { setActiveRepo(path); openInEditor([path]) } },
-      { label: 'Copy Path', action: () => copyText(path) },
+      ...copyItems(path, summaryBranch(app.summaries[path]?.branch)),
+      '-',
       { label: 'Worktrees…', action: () => { setActiveRepo(path); app.worktreesOpen = true } },
       { label: 'Remotes…', action: () => { setActiveRepo(path); app.remotesOpen = true } },
       '-',
@@ -246,7 +248,8 @@
     <input type="text" placeholder="Filter repositories" bind:value={filter} spellcheck="false" />
   </div>
 
-  <div class="list" bind:this={listEl} class:dragging={drag?.active}>
+  <!-- ⌘C copies the active repository / worktree name (capture: the fold arrow stops pointerdown) -->
+  <div class="list" bind:this={listEl} class:dragging={drag?.active} role="presentation" onpointerdowncapture={(e) => setCopySource(() => active && repoName(active), e)}>
     {#each repos as path, i (path)}
       {@const s = app.summaries[path]}
       {@const wts = shownWorktrees(path)}

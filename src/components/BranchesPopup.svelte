@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { app, showMenu } from '../lib/store.svelte'
+  import { app, showMenu, copyName } from '../lib/store.svelte'
   import type { BranchInfo } from '../lib/api'
   import { branchMenuItems, tagMenuItems, newBranch, checkoutRevision, checkout, checkoutTag, newWorktree, otherWorktree, compareBranches } from '../lib/actions'
-  import { filterRefs, listNav, fmtDate, short } from '../lib/ui'
+  import { filterRefs, listNav, fmtDate, short, isCopyKey } from '../lib/ui'
   import { tick } from 'svelte'
 
   let q = $state('')
@@ -32,6 +32,12 @@
     const n = listNav(e, active, all.length)
     if (n !== null) active = n
     else if (e.key === 'Escape') close()
+    // ⌘C copies the highlighted name, unless text in the search box is selected
+    else if (isCopyKey(e) && all[active] && input?.selectionStart === input?.selectionEnd) {
+      e.preventDefault()
+      copyName(all[active].name)
+      close()
+    }
     else if (e.key === 'Enter' && all[active]) {
       const b = all[active]
       close()

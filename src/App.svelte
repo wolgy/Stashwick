@@ -5,10 +5,10 @@
   import {
     app, initApp, refreshAll, refreshStatus, refreshSummaries, workspace, setActiveRepo, closeTab,
     stateOp, watching, syncWatch, watchFailed, onRepoChanged, refreshActive,
-    refreshPolled, polled, openLaunches, refreshStaleSummaries,
+    refreshPolled, polled, openLaunches, refreshStaleSummaries, setCopySource, copySelectedName,
   } from './lib/store.svelte'
   import { fetchAll, pull, pullDialog, pushDialog, sequencer, stashChanges, fetchWorkspace, pullWorkspace, reviewWorktree, finishWorktree } from './lib/actions'
-  import { splitter, plural, repoName, mod, modLabel, revLabel, splitPath, headLabel } from './lib/ui'
+  import { splitter, plural, repoName, mod, isCopyKey, modLabel, revLabel, splitPath, headLabel } from './lib/ui'
   import { resizable } from './lib/resizable.svelte'
   import Sidebar from './components/Sidebar.svelte'
   import CommitView from './components/CommitView.svelte'
@@ -83,6 +83,10 @@
 
   function onKey(e: KeyboardEvent) {
     if (app.dialog || app.mergeFile || app.rebase) return
+    if (isCopyKey(e) && !e.defaultPrevented) {
+      if (copySelectedName()) e.preventDefault()
+      return
+    }
     const k = e.key.toLowerCase()
     if (e.key === 'F5' || (mod(e) && k === 'r')) {
       e.preventDefault()
@@ -119,7 +123,7 @@
   }
 </script>
 
-<svelte:window onkeydown={onKey} />
+<svelte:window onkeydown={onKey} onpointerdowncapture={(e) => setCopySource(null, e)} />
 
 <div class="app">
   <div class="sidebar-wrap" style="width:{side.size}px">

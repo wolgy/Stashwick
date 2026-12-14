@@ -57,16 +57,19 @@ export const sizeStore = (key: string, initial: number) => persisted(`size.${key
 /** Persisted on/off setting ('1' / '0'). */
 export const flagStore = (key: string, initial: boolean) => persisted(key, initial, (s) => (s === '0' || s === '1' ? s === '1' : initial), (b) => (b ? '1' : '0'))
 
+/** Copy to the clipboard; false when it failed. */
 export async function copyText(t: string) {
   try {
     await navigator.clipboard.writeText(t)
+    return true
   } catch {
     const ta = document.createElement('textarea')
     ta.value = t
     document.body.appendChild(ta)
     ta.select()
-    document.execCommand('copy')
+    const ok = document.execCommand('copy')
     ta.remove()
+    return ok
   }
 }
 
@@ -137,6 +140,9 @@ export const joinPath = (dir: string, name: string) => dir.replace(/[\\/]+$/, ''
 /** A changed file for display: `old → new` after a rename. */
 export const fileLabel = (f: { path: string; origPath?: string | null }) => (f.origPath ? `${f.origPath} → ${f.path}` : f.path)
 /** The last part of a path (a repository's folder name), with either separator. */
+/** A summary's branch, or null when detached (the summary then holds "(short hash)"). */
+export const summaryBranch = (b: string | null | undefined) => (b && !b.startsWith('(') ? b : null)
+
 export const repoName = (p: string) => p.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || p
 /** The folder `p` is in. */
 export const parentDir = (p: string) => p.replace(/[\\/]+$/, '').replace(/[\\/][^\\/]*$/, '')
@@ -174,3 +180,9 @@ export const revLabel = (rev: string | null) => (rev === null ? 'Working tree' :
 const isMac = (globalThis.navigator?.platform ?? '').toLowerCase().includes('mac')
 export const mod = (e: KeyboardEvent | MouseEvent) => (isMac ? e.metaKey : e.ctrlKey)
 export const modLabel = isMac ? '⌘' : 'Ctrl+'
+/** ⌘C / Ctrl+C without Shift or Alt; the physical C key when the layout's letter isn't Latin (e.g. Russian). */
+export const isCopyKey = (e: KeyboardEvent) =>
+  mod(e) && !e.shiftKey && !e.altKey && (e.key.toLowerCase() === 'c' || (!/^[a-z]$/i.test(e.key) && e.code === 'KeyC'))
+/** Keys typed into `el` go into a field (not a checkbox), so list shortcuts should leave them alone. */
+export const isTyping = (el: Element | null) =>
+  el instanceof HTMLInputElement ? el.type !== 'checkbox' : el instanceof HTMLElement && (el.isContentEditable || ['TEXTAREA', 'SELECT'].includes(el.tagName))

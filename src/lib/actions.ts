@@ -2,9 +2,9 @@ import { open } from '@tauri-apps/plugin-dialog'
 import { listen } from '@tauri-apps/api/event'
 import { api, type BulkProgress, type BulkResult, type PullGroup, type BlameCommit, type BranchInfo, type Commit, type CompareMode, type FinishMethod, type FinishPlan, type FinishResult, type RebaseStep, type Remote, type ResetMode, type SequencerAction, type Worktree, type WorktreeMode } from './api'
 import {
-  app, op, dialog, confirm, promptText, repo, toast, openWorktree, forgetRepoPath, saveConfig, addRepoPaths, workspace, openCompare, logConsole, refreshAll, visibleWorktrees, stateOp, openInEditor, logFilter, type MenuItem, type Field,
+  app, op, dialog, confirm, promptText, repo, toast, openWorktree, forgetRepoPath, saveConfig, addRepoPaths, workspace, openCompare, logConsole, refreshAll, visibleWorktrees, stateOp, openInEditor, logFilter, copyName, type MenuItem, type Field,
 } from './store.svelte'
-import { copyText, plural, samePath, joinPath, parentDir, splitRemote, short, repoName, splitPath } from './ui'
+import { plural, samePath, joinPath, parentDir, splitRemote, short, repoName, splitPath } from './ui'
 
 export async function fetchAll() {
   await op('Fetch', (r) => api.fetch(r), { success: 'Fetched all remotes' })
@@ -614,7 +614,7 @@ export function tagMenuItems(t: TagRef, extra: (MenuItem | '-')[] = []): (MenuIt
     '-',
     { label: 'Show in Log', action: () => showInLog(t.hash, t.name) },
     { label: 'Compare with Current', action: () => compareWithCurrent(t.name) },
-    { label: 'Copy Name', action: () => copyText(t.name) },
+    { label: 'Copy Name', action: () => copyName(t.name) },
     { label: 'Push Tag…', action: () => pushTag(t) },
     ...extra,
     '-',
@@ -624,19 +624,29 @@ export function tagMenuItems(t: TagRef, extra: (MenuItem | '-')[] = []): (MenuIt
   return items
 }
 
+/** Copy Name / Copy Branch Name / Copy Path for a checkout; Copy Branch Name is disabled without a branch (detached, unknown). */
+export function copyItems(path: string, branch?: string | null): MenuItem[] {
+  return [
+    { label: 'Copy Name', action: () => copyName(repoName(path)) },
+    { label: 'Copy Branch Name', disabled: !branch, action: () => copyName(branch!) },
+    { label: 'Copy Path', action: () => copyName(path) },
+  ]
+}
+
 /**
  * Context-menu items for a worktree or checkout at `path` (Worktrees panel, sidebar, Overview):
- * `open`, Open in Editor, Copy Path, then `extra`, Review Changes, Finish Worktree… and `tail`.
+ * `open`, Open in Editor, Copy Name / Branch Name / Path, then `extra`, Review Changes, Finish Worktree… and `tail`.
+ * `branch` is the checked-out branch, for Copy Branch Name.
  * The `no…` flags disable an item; `beforeFinish` runs before Finish Worktree.
  */
 export function worktreeMenuItems(
   path: string,
-  o: { open: MenuItem; noEditor?: boolean; noReview?: boolean; noFinish?: boolean; beforeFinish?: () => void; extra?: (MenuItem | '-')[]; tail?: (MenuItem | '-')[] },
+  o: { open: MenuItem; branch?: string | null; noEditor?: boolean; noReview?: boolean; noFinish?: boolean; beforeFinish?: () => void; extra?: (MenuItem | '-')[]; tail?: (MenuItem | '-')[] },
 ): (MenuItem | '-')[] {
   return [
     o.open,
     { label: 'Open in Editor', disabled: o.noEditor, action: () => openInEditor([path]) },
-    { label: 'Copy Path', action: () => copyText(path) },
+    ...copyItems(path, o.branch),
     '-',
     ...(o.extra ?? []),
     { label: 'Review Changes', disabled: o.noReview, action: () => reviewWorktree(path) },
@@ -857,8 +867,9 @@ export function branchMenuItems(b: BranchInfo, extra: (MenuItem | '-')[] = []): 
       items.push({ label: isCur || otherWorktree(b) ? 'Pull' : 'Pull (fast-forward only)', action: () => pullBranch(b) })
     items.push({ label: 'Push…', action: () => pushDialog(b.name) }, { label: 'Rename…', action: () => renameBranch(b) })
   }
-  if (!isCur) items.push('-', { label: 'Compare with Current', action: () => compareWithCurrent(b.name) })
-  items.push(...extra)
+  items.push('-')
+  if (!isCur) items.push({ label: 'Compare with Current', action: () => compareWithCurrent(b.name) })
+  items.push({ label: 'Copy Name', action: () => copyName(b.name) }, ...extra)
   if (!isCur && !wt) items.push('-', { label: 'Delete', danger: true, action: () => deleteBranch(b) })
   return items
 }

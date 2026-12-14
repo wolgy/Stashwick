@@ -3,7 +3,7 @@
   import { api, type ChangedFile, type Commit, type CompareCommits, type CompareFiles, type CompareMode, type FileDiff, noteDiff } from '../lib/api'
   import { app, showMenu, closeTab, toast, viewedKey, loadViewed, saveViewed, type CompareTarget } from '../lib/store.svelte'
   import { showInLog, showHistory, annotate, reviewWorktree } from '../lib/actions'
-  import { splitter, copyText, splitRemote, short, fmtDate, revLabel, fileLabel } from '../lib/ui'
+  import { splitter, copyText, splitRemote, short, fmtDate, revLabel, fileLabel, isTyping } from '../lib/ui'
   import { resizable } from '../lib/resizable.svelte'
   import DiffView from './DiffView.svelte'
   import ChangedFiles from './ChangedFiles.svelte'
@@ -159,9 +159,7 @@
   function onKey(e: KeyboardEvent) {
     if (app.view !== 'compare' || app.dialog || app.menu || app.mergeFile || app.rebase || app.branchesOpen) return
     if (e.metaKey || e.ctrlKey || e.altKey) return
-    const el = e.target as HTMLElement | null
-    const typing = el instanceof HTMLInputElement ? el.type !== 'checkbox' : !!el && (el.isContentEditable || ['TEXTAREA', 'SELECT'].includes(el.tagName))
-    if (typing) return
+    if (isTyping(e.target as Element | null)) return
     const k = e.key.toLowerCase()
     if (k === 'n' || k === 'p') {
       e.preventDefault()

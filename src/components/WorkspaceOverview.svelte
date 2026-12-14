@@ -5,7 +5,7 @@
     app, workspace, setActiveRepo, showMenu, openInEditor, openCompare, closeTab, visibleWorktrees, refreshSummaries, stateOp,
 } from '../lib/store.svelte'
   import { fetchWorkspace, pullWorkspace, fetchOne, pullOne, reviewWorktree, finishWorktree, worktreeMenuItems } from '../lib/actions'
-  import { plural, samePath, repoName, fmtDate } from '../lib/ui'
+  import { plural, samePath, repoName, summaryBranch, fmtDate } from '../lib/ui'
   import { singleFlight } from '../lib/singleFlight'
 
   // The Overview tab: every repository of the workspace and each linked worktree the sidebar shows.
@@ -45,7 +45,7 @@
     else if (s?.behind) r.push([2, `${s.behind} behind ${s.upstream ?? 'upstream'}`])
     const uncommitted = (s?.changes ?? 0) - (s?.conflicts ?? 0)
     if (uncommitted > 0) r.push([1, plural(uncommitted, 'uncommitted change')])
-    const branch = s ? (s.branch && !s.branch.startsWith('(') ? s.branch : null) : wtBranch
+    const branch = s ? summaryBranch(s.branch) : wtBranch
     return {
       path, main, linked, order, s, branch, note,
       d: details[path]?.d,
@@ -153,6 +153,7 @@
     const base = compareBase(r)
     showMenu(e, worktreeMenuItems(r.path, {
       open: { label: 'Open', action: () => openRow(r) },
+      branch: r.branch,
       noReview: !!r.s?.error,
       noFinish: !r.linked || !!r.s?.error,
       extra: [

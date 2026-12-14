@@ -1,6 +1,6 @@
 import { api, IpcError, type ErrorCode, type Launch, type WatchFailure, type BranchInfo, type BulkResult, type CompareMode, type RebaseCommit, type RepoStatus, type RepoSummary, type SequencerOp, type Worktree } from './api'
 import { singleFlight } from './singleFlight'
-import { normPath, samePath, plural, repoName } from './ui'
+import { normPath, samePath, plural, repoName, copyText, isTyping } from './ui'
 
 export interface Workspace {
   id: string
@@ -255,6 +255,36 @@ export function toast(kind: Toast['kind'], text: string, ms = kind === 'error' ?
   const id = ++toastId
   app.toasts.push({ id, kind, text })
   setTimeout(() => (app.toasts = app.toasts.filter((t) => t.id !== id)), ms)
+}
+
+// ───────── ⌘C on a selected row ─────────
+/**
+ * What ⌘C copies when no text is selected: the list the user last clicked (sidebar, branch tree)
+ * sets it on pointerdown, a click anywhere else clears it. Handled at the window, not by focus:
+ * WebKit doesn't focus a clicked button.
+ */
+let copySource: (() => string | null | undefined) | null = null
+/**
+ * Set by a primary click in a list; clears the page's text selection, which a click on a button
+ * leaves in place, so ⌘C copies the row and not text selected before.
+ */
+export function setCopySource(f: typeof copySource, e?: PointerEvent) {
+  if (e && e.button !== 0) return
+  copySource = f
+  if (f) window.getSelection()?.removeAllRanges()
+}
+/** ⌘C: copy the selected row's name. False (let the browser copy) when typing, text is selected or no row is. */
+export function copySelectedName() {
+  if (isTyping(document.activeElement) || window.getSelection()?.isCollapsed === false) return false
+  const name = copySource?.()
+  if (!name) return false
+  copyName(name)
+  return true
+}
+/** Copy a name and say so (a keyboard copy shows nothing else). */
+export async function copyName(name: string) {
+  if (await copyText(name)) toast('info', `Copied ${name}`, 1500)
+  else toast('error', `Could not copy ${name}`)
 }
 
 /** Add a Console entry for any repository (not only the active one). */

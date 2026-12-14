@@ -31,6 +31,7 @@
     const gone = w.bare || w.prunable !== null
     showMenu(e, worktreeMenuItems(w.path, {
       open: { label: 'Open in Stashwick', disabled: w.current || gone, action: () => openWt(w) },
+      branch: w.branch,
       noEditor: gone,
       noReview: gone,
       noFinish: w.main || gone,

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { api, noteDiff, type BranchInfo, type Commit, type CommitDetail, type FileDiff, type ChangedFile } from '../lib/api'
-  import { app, repo, op, showMenu, type MenuItem } from '../lib/store.svelte'
+  import { app, repo, op, showMenu, setCopySource, type MenuItem } from '../lib/store.svelte'
   import { layoutGraph, newGraphState, laneColor, MAIN, type GraphRow, type GraphState } from '../lib/graph'
   import { branchMenuItems, tagMenuItems, annotate, compareWithCurrent, compareWithWorkingTree, compareTwoCommits, checkout, newBranch, newTag, resetTo, mergeInto, rebaseOnto, newWorktree, otherWorktree, squashCommits, rewordCommit, interactiveRebaseFrom, cherryPick, revertCommit } from '../lib/actions'
   import { splitter, sizeStore, copyText, splitRemote, fmtDate, short, mod, fileLabel } from '../lib/ui'
@@ -452,6 +452,12 @@
   function setBranch(b: string | null) {
     app.logFilter.branch = b
   }
+  /** ⌘C after clicking in the branch tree copies the selected branch or tag (HEAD: the current branch);
+   * not a commit hash that Show in Log filtered on */
+  function treeCopyName() {
+    const f = app.logFilter.branch
+    return f === 'HEAD' ? app.status?.branch : app.branches.find((b) => b.name === f)?.name
+  }
   function treeMenu(b: BranchInfo, e: MouseEvent) {
     const only: MenuItem = { label: 'Show in Log Only', action: () => setBranch(b.name) }
     showMenu(e, b.kind === 'tag' ? tagMenuItems(b, [only]) : branchMenuItems(b, ['-', only]))
@@ -474,7 +480,7 @@
   <!-- branch tree -->
   <div class="tree" style="width:{tree.size}px">
     <div class="tree-search"><input type="text" placeholder="Filter branches" bind:value={treeFilter} spellcheck="false" /></div>
-    <div class="tree-body">
+    <div class="tree-body" role="presentation" onpointerdown={(e) => setCopySource(treeCopyName, e)}>
       <button class="node top" class:on={app.logFilter.branch === null} onclick={() => setBranch(null)}>All branches</button>
       <button class="node top" class:on={app.logFilter.branch === 'HEAD'} onclick={() => setBranch('HEAD')}>HEAD (Current Branch)</button>
 
