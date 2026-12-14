@@ -245,8 +245,13 @@ export function toggleGroupByDir() {
   saveConfig()
 }
 
+/** The system's light / dark preference, which the 'auto' theme follows (also when it changes). */
+const systemLight = typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: light)') : null
+systemLight?.addEventListener('change', () => applyTheme())
+/** Set the page's theme: 'light' or 'dark' (app.css has one palette for each), 'auto' resolved. */
 export function applyTheme() {
-  document.documentElement.dataset.theme = app.config.settings.theme
+  const t = app.config.settings.theme
+  document.documentElement.dataset.theme = t === 'auto' ? (systemLight?.matches ? 'light' : 'dark') : t
 }
 
 // ───────── toasts / console ─────────

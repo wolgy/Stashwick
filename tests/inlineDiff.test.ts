@@ -6,7 +6,7 @@ type K = ' ' | '+' | '-' | '\\'
 const L = (kind: K, text: string) => ({ kind, text })
 const decos = (...ls: [K, string][]) => decorateHunk(ls.map(([k, t]) => L(k, t))).decos
 const kinds = (...ls: [K, string][]) => decos(...ls).map((x) => x.kind)
-const changed = (d: LineDeco) => (d.segs ?? []).filter((s) => s.changed).map((s) => s.t)
+const changed = (d: LineDeco) => (d.segs ?? []).filter((s) => s.k).map((s) => `${s.k}:${s.t}`)
 
 test('lines only added or only deleted keep their kind', () => {
   const d = decos([' ', 'a'], ['+', 'b'], [' ', 'c'], ['-', 'd'])
@@ -17,15 +17,15 @@ test('lines only added or only deleted keep their kind', () => {
 test('a deleted line followed by an added one is a modification with word highlights', () => {
   const d = decos(['-', 'const total = price * qty'], ['+', 'const total = price * quantity'])
   assert.deepEqual(d.map((x) => x.kind), ['mod', 'mod'])
-  assert.deepEqual(changed(d[0]), ['qty'])
-  assert.deepEqual(changed(d[1]), ['quantity'])
+  assert.deepEqual(changed(d[0]), ['mod:qty'])
+  assert.deepEqual(changed(d[1]), ['mod:quantity'])
 })
 
 test('inserted and deleted words inside a modified line', () => {
   const d = decos(['-', 'foo(a, b)'], ['+', 'foo(a, b, c)'])
   assert.deepEqual(changed(d[0]), [])
-  assert.deepEqual(changed(d[1]), [', c'])
-  assert.deepEqual(changed(decos(['-', 'return x + 1'], ['+', 'return x'])[0]), [' + 1'])
+  assert.deepEqual(changed(d[1]), ['add:, c'])
+  assert.deepEqual(changed(decos(['-', 'return x + 1'], ['+', 'return x'])[0]), ['del: + 1'])
 })
 
 test('whole lines inserted or deleted around a changed line keep their own kind', () => {
@@ -39,7 +39,7 @@ test('whole lines inserted or deleted around a changed line keep their own kind'
 test('an inserted line before an indented changed line', () => {
   const h = decorateHunk([L('-', '  call(x)'), L('+', '  prepare()'), L('+', '  call(y)')])
   assert.deepEqual(h.decos.map((x) => x.kind), ['mod', 'add', 'mod'])
-  assert.deepEqual(changed(h.decos[2]), ['y'])
+  assert.deepEqual(changed(h.decos[2]), ['mod:y'])
   assert.deepEqual(h.rows, [[null, 1], [0, 2]]) // side by side, the pair shares a row
 })
 
@@ -50,11 +50,11 @@ test('a completely rewritten line has no word highlights', () => {
 })
 
 test('punctuation islands between changes are merged', () => {
-  assert.deepEqual(changed(decos(['-', 'x = foo(a)'], ['+', 'x = bar(b)'])[1]), ['bar(b'])
+  assert.deepEqual(changed(decos(['-', 'x = foo(a)'], ['+', 'x = bar(b)'])[1]), ['mod:bar(b'])
 })
 
 test('highlights keep combining marks with their letter', () => {
-  assert.deepEqual(changed(decos(['-', 'say café now'], ['+', 'say cafè now'])[1]), ['cafè'])
+  assert.deepEqual(changed(decos(['-', 'say café now'], ['+', 'say cafè now'])[1]), ['mod:cafè'])
 })
 
 test('segments rebuild the original text', () => {
@@ -73,10 +73,10 @@ test('only the first limit lines are decorated', () => {
 
 test('continuous scripts (Chinese, Japanese…) are compared a character at a time', () => {
   const d = decos(['-', '计算期间他人已落仓/改单'], ['+', '计算期间他人已落仓/改商品/改地址'])
-  assert.deepEqual(changed(d[0]), ['单'])
-  assert.deepEqual(changed(d[1]), ['商品/改地址'])
+  assert.deepEqual(changed(d[0]), ['mod:单'])
+  assert.deepEqual(changed(d[1]), ['mod:商品/改地址'])
   // a single character in common between two rewritten phrases is not a match
-  assert.deepEqual(changed(decos(['-', 'x 甲乙的丙丁 y'], ['+', 'x 戊己的庚辛 y'])[1]), ['戊己的庚辛'])
+  assert.deepEqual(changed(decos(['-', 'x 甲乙的丙丁 y'], ['+', 'x 戊己的庚辛 y'])[1]), ['mod:戊己的庚辛'])
 })
 
 test('text moved to the next line of a modified block still matches', () => {
@@ -88,26 +88,26 @@ test('text moved to the next line of a modified block still matches', () => {
     ['+', ' * a line of its own'],
   )
   assert.deepEqual(d.map((x) => x.kind), ['mod', 'mod', 'mod', 'mod', 'add'])
-  assert.deepEqual(changed(d[0]), ['order'])
-  assert.deepEqual(changed(d[1]), [', never writes wrong data'])
-  assert.deepEqual(changed(d[2]), ['see PlanInputs, '])
-  assert.deepEqual(changed(d[3]), ['items'])
+  assert.deepEqual(changed(d[0]), ['mod:order'])
+  assert.deepEqual(changed(d[1]), ['del:, never writes wrong data'])
+  assert.deepEqual(changed(d[2]), ['add:see PlanInputs, '])
+  assert.deepEqual(changed(d[3]), ['mod:items'])
   // the comment leader of a continuation line is never a change
-  assert.ok(d[3].segs![0].t.startsWith(' * ') && !d[3].segs![0].changed)
+  assert.ok(d[3].segs![0].t.startsWith(' * ') && !d[3].segs![0].k)
   assert.equal(d[4].segs, null)
 })
 
-test('inserted, deleted and replaced words in a modified line are all just changed', () => {
+test('replaced, inserted and deleted words in a modified line keep their kind', () => {
   const d = decos(['-', 'call(a, b) // old note'], ['+', 'call(a, x, b)'])
-  assert.deepEqual(changed(d[0]), [' // old note'])
-  assert.deepEqual(changed(d[1]), ['x, '])
+  assert.deepEqual(changed(d[0]), ['del: // old note'])
+  assert.deepEqual(changed(d[1]), ['add:x, '])
 })
 
 test('a changed comment leader or indentation shows on every line of a block', () => {
   const d = decos(['-', 'foo();'], ['-', 'bar();'], ['+', '// foo();'], ['+', '// bar();'])
-  assert.deepEqual(changed(d[2]), ['// '])
-  assert.deepEqual(changed(d[3]), ['// '])
-  assert.deepEqual(changed(decos(['-', 'a = 1;'], ['-', '*p = 2;'], ['+', 'a = 3;'], ['+', 'p = 2;'])[1]), ['*'])
+  assert.deepEqual(changed(d[2]), ['add:// '])
+  assert.deepEqual(changed(d[3]), ['add:// '])
+  assert.deepEqual(changed(decos(['-', 'a = 1;'], ['-', '*p = 2;'], ['+', 'a = 3;'], ['+', 'p = 2;'])[1]), ['del:*'])
 })
 
 test('a word moved to the next line is not a change', () => {
@@ -117,7 +117,7 @@ test('a word moved to the next line is not a change', () => {
 
 test('highlights keep Thai vowels with their consonant', () => {
   const d = decos(['-', 'กำไร ดี'], ['+', 'กาไร ดี'])
-  assert.ok(changed(d[0]).every((t) => t !== 'ำ'))
+  assert.ok((d[0].segs ?? []).every((s) => s.t !== 'ำ'))
 })
 
 test('a block too long to diff as one is diffed pair by pair, an over-long line not at all', () => {
@@ -126,8 +126,23 @@ test('a block too long to diff as one is diffed pair by pair, an over-long line 
   for (let i = 0; i < 12; i++) ls.push(['-', `${words(40, 'w')} old${i}`])
   for (let i = 0; i < 12; i++) ls.push(['+', `${words(40, 'w')} new${i}`])
   const d = decos(...ls)
-  assert.deepEqual(changed(d[0]), ['old0'])
-  assert.deepEqual(changed(d[23]), ['new11'])
+  assert.deepEqual(changed(d[0]), ['mod:old0'])
+  assert.deepEqual(changed(d[23]), ['mod:new11'])
   const long = decos(['-', `${words(300, 'x')} a`], ['+', `${words(300, 'x')} b`])
   assert.deepEqual(long.map((x) => [x.kind, x.segs]), [['mod', null], ['mod', null]])
+})
+
+test('an added comment marker or a removed indent is inserted / deleted, not replaced', () => {
+  const d = decos(['-', '  foo();'], ['-', '  bar();'], ['+', '  // foo();'], ['+', '  // bar();'])
+  assert.deepEqual(changed(d[2]), ['add:// '])
+  assert.deepEqual(changed(d[3]), ['add:// '])
+  assert.deepEqual(changed(d[0]), [])
+  const i = decos(['-', '    foo(a)'], ['+', '  foo(a)'])
+  assert.deepEqual([changed(i[0]), changed(i[1])], [['del:  '], []])
+})
+
+test('two insertions around an unchanged character stay insertions', () => {
+  const d = decos(['-', '甲乙 x'], ['+', '丙甲丁乙 x'])
+  assert.deepEqual(changed(d[0]), [])
+  assert.deepEqual(changed(d[1]), ['add:丙', 'add:丁'])
 })

@@ -20,8 +20,12 @@
   --add-strong: rgba(84, 155, 84, 0.38);
   --del-bg: rgba(206, 75, 75, 0.18);
   --del-strong: rgba(206, 75, 75, 0.38);
-  --mod-bg: rgba(53, 116, 240, 0.16);
-  --mod-strong: rgba(53, 116, 240, 0.38);
+  /* JetBrains' dark diff colours, a little more saturated: a modified line, a replaced word, an inserted word, a deleted word */
+  --mod-bg: #223547;
+  --mod-strong: #2b557d;
+  --mod-sel: #36699a;
+  --w-add: #234a36;
+  --w-del: #484a4a;
   --conf-bg: rgba(229, 164, 67, 0.2);
   --st-M: #6e9fff;
   --st-A: #73bd79;
@@ -51,6 +55,11 @@
   --add-strong: rgba(84, 175, 84, 0.35);
   --del-bg: rgba(226, 77, 77, 0.13);
   --del-strong: rgba(226, 77, 77, 0.3);
+  --mod-bg: rgba(53, 116, 240, 0.16);
+  --mod-strong: rgba(53, 116, 240, 0.38);
+  --mod-sel: rgba(53, 116, 240, 0.5);
+  --w-add: var(--add-strong);
+  --w-del: rgba(0, 0, 0, 0.12);
   --st-M: #2a62d8;
   --st-A: #2d8a3a;
   --st-D: #6f737a;
@@ -59,34 +68,6 @@
   --st-Q: #a8582b;
   color-scheme: light;
 }
-@media (prefers-color-scheme: light) {
-  :root[data-theme='auto'] {
-    --bg: #f7f8fa;
-    --bg2: #ffffff;
-    --panel: #f7f8fa;
-    --raised: #ffffff;
-    --hover: #dfe1e5;
-    --sel: #d4e2ff;
-    --sel-inactive: #e3e5ea;
-    --border: #ebecf0;
-    --border2: #c9ccd6;
-    --fg: #1e1f22;
-    --fg2: #5a5d63;
-    --fg3: #8c8f96;
-    --add-bg: rgba(84, 175, 84, 0.16);
-    --add-strong: rgba(84, 175, 84, 0.35);
-    --del-bg: rgba(226, 77, 77, 0.13);
-    --del-strong: rgba(226, 77, 77, 0.3);
-    --st-M: #2a62d8;
-    --st-A: #2d8a3a;
-    --st-D: #6f737a;
-    --st-R: #2a62d8;
-    --st-U: #d0322f;
-    --st-Q: #a8582b;
-    color-scheme: light;
-  }
-}
-
 * {
   box-sizing: border-box;
 }

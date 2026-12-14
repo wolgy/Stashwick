@@ -9,9 +9,9 @@ import type { DiffLine } from './bindings/DiffLine'
 import { diffChanges, type Change } from './diff3'
 
 export type FragKind = 'mod' | 'add' | 'del'
-/** A piece of a modified line: changed text (inserted, deleted or replaced: all drawn alike, as
- * JetBrains does inside a modified line) or not. */
-export type Seg = { t: string; changed: boolean }
+/** A piece of a modified line; k is how its text changed (replaced, inserted, deleted: drawn blue,
+ * green, gray as JetBrains does), null when it did not. */
+export type Seg = { t: string; k: FragKind | null }
 /** How to draw a line: its background kind and the changed fragments (null = no word highlights). */
 export type LineDeco = { kind: FragKind | null; segs: Seg[] | null }
 /** A side-by-side row: hunk line indices of the old and new side (null = empty cell). */
@@ -103,37 +103,44 @@ function pairLines(a: Tokens[], b: Tokens[]): [number, number][] {
   return out
 }
 
-/** Which tokens of `a` and of `b` changed. */
-function changedTokens(a: string[], b: string[]): [boolean[], boolean[]] {
-  // line breaks are not drawn, so a change of line breaks and spaces only (text moved to another
-  // line) is no change
-  const reflowOnly = (g: Change) => {
+/** How each token of `a` and of `b` changed. */
+function tokenKinds(a: string[], b: string[]): [(FragKind | null)[], (FragKind | null)[]] {
+  // Line breaks and spaces are not drawn: a side of a change with nothing else has no text, so the
+  // other side's is inserted / deleted rather than replaced, and a change of line breaks and spaces
+  // only (text moved to another line) is no change at all.
+  const scan = (ts: string[], s: number, e: number) => {
+    let text = false
     let brk = false
-    for (const [ts, s, e] of [[a, g.aStart, g.aEnd], [b, g.bStart, g.bEnd]] as const)
-      for (let i = s; i < e; i++) {
-        if (isBreak(ts[i])) brk = true
-        else if (!isBlank(ts[i])) return false
-      }
-    return brk
+    for (let i = s; i < e; i++) isBreak(ts[i]) ? (brk = true) : isBlank(ts[i]) || (text = true)
+    return { text, brk }
   }
   // a short run of punctuation and spaces between two changes is noise (`foo(a)` → `bar(b)`
-  // matches only "("), so fold it into one change
+  // matches only "("), so fold it into one replacement; two insertions (or deletions) stay apart,
+  // the text between them being unchanged on the other side
   const gaps = diffChanges(a, b)
-    .filter((g) => !reflowOnly(g))
-    .reduce<Change[]>((acc, g) => {
+    .flatMap((g) => {
+      const sa = scan(a, g.aStart, g.aEnd)
+      const sb = scan(b, g.bStart, g.bEnd)
+      if (!sa.text && !sb.text && (sa.brk || sb.brk)) return []
+      const k: FragKind = sa.text && sb.text ? 'mod' : sa.text ? 'del' : 'add'
+      return [{ ...g, k }]
+    })
+    .reduce<(Change & { k: FragKind })[]>((acc, g) => {
       const prev = acc[acc.length - 1]
+      const k = g.k
       const between = prev && g.aStart - prev.aEnd <= 3 ? a.slice(prev.aEnd, g.aStart) : null
-      if (prev && between?.every(isFiller) && between.filter(isWord).length <= 1) Object.assign(prev, { aEnd: g.aEnd, bEnd: g.bEnd })
-      else acc.push({ ...g })
+      if (prev && !(k === prev.k && k !== 'mod') && between?.every(isFiller) && between.filter(isWord).length <= 1)
+        Object.assign(prev, { aEnd: g.aEnd, bEnd: g.bEnd, k: 'mod' })
+      else acc.push(g)
       return acc
     }, [])
-  const ca = new Array<boolean>(a.length).fill(false)
-  const cb = new Array<boolean>(b.length).fill(false)
+  const ka = new Array<FragKind | null>(a.length).fill(null)
+  const kb = new Array<FragKind | null>(b.length).fill(null)
   for (const g of gaps) {
-    ca.fill(true, g.aStart, g.aEnd)
-    cb.fill(true, g.bStart, g.bEnd)
+    ka.fill(g.k, g.aStart, g.aEnd)
+    kb.fill(g.k, g.bStart, g.bEnd)
   }
-  return [ca, cb]
+  return [ka, kb]
 }
 
 /** A block side's lines as one token list, joined by the side's break token; `start[i]` is where
@@ -160,27 +167,40 @@ function diffBlock(A: Tokens[], B: Tokens[]): [(Seg[] | null)[], (Seg[] | null)[
   } else if (A.length === 1 || size(A) + size(B) <= MAX_BLOCK_DIFF_TOKENS) {
     const sa = blockTokens(A, BREAK[0])
     const sb = blockTokens(B, BREAK[1])
-    const [ca, cb] = changedTokens(sa.toks, sb.toks)
-    // a leader is changed when it differs from the paired line's (`// ` added, re-indented)
-    const perLine = (ls: Tokens[], side: typeof sa, changed: boolean[], other: Tokens[]) =>
-      ls.map((l, i) => segments(l.lead, l.lead !== other[i].lead, l.toks, changed.slice(side.start[i], side.start[i] + l.toks.length)))
-    return [perLine(A, sa, ca, B), perLine(B, sb, cb, A)]
+    const [ka, kb] = tokenKinds(sa.toks, sb.toks)
+    const leads = A.map((l, i) => leaderSegs(l.lead, B[i].lead))
+    const perLine = (ls: Tokens[], side: typeof sa, kinds: (FragKind | null)[], s: 0 | 1) =>
+      ls.map((l, i) => segments(leads[i][s], l.toks, kinds.slice(side.start[i], side.start[i] + l.toks.length)))
+    return [perLine(A, sa, ka, 0), perLine(B, sb, kb, 1)]
   }
   const each = A.map((a, i) => diffBlock([a], [B[i]]))
   return [each.map(([[s]]) => s), each.map(([, [s]]) => s)]
 }
 
 /**
- * A line as merged runs of changed and unchanged text, its leader first; null when nothing visible
- * after the leader is unchanged (highlights would be noise).
+ * The leaders of a modified pair (old, new) as segments: the part both share is unchanged, the rest
+ * replaced, or deleted / inserted when only one side has a rest; so `  foo()` → `  // foo()` marks
+ * only the `// ` as inserted.
  */
-function segments(lead: string, leadChanged: boolean, toks: string[], changed: boolean[]): Seg[] | null {
-  if (!toks.some((t, i) => !changed[i] && !isBlank(t))) return null
-  const segs: Seg[] = lead ? [{ t: lead, changed: leadChanged }] : []
+function leaderSegs(old: string, neu: string): [Seg[], Seg[]] {
+  let p = 0
+  while (p < old.length && old[p] === neu[p]) p++
+  const k: FragKind = p < old.length && p < neu.length ? 'mod' : p < old.length ? 'del' : 'add'
+  const side = (lead: string) => [{ t: lead.slice(0, p), k: null }, { t: lead.slice(p), k }].filter((s) => s.t)
+  return [side(old), side(neu)]
+}
+
+/**
+ * A line as merged runs of changed and unchanged text after its leader's segments; null when
+ * nothing visible after the leader is unchanged (highlights would be noise).
+ */
+function segments(lead: Seg[], toks: string[], kinds: (FragKind | null)[]): Seg[] | null {
+  if (!toks.some((t, i) => kinds[i] === null && !isBlank(t))) return null
+  const segs = lead
   toks.forEach((t, i) => {
     const last = segs[segs.length - 1]
-    if (last && last.changed === changed[i]) last.t += t
-    else segs.push({ t, changed: changed[i] })
+    if (last && last.k === kinds[i]) last.t += t
+    else segs.push({ t, k: kinds[i] })
   })
   return segs
 }

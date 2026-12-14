@@ -230,7 +230,7 @@
   {/if}
 {/snippet}
 
-{#snippet code(text: string, d: LineDeco | undefined)}{#if d?.segs}{#each d.segs as s}{#if s.changed}<span class="w-mod">{s.t}</span>{:else}{s.t}{/if}{/each}{:else}{text}{/if}{/snippet}
+{#snippet code(text: string, d: LineDeco | undefined)}{#if d?.segs}{#each d.segs as s}{#if s.k}<span class="w-{s.k}">{s.t}</span>{:else}{s.t}{/if}{/each}{:else}{text}{/if}{/snippet}
 
 {#snippet uniRow({ line: l, d, at }: Cell)}
   {@const sel = !!at && selected.has(key(...at))}
@@ -578,12 +578,22 @@
   }
   tr.mod-l.selrow,
   td.mod-l.selrow {
+    background: var(--mod-sel);
+  }
+  /* words replaced, inserted and deleted inside a modified line */
+  .w-mod,
+  .w-add,
+  .w-del {
+    border-radius: 2px;
+  }
+  .w-mod {
     background: var(--mod-strong);
   }
-  /* changed words inside a modified line */
-  .w-mod {
-    border-radius: 2px;
-    background: var(--mod-strong);
+  .w-add {
+    background: var(--w-add);
+  }
+  .w-del {
+    background: var(--w-del);
   }
   tr.add-l.selrow,
   td.add-l.selrow {
