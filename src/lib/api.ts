@@ -135,6 +135,9 @@ const call = <T>(cmd: string, args: Record<string, unknown> = {}) =>
     throw e && typeof e === 'object' && 'message' in e ? new IpcError(String(e.message), ((e as { code?: ErrorCode | null }).code ?? null)) : e
   })
 
+/** the `rev` of api.blame that annotates the index (the staged version of a file) */
+export const INDEX_REV = ':'
+
 export const api = {
   status: (repo: string) => call<RepoStatus>('status', { repo }),
   fileDiff: (repo: string, path: string, origPath: string | null, staged: boolean, untracked: boolean) =>
@@ -162,7 +165,8 @@ export const api = {
   commitFileDiff: (repo: string, hash: string, parents: string[] | null, path: string, origPath: string | null) =>
     call<FileDiff>('commit_file_diff', { repo, hash, parents, path, origPath }),
   /** rev null = the working tree, with uncommitted lines */
-  blame: (repo: string, path: string, rev: string | null) => call<Blame>('blame', { repo, path, rev }),
+  /** slot: where the blame is shown; a newer blame in the same slot cancels the one still running */
+  blame: (repo: string, path: string, rev: string | null, slot: string) => call<Blame>('blame', { repo, path, rev, slot }),
   compareCommits: (repo: string, a: string, b: string | null) => call<CompareCommits>('compare_commits', { repo, a, b }),
   compareFiles: (repo: string, a: string, b: string | null, mode: CompareMode) => call<CompareFiles>('compare_files', { repo, a, b, mode }),
   /** one file's diff from base to b (null = working tree): CompareFiles.base and .b */

@@ -178,7 +178,7 @@ fn blame_content(repo: &Path, path: &str, rev: Option<&str>) -> R<Option<Vec<u8>
             std::fs::read(&full).map(Some).map_err(|e| format!("{path}: {e}"))
         }
         Some(r) => {
-            let spec = format!("{r}:{path}");
+            let spec = if r == INDEX { format!(":{path}") } else { format!("{r}:{path}") };
             let size: usize = run_s(repo, &["cat-file", "-s", &spec])?.trim().parse().unwrap_or(0);
             if size > MAX_DIFF_BYTES {
                 return Ok(None);
@@ -188,21 +188,26 @@ fn blame_content(repo: &Path, path: &str, rev: Option<&str>) -> R<Option<Vec<u8>
     }
 }
 
-/// `git blame --porcelain` of a file in the working tree (`rev` None, uncommitted lines included)
-/// or at a revision. Binary and very large files get a note instead of lines; files with more
-/// than 50,000 lines are annotated up to there.
-/// The latest blame per repository: Annotate shows one file at a time, so a blame still running
-/// when another starts in the same repository (clicking through files, *Annotate Previous
-/// Revision*) is stopped instead of finishing for nothing.
-static BLAME_GEN: LazyLock<Mutex<HashMap<PathBuf, u64>>> = LazyLock::new(Default::default);
+/// The `rev` that blames the index (the staged version of the file).
+pub const INDEX: &str = ":";
 
-pub fn blame(repo: &Path, path: &str, rev: Option<&str>) -> R<Blame> {
-    blame_capped(repo, path, rev, MAX_BLAME_LINES)
+/// The latest blame per repository and slot (the place showing it: the Annotate tab, one side of
+/// a diff): a slot shows one file at a time, so a blame still running when another starts in the
+/// same slot (clicking through files, *Annotate Previous Revision*) is stopped instead of
+/// finishing for nothing. Blames in other slots run on.
+static BLAME_GEN: LazyLock<Mutex<HashMap<(PathBuf, String), u64>>> = LazyLock::new(Default::default);
+
+/// `git blame --porcelain` of a file in the working tree (`rev` None, uncommitted lines included),
+/// in the index (`rev` INDEX) or at a revision. Binary and very large files get a note instead of
+/// lines; files with more than 50,000 lines are annotated up to there.
+/// `slot`: see BLAME_GEN.
+pub fn blame(repo: &Path, path: &str, rev: Option<&str>, slot: &str) -> R<Blame> {
+    blame_capped(repo, path, rev, slot, MAX_BLAME_LINES)
 }
 
-fn blame_capped(repo: &Path, path: &str, rev: Option<&str>, cap: usize) -> R<Blame> {
+fn blame_capped(repo: &Path, path: &str, rev: Option<&str>, slot: &str, cap: usize) -> R<Blame> {
     let rev = rev.map(str::trim).filter(|r| !r.is_empty());
-    if let Some(r) = rev {
+    if let Some(r) = rev.filter(|r| *r != INDEX) {
         not_option("revision", r)?;
     }
     let Some(content) = blame_content(repo, path, rev)? else {
@@ -219,7 +224,7 @@ fn blame_capped(repo: &Path, path: &str, rev: Option<&str>, cap: usize) -> R<Bla
     if total_lines == 0 {
         return done((vec![], vec![]));
     }
-    if rev.is_none() && !has_head(repo) {
+    if rev.is_none_or(|r| r == INDEX) && !has_head(repo) {
         return done(uncommitted_blame(path, &content, cap));
     }
     let range = format!("-L1,{cap}");
@@ -227,20 +232,26 @@ fn blame_capped(repo: &Path, path: &str, rev: Option<&str>, cap: usize) -> R<Bla
     if truncated {
         args.push(&range);
     }
-    if let Some(r) = rev {
-        args.push(r);
+    // the index has no revision to blame: blame its content (on stdin) as an edit of HEAD's
+    let staged = rev == Some(INDEX);
+    match rev {
+        _ if staged => args.extend(["--contents", "-"]),
+        Some(r) => args.push(r),
+        None => {}
     }
     args.extend(["--", path]);
+    let key = (repo.to_path_buf(), slot.to_string());
     let me = {
         let mut g = lock(&BLAME_GEN);
-        let n = g.entry(repo.to_path_buf()).or_default();
+        let n = g.entry(key.clone()).or_default();
         *n += 1;
         *n
     };
-    match run_cancellable(repo, &args, || lock(&BLAME_GEN).get(repo) != Some(&me)) {
+    let input = staged.then(|| content.clone());
+    match run_cancellable(repo, &args, input, || lock(&BLAME_GEN).get(&key) != Some(&me)) {
         Ok(raw) => done(parse_blame(&raw)),
         // older git: a file added to the index but never committed
-        Err(e) if rev.is_none() && e.contains("no such path") => done(uncommitted_blame(path, &content, cap)),
+        Err(e) if (rev.is_none() || staged) && e.contains("no such path") => done(uncommitted_blame(path, &content, cap)),
         Err(e) => Err(e),
     }
 }
@@ -255,25 +266,30 @@ mod tests {
     fn a_newer_blame_stops_the_running_one() {
         let r = tmp_repo("blame-cancel");
         commit_with(&r, &[("f.txt", "a\n")], "one");
-        // a git that never finishes: the newer request (bumping the generation) stops it
+        // a git that never finishes: a newer request in its slot (bumping the generation) stops
+        // it; one in another slot does not
+        let key = (r.clone(), String::new());
         let me = {
             let mut g = lock(&BLAME_GEN);
-            let n = g.entry(r.clone()).or_default();
+            let n = g.entry(key.clone()).or_default();
             *n += 1;
             *n
         };
-        let r2 = r.clone();
+        let (k2, other) = (key.clone(), (r.clone(), "other".to_string()));
         let bump = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            *lock(&BLAME_GEN).entry(other).or_default() += 1;
             std::thread::sleep(std::time::Duration::from_millis(200));
-            *lock(&BLAME_GEN).get_mut(&r2).unwrap() += 1;
+            *lock(&BLAME_GEN).get_mut(&k2).unwrap() += 1;
         });
         let start = std::time::Instant::now();
-        let res = run_cancellable(&r, &["-c", "alias.slow=!sleep 30", "slow"], || lock(&BLAME_GEN).get(&r) != Some(&me));
+        let res = run_cancellable(&r, &["-c", "alias.slow=!sleep 30", "slow"], None, || lock(&BLAME_GEN).get(&key) != Some(&me));
         bump.join().unwrap();
         assert_eq!(res, Err(CANCELLED.to_string()));
-        assert!(start.elapsed() < std::time::Duration::from_secs(5));
+        let took = start.elapsed();
+        assert!(took >= std::time::Duration::from_millis(250) && took < std::time::Duration::from_secs(5), "{took:?}");
         // finished ones work as before
-        assert_eq!(blame(&r, "f.txt", None).unwrap().lines.len(), 1);
+        assert_eq!(blame(&r, "f.txt", None, "").unwrap().lines.len(), 1);
         let _ = fs::remove_dir_all(&r);
     }
 
@@ -287,7 +303,7 @@ mod tests {
         // no commits yet: everything is "not committed yet"
         fs::write(r.join("f.txt"), "one\ntwo\r\nthree\n").unwrap();
         stage(&r, &["f.txt".into()]).unwrap();
-        let b = blame(&r, "f.txt", None).unwrap();
+        let b = blame(&r, "f.txt", None, "").unwrap();
         assert_eq!(texts(&b), ["one", "two", "three"]);
         assert!(b.commits.len() == 1 && b.commits[0].uncommitted);
         commit(&r, "first", false, false).unwrap();
@@ -298,7 +314,7 @@ mod tests {
         stage(&r, &["f.txt".into()]).unwrap();
         commit(&r, "second", false, false).unwrap();
         let c2 = head(&r);
-        let b = blame(&r, "f.txt", None).unwrap();
+        let b = blame(&r, "f.txt", None, "").unwrap();
         assert_eq!(texts(&b), ["one", "TWO", "three"]);
         assert_eq!(hashes(&b), [c1.as_str(), &c2, &c1]);
         assert_eq!(b.commits.len(), 2);
@@ -312,7 +328,7 @@ mod tests {
 
         // uncommitted modifications, a non-UTF-8 line and a missing final newline
         fs::write(r.join("f.txt"), b"one\nTWO\nthree\ncaf\xe9\nlast").unwrap();
-        let b = blame(&r, "f.txt", None).unwrap();
+        let b = blame(&r, "f.txt", None, "").unwrap();
         assert_eq!(texts(&b), ["one", "TWO", "three", "caf\u{fffd}", "last"]);
         let un = &b.commits[b.lines[3].commit];
         assert!(un.uncommitted && un.hash.bytes().all(|c| c == b'0'));
@@ -320,30 +336,46 @@ mod tests {
         assert_eq!(un.previous.as_deref(), Some(c2.as_str()));
         assert_eq!(b.lines.iter().map(|l| l.first).collect::<Vec<_>>(), [true, true, true, true, false]);
 
+        // the index: staged lines are not committed yet, the working tree's later edits do not show
+        fs::write(r.join("f.txt"), "one\nTWO\nstaged\n").unwrap();
+        stage(&r, &["f.txt".into()]).unwrap();
+        fs::write(r.join("f.txt"), "worktree\n").unwrap();
+        let b = blame(&r, "f.txt", Some(INDEX), "").unwrap();
+        assert_eq!(texts(&b), ["one", "TWO", "staged"]);
+        assert_eq!(&hashes(&b)[..2], [c1.as_str(), &c2]);
+        assert!(b.commits[b.lines[2].commit].uncommitted);
+        // a file only in the index
+        fs::write(r.join("new.txt"), "n\n").unwrap();
+        stage(&r, &["new.txt".into()]).unwrap();
+        let b = blame(&r, "new.txt", Some(INDEX), "").unwrap();
+        assert!(texts(&b) == ["n"] && b.commits[0].uncommitted);
+        sh(&r, &["reset", "-q", "--", "new.txt"]);
+        sh(&r, &["checkout", "-q", "HEAD", "--", "f.txt"]);
+
         // at a specific revision (also its parent, as "Annotate Previous Revision" does)
-        let b = blame(&r, "f.txt", Some(&c2)).unwrap();
+        let b = blame(&r, "f.txt", Some(&c2), "").unwrap();
         assert_eq!(texts(&b), ["one", "TWO", "three"]);
-        let b = blame(&r, "f.txt", Some(&format!("{c2}^"))).unwrap();
+        let b = blame(&r, "f.txt", Some(&format!("{c2}^")), "").unwrap();
         assert_eq!(texts(&b), ["one", "two", "three"]);
         assert_eq!(hashes(&b), [c1.as_str(), &c1, &c1]);
         assert_eq!(b.lines.iter().map(|l| l.first).collect::<Vec<_>>(), [true, false, false]);
 
         // truncated to the cap
-        let b = blame_capped(&r, "f.txt", Some(&c2), 2).unwrap();
+        let b = blame_capped(&r, "f.txt", Some(&c2), "", 2).unwrap();
         assert_eq!((b.lines.len(), b.total_lines, b.truncated), (2, 3, true));
 
         // follows a rename: old lines keep their commit and old path
         fs::write(r.join("f.txt"), "one\nTWO\nthree\n").unwrap();
         sh(&r, &["mv", "f.txt", "g.txt"]);
         commit(&r, "rename", false, false).unwrap();
-        let b = blame(&r, "g.txt", None).unwrap();
+        let b = blame(&r, "g.txt", None, "").unwrap();
         assert_eq!(hashes(&b), [c1.as_str(), &c2, &c1]);
         assert_eq!(b.commits[b.lines[0].commit].path, "f.txt");
 
         // added to the index but never committed
         fs::write(r.join("new.txt"), "n\n").unwrap();
         stage(&r, &["new.txt".into()]).unwrap();
-        let b = blame(&r, "new.txt", None).unwrap();
+        let b = blame(&r, "new.txt", None, "").unwrap();
         assert_eq!(texts(&b), ["n"]);
         assert!(b.commits[0].uncommitted);
 
@@ -351,33 +383,33 @@ mod tests {
         fs::write(r.join("bin.dat"), b"a\0b\n").unwrap();
         stage(&r, &["bin.dat".into()]).unwrap();
         commit(&r, "bin", false, false).unwrap();
-        let b = blame(&r, "bin.dat", None).unwrap();
+        let b = blame(&r, "bin.dat", None, "").unwrap();
         assert!(b.binary && b.lines.is_empty() && b.note.is_some());
-        assert!(blame(&r, "bin.dat", Some("HEAD")).unwrap().binary);
+        assert!(blame(&r, "bin.dat", Some("HEAD"), "").unwrap().binary);
 
         // empty file
         fs::write(r.join("empty"), "").unwrap();
-        let b = blame(&r, "empty", None).unwrap();
+        let b = blame(&r, "empty", None, "").unwrap();
         assert!(b.lines.is_empty() && b.note.is_none());
 
         // paths that look like options, odd names, escaping paths, option-like revisions
         fs::write(r.join("-n.txt"), "dash\n").unwrap();
         stage(&r, &["-n.txt".into()]).unwrap();
         commit(&r, "dash name", false, false).unwrap();
-        let b = blame(&r, "-n.txt", None).unwrap();
+        let b = blame(&r, "-n.txt", None, "").unwrap();
         assert_eq!(texts(&b), ["dash"]);
-        assert_eq!(blame(&r, "-n.txt", Some("HEAD")).unwrap().commits[0].path, "-n.txt");
+        assert_eq!(blame(&r, "-n.txt", Some("HEAD"), "").unwrap().commits[0].path, "-n.txt");
         #[cfg(not(windows))] // tabs aren't allowed in Windows file names; git quotes them in its output
         {
             fs::write(r.join("tab\there.txt"), "tab\n").unwrap();
             stage(&r, &["tab\there.txt".into()]).unwrap();
             commit(&r, "tab name", false, false).unwrap();
-            assert_eq!(blame(&r, "tab\there.txt", None).unwrap().commits[0].path, "tab\there.txt");
+            assert_eq!(blame(&r, "tab\there.txt", None, "").unwrap().commits[0].path, "tab\there.txt");
         }
-        assert!(blame(&r, "f.txt", Some("--reverse")).is_err());
-        assert!(blame(&r, "../x", None).is_err());
-        assert!(blame(&r, "missing.txt", None).is_err());
-        assert!(blame(&r, "missing.txt", Some("HEAD")).is_err());
+        assert!(blame(&r, "f.txt", Some("--reverse"), "").is_err());
+        assert!(blame(&r, "../x", None, "").is_err());
+        assert!(blame(&r, "missing.txt", None, "").is_err());
+        assert!(blame(&r, "missing.txt", Some("HEAD"), "").is_err());
         fs::remove_dir_all(&r).ok();
     }
 

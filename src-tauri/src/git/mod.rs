@@ -135,11 +135,15 @@ fn run_capped(repo: &Path, args: &[&str], cap: usize) -> R<Option<Vec<u8>>> {
     if o.ok { Ok(Some(o.stdout)) } else { Err(err_of(&o)) }
 }
 
-/// Like `run`, stopping git as soon as `cancelled()` (checked every 50 ms) says so: for slow reads
-/// the user can move on from, like a blame of a long history.
-fn run_cancellable(repo: &Path, args: &[&str], cancelled: impl Fn() -> bool) -> R<Vec<u8>> {
+/// Like `run` (with `input` on stdin), stopping git as soon as `cancelled()` (checked every 50 ms)
+/// says so: for slow reads the user can move on from, like a blame of a long history.
+fn run_cancellable(repo: &Path, args: &[&str], input: Option<Vec<u8>>, cancelled: impl Fn() -> bool) -> R<Vec<u8>> {
     use std::io::Read;
-    let mut child = git_command(repo, args, false, &[]).spawn().map_err(spawn_error)?;
+    let mut child = git_command(repo, args, input.is_some(), &[]).spawn().map_err(spawn_error)?;
+    if let Some(data) = input {
+        let mut stdin = child.stdin.take().unwrap();
+        std::thread::spawn(move || stdin.write_all(&data));
+    }
     let drain = |mut r: Box<dyn Read + Send>| {
         std::thread::spawn(move || {
             let mut b = Vec::new();
@@ -358,7 +362,7 @@ mod tests {
         sh(&d, &["config", "core.fsmonitor", &format!("touch '{}'; false", marker.display())]);
         status(&d).unwrap();
         file_diff(&d, "a.txt", None, false, false).unwrap();
-        blame(&d, "a.txt", None).unwrap();
+        blame(&d, "a.txt", None, "").unwrap();
         run(&d, &["check-ignore", "-q", "a.txt"]).ok();
         assert!(!marker.exists(), "the repository's core.fsmonitor command ran");
         let _ = fs::remove_dir_all(&d);

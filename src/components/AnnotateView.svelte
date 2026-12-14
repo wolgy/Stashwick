@@ -4,6 +4,7 @@
   import { app, repo, showMenu, openInEditor, closeTab, type AnnotateTarget, type MenuItem } from '../lib/store.svelte'
   import { annotatePrevious, annotateBack, showInLog } from '../lib/actions'
   import { copyText, short, fmtDate, splitPath, maybeChanged } from '../lib/ui'
+  import { blameDate, blameShades } from '../lib/blame'
 
   const ROW = 18
 
@@ -67,7 +68,7 @@
       loading = true
     }
     try {
-      const b = await api.blame(r, t.path, t.rev)
+      const b = await api.blame(r, t.path, t.rev, 'annotate')
       if (id !== req) return
       data = b
       error = null
@@ -92,30 +93,19 @@
   }
 
   // ───── per-commit labels and age shading (computed once per commit, not per line) ─────
-  const dateFmt = (t: number) => new Date(t * 1000).toLocaleDateString([], { year: 'numeric', month: '2-digit', day: '2-digit' })
   const labels = $derived(
     (data?.commits ?? []).map((c) =>
       c.uncommitted
         ? { date: '', author: 'Not committed yet', hash: '', tip: 'Not committed yet (working tree)' }
         : {
-            date: dateFmt(c.time),
+            date: blameDate(c.time),
             author: c.author,
             hash: short(c.hash),
             tip: `${c.hash}\n${c.author} <${c.email}>\n${fmtDate(c.time)}${c.path !== app.annotate?.path ? `\nas ${c.path}` : ''}\n\n${c.summary}\n\nClick for details · double-click to show in Log`,
           },
     ),
   )
-  // newer commits get a stronger tint, like JetBrains' annotation colours
-  const shade = $derived.by(() => {
-    const cs = data?.commits ?? []
-    const times = [...new Set(cs.filter((c) => !c.uncommitted).map((c) => c.time))].sort((a, b) => a - b)
-    const rank = new Map(times.map((t, i) => [t, i]))
-    return cs.map((c) => {
-      if (c.uncommitted) return 'var(--add-bg)'
-      const k = times.length > 1 ? rank.get(c.time)! / (times.length - 1) : 1
-      return `rgba(53, 116, 240, ${(0.03 + 0.27 * k).toFixed(3)})`
-    })
-  })
+  const shade = $derived(blameShades(data?.commits ?? []))
   const selIdx = $derived(selHash && data ? data.commits.findIndex((c) => c.hash === selHash) : -1)
   const selCommit = $derived(selIdx >= 0 ? data!.commits[selIdx] : null)
 

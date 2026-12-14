@@ -1,25 +1,95 @@
 <script lang="ts">
-  import type { FileDiff, DiffLine } from '../lib/api'
+  import { untrack } from 'svelte'
+  import { api, INDEX_REV, type Blame, type BlameLine, type FileDiff, type DiffLine } from '../lib/api'
   import type { Gap } from '../lib/bindings/Gap'
-  import { plural, flagStore } from '../lib/ui'
+  import { showInLog } from '../lib/actions'
+  import { plural, flagStore, short, fmtDate } from '../lib/ui'
+  import { blameDate, blameShades } from '../lib/blame'
   import { decorateHunk, type LineDeco } from '../lib/inlineDiff'
 
   type Mode = 'unstaged' | 'staged' | 'readonly'
   type Action = 'stage' | 'unstage' | 'discard'
+  type Side = 'old' | 'new'
   let {
     diff,
     mode = 'readonly',
     title = '',
     onApply,
-    onAnnotate,
+    blameSides,
   }: {
     diff: FileDiff | null
     mode?: Mode
     title?: string
     onApply?: (action: Action, sel: { hunk: number; line: number }[]) => void
-    /** shows an Annotate button (git blame of the file) */
-    onAnnotate?: () => void
+    /**
+     * the files on the two sides of the diff, for its Annotate button (git blame of each side, shown
+     * beside its lines); rev null = the working tree, INDEX_REV = the index; null = no such side
+     */
+    blameSides?: { old: BlameSide | null; new: BlameSide | null }
   } = $props()
+  type BlameSide = { repo: string; path: string; rev: string | null }
+
+  // ───── annotations (git blame of each side) ─────
+  let annotating = $state(false)
+  /** a side's blame: its commits as shown, and per line (line number - 1) which commit */
+  type SideAnn = { commits: { label: string; tip: string; shade: string; hash: string | null }[]; lines: BlameLine[] }
+  let ann = $state.raw<Record<Side, SideAnn | null>>({ old: null, new: null })
+  let annNotes = $state.raw<Record<Side, string | null>>({ old: null, new: null })
+  const annNote = $derived(annNotes.old ?? annNotes.new)
+  const setSide = <T,>(rec: Record<Side, T>, side: Side, v: T) => ({ ...rec, [side]: v })
+
+  // a working tree or index side changes with the diff; a file at a revision never does
+  const live = (s: BlameSide) => s.rev === null || s.rev === INDEX_REV
+  /** Blame one side whenever its file (or a live side's content) changes, in its own slot so the
+   * two sides and the Annotate tab do not cancel each other. */
+  function annotateSide(side: Side) {
+    let req = 0
+    let lastKey = ''
+    $effect(() => {
+      const s = annotating ? blameSides?.[side] : null
+      const file = s ? `${s.repo}\u0000${s.path}\u0000${s.rev}\u0000` : ''
+      const key = s && live(s) ? file + (diff?.fingerprint ?? '') : file
+      if (key === lastKey) return
+      // another file's annotations must not stand beside these lines
+      const sameFile = !!file && lastKey.startsWith(file)
+      lastKey = key
+      const id = ++req
+      untrack(() => {
+        if (!sameFile) ann = setSide(ann, side, null)
+        annNotes = setSide(annNotes, side, s ? 'Annotating…' : null)
+      })
+      if (!s) return
+      api.blame(s.repo, s.path, s.rev, `diff-${side}`).then(
+        (b) => {
+          if (id !== req) return
+          ann = setSide(untrack(() => ann), side, sideAnn(b))
+          annNotes = setSide(untrack(() => annNotes), side, b.note ?? (b.truncated ? 'Annotated in part (the file is too long)' : null))
+        },
+        (e) => {
+          if (id !== req) return
+          ann = setSide(untrack(() => ann), side, null)
+          annNotes = setSide(untrack(() => annNotes), side, String(e))
+        },
+      )
+    })
+  }
+  annotateSide('old')
+  annotateSide('new')
+
+  function sideAnn(b: Blame): SideAnn {
+    const shades = blameShades(b.commits)
+    const commits = b.commits.map((c, i) =>
+      c.uncommitted
+        ? { label: 'Not committed yet', tip: 'Not committed yet', shade: shades[i], hash: null }
+        : {
+            label: `${blameDate(c.time)} ${c.author}`,
+            tip: `${c.hash}\n${c.author} <${c.email}>\n${fmtDate(c.time)}\n\n${c.summary}\n\nDouble-click to show ${short(c.hash)} in the Log`,
+            shade: shades[i],
+            hash: c.hash,
+          },
+    )
+    return { commits, lines: b.lines }
+  }
 
   const sbsStore = flagStore('sbs', true)
   let sideBySide = $state(sbsStore.get())
@@ -41,22 +111,46 @@
     opened = new Set()
   })
 
-  // Rendering is the bottleneck for huge diffs (one <tr> per line), so cap the
-  // rows shown until asked. caps[hi] = how many rows of hunk hi to render.
+  /** A fold of this many lines or fewer saves no space, so short gaps are always shown. */
+  const MIN_FOLD = 3
+  const gapOpen = (k: number, g: Gap) => !fold || opened.has(k) || g.lines.length <= MIN_FOLD
+
+  // Rendering is the bottleneck for huge diffs (one <tr> per line), so cap the rows shown until
+  // asked, in file order: caps[hi] = rows of hunk hi to render; gaps[k] (the unchanged lines
+  // before hunk k, the last after the last hunk) = 'fold', how many of its lines to render, or
+  // null when nothing of it is drawn.
   const RENDER_LIMIT = 3000
   let showAll = $state(false)
-  const caps = $derived.by(() => {
+  const drawn = $derived.by(() => {
     let budget = showAll ? Infinity : RENDER_LIMIT
-    return (diff?.hunks ?? []).map((h) => {
-      const n = Math.min(h.lines.length, budget)
-      budget -= n
-      return n
-    })
+    let hidden = 0
+    const take = (n: number) => {
+      const t = Math.min(n, budget)
+      budget -= t
+      hidden += n - t
+      return t
+    }
+    const hunks = diff?.hunks ?? []
+    const caps: number[] = []
+    const gaps: (number | 'fold' | null)[] = []
+    for (let k = 0; k <= hunks.length; k++) {
+      const g = diff?.gaps?.[k]
+      if (!g?.lines.length) gaps.push(null)
+      else if (!gapOpen(k, g)) gaps.push(budget ? 'fold' : null)
+      else gaps.push(take(g.lines.length) || null)
+      if (k < hunks.length) caps.push(take(hunks[k].lines.length))
+    }
+    return { caps, gaps, hidden }
   })
-  const hiddenLines = $derived((diff?.hunks ?? []).reduce((acc, h, hi) => acc + h.lines.length - (caps[hi] ?? 0), 0))
 
-  // modified blocks and changed words, only for hunks that are drawn
-  const decorated = $derived((diff?.hunks ?? []).map((h, hi) => decorateHunk(h.lines, caps[hi])))
+  // modified blocks and changed words, only for hunks that are drawn; opening a fold changes
+  // `drawn` but rarely a hunk's cap, so the hunks are decorated again only when one does
+  const capsKey = $derived(drawn.caps.join())
+  const decorated = $derived.by(() => {
+    capsKey
+    const caps = untrack(() => drawn.caps)
+    return (diff?.hunks ?? []).map((h, hi) => decorateHunk(h.lines, caps[hi]))
+  })
   const lineClass = (d: LineDeco | undefined) => (d?.kind ? `${d.kind}-l` : '')
 
   const key = (h: number, l: number) => `${h}:${l}`
@@ -98,17 +192,6 @@
       return { hunk, line }
     })
   }
-  /** A fold of this many lines or fewer saves no space, so short gaps are always shown. */
-  const MIN_FOLD = 3
-  /** Gap k (before hunk k; the last one after the last hunk), when its place is drawn. */
-  function gapAt(k: number): Gap | null {
-    const g = diff?.gaps?.[k]
-    if (!g?.lines.length) return null
-    // past a capped hunk the following lines are not drawn either
-    if (k > 0 && caps[k - 1] < diff!.hunks[k - 1].lines.length) return null
-    return g
-  }
-  const gapOpen = (k: number, g: Gap) => !fold || opened.has(k) || g.lines.length <= MIN_FOLD
   function setFold(v: boolean) {
     fold = v
     foldStore.set(v)
@@ -120,35 +203,86 @@
     sbsStore.set(v)
   }
 
+  /** A drawn line: `at` = [hunk, line] for hunk lines (selectable), null for unchanged gap lines. */
+  type Cell = { line: DiffLine; d: LineDeco | undefined; at: [number, number] | null }
+  /** the first n lines of gap g as unchanged diff lines */
+  const gapCells = (g: Gap, n: number): Cell[] =>
+    g.lines.slice(0, n).map((text, i) => ({ line: { kind: ' ', text, oldNo: g.oldStart + i, newNo: g.newStart + i }, d: undefined, at: null }))
   /** side-by-side rows of the drawn part of hunk hi */
   function pairRows(hi: number) {
     const lines = diff!.hunks[hi].lines
-    const cell = (li: number | null) => (li === null ? null : { hi, li, line: lines[li] })
-    return decorated[hi].rows.map(([l, r]) => ({ l: cell(l), r: cell(r) }))
+    const cell = (li: number | null): Cell | null => (li === null ? null : { line: lines[li], d: decorated[hi].decos[li], at: [hi, li] })
+    return decorated[hi].rows.map(([l, r]) => [cell(l), cell(r)] as const)
   }
 </script>
 
-{#snippet gapLines(k: number, g: Gap)}
-  {#if gapOpen(k, g)}
-    <table class={sideBySide ? 'sbs' : 'uni'}>
-      <tbody>
-        {#each g.lines as text, i}
-          {#if sideBySide}
-            <tr><td class="gut">{g.oldStart + i}</td><td class="code">{text}</td><td class="gut">{g.newStart + i}</td><td class="code">{text}</td></tr>
-          {:else}
-            <tr><td class="gut">{g.oldStart + i}</td><td class="gut">{g.newStart + i}</td><td class="sign"></td><td class="code">{text}</td></tr>
-          {/if}
-        {/each}
-      </tbody>
-    </table>
-  {:else}
-    <button class="fold" onclick={() => (opened = new Set(opened).add(k))} title="Show these lines">
-      ⋯ {plural(g.lines.length, 'unchanged line')}
-    </button>
+<!-- a line's annotation (only while annotating): its commit's date and author -->
+{#snippet annCell(side: Side, no: number | null | undefined)}
+  {#if annotating}
+    {@const s = ann[side]}
+    {@const l = s && no ? s.lines[no - 1] : undefined}
+    {#if s && l}
+      {@const c = s.commits[l.commit]}
+      <td class="ann-c" class:cont={!l.first} style:background={c.shade} title={c.tip} ondblclick={() => c.hash && showInLog(c.hash)}>{c.label}</td>
+    {:else}
+      <td class="ann-c"></td>
+    {/if}
   {/if}
 {/snippet}
 
 {#snippet code(text: string, d: LineDeco | undefined)}{#if d?.segs}{#each d.segs as s}{#if s.k}<span class="w-{s.k}">{s.t}</span>{:else}{s.t}{/if}{/each}{:else}{text}{/if}{/snippet}
+
+{#snippet uniRow({ line: l, d, at }: Cell)}
+  {@const sel = !!at && selected.has(key(...at))}
+  {@const ch = !!at && selectable && isChange(l)}
+  <tr class={l.kind === '\\' ? 'noeol' : lineClass(d)} class:selrow={sel}>
+    <td class="gut" class:sel class:clickable={ch} onclick={(e) => ch && toggle(...at!, e)}>{l.oldNo ?? ''}</td>
+    <td class="gut" class:sel class:clickable={ch} onclick={(e) => ch && toggle(...at!, e)}>{l.newNo ?? ''}</td>
+    {@render annCell(l.kind === '-' ? 'old' : 'new', l.kind === '-' ? l.oldNo : l.newNo)}
+    <td class="sign">{l.kind === '\\' ? '' : l.kind}</td>
+    <td class="code">{@render code(l.text, d)}</td>
+  </tr>
+{/snippet}
+
+{#snippet sbsCells(c: Cell | null, side: 0 | 1)}
+  {#if c}
+    {@const no = side === 0 ? c.line.oldNo : c.line.newNo}
+    {@const sel = !!c.at && selected.has(key(...c.at))}
+    {@const ch = !!c.at && selectable && isChange(c.line)}
+    <td class="gut" class:r={side === 1} class:sel class:clickable={ch} onclick={(e) => ch && toggle(...c.at!, e)}>{no ?? ''}</td>
+    {@render annCell(side === 0 ? 'old' : 'new', no)}
+    <td class="code {lineClass(c.d)}" class:selrow={sel}>{@render code(c.line.text, c.d)}</td>
+  {:else}
+    <td class="gut empty-cell" class:r={side === 1}></td>{#if annotating}<td class="ann-c empty-cell"></td>{/if}<td class="code empty-cell"></td>
+  {/if}
+{/snippet}
+
+{#snippet table(rows: (readonly [Cell | null, Cell | null])[] | Cell[])}
+  <table class={sideBySide ? 'sbs' : 'uni'} class:annotated={annotating}>
+    <tbody>
+      {#each rows as row}
+        {#if Array.isArray(row)}
+          <tr>{@render sbsCells(row[0], 0)}{@render sbsCells(row[1], 1)}</tr>
+        {:else}
+          {@render uniRow(row as Cell)}
+        {/if}
+      {/each}
+    </tbody>
+  </table>
+{/snippet}
+
+<!-- gap k: its fold, or its first n lines (beside themselves in side by side) -->
+{#snippet gapLines(k: number, n: number | 'fold')}
+  {@const g = diff!.gaps![k]}
+  {#if n === 'fold'}
+    <button class="fold" onclick={() => (opened = new Set(opened).add(k))} title="Show these lines">
+      ⋯ {plural(g.lines.length, 'unchanged line')}
+    </button>
+  {:else}
+    {@const cells = gapCells(g, n)}
+    {@render table(sideBySide ? cells.map((c) => [c, c] as const) : cells)}
+  {/if}
+{/snippet}
 
 <div class="diffview">
   <div class="bar">
@@ -166,8 +300,13 @@
       {/if}
       <button class="flat" onclick={() => (selected = new Set())}>Clear</button>
     {/if}
-    {#if onAnnotate}
-      <button class="flat ann" onclick={onAnnotate} title="Annotate with Git Blame">Annotate</button>
+    {#if annNote}
+      <span class="dim ellipsis ann-note" title={annNote}>{annNote}</span>
+    {/if}
+    {#if blameSides && diff?.hunks.length && !diff.untracked}
+      <button class="flat ann" onclick={() => (annotating = !annotating)} title={annotating ? 'Hide the annotations' : 'Annotate both sides with Git Blame'}>
+        {annotating ? 'Close Annotations' : 'Annotate'}
+      </button>
     {/if}
     {#if diff?.gaps && diff.hunks.length}
       <button class="flat fold-toggle" onclick={() => setFold(!fold)} title={fold ? 'Show the whole file' : 'Fold the unchanged lines'}>
@@ -196,9 +335,9 @@
         <div class="info">New untracked file — stage it as a whole from the file list.</div>
       {/if}
       {#each diff.hunks as h, hi}
-        {@const gap = gapAt(hi)}
-        {#if gap}{@render gapLines(hi, gap)}{/if}
-        {#if caps[hi]}
+        {@const gap = drawn.gaps[hi]}
+        {#if gap !== null}{@render gapLines(hi, gap)}{/if}
+        {#if drawn.caps[hi]}
         <!-- the @@ range line means nothing to a reader: the bar holds the hunk buttons, or without
              them only separates hunks when no gap lines (or their fold) stand between -->
         {#if selectable || (!diff.gaps && hi > 0)}
@@ -214,55 +353,14 @@
           {/if}
         </div>
         {/if}
-        {#if sideBySide}
-          <table class="sbs">
-            <tbody>
-              {#each pairRows(hi) as row}
-                <tr>
-                  {#each [row.l, row.r] as c, side}
-                    {#if c}
-                      {@const k = key(c.hi, c.li)}
-                      {@const ch = isChange(c.line)}
-                      <td
-                        class="gut"
-                        class:sel={selected.has(k)}
-                        class:clickable={selectable && ch}
-                        onclick={(e) => ch && toggle(c.hi, c.li, e)}
-                      >{side === 0 ? (c.line.oldNo ?? '') : (c.line.newNo ?? '')}</td>
-                      {@const d = decorated[c.hi].decos[c.li]}
-                      <td class="code {lineClass(d)}" class:selrow={selected.has(k)}>{@render code(c.line.text, d)}</td>
-                    {:else}
-                      <td class="gut empty-cell"></td><td class="code empty-cell"></td>
-                    {/if}
-                  {/each}
-                </tr>
-              {/each}
-            </tbody>
-          </table>
-        {:else}
-          <table class="uni">
-            <tbody>
-              {#each h.lines.slice(0, caps[hi]) as l, li}
-                {@const k = key(hi, li)}
-                {@const ch = isChange(l)}
-                {@const d = decorated[hi].decos[li]}
-                <tr class={l.kind === '\\' ? 'noeol' : lineClass(d)} class:selrow={selected.has(k)}>
-                  <td class="gut" class:sel={selected.has(k)} class:clickable={selectable && ch} onclick={(e) => ch && toggle(hi, li, e)}>{l.oldNo ?? ''}</td>
-                  <td class="gut" class:sel={selected.has(k)} class:clickable={selectable && ch} onclick={(e) => ch && toggle(hi, li, e)}>{l.newNo ?? ''}</td>
-                  <td class="sign">{l.kind === '\\' ? '' : l.kind}</td>
-                  <td class="code">{@render code(l.text, d)}</td>
-                </tr>
-              {/each}
-            </tbody>
-          </table>
-        {/if}
+        {@render table(sideBySide ? pairRows(hi) : h.lines.slice(0, drawn.caps[hi]).map((line, li) => ({ line, d: decorated[hi].decos[li], at: [hi, li] as [number, number] })))}
         {/if}
       {/each}
-      {@const tail = gapAt(diff.hunks.length)}
-      {#if tail}{@render gapLines(diff.hunks.length, tail)}{/if}
-      {#if hiddenLines > 0}
+      {@const tail = drawn.gaps[diff.hunks.length]}
+      {#if tail !== null}{@render gapLines(diff.hunks.length, tail)}{/if}
+      {#if drawn.hidden > 0}
         <div class="info">
-          {hiddenLines.toLocaleString()} more lines not shown.
+          {drawn.hidden.toLocaleString()} more lines not shown.
           <button class="flat small" onclick={() => (showAll = true)}>Show all</button>
         </div>
       {/if}
@@ -398,8 +496,32 @@
     overflow: hidden;
     text-overflow: clip;
   }
-  .sbs td:nth-child(3) {
+  .sbs td.r {
     border-left: 1px solid var(--border2);
+  }
+  /* annotations: a fixed-width column beside the line numbers */
+  .ann-c {
+    width: 150px;
+    max-width: 150px;
+    padding: 0 6px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--fg2);
+    font-family: var(--ui);
+    font-size: 11px;
+    user-select: none;
+    border-right: 1px solid var(--border);
+  }
+  .ann-c.cont {
+    color: var(--fg3);
+  }
+  .sbs.annotated td.code {
+    width: calc(50% - 52px - 150px);
+  }
+  .ann-note {
+    max-width: 260px;
+    font-size: 12px;
   }
   td {
     padding: 0;

@@ -148,7 +148,8 @@ cmd!(log(query: LogQuery) -> Vec<git::Commit> => |r| git::log(r, &query));
 cmd!(commit_detail(hash: String) -> git::CommitDetail => |r| git::commit_detail(r, &hash));
 cmd!(commit_file_diff(hash: String, parents: Option<Vec<String>>, path: String, orig_path: Option<String>) -> patch::FileDiff
     => |r| git::commit_file_diff(r, &hash, parents, &path, orig_path.as_deref()));
-cmd!(blame(path: String, rev: Option<String>) -> git::Blame => |r| git::blame(r, &path, rev.as_deref()));
+cmd!(blame(path: String, rev: Option<String>, slot: Option<String>) -> git::Blame
+    => |r| git::blame(r, &path, rev.as_deref(), slot.as_deref().unwrap_or_default()));
 // Compare A with B (None = working tree); see git/compare.rs.
 cmd!(compare_commits(a: String, b: Option<String>) -> git::CompareCommits => |r| git::compare_commits(r, &a, b.as_deref()));
 cmd!(compare_files(a: String, b: Option<String>, mode: git::CompareMode) -> git::CompareFiles

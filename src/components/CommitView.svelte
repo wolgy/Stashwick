@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte'
-  import { api, noteDiff, type FileDiff, type FileStatus } from '../lib/api'
+  import { api, noteDiff, INDEX_REV, type FileDiff, type FileStatus } from '../lib/api'
   import { app, op, repo, confirm, toast, showMenu, openInEditor, refreshStatus, toggleGroupByDir, type MenuItem } from '../lib/store.svelte'
   import { addToGitignore, annotate, showHistory, acceptSide, commitChanges } from '../lib/actions'
   import { splitter, copyText, splitPath, plural, statusLetter, statusClass, mod, modLabel, fileLabel, maybeChanged } from '../lib/ui'
@@ -183,6 +183,15 @@
 
   // tracked files only; a file deleted in the working tree or the index is annotated as in HEAD
   const canAnnotate = (e: Entry | null) => !!e && (e.group === 'staged' || e.group === 'changes') && !(e.f.index === 'A' && e.f.worktree === 'D')
+  /** the two sides of an entry's diff, for annotating them in the diff view */
+  function blameSides(e: Entry | null) {
+    const r = repo()
+    if (!r || !e || !canAnnotate(e)) return undefined
+    const f = e.f
+    return e.group === 'staged'
+      ? { old: f.index === 'A' ? null : { repo: r, path: f.origPath ?? f.path, rev: 'HEAD' }, new: f.index === 'D' ? null : { repo: r, path: f.path, rev: INDEX_REV } }
+      : { old: { repo: r, path: f.path, rev: INDEX_REV }, new: f.worktree === 'D' ? null : { repo: r, path: f.path, rev: null } }
+  }
   function annotateEntry(e: Entry) {
     annotate(e.f.path, e.f.worktree === 'D' || e.f.index === 'D' ? 'HEAD' : null)
   }
@@ -410,7 +419,7 @@
       mode={selectedEntry?.group === 'staged' ? 'staged' : selectedEntry?.group === 'changes' || selectedEntry?.group === 'untracked' ? 'unstaged' : 'readonly'}
       title={selectedEntry ? `${selectedEntry.f.path}  ·  ${selectedEntry.group === 'staged' ? 'Staged (HEAD ↔ Index)' : selectedEntry.group === 'untracked' ? 'Untracked' : selectedEntry.group === 'conflicts' ? 'Conflict' : 'Unstaged (Index ↔ Working tree)'}` : ''}
       onApply={applyLines}
-      onAnnotate={canAnnotate(selectedEntry) ? () => annotateEntry(selectedEntry!) : undefined}
+      blameSides={blameSides(selectedEntry)}
     />
   </div>
 </div>

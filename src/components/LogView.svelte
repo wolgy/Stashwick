@@ -652,7 +652,12 @@
           diff={fileDiff}
           mode="readonly"
           title={fileLabel(diffFile)}
-          onAnnotate={detail && diffFile.status !== 'D' ? () => annotate(diffFile!.path, detail!.hash) : undefined}
+          blameSides={detail && repo()
+            ? {
+                old: diffFile.status === 'A' || !detail.parents.length ? null : { repo: repo()!, path: diffFile.origPath ?? diffFile.path, rev: detail.parents[0] },
+                new: diffFile.status === 'D' ? null : { repo: repo()!, path: diffFile.path, rev: detail.hash },
+              }
+            : undefined}
         />
       </div>
     </div>

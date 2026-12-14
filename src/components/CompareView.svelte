@@ -278,7 +278,12 @@
           {diff}
           mode="readonly"
           title={file ? fileLabel(file) : ''}
-          onAnnotate={file && file.status !== 'D' ? () => annotateFile(file!) : undefined}
+          blameSides={file && files && t
+            ? {
+                old: file.status === 'A' || file.status === '?' ? null : { repo: t.repo, path: file.origPath ?? file.path, rev: files.base },
+                new: file.status === 'D' ? null : { repo: t.repo, path: file.path, rev: files.b },
+              }
+            : undefined}
         />
       </div>
     </div>
