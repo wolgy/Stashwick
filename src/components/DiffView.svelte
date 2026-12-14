@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { FileDiff, DiffLine } from '../lib/api'
+  import type { Gap } from '../lib/bindings/Gap'
   import { plural, flagStore } from '../lib/ui'
   import { decorateHunk, type LineDeco } from '../lib/inlineDiff'
 
@@ -22,6 +23,11 @@
 
   const sbsStore = flagStore('sbs', true)
   let sideBySide = $state(sbsStore.get())
+  const foldStore = flagStore('foldUnchanged', true)
+  /** fold the unchanged lines between hunks (false = the whole file) */
+  let fold = $state(foldStore.get())
+  /** gaps unfolded one by one while folding is on */
+  let opened = $state(new Set<number>())
   let selected = $state(new Set<string>())
   let lastClicked: string | null = null
 
@@ -32,6 +38,7 @@
     selected = new Set()
     lastClicked = null
     showAll = false
+    opened = new Set()
   })
 
   // Rendering is the bottleneck for huge diffs (one <tr> per line), so cap the
@@ -91,6 +98,23 @@
       return { hunk, line }
     })
   }
+  /** A fold of this many lines or fewer saves no space, so short gaps are always shown. */
+  const MIN_FOLD = 3
+  /** Gap k (before hunk k; the last one after the last hunk), when its place is drawn. */
+  function gapAt(k: number): Gap | null {
+    const g = diff?.gaps?.[k]
+    if (!g?.lines.length) return null
+    // past a capped hunk the following lines are not drawn either
+    if (k > 0 && caps[k - 1] < diff!.hunks[k - 1].lines.length) return null
+    return g
+  }
+  const gapOpen = (k: number, g: Gap) => !fold || opened.has(k) || g.lines.length <= MIN_FOLD
+  function setFold(v: boolean) {
+    fold = v
+    foldStore.set(v)
+    opened = new Set()
+  }
+
   function setSbs(v: boolean) {
     sideBySide = v
     sbsStore.set(v)
@@ -103,6 +127,26 @@
     return decorated[hi].rows.map(([l, r]) => ({ l: cell(l), r: cell(r) }))
   }
 </script>
+
+{#snippet gapLines(k: number, g: Gap)}
+  {#if gapOpen(k, g)}
+    <table class={sideBySide ? 'sbs' : 'uni'}>
+      <tbody>
+        {#each g.lines as text, i}
+          {#if sideBySide}
+            <tr><td class="gut">{g.oldStart + i}</td><td class="code">{text}</td><td class="gut">{g.newStart + i}</td><td class="code">{text}</td></tr>
+          {:else}
+            <tr><td class="gut">{g.oldStart + i}</td><td class="gut">{g.newStart + i}</td><td class="sign"></td><td class="code">{text}</td></tr>
+          {/if}
+        {/each}
+      </tbody>
+    </table>
+  {:else}
+    <button class="fold" onclick={() => (opened = new Set(opened).add(k))} title="Show these lines">
+      ⋯ {plural(g.lines.length, 'unchanged line')}
+    </button>
+  {/if}
+{/snippet}
 
 {#snippet code(text: string, d: LineDeco | undefined)}{#if d?.segs}{#each d.segs as s}{#if s.k}<span class="w-{s.k}">{s.t}</span>{:else}{s.t}{/if}{/each}{:else}{text}{/if}{/snippet}
 
@@ -124,6 +168,11 @@
     {/if}
     {#if onAnnotate}
       <button class="flat ann" onclick={onAnnotate} title="Annotate with Git Blame">Annotate</button>
+    {/if}
+    {#if diff?.gaps && diff.hunks.length}
+      <button class="flat fold-toggle" onclick={() => setFold(!fold)} title={fold ? 'Show the whole file' : 'Fold the unchanged lines'}>
+        {fold ? 'Show Whole File' : 'Collapse Unchanged'}
+      </button>
     {/if}
     <div class="seg">
       <button class:on={!sideBySide} onclick={() => setSbs(false)} title="Unified">Unified</button>
@@ -147,9 +196,14 @@
         <div class="info">New untracked file — stage it as a whole from the file list.</div>
       {/if}
       {#each diff.hunks as h, hi}
+        {@const gap = gapAt(hi)}
+        {#if gap}{@render gapLines(hi, gap)}{/if}
         {#if caps[hi]}
-        <div class="hunk-head">
-          <span class="grow ellipsis">{h.header}</span>
+        <!-- the @@ range line means nothing to a reader: the bar holds the hunk buttons, or without
+             them only separates hunks when no gap lines (or their fold) stand between -->
+        {#if selectable || (!diff.gaps && hi > 0)}
+        <div class="hunk-head" class:thin={!selectable}>
+          <span class="grow"></span>
           {#if selectable}
             {#if mode === 'unstaged'}
               <button class="flat small" onclick={() => onApply?.('stage', selectHunk(hi))}>Stage Hunk</button>
@@ -159,6 +213,7 @@
             {/if}
           {/if}
         </div>
+        {/if}
         {#if sideBySide}
           <table class="sbs">
             <tbody>
@@ -203,6 +258,8 @@
         {/if}
         {/if}
       {/each}
+      {@const tail = gapAt(diff.hunks.length)}
+      {#if tail}{@render gapLines(diff.hunks.length, tail)}{/if}
       {#if hiddenLines > 0}
         <div class="info">
           {hiddenLines.toLocaleString()} more lines not shown.
@@ -285,12 +342,39 @@
     gap: 4px;
     position: sticky;
     left: 0;
-    background: var(--mod-bg);
+    background: var(--panel);
     color: var(--fg2);
     padding: 2px 8px;
     font-size: 11.5px;
     border-top: 1px solid var(--border);
     user-select: none;
+  }
+  .fold {
+    display: block;
+    width: 100%;
+    text-align: left;
+    border: none;
+    border-top: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+    border-radius: 0;
+    background: var(--panel);
+    color: var(--fg3);
+    font-family: var(--ui);
+    font-size: 11.5px;
+    padding: 1px 8px;
+    cursor: pointer;
+  }
+  .fold:hover {
+    color: var(--fg);
+    background: var(--hover);
+  }
+  .fold-toggle {
+    font-size: 12px;
+    padding: 2px 8px;
+  }
+  .hunk-head.thin {
+    height: 6px;
+    padding: 0;
   }
   .small {
     font-family: var(--ui);

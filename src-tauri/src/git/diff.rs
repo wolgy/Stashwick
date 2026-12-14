@@ -10,20 +10,44 @@ str_enum!(
 
 const DIFF_OPTS: [&str; 6] = ["--no-color", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", "-U3", "--no-renames"];
 
+/// `git diff` arguments for one file in the working tree or the index.
+fn worktree_diff_args(path: &str, orig: Option<&str>, staged: bool) -> Vec<String> {
+    let mut args: Vec<String> = vec!["diff".into()];
+    args.extend(DIFF_OPTS.iter().map(|s| s.to_string()));
+    if staged {
+        args.pop(); // drop --no-renames so staged renames show as renames
+        args.extend(["-M".into(), "--cached".into()]);
+    }
+    args.push("--".into());
+    args.extend(lits(orig.filter(|_| staged).into_iter().chain([path])));
+    args
+}
+
 /// The diff of one file in the working tree or the index (git's output, for patch::parse); None
 /// when it is over MAX_DIFF_BYTES.
 fn worktree_raw_diff(repo: &Path, path: &str, orig: Option<&str>, staged: bool) -> R<Option<Vec<u8>>> {
-    let mut args: Vec<&str> = vec!["diff"];
-    args.extend_from_slice(&DIFF_OPTS);
-    if staged {
-        args.pop(); // drop --no-renames so staged renames show as renames
-        args.push("-M");
-        args.push("--cached");
+    let args = worktree_diff_args(path, orig, staged);
+    run_capped(repo, &args.iter().map(String::as_str).collect::<Vec<_>>(), MAX_DIFF_BYTES)
+}
+
+/// Context wide enough to hold any file under MAX_DIFF_BYTES, and small enough that git's
+/// 2 * context does not overflow an int.
+const FULL_CONTEXT: &str = "-U100000000";
+
+/// The view of the diff `bytes` that the diff command `args` (with its `--` and paths) printed,
+/// with the unchanged lines around its hunks read from the same diff over the whole file.
+fn view_with_gaps(repo: &Path, args: &[&str], bytes: &[u8]) -> FileDiff {
+    let raw = patch::parse(bytes);
+    let mut view = raw.to_view();
+    if raw.hunks.is_empty() || raw.binary || raw.combined {
+        return view;
     }
-    args.push("--");
-    let specs = lits(orig.filter(|_| staged).into_iter().chain([path]));
-    args.extend(specs.iter().map(String::as_str));
-    run_capped(repo, &args, MAX_DIFF_BYTES)
+    let mut full = args.to_vec();
+    full.insert(args.iter().position(|a| *a == "--").unwrap_or(args.len()), FULL_CONTEXT);
+    if let Ok(Some(b)) = run_capped(repo, &full, MAX_DIFF_BYTES) {
+        view.gaps = raw.gaps(&patch::parse(&b));
+    }
+    view
 }
 
 pub fn file_diff(repo: &Path, path: &str, orig: Option<&str>, staged: bool, untracked: bool) -> R<FileDiff> {
@@ -39,8 +63,14 @@ pub fn file_diff(repo: &Path, path: &str, orig: Option<&str>, staged: bool, untr
         let content = std::fs::read(&full).map_err(|e| e.to_string())?;
         return Ok(patch::untracked_view(&content));
     }
-    match worktree_raw_diff(repo, path, orig, staged)? {
-        Some(bytes) => Ok(patch::parse(&bytes).to_view()),
+    let args = worktree_diff_args(path, orig, staged);
+    run_view(repo, &args.iter().map(String::as_str).collect::<Vec<_>>())
+}
+
+/// The view of the diff command `args` (with its `--` and paths); too_large over MAX_DIFF_BYTES.
+fn run_view(repo: &Path, args: &[&str]) -> R<FileDiff> {
+    match run_capped(repo, args, MAX_DIFF_BYTES)? {
+        Some(bytes) => Ok(view_with_gaps(repo, args, &bytes)),
         None => Ok(FileDiff { too_large: true, ..Default::default() }),
     }
 }
@@ -90,10 +120,7 @@ pub(super) fn diff_view(repo: &Path, args: &[&str], path: &str, orig: Option<&st
     a.push("--");
     let specs = lits(orig.filter(|o| *o != path).into_iter().chain([path]));
     a.extend(specs.iter().map(String::as_str));
-    match run_capped(repo, &a, MAX_DIFF_BYTES)? {
-        Some(bytes) => Ok(patch::parse(&bytes).to_view()),
-        None => Ok(FileDiff { too_large: true, ..Default::default() }),
-    }
+    run_view(repo, &a)
 }
 
 /// One file's change in commit `hash`, against its first parent. `parents`: the commit's parents
@@ -179,6 +206,40 @@ mod tests {
         let fd = commit_file_diff(&r, &commits[0].hash, None, "a.txt", None).unwrap();
         assert_eq!(commit_file_diff(&r, &commits[0].hash, Some(commits[0].parents.clone()), "a.txt", None).unwrap().hunks.len(), fd.hunks.len());
         assert_eq!(fd.hunks[0].lines.len(), 12);
+        fs::remove_dir_all(&r).ok();
+    }
+
+    #[test]
+    fn gaps_hold_the_unchanged_lines_around_hunks() {
+        let r = tmp_repo("gaps");
+        let old: Vec<String> = (1..=30).map(|i| format!("l{i}")).collect();
+        fs::write(r.join("a.txt"), old.join("\n") + "\n").unwrap();
+        stage(&r, &["a.txt".into()]).unwrap();
+        commit(&r, "init", false, false).unwrap();
+        let mut new = old.clone();
+        new[9] = "TEN".into(); // modify line 10
+        new.insert(25, "NEW".into()); // add a line after l25
+        fs::write(r.join("a.txt"), new.join("\n") + "\n").unwrap();
+
+        let check = |d: &FileDiff| {
+            assert_eq!(d.hunks.len(), 2);
+            let g = d.gaps.as_ref().expect("gaps");
+            let nums = |g: &crate::patch::Gap| (g.old_start, g.new_start, g.lines.len());
+            assert_eq!(g.iter().map(nums).collect::<Vec<_>>(), [(1, 1, 6), (14, 14, 9), (29, 30, 2)]);
+            assert_eq!(g[0].lines[0], "l1");
+            assert_eq!(g[1].lines, (14..=22).map(|i| format!("l{i}")).collect::<Vec<_>>());
+            assert_eq!(g[2].lines, ["l29", "l30"]);
+        };
+        check(&file_diff(&r, "a.txt", None, false, false).unwrap());
+        stage(&r, &["a.txt".into()]).unwrap();
+        check(&file_diff(&r, "a.txt", None, true, false).unwrap());
+        commit(&r, "change", false, false).unwrap();
+        let head = log(&r, &LogQuery::default()).unwrap()[0].hash.clone();
+        check(&commit_file_diff(&r, &head, None, "a.txt", None).unwrap());
+        // a root commit (diff-tree) has one gap-free hunk
+        let root = log(&r, &LogQuery::default()).unwrap()[1].hash.clone();
+        let d = commit_file_diff(&r, &root, None, "a.txt", None).unwrap();
+        assert_eq!(d.gaps.unwrap().iter().map(|g| g.lines.len()).sum::<usize>(), 0);
         fs::remove_dir_all(&r).ok();
     }
 

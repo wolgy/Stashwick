@@ -44,7 +44,6 @@ pub struct DiffLine {
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct Hunk {
-    pub header: String,
     pub old_start: u32,
     pub old_count: u32,
     pub new_start: u32,
@@ -63,6 +62,20 @@ pub struct FileDiff {
     pub untracked: bool,
     pub fingerprint: String,
     pub note: Option<String>,
+    /// The unchanged lines around the hunks, hunks.len() + 1 of them (before the first hunk,
+    /// between each two, after the last), for folding them in and out of view; None when they
+    /// could not be read.
+    pub gaps: Option<Vec<Gap>>,
+}
+
+/// A run of unchanged lines between two hunks, numbered from old_start / new_start.
+#[derive(Serialize, Debug, Clone)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct Gap {
+    pub old_start: u32,
+    pub new_start: u32,
+    pub lines: Vec<String>,
 }
 
 pub fn fingerprint(bytes: &[u8]) -> String {
@@ -193,14 +206,6 @@ impl RawDiff<'_> {
                     })
                     .collect();
                 Hunk {
-                    header: format!(
-                        "@@ -{},{} +{},{} @@{}",
-                        h.old_start,
-                        h.old_count,
-                        h.new_start,
-                        h.new_count,
-                        display(h.context)
-                    ),
                     old_start: h.old_start,
                     old_count: h.old_count,
                     new_start: h.new_start,
@@ -221,6 +226,48 @@ impl RawDiff<'_> {
             },
             ..Default::default()
         }
+    }
+
+    /// The unchanged lines around this diff's hunks, read from `full`: the same diff with the
+    /// whole file as context. None when the two diffs do not line up (the file changed between
+    /// them).
+    pub fn gaps(&self, full: &RawDiff) -> Option<Vec<Gap>> {
+        // a side's first line and the line after it in a hunk (a 0-count range starts *after* start)
+        let span = |start: u32, count: u32| {
+            let first = if count == 0 { start + 1 } else { start };
+            (first, first + count)
+        };
+        let [h] = full.hunks.as_slice() else { return None };
+        let (old_total, new_total) = (span(h.old_start, h.old_count).1 - 1, span(h.new_start, h.new_count).1 - 1);
+        // unchanged lines by old line number (index 0 unused)
+        let mut same: Vec<Option<&[u8]>> = vec![None; old_total as usize + 1];
+        let mut o = span(h.old_start, h.old_count).0;
+        for l in &h.lines {
+            match l[0] {
+                b' ' => {
+                    *same.get_mut(o as usize)? = Some(&l[1..]);
+                    o += 1;
+                }
+                b'-' => o += 1,
+                _ => {}
+            }
+        }
+        let mut gaps = Vec::with_capacity(self.hunks.len() + 1);
+        let (mut o, mut n) = (1u32, 1u32);
+        let ends = self
+            .hunks
+            .iter()
+            .map(|h| (span(h.old_start, h.old_count), span(h.new_start, h.new_count)))
+            .chain([((old_total + 1, old_total + 1), (new_total + 1, new_total + 1))]);
+        for ((o_first, o_end), (n_first, n_end)) in ends {
+            if o_first < o || o_first - o != n_first.checked_sub(n)? {
+                return None;
+            }
+            let lines = (o..o_first).map(|k| same.get(k as usize).copied().flatten().map(display)).collect::<Option<_>>()?;
+            gaps.push(Gap { old_start: o, new_start: n, lines });
+            (o, n) = (o_end, n_end);
+        }
+        Some(gaps)
     }
 
     fn change_count(&self) -> usize {
@@ -442,7 +489,6 @@ pub fn untracked_view(content: &[u8]) -> FileDiff {
     }
     let n = lines.len() as u32;
     fd.hunks.push(Hunk {
-        header: format!("@@ -0,0 +1,{n} @@"),
         old_start: 0,
         old_count: 0,
         new_start: 1,

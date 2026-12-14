@@ -116,7 +116,7 @@ export type {
 }
 
 /** A diff that only shows a message (a conflicted file, an error). */
-export const noteDiff = (note: string): FileDiff => ({ header: [], hunks: [], binary: false, tooLarge: false, untracked: false, fingerprint: '', note })
+export const noteDiff = (note: string): FileDiff => ({ header: [], hunks: [], binary: false, tooLarge: false, untracked: false, fingerprint: '', note, gaps: null })
 
 /** A failed command: git's (or Stashwick's) message, shown as is (`String(e)`), and its code. */
 export class IpcError extends Error {
