@@ -194,6 +194,14 @@ export const api = {
   reset: (repo: string, hash: string, mode: ResetMode) => call<string>('reset', { repo, hash, mode }),
   squash: (repo: string, hashes: string[], message: string) => call<string>('squash', { repo, hashes, message }),
   reword: (repo: string, hash: string, message: string) => call<string>('reword', { repo, hash, message }),
+  /** soft-reset HEAD (`hash`) to its parent: its changes stay staged */
+  undoCommit: (repo: string, hash: string) => call<string>('undo_commit', { repo, hash }),
+  /** fold the staged changes into `hash` (HEAD amended, older commits rebased) */
+  fixupCommit: (repo: string, hash: string) => call<string>('fixup_commit', { repo, hash }),
+  /** `git format-patch -1 --stdout` */
+  commitPatch: (repo: string, hash: string) => call<string>('commit_patch', { repo, hash }),
+  /** open the commit's page on the remote's hosting service in the browser */
+  openCommitOnRemote: (repo: string, hash: string) => call<void>('open_commit_on_remote', { repo, hash }),
   /** commits from `from` (inclusive) to HEAD, oldest first, for the interactive rebase dialog */
   rebasePlan: (repo: string, from: string) => call<RebaseCommit[]>('rebase_plan', { repo, from }),
   interactiveRebase: (repo: string, from: string, steps: RebaseStep[]) => call<string>('interactive_rebase', { repo, from, steps }),

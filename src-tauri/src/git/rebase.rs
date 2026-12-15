@@ -296,6 +296,48 @@ pub fn interactive_rebase(repo: &Path, from: &str, steps: &[RebaseStep]) -> R<St
     run_rebase_todo(repo, base.as_deref(), &todo)
 }
 
+/// Undo the last commit: `git reset --soft` to its parent, so its changes stay staged.
+/// `hash` must still be HEAD (the Log may be stale); merge and root commits are refused.
+pub fn undo_commit(repo: &Path, hash: &str) -> R<String> {
+    ensure_idle(repo)?;
+    let full = commit_on_head(repo, hash)?;
+    if resolve_commit(repo, "HEAD")? != full {
+        return Err(format!("{} is not the last commit (HEAD) any more.", short(&full)));
+    }
+    match commit_parents(repo, &full)?.as_slice() {
+        [] => Err("The first commit of the repository can't be undone.".into()),
+        [p] => reset(repo, p, ResetMode::Soft),
+        _ => Err(format!("{} is a merge commit; use Reset Current Branch to Here… instead.", short(&full))),
+    }
+}
+
+/// Fold the staged changes into commit `hash` of the current branch, keeping its message.
+/// HEAD is amended; for an older commit the staged tree becomes a `fixup!` commit that is
+/// not on any branch, and a rebase folds it in right after `hash`, rewriting the commits
+/// after it. Uncommitted changes are autostashed, so aborting a conflicted rebase leaves
+/// the branch as it was and the changes in the working tree.
+pub fn fixup_commit(repo: &Path, hash: &str) -> R<String> {
+    ensure_idle(repo)?;
+    let full = commit_on_head(repo, hash)?;
+    if run_full(repo, &["diff", "--cached", "--quiet"], None)?.ok {
+        return Err("Nothing is staged. Stage the changes to fold into the commit first.".into());
+    }
+    let (base, range) = rebase_range(repo, &full, "fixed up")?;
+    if range.last() == Some(&full) {
+        return run_op(repo, &["commit", "--amend", "--no-edit"]);
+    }
+    let tree = run_s(repo, &["write-tree"])?;
+    let fixup = run_s(repo, &["commit-tree", tree.trim(), "-p", "HEAD", "-m", &format!("fixup! {full}")])?;
+    let mut todo = Vec::new();
+    for h in &range {
+        todo.push(Todo::Line(format!("pick {h}")));
+        if *h == full {
+            todo.push(Todo::Line(format!("fixup {}", fixup.trim())));
+        }
+    }
+    run_rebase_todo(repo, base.as_deref(), &todo)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -570,6 +612,72 @@ mod tests {
         sh(&r, &["reset", "-q", "--hard", &head]);
         assert_eq!(run_s(&r, &["rev-parse", "HEAD"]).unwrap().trim(), head);
         assert_eq!(status(&r).unwrap().state.kind, "");
+        assert!(!rebase_leftovers(&r));
+        fs::remove_dir_all(&r).ok();
+    }
+
+    #[test]
+    fn undo_last_commit() {
+        let r = tmp_repo("undo");
+        let c1 = commit_with(&r, &[("a.txt", "a\n")], "c1");
+        assert!(undo_commit(&r, &c1).unwrap_err().contains("first commit"));
+        let c2 = commit_with(&r, &[("b.txt", "b\n")], "c2");
+        assert!(undo_commit(&r, &c1).unwrap_err().contains("not the last commit"));
+        undo_commit(&r, &c2).unwrap();
+        assert_eq!(subjects_of(&r), ["c1"]);
+        // the commit's changes are staged again
+        assert!(status(&r).unwrap().files.iter().any(|f| f.path == "b.txt" && f.index == 'A'));
+        // merge commits are refused
+        commit(&r, "c2", false, false).unwrap();
+        create_branch(&r, "side", &c1, true).unwrap();
+        commit_with(&r, &[("s.txt", "s\n")], "side");
+        checkout(&r, "main", CheckoutKind::Local).unwrap();
+        sh(&r, &["merge", "-q", "--no-ff", "--no-edit", "side"]);
+        assert!(undo_commit(&r, "HEAD").unwrap_err().contains("merge commit"));
+        fs::remove_dir_all(&r).ok();
+    }
+
+    #[test]
+    fn fixup_commits() {
+        let r = tmp_repo("fixup");
+        let ids: Vec<String> = (1..=3).map(|i| commit_with(&r, &[(&format!("f{i}.txt"), &format!("{i}\n"))], &format!("c{i}"))).collect();
+        let show = |rev: &str, path: &str| run_s(&r, &["show", &format!("{rev}:{path}")]).unwrap();
+        assert!(fixup_commit(&r, &ids[0]).unwrap_err().contains("Nothing is staged"));
+
+        // an older commit: the staged change goes into it, the unstaged one survives
+        fs::write(r.join("f1.txt"), "1 fixed\n").unwrap();
+        stage(&r, &["f1.txt".into()]).unwrap();
+        fs::write(r.join("f2.txt"), "dirty\n").unwrap();
+        fixup_commit(&r, &ids[0]).unwrap();
+        assert_eq!(subjects_of(&r), ["c3", "c2", "c1"]);
+        assert_eq!(show("HEAD~2", "f1.txt"), "1 fixed\n");
+        assert_eq!(fs::read_to_string(r.join("f2.txt")).unwrap(), "dirty\n");
+        assert_eq!(status(&r).unwrap().state.kind, "");
+        assert!(!rebase_leftovers(&r));
+
+        // HEAD: amended, message kept
+        fs::write(r.join("f3.txt"), "3 fixed\n").unwrap();
+        stage(&r, &["f3.txt".into()]).unwrap();
+        fixup_commit(&r, "HEAD").unwrap();
+        assert_eq!(subjects_of(&r), ["c3", "c2", "c1"]);
+        assert_eq!(show("HEAD", "f3.txt"), "3 fixed\n");
+
+        // a commit not on the branch (made, then reset away) is refused and nothing is committed
+        sh(&r, &["commit", "-q", "--allow-empty", "-m", "x"]);
+        let x = run_s(&r, &["rev-parse", "HEAD"]).unwrap().trim().to_string();
+        sh(&r, &["reset", "-q", "--soft", "HEAD~1"]);
+        stage(&r, &["f2.txt".into()]).unwrap();
+        assert!(fixup_commit(&r, &x).unwrap_err().contains("not on the current branch"));
+        assert_eq!(subjects_of(&r), ["c3", "c2", "c1"]);
+
+        // a conflict (f2.txt doesn't exist yet in c1), then Abort: the branch is as it was, the change is kept
+        let head = run_s(&r, &["rev-parse", "HEAD"]).unwrap();
+        let c1 = run_s(&r, &["rev-parse", "HEAD~2"]).unwrap();
+        assert!(fixup_commit(&r, c1.trim()).is_err());
+        assert_eq!(status(&r).unwrap().state.kind, "rebasing");
+        sequencer(&r, SequencerOp::Rebase, SequencerAction::Abort).unwrap();
+        assert_eq!(run_s(&r, &["rev-parse", "HEAD"]).unwrap(), head);
+        assert_eq!(fs::read_to_string(r.join("f2.txt")).unwrap(), "dirty\n");
         assert!(!rebase_leftovers(&r));
         fs::remove_dir_all(&r).ok();
     }

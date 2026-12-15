@@ -286,10 +286,10 @@ export function copySelectedName() {
   copyName(name)
   return true
 }
-/** Copy a name and say so (a keyboard copy shows nothing else). */
-export async function copyName(name: string) {
-  if (await copyText(name)) toast('info', `Copied ${name}`, 1500)
-  else toast('error', `Could not copy ${name}`)
+/** Copy a name and say so (a keyboard copy shows nothing else); `label` names longer text in the toast. */
+export async function copyName(name: string, label = name) {
+  if (await copyText(name)) toast('info', `Copied ${label}`, 1500)
+  else toast('error', `Could not copy ${label}`)
 }
 
 /** Add a Console entry for any repository (not only the active one). */

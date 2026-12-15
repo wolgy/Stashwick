@@ -176,6 +176,11 @@ cmd_mut!(revert(hash: String) -> String => |r| git::revert(r, &hash));
 cmd_mut!(reset(hash: String, mode: git::ResetMode) -> String => |r| git::reset(r, &hash, mode));
 cmd_mut!(squash(hashes: Vec<String>, message: String) -> String => |r| git::squash(r, &hashes, &message));
 cmd_mut!(reword(hash: String, message: String) -> String => |r| git::reword(r, &hash, &message));
+cmd_mut!(undo_commit(hash: String) -> String => |r| git::undo_commit(r, &hash));
+cmd_mut!(fixup_commit(hash: String) -> String => |r| git::fixup_commit(r, &hash));
+cmd!(commit_patch(hash: String) -> String => |r| git::commit_patch(r, &hash));
+// the commit's page on the remote's hosting service, in the browser
+cmd!(open_commit_on_remote(hash: String) -> () => |r| git::commit_web_url(r, &hash).and_then(|url| launch_url(&url)));
 cmd!(rebase_plan(from: String) -> Vec<git::RebaseCommit> => |r| git::rebase_plan(r, &from));
 cmd_mut!(interactive_rebase(from: String, steps: Vec<git::RebaseStep>) -> String => |r| git::interactive_rebase(r, &from, &steps));
 cmd_mut!(create_tag(name: String, rev: String, message: String) -> String => |r| git::create_tag(r, &name, &rev, &message));
@@ -368,6 +373,35 @@ async fn git_version() -> Ipc<String> {
     bg(git::version).await
 }
 
+/// Open a web address in the default browser.
+fn launch_url(url: &str) -> R<()> {
+    #[cfg(target_os = "macos")]
+    let mut c = std::process::Command::new("open");
+    #[cfg(windows)]
+    let mut c = {
+        // not `cmd /c start`: cmd would treat `&` in the URL as a command separator
+        let mut c = std::process::Command::new("rundll32");
+        c.arg("url.dll,FileProtocolHandler");
+        c
+    };
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let mut c = std::process::Command::new("xdg-open");
+    spawn_detached(c.arg(url)).map_err(|e| format!("Could not open the browser: {e}"))
+}
+
+/// Start a program without a console window (Windows) and reap it when it exits,
+/// so it doesn't linger as a zombie process (Unix).
+fn spawn_detached(c: &mut std::process::Command) -> std::io::Result<()> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        c.creation_flags(0x0800_0000);
+    }
+    let mut child = c.spawn()?;
+    std::thread::spawn(move || child.wait());
+    Ok(())
+}
+
 /// Launch an editor command (e.g. `zed`) with the given file/dir arguments.
 #[tauri::command]
 fn open_in_editor(command: String, args: Vec<String>, cwd: String) -> Ipc<()> {
@@ -382,12 +416,7 @@ fn launch_editor(command: &str, args: &[String], cwd: &str) -> R<()> {
     // Absolute paths, so a repo file named e.g. `--some-flag` can't become an editor option.
     let base = Path::new(cwd);
     c.args(parts).args(args.iter().map(|a| base.join(a))).current_dir(cwd);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        c.creation_flags(0x0800_0000);
-    }
-    c.spawn().map(|_| ()).map_err(|e| format!("Could not launch '{prog}': {e}. Set the editor command in Settings."))
+    spawn_detached(&mut c).map_err(|e| format!("Could not launch '{prog}': {e}. Set the editor command in Settings."))
 }
 
 /// The editor command's words: split at spaces, except inside "double" or 'single' quotes, so a
@@ -552,7 +581,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             status, file_diff, apply_lines, stage, unstage, rollback, commit, last_message, add_to_ignore, ignore_patterns, log, commit_detail,
             commit_file_diff, blame, compare_commits, compare_files, compare_file_diff, branches, remote_names, remote_list, remote_add, remote_rename, remote_remove, remote_set_url, checkout, create_branch, delete_branch, delete_tag, rename_branch, merge, rebase,
-            sequencer, cherry_pick, revert, reset, squash, reword, rebase_plan, interactive_rebase, create_tag, push_tag, delete_remote_tag, fetch, pull, pull_branch, push, stash_list, stash_push, stash_action,
+            sequencer, cherry_pick, revert, reset, squash, reword, undo_commit, fixup_commit, commit_patch, open_commit_on_remote, rebase_plan, interactive_rebase, create_tag, push_tag, delete_remote_tag, fetch, pull, pull_branch, push, stash_list, stash_push, stash_action,
             conflict_versions, resolve_conflict, accept_side, worktree_list, worktree_add, worktree_action, finish_plan, finish_worktree, finish_delete_branch, open_repo, summaries, save_index, watch_repos, repo_details, fetch_repos, pull_repos, scan_repos, existing_dirs, clone_dir_name, clone_repo,
             init_repo, set_git_path,
             git_version, open_in_editor, load_config, save_config, take_launches, cli_info, install_cli

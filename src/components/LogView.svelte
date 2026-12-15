@@ -2,7 +2,7 @@
   import { api, noteDiff, type BranchInfo, type Commit, type CommitDetail, type FileDiff, type ChangedFile } from '../lib/api'
   import { app, repo, op, showMenu, setCopySource, type MenuItem } from '../lib/store.svelte'
   import { layoutGraph, newGraphState, laneColor, MAIN, type GraphRow, type GraphState } from '../lib/graph'
-  import { branchMenuItems, tagMenuItems, annotate, compareWithCurrent, compareWithWorkingTree, compareTwoCommits, checkout, newBranch, newTag, resetTo, mergeInto, rebaseOnto, newWorktree, otherWorktree, squashCommits, rewordCommit, interactiveRebaseFrom, cherryPick, revertCommit } from '../lib/actions'
+  import { branchMenuItems, tagMenuItems, annotate, compareWithCurrent, compareWithWorkingTree, compareTwoCommits, checkout, newBranch, newTag, resetTo, mergeInto, rebaseOnto, newWorktree, otherWorktree, squashCommits, rewordCommit, interactiveRebaseFrom, cherryPick, revertCommit, undoCommit, fixupCommit, openCommitOnRemote, copyCommitMessage, copyCommitPatch } from '../lib/actions'
   import { splitter, sizeStore, copyText, splitRemote, fmtDate, short, mod, fileLabel } from '../lib/ui'
   import { resizable } from '../lib/resizable.svelte'
   import { untrack } from 'svelte'
@@ -398,12 +398,18 @@
     const local = c.refs.find((r) => r.kind === 'local' && !r.current)
     const target = local?.name ?? c.hash
     const label = local?.name ?? short(c.hash)
+    const merge = c.parents.length > 1
+    const busy = !!app.status?.state.kind // a merge / rebase / cherry-pick in progress
     const items: (MenuItem | '-')[] = [
       { label: 'Copy Revision Number', action: () => copyText(c.hash) },
       { label: 'Copy Subject', action: () => copyText(c.subject) },
+      { label: 'Copy Message', action: () => copyCommitMessage(c) },
+      { label: 'Copy Changes (Patch)', disabled: merge, action: () => copyCommitPatch(c) },
       '-',
+      { label: 'Undo Commit', disabled: busy || app.status?.head !== c.hash || c.parents.length !== 1, action: () => undoCommit(c) },
       { label: 'Edit Commit Message…', shortcut: 'F2', action: () => rewordCommit(c) },
-      { label: 'Interactively Rebase from Here…', disabled: c.parents.length > 1 || !!app.status?.state.kind, action: () => interactiveRebaseFrom(c) },
+      { label: 'Fixup Commit…', disabled: merge || busy, action: () => fixupCommit(c) },
+      { label: 'Interactively Rebase from Here…', disabled: merge || busy, action: () => interactiveRebaseFrom(c) },
       '-',
       { label: 'Checkout Revision', action: () => checkout({ name: c.hash, kind: 'commit' }) },
       ...(local ? [{ label: `Checkout '${local.name}'`, action: () => checkout(app.branches.find((b) => b.kind === 'local' && b.name === local.name) ?? { name: local.name, kind: 'local' }) }] : []),
@@ -420,6 +426,8 @@
       '-',
       { label: 'Compare with Current', action: () => compareWithCurrent(c.hash, 'direct') },
       { label: 'Compare with Working Tree', action: () => compareWithWorkingTree(c.hash) },
+      '-',
+      { label: 'Open Commit on Remote', action: () => openCommitOnRemote(c) },
     ]
     showMenu(e, items)
   }

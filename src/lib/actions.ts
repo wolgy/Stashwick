@@ -813,6 +813,49 @@ export async function commitChanges(
   return true
 }
 
+/** Undo the last commit (HEAD): soft reset, so its changes are staged again. */
+export async function undoCommit(c: Commit) {
+  const st = app.status
+  // HEAD is on its upstream when nothing is ahead of it
+  if (st?.upstream && !st.ahead && !(await confirm('Undo Commit', `${short(c.hash)} is already pushed to ${st.upstream}. Undo it anyway? Pushing afterwards needs a force push.`, 'Undo Commit', true)))
+    return
+  await op(`Undo commit ${short(c.hash)}`, (x) => api.undoCommit(x, c.hash), { success: 'Commit undone; its changes are staged' })
+}
+
+/** Fold the staged changes into commit `c` (HEAD is amended, an older commit rewritten with the ones after it). */
+export async function fixupCommit(c: Commit) {
+  const r = repo()
+  if (!r) return
+  const staged = (app.status?.files ?? []).filter((f) => !f.conflict && !f.untracked && f.index !== ' ')
+  if (!staged.length) return toast('info', 'Stage the changes to fold into the commit first.')
+  const isHead = app.status?.head === c.hash
+  const p = await pushedOf(r, [c.hash])
+  const ok = await confirm(
+    `Fixup ${short(c.hash)}`,
+    [
+      `Fold the staged changes (${plural(staged.length, 'file')}) into “${c.subject}”? Its message is kept.`,
+      isHead ? '' : 'The commits after it are rewritten (new hashes). Unstaged changes are kept.',
+      p?.pushed.length ? `⚠ This commit is already pushed to ${p.upstream}. Afterwards you'll need to force push.` : '',
+    ].filter(Boolean).join('\n'),
+    'Fixup',
+    false,
+    staged.map((f) => f.path).join('\n'),
+  )
+  if (ok) await op(`Fixup ${short(c.hash)}`, (x) => api.fixupCommit(x, c.hash), { success: 'Staged changes folded into the commit' })
+}
+
+/** Run `f` on the current repository; an error becomes a toast. */
+async function withRepo(f: (r: string) => Promise<unknown>) {
+  const r = repo()
+  if (r) await f(r).catch((e) => toast('error', String(e)))
+}
+
+/** Open the commit's page on the remote (GitHub, GitLab, Bitbucket…) in the browser. */
+export const openCommitOnRemote = (c: Commit) => withRepo((r) => api.openCommitOnRemote(r, c.hash))
+export const copyCommitMessage = (c: Commit) => withRepo(async (r) => copyName((await api.commitDetail(r, c.hash)).message, 'the commit message'))
+/** the commit as a patch that `git am` can apply */
+export const copyCommitPatch = (c: Commit) => withRepo(async (r) => copyName(await api.commitPatch(r, c.hash), 'the commit as a patch'))
+
 export const cherryPick = (c: Commit) => op(`Cherry-pick ${short(c.hash)}`, (r) => api.cherryPick(r, c.hash))
 export const revertCommit = (c: Commit) => op(`Revert ${short(c.hash)}`, (r) => api.revert(r, c.hash))
 

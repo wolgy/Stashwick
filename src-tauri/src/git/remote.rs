@@ -96,7 +96,7 @@ pub fn push(repo: &Path, branch: Option<&str>, force: bool, tags: bool) -> R<Str
         }
         (local_upstream, _) => {
             let rs = remote_names(repo)?;
-            let remote = if rs.iter().any(|r| r == "origin") { "origin".to_string() } else { rs.first().cloned().ok_or("No remote configured")? };
+            let remote = default_remote(&rs).ok_or("No remote configured")?;
             // Publishing: set upstream, unless the branch deliberately tracks a local branch.
             if local_upstream.is_none() {
                 a.push("-u".into());
@@ -187,6 +187,81 @@ pub fn remote_set_url(repo: &Path, name: &str, url: &str, push: bool) -> R<Strin
     run_op(repo, &["remote", "set-url", "--push", "--", name, url])
 }
 
+/// `origin`, else the first of the remotes `names`.
+fn default_remote(names: &[String]) -> Option<String> {
+    names.iter().find(|n| *n == "origin").or(names.first()).cloned()
+}
+
+/// The web page of commit `hash` on the hosting service of the current branch's
+/// remote (else `origin`, else the first remote): GitHub, GitLab, Bitbucket, Gitea…
+pub fn commit_web_url(repo: &Path, hash: &str) -> R<String> {
+    not_option("commit", hash)?;
+    let names = remote_names(repo)?;
+    let remote = current_branch(repo)
+        .and_then(|b| branch_config(repo, &b, "remote"))
+        .filter(|r| names.contains(r))
+        .or_else(|| default_remote(&names))
+        .ok_or("This repository has no remote.")?;
+    // get-url applies `insteadOf` rewriting
+    let url = run_s(repo, &["remote", "get-url", "--", &remote])?.trim().to_string();
+    let (host, base) = web_base(&url).ok_or_else(|| format!("Don't know the web page for remote '{remote}' ({url})."))?;
+    let path = if host.contains("gitlab") {
+        "-/commit"
+    } else if host.contains("bitbucket") {
+        "commits"
+    } else {
+        "commit"
+    };
+    Ok(format!("{base}/{path}/{hash}"))
+}
+
+/// The web host and `https://host/owner/repo` for a clone URL: `https://`, `ssh://`, `git://`
+/// or scp-like `git@host:owner/repo.git`. None for local paths and anything that doesn't look like a host.
+fn web_base(url: &str) -> Option<(String, String)> {
+    let (scheme, host, path) = match url.split_once("://") {
+        Some((scheme, rest)) => {
+            let (auth, path) = rest.split_once('/')?;
+            let host = auth.rsplit_once('@').map_or(auth, |(_, h)| h);
+            let scheme = scheme.to_ascii_lowercase();
+            // a port only means something for the web on http(s); ssh ports are not web ports
+            let host = if scheme == "http" || scheme == "https" { host } else { host.split(':').next()? };
+            (if scheme == "http" { "http" } else { "https" }, host, path)
+        }
+        None => {
+            // scp-like: [user@]host:path, where the host part has no '/' (else it is a local path)
+            let (auth, path) = url.split_once(':')?;
+            if auth.contains('/') || auth.contains('\\') || auth.len() < 2 {
+                return None;
+            }
+            ("https", auth.rsplit_once('@').map_or(auth, |(_, h)| h), path)
+        }
+    };
+    let host = host.to_ascii_lowercase();
+    let path = path.trim_matches('/');
+    let path = path.strip_suffix(".git").unwrap_or(path);
+    let ok_host = !host.is_empty() && host.chars().all(|c| c.is_ascii_alphanumeric() || ".-:[]".contains(c));
+    let ok_path = !path.is_empty() && !path.chars().any(|c| c.is_whitespace() || c.is_control() || "?#\\".contains(c));
+    if !ok_host || !ok_path {
+        return None;
+    }
+    let (host, path) = match host.as_str() {
+        // git@ssh.dev.azure.com:v3/org/project/repo
+        "ssh.dev.azure.com" | "vs-ssh.visualstudio.com" => {
+            let p: Vec<&str> = path.strip_prefix("v3/")?.split('/').collect();
+            let [org, project, repo] = p.as_slice() else { return None };
+            ("dev.azure.com".to_string(), format!("{org}/{project}/_git/{repo}"))
+        }
+        "ssh.github.com" => ("github.com".to_string(), path.to_string()),
+        // an ~/.ssh/config alias for a second account, e.g. git@github.com-work:owner/repo
+        h => match ["github.com-", "gitlab.com-", "bitbucket.org-"].iter().find(|p| h.starts_with(*p)) {
+            Some(p) => (p.trim_end_matches('-').to_string(), path.to_string()),
+            None => (host.clone(), path.to_string()),
+        },
+    };
+    let base = format!("{scheme}://{host}/{path}");
+    Some((host, base))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -275,5 +350,38 @@ mod tests {
         assert_eq!(split_remote(&rs, "main"), None);
         assert_eq!((plural(0, "file"), plural(1, "file"), plural(2, "commit")), ("0 files".into(), "1 file".into(), "2 commits".into()));
         assert_eq!((short("0123456789abcdef"), short("abc"), short("")), ("01234567", "abc", ""));
+    }
+
+    #[test]
+    fn web_urls() {
+        let base = |u: &str| web_base(u).map(|(_, b)| b);
+        assert_eq!(base("git@github.com:owner/repo.git").as_deref(), Some("https://github.com/owner/repo"));
+        assert_eq!(base("https://github.com/owner/repo").as_deref(), Some("https://github.com/owner/repo"));
+        assert_eq!(base("https://user:tok@github.com/owner/repo.git/").as_deref(), Some("https://github.com/owner/repo"));
+        assert_eq!(base("ssh://git@gitlab.example.com:2222/group/sub/repo.git").as_deref(), Some("https://gitlab.example.com/group/sub/repo"));
+        assert_eq!(base("http://git.local:3000/me/repo.git").as_deref(), Some("http://git.local:3000/me/repo"));
+        assert_eq!(base("ssh://git@ssh.github.com:443/owner/repo.git").as_deref(), Some("https://github.com/owner/repo"));
+        assert_eq!(base("git@github.com-work:owner/repo.git").as_deref(), Some("https://github.com/owner/repo"));
+        assert_eq!(base("git@ssh.dev.azure.com:v3/org/proj/repo").as_deref(), Some("https://dev.azure.com/org/proj/_git/repo"));
+        assert_eq!(base("/home/me/repo.git"), None);
+        assert_eq!(base("../repo"), None);
+        assert_eq!(base("C:\\src\\repo"), None);
+        assert_eq!(base("file:///home/me/repo"), None);
+    }
+
+    #[test]
+    fn commit_web_url_picks_the_remote() {
+        let r = tmp_repo("web-url");
+        let h = commit_with(&r, &[("a.txt", "a\n")], "c1");
+        assert!(commit_web_url(&r, &h).unwrap_err().contains("no remote"));
+        sh(&r, &["remote", "add", "fork", "git@bitbucket.org:me/repo.git"]);
+        assert_eq!(commit_web_url(&r, &h).unwrap(), format!("https://bitbucket.org/me/repo/commits/{h}"));
+        sh(&r, &["remote", "add", "origin", "git@gitlab.com:team/repo.git"]);
+        assert_eq!(commit_web_url(&r, &h).unwrap(), format!("https://gitlab.com/team/repo/-/commit/{h}"));
+        // the current branch's upstream remote wins
+        sh(&r, &["config", "branch.main.remote", "up"]);
+        sh(&r, &["remote", "add", "up", "https://github.com/up/repo.git"]);
+        assert_eq!(commit_web_url(&r, &h).unwrap(), format!("https://github.com/up/repo/commit/{h}"));
+        fs::remove_dir_all(&r).ok();
     }
 }

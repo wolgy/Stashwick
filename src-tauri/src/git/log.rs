@@ -396,6 +396,17 @@ pub fn commit_detail(repo: &Path, hash: &str) -> R<CommitDetail> {
     })
 }
 
+/// The commit as an email-style patch (`git format-patch -1 --stdout`), for `git am`;
+/// plain text whatever the `format.*` settings say.
+pub fn commit_patch(repo: &Path, hash: &str) -> R<String> {
+    not_option("commit", hash)?;
+    // format-patch skips merges: `-1 <merge>` would give an ancestor instead
+    if commit_parents(repo, hash)?.len() > 1 {
+        return Err("A merge commit can't be copied as a patch.".into());
+    }
+    run_s(repo, &["format-patch", "-1", "--stdout", "--no-color", "--no-attach", "--no-signature", hash])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -506,5 +517,20 @@ mod tests {
         assert_eq!(in_main(&t), pairs(&[("t3", false), ("t2", true), ("t1", true)]));
         fs::remove_dir_all(&r).ok();
         fs::remove_dir_all(&t).ok();
+    }
+
+    #[test]
+    fn commit_patches() {
+        let r = tmp_repo("patch");
+        let c1 = commit_with(&r, &[("a.txt", "a\n")], "first");
+        let p = commit_patch(&r, &c1).unwrap();
+        assert!(p.contains("Subject: [PATCH] first") && p.contains("+a"), "{p}");
+        create_branch(&r, "side", "HEAD", true).unwrap();
+        commit_with(&r, &[("s.txt", "s\n")], "side");
+        checkout(&r, "main", CheckoutKind::Local).unwrap();
+        commit_with(&r, &[("b.txt", "b\n")], "second");
+        sh(&r, &["merge", "-q", "--no-edit", "side"]);
+        assert!(commit_patch(&r, "HEAD").unwrap_err().contains("merge commit"));
+        fs::remove_dir_all(&r).ok();
     }
 }
