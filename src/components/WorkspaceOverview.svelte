@@ -58,7 +58,7 @@
     const out: Row[] = []
     for (const r of ws.repos) {
       out.push(makeRow(r, r, false, out.length, null))
-      for (const w of visibleWorktrees(r, true)) out.push(makeRow(w.path, r, true, out.length, w.branch))
+      for (const w of visibleWorktrees(r)) out.push(makeRow(w.path, r, true, out.length, w.branch))
     }
     return out
   })

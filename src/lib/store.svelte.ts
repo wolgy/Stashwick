@@ -430,7 +430,7 @@ function refreshSummary(path: string): Promise<void> {
 async function loadSummaryBatch(paths: string[]) {
   try {
     await loadSummaries(paths)
-    const fresh = paths.flatMap((p) => visibleWorktrees(p, true).map((w) => w.path)).filter((p) => !app.summaries[p])
+    const fresh = paths.flatMap((p) => visibleWorktrees(p).map((w) => w.path)).filter((p) => !app.summaries[p])
     await loadSummaries([...new Set(fresh)])
   } catch (e) {
     console.error('summary:', e)
@@ -483,7 +483,7 @@ export async function refreshActive(refs: boolean, touched = false, files: strin
 /** Checkouts sharing refs with `path`: itself, its main checkout and that one's visible worktrees. */
 function sharingRefs(path: string) {
   const main = app.summaries[path]?.main ?? path
-  return [path, main, ...visibleWorktrees(main, true).map((w) => w.path)]
+  return [path, main, ...visibleWorktrees(main).map((w) => w.path)]
 }
 
 /**
@@ -517,7 +517,7 @@ export const watching = () => app.ready && app.config.settings.watchFiles
 export function summaryPaths() {
   const ws = workspace()
   const a = app.config.activeRepo
-  const wts = ws.repos.flatMap((r) => visibleWorktrees(r, true).map((w) => w.path))
+  const wts = ws.repos.flatMap((r) => visibleWorktrees(r).map((w) => w.path))
   return [...new Set([...ws.repos, ...wts, ...(a ? [a] : [])])].sort()
 }
 
@@ -818,13 +818,14 @@ function worktreeHidden(path: string) {
 }
 
 /**
- * Linked worktrees of a listed repo as the sidebar shows them: not in a hidden folder
- * (the active one always is). `existing`: leave out worktrees whose folder is missing.
+ * Linked worktrees of a listed repo as the sidebar shows them: not in a hidden folder (the
+ * active one always is), and not one whose folder is gone (git calls it prunable; only the
+ * Worktrees list shows those, to prune them).
  */
-export function visibleWorktrees(r: string, existing = false): Worktree[] {
+export function visibleWorktrees(r: string): Worktree[] {
   const a = app.config.activeRepo
   return (app.summaries[r]?.worktrees ?? []).filter(
-    (w) => ((a && samePath(a, w.path)) || !worktreeHidden(w.path)) && (!existing || w.prunable === null),
+    (w) => w.prunable === null && ((a && samePath(a, w.path)) || !worktreeHidden(w.path)),
   )
 }
 

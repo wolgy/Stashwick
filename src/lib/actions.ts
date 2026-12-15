@@ -127,7 +127,7 @@ export async function fetchWorkspace() {
 export async function pullWorkspace() {
   const ws = workspace()
   if (!ws.repos.length) return
-  const groups: PullGroup[] = ws.repos.map((r) => ({ repo: r, worktrees: visibleWorktrees(r, true).map((w) => w.path) }))
+  const groups: PullGroup[] = ws.repos.map((r) => ({ repo: r, worktrees: visibleWorktrees(r).map((w) => w.path) }))
   await runBulk('Pull All', groups.flatMap((g) => [g.repo, ...g.worktrees]), (run) => api.pullRepos(run, groups))
 }
 

@@ -37,18 +37,10 @@
     app.config.collapsedRepos = c.includes(r) ? c.filter((x) => x !== r) : [...c, r]
     saveConfig()
   }
-  function openWt(w: Worktree) {
-    if (w.prunable !== null) return toast('error', `Worktree folder is missing: ${w.path}\nUse Worktrees… → Prune to clean it up.`)
-    setActiveRepo(w.path)
-  }
   function wtMenu(e: MouseEvent, main: string, w: Worktree) {
-    const gone = w.prunable !== null
     showMenu(e, worktreeMenuItems(w.path, {
-      open: { label: 'Open', disabled: gone || isActive(w.path), action: () => openWt(w) },
+      open: { label: 'Open', disabled: isActive(w.path), action: () => setActiveRepo(w.path) },
       branch: w.branch,
-      noEditor: gone,
-      noReview: gone,
-      noFinish: gone,
       tail: [
         '-',
         // the worktree actions run against the active repo; make it this repo first
@@ -306,14 +298,12 @@
       </button>
       {#each wts as w (w.path)}
         {@const ws_ = app.summaries[w.path]}
-        {@const gone = w.prunable !== null}
         <button
           class="repo wtrow"
           class:active={isActive(w.path)}
-          class:gone
-          onclick={() => openWt(w)}
+          onclick={() => setActiveRepo(w.path)}
           oncontextmenu={(e) => wtMenu(e, path, w)}
-          title={w.path + (gone ? '\nFolder is missing (prunable)' : '') + (w.locked !== null ? `\nLocked${w.locked ? `: ${w.locked}` : ''}` : '')}
+          title={w.path + (w.locked !== null ? `\nLocked${w.locked ? `: ${w.locked}` : ''}` : '')}
         >
           <div class="row">
             <span class="wt">⧉</span>
@@ -325,14 +315,10 @@
             {:else if ws_?.changes}<span class="badge" title={changesTitle(w.path)}>{changesLabel(ws_)}</span>{/if}
           </div>
           <div class="row sub">
-            {#if gone}
-              <span class="err ellipsis grow">missing</span>
-            {:else}
-              <span class="branch ellipsis grow">⎇ {headLabel(w.branch, w.head)}</span>
-              {#if ws_?.state}<span class="state">{ws_.state}</span>{/if}
-              {#if ws_?.ahead}<span class="ab" title="Ahead">↑{ws_.ahead}</span>{/if}
-              {#if ws_?.behind}<span class="ab" title="Behind">↓{ws_.behind}</span>{/if}
-            {/if}
+            <span class="branch ellipsis grow">⎇ {headLabel(w.branch, w.head)}</span>
+            {#if ws_?.state}<span class="state">{ws_.state}</span>{/if}
+            {#if ws_?.ahead}<span class="ab" title="Ahead">↑{ws_.ahead}</span>{/if}
+            {#if ws_?.behind}<span class="ab" title="Behind">↓{ws_.behind}</span>{/if}
           </div>
         </button>
       {/each}
@@ -439,9 +425,6 @@
   }
   .wtrow .name {
     font-weight: 400;
-  }
-  .wtrow.gone {
-    opacity: 0.6;
   }
   .name {
     font-weight: 500;
