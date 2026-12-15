@@ -4,6 +4,7 @@
   import { stashChanges } from '../lib/actions'
   import { fmtDate } from '../lib/ui'
   import Panel from './Panel.svelte'
+  import { t } from '../lib/i18n'
 
   let stashes = $state<StashEntry[]>([])
   let stashError = $state('')
@@ -19,14 +20,15 @@
     }
   })
   async function stashAct(action: StashAction, s: StashEntry) {
-    if (action === 'drop' && !(await confirm('Drop Stash', `Delete ${s.ref} "${s.message}"? This cannot be undone.`, 'Drop', true))) return
-    await op(`Stash ${action} ${s.ref}`, (r) => api.stashAction(r, action, s.ref))
+    if (action === 'drop' && !(await confirm(t('panels.dropStashTitle'), t('panels.dropStashConfirm', { ref: s.ref, message: s.message }), t('panels.dropStashOk'), true))) return
+    const title = { pop: t('panels.stashPopOp', { ref: s.ref }), apply: t('panels.stashApplyOp', { ref: s.ref }), drop: t('panels.stashDropOp', { ref: s.ref }) }[action]
+    await op(title, (r) => api.stashAction(r, action, s.ref))
     if (action !== 'apply') stashesEdited++
   }
 </script>
 
-<Panel title="Stashes" onclose={() => (app.stashOpen = false)}>
-  {#snippet actions()}<button onclick={stashChanges}>Stash Changes…</button>{/snippet}
+<Panel title={t('panels.stashesTitle')} onclose={() => (app.stashOpen = false)}>
+  {#snippet actions()}<button onclick={stashChanges}>{t('panels.stashChanges')}</button>{/snippet}
   <div class="body">
     {#if stashError}<div class="empty err">{stashError}</div>{/if}
     {#each stashes as s (s.ref)}
@@ -34,12 +36,12 @@
         <span class="mono dim">{s.ref}</span>
         <span class="grow ellipsis" title={s.message}>{s.message}</span>
         <span class="dim small">{fmtDate(s.time)}</span>
-        <button onclick={() => stashAct('pop', s)} title="Apply and remove">Pop</button>
-        <button onclick={() => stashAct('apply', s)} title="Apply, keep the stash">Apply</button>
-        <button class="flat" onclick={() => stashAct('drop', s)} title="Delete">🗑</button>
+        <button onclick={() => stashAct('pop', s)} title={t('panels.stashPopTooltip')}>{t('panels.stashPop')}</button>
+        <button onclick={() => stashAct('apply', s)} title={t('panels.stashApplyTooltip')}>{t('common.apply')}</button>
+        <button class="flat" onclick={() => stashAct('drop', s)} title={t('panels.stashDeleteTooltip')}>🗑</button>
       </div>
     {:else}
-      {#if !stashError}<div class="empty">No stashes</div>{/if}
+      {#if !stashError}<div class="empty">{t('panels.noStashes')}</div>{/if}
     {/each}
   </div>
 </Panel>

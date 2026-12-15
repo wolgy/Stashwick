@@ -1,0 +1,47 @@
+import type en from '../en/app'
+import type { Translation } from '../types'
+
+export default {
+  welcome: '使用左侧的按钮添加、克隆或初始化仓库即可开始。',
+  welcomeWorkspaces: '工作区用于将相关的仓库分组；可通过左上角的选择器切换。',
+  shortcutsHint: '{mod}K 提交 · {mod}Shift+K 推送 · {mod}T 拉取 · {mod}Shift+F / {mod}Shift+T 全部获取 / 全部拉取 · {mod}B 分支 · {mod}L 日志 · {mod}1–9 切换仓库 · F5 刷新',
+
+  worktreesTitle: '工作树：列出、添加、打开和移除',
+  branchesTitle: '分支 ({shortcut})',
+  commitTab: '提交',
+  logTab: '日志',
+  annotateTab: '注解：{name}',
+  annotateTabTitle: '注解 {path}',
+  compareTab: '比较：{a} ↔ {b}',
+  compareTabTitle: '比较 {a} ↔ {b}',
+  overviewTab: '概览',
+  overviewTabTitle: '工作区概览：每个仓库和工作树',
+  review: '审查',
+  reviewTitle: '审查更改：自合并基点以来，此检出相对于其基准分支的更改，包括未提交和未跟踪的文件',
+  finish: '完成…',
+  finishTitle: '完成工作树：将此工作树的分支合并、压缩或变基到基准分支，然后移除工作树并删除分支',
+  fetch: '获取',
+  fetchTitle: '获取所有远程',
+  pull: '拉取',
+  pullTitle: '拉取 ({shortcut}) — 右键查看选项',
+  push: '推送',
+  pushTitle: '推送 ({shortcut})',
+  stash: '储藏',
+  stashTitle: '储藏更改',
+  stashes: '储藏列表…',
+  stashesTitle: '储藏列表',
+  refreshTitle: '刷新 (F5)',
+  settings: '设置',
+
+  mergeInProgress: '合并进行中',
+  rebaseInProgress: '变基进行中',
+  cherryPickInProgress: '拣选进行中',
+  revertInProgress: '还原进行中',
+  conflictedFiles: { other: '{count} 个冲突文件' },
+  resolveConflicts: '解决冲突…',
+
+  ready: '就绪',
+  tracking: '跟踪 {upstream}',
+  trackingGone: '跟踪 {upstream}（已删除）',
+  console: '控制台',
+} satisfies Translation<typeof en>

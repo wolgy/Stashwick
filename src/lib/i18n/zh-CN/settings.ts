@@ -1,0 +1,42 @@
+import type en from '../en/settings'
+import type { Translation } from '../types'
+
+export default {
+  language: '语言',
+  languageAuto: '跟随系统',
+
+  title: '设置',
+  saved: '设置已保存',
+  gitExecutable: 'Git 可执行文件',
+  gitExecutableHint: '（留空 = 使用 PATH 中的“git”）',
+  editorCommand: '编辑器命令',
+  editorCommandHint: '（文件路径会附加在后面）',
+  editorExamples: '例如 <code>zed</code>、<code>code</code>、<code>subl</code>、<code>idea</code>；含空格的路径需加引号：<code>"C:\\Program Files\\…\\subl.exe"</code>',
+  pullStrategy: '拉取策略',
+  pullMerge: '合并',
+  pullRebase: '变基',
+  logPageSize: '日志每页条数',
+  hiddenWorktreeDirs: '在这些文件夹中隐藏工作树',
+  hiddenWorktreeDirsHint: '（每行一个）',
+  hiddenWorktreeDirsHelp: '仅在侧边栏中隐藏；工作树面板仍会列出它们。路径会隐藏该文件夹及其中的所有内容；单独的名称会隐藏所有同名文件夹。',
+  watchFiles: '监视文件更改',
+  watchFilesHelp: '工作区中任一仓库或工作树的文件、分支或 HEAD 在磁盘上发生变化时立即刷新。关闭时：Stashwick 处于焦点期间，每 4 秒检查一次打开的仓库，其他仓库每 30 秒检查一次。',
+  theme: '主题',
+  themeAuto: '跟随系统',
+  themeDark: '深色',
+  themeLight: '浅色',
+
+  commandLine: '命令行',
+  installCli: '安装命令行工具…',
+  installingCli: '正在安装…',
+  installCliTitle: '安装命令行工具',
+  installCliNeedsAdmin: 'PATH 中没有无需管理员密码即可写入的文件夹，因此命令已保存为 {path}。要完成安装，请在终端中运行：',
+  copyCommand: '复制命令',
+  installCliDone: '已安装 {path}。在终端中运行“stashwick .”可打开你所在的仓库，或运行“stashwick path/to/repo”。',
+  installCliDoneNotOnPath: '已安装 {path}。在终端中运行“stashwick .”可打开你所在的仓库，或运行“stashwick path/to/repo”。如果找不到该命令，请将 {dir} 添加到 PATH。',
+  cliMacHint: '添加 <code>stashwick</code> 命令：在终端中运行 <code>stashwick .</code> 打开你所在的仓库，<code>stashwick path/to/repo</code> 打开其他仓库。移动 Stashwick 后需重新安装。',
+  cliAppImageHint: '要在终端中用 <code>stashwick .</code> 打开仓库，请将这一行添加到 shell 配置文件（如 <code>~/.bashrc</code>）：',
+  cliLinuxHint: '在终端中运行 <code>{name} .</code> 打开你所在的仓库，<code>{name} path/to/repo</code> 打开其他仓库。',
+  cliWindowsRun: '要在 PowerShell 中打开你所在的仓库，请运行',
+  cliWindowsAddToPath: '或将 <code>{dir}</code> 添加到 PATH，然后运行 <code>{name} .</code>',
+} satisfies Translation<typeof en>

@@ -298,7 +298,7 @@ fn probe(key: &str) -> git::R<(Layout, Vec<String>)> {
     let out = git::run_s(repo, &["rev-parse", "--show-toplevel", "--absolute-git-dir", "--git-common-dir"])?;
     let mut lines = out.lines();
     let (Some(top), Some(gd), Some(common)) = (lines.next(), lines.next(), lines.next()) else {
-        return Err(format!("{key}: not a working tree"));
+        return Err(msg!("watch.notWorkingTree", path = key));
     };
     let common = repo.join(common).to_string_lossy().into_owned();
     let mut l = Layout { root: canon(top), git_dir: canon(gd), common_dir: canon(&common), ..Default::default() };

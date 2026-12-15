@@ -18,7 +18,7 @@ fn sh_quote(s: &str) -> String {
 /// Refuse to rewrite history while a merge / rebase / cherry-pick / revert is in progress.
 fn ensure_idle(repo: &Path) -> R<()> {
     if repo_state(repo)?.kind.in_progress() {
-        return Err("Finish or abort the current merge / rebase / cherry-pick first.".into());
+        return Err(msg!("rebase.busy"));
     }
     Ok(())
 }
@@ -26,9 +26,9 @@ fn ensure_idle(repo: &Path) -> R<()> {
 /// Full hash of commit `rev`, which must be on the current branch (an ancestor of HEAD).
 fn commit_on_head(repo: &Path, rev: &str) -> R<String> {
     not_option("commit", rev)?;
-    let full = resolve_commit(repo, rev).map_err(|_| format!("Unknown commit {rev}"))?;
+    let full = resolve_commit(repo, rev).map_err(|_| msg!("rebase.unknownCommit", commit = rev))?;
     if !is_ancestor(repo, &full, "HEAD")? {
-        return Err(format!("Commit {} is not on the current branch.", short(&full)));
+        return Err(msg!("rebase.notOnBranch", commit = short(&full)));
     }
     Ok(full)
 }
@@ -41,7 +41,7 @@ fn commit_on_head(repo: &Path, rev: &str) -> R<String> {
 /// conflict stops the rebase normally and can be resolved / continued / aborted.
 pub fn squash(repo: &Path, hashes: &[String], message: &str) -> R<String> {
     if message.trim().is_empty() {
-        return Err("The commit message is empty.".into());
+        return Err(msg!("rebase.emptyMessage"));
     }
     ensure_idle(repo)?;
     let mut sel: Vec<String> = Vec::new();
@@ -52,16 +52,16 @@ pub fn squash(repo: &Path, hashes: &[String], message: &str) -> R<String> {
         }
     }
     if sel.len() < 2 {
-        return Err("Select at least two commits to squash.".into());
+        return Err(msg!("rebase.squashTwo"));
     }
-    rewrite_commits(repo, &sel, message, "squashed")
+    rewrite_commits(repo, &sel, message, Rewrite::Squash)
 }
 
 /// Change the message of one commit on the current branch. HEAD is amended in
 /// place (staged changes stay staged); older commits are rewritten with a rebase.
 pub fn reword(repo: &Path, hash: &str, message: &str) -> R<String> {
     if message.trim().is_empty() {
-        return Err("The commit message is empty.".into());
+        return Err(msg!("rebase.emptyMessage"));
     }
     ensure_idle(repo)?;
     let full = commit_on_head(repo, hash)?;
@@ -73,17 +73,23 @@ pub fn reword(repo: &Path, hash: &str, message: &str) -> R<String> {
             Some(message.as_bytes().to_vec()),
         );
     }
-    rewrite_commits(repo, &[full], message, "reworded")
+    rewrite_commits(repo, &[full], message, Rewrite::Reword)
 }
 
 /// The commits a rebase starting at `from` (inclusive) rewrites, oldest first, and
 /// the base it replays them onto (None: `from` is a root commit, use `--root`).
-/// `what` completes "merge commits can't be …" in the errors.
-fn rebase_range(repo: &Path, from: &str, what: &str) -> R<(Option<String>, Vec<String>)> {
+/// `what` the rewrite does, for the errors ("merge commits can't be squashed").
+fn rebase_range(repo: &Path, from: &str, what: Rewrite) -> R<(Option<String>, Vec<String>)> {
     let full = commit_on_head(repo, from)?;
     let base = commit_parents(repo, &full)?;
     if base.len() > 1 {
-        return Err(format!("{} is a merge commit; merge commits can't be {what}.", short(&full)));
+        let commit = short(&full);
+        return Err(match what {
+            Rewrite::Squash => msg!("rebase.mergeNoSquash", commit = commit),
+            Rewrite::Reword => msg!("rebase.mergeNoReword", commit = commit),
+            Rewrite::Interactive => msg!("rebase.mergeNoRebase", commit = commit),
+            Rewrite::Fixup => msg!("rebase.mergeNoFixup", commit = commit),
+        });
     }
     let range_spec = base.first().map(|p| format!("{p}..HEAD")).unwrap_or_else(|| "HEAD".into());
     let mut range = Vec::new();
@@ -91,15 +97,26 @@ fn rebase_range(repo: &Path, from: &str, what: &str) -> R<(Option<String>, Vec<S
         let mut it = line.split_whitespace();
         let Some(h) = it.next() else { continue };
         if it.count() > 1 {
-            return Err(format!(
-                "There is a merge commit ({}) between {} and HEAD; history with merges can't be {what}.",
-                short(h),
-                short(&full)
-            ));
+            let (merge, from) = (short(h), short(&full));
+            return Err(match what {
+                Rewrite::Squash => msg!("rebase.mergeBetweenSquash", merge = merge, from = from),
+                Rewrite::Reword => msg!("rebase.mergeBetweenReword", merge = merge, from = from),
+                Rewrite::Interactive => msg!("rebase.mergeBetweenRebase", merge = merge, from = from),
+                Rewrite::Fixup => msg!("rebase.mergeBetweenFixup", merge = merge, from = from),
+            });
         }
         range.push(h.to_string());
     }
     Ok((base.into_iter().next(), range))
+}
+
+/// What a history rewrite does (rebase_range's errors name it).
+#[derive(Clone, Copy)]
+enum Rewrite {
+    Squash,
+    Reword,
+    Interactive,
+    Fixup,
 }
 
 /// One line of a generated rebase todo list.
@@ -164,7 +181,7 @@ fn run_rebase_todo(repo: &Path, base: Option<&str>, todo: &[Todo]) -> R<String> 
 /// Rebase that folds `sel` (full hashes, all ancestors of HEAD) into the oldest of
 /// them with `message`, replaying the other commits after it. With a single
 /// commit this just rewords it.
-fn rewrite_commits(repo: &Path, sel: &[String], message: &str, what: &str) -> R<String> {
+fn rewrite_commits(repo: &Path, sel: &[String], message: &str, what: Rewrite) -> R<String> {
     // the oldest selected commit is the one furthest from HEAD
     let mut oldest = (0usize, String::new());
     for h in sel {
@@ -176,7 +193,7 @@ fn rewrite_commits(repo: &Path, sel: &[String], message: &str, what: &str) -> R<
     let oldest = oldest.1;
     let (base, range) = rebase_range(repo, &oldest, what)?;
     if let Some(h) = sel.iter().find(|h| !range.contains(h)) {
-        return Err(format!("Commit {} is not on the current branch.", short(h)));
+        return Err(msg!("rebase.notOnBranch", commit = short(h)));
     }
     let mut todo = vec![Todo::Line(format!("pick {oldest}"))];
     for h in range.iter().filter(|h| **h != oldest && sel.contains(h)) {
@@ -204,7 +221,7 @@ pub struct RebaseCommit {
 
 /// The commits an interactive rebase from `from` (inclusive) up to HEAD would rewrite, oldest first.
 pub fn rebase_plan(repo: &Path, from: &str) -> R<Vec<RebaseCommit>> {
-    let (base, range) = rebase_range(repo, from, "rebased interactively")?;
+    let (base, range) = rebase_range(repo, from, Rewrite::Interactive)?;
     // the range is linear, so this lists the same commits in the same order
     let spec = base.map(|p| format!("{p}..HEAD")).unwrap_or_else(|| "HEAD".into());
     let raw = run_s(repo, &["log", "--reverse", "--format=%H%x1f%an%x1f%at%x1f%s%x1f%B%x1e", &spec, "--"])?;
@@ -222,7 +239,7 @@ pub fn rebase_plan(repo: &Path, from: &str) -> R<Vec<RebaseCommit>> {
         })
         .collect();
     if list.iter().map(|c| &c.hash).ne(range.iter()) {
-        return Err("Could not list the commits to rebase.".into());
+        return Err(msg!("rebase.listFailed"));
     }
     Ok(list)
 }
@@ -250,10 +267,10 @@ pub fn interactive_rebase(repo: &Path, from: &str, steps: &[RebaseStep]) -> R<St
     for s in steps {
         not_option("commit", &s.hash)?;
     }
-    let (base, range) = rebase_range(repo, from, "rebased interactively")?;
+    let (base, range) = rebase_range(repo, from, Rewrite::Interactive)?;
     let mut seen = HashSet::new();
     if steps.len() != range.len() || steps.iter().any(|s| !range.contains(&s.hash) || !seen.insert(s.hash.as_str())) {
-        return Err("The branch changed since the list was made. Open Interactively Rebase from Here… again.".into());
+        return Err(msg!("rebase.branchChanged"));
     }
     let empty_msg = |s: &RebaseStep| s.message.as_deref().is_none_or(|m| m.trim().is_empty());
     let mut todo = Vec::new();
@@ -264,7 +281,7 @@ pub fn interactive_rebase(repo: &Path, from: &str, steps: &[RebaseStep]) -> R<St
             && (l.action == RebaseAction::Reword || squashed)
         {
             if empty_msg(l) {
-                return Err(format!("The message for {} is empty.", short(&l.hash)));
+                return Err(msg!("rebase.emptyMessageOf", commit = short(&l.hash)));
             }
             todo.push(Todo::Message(l.message.clone().unwrap_or_default()));
         }
@@ -276,7 +293,12 @@ pub fn interactive_rebase(repo: &Path, from: &str, steps: &[RebaseStep]) -> R<St
             Drop => todo.push(Todo::Line(format!("drop {}", s.hash))),
             Squash | Fixup => {
                 let Some(l) = lead.as_mut() else {
-                    return Err(format!("{} can't be {}: there is no commit before it to combine it into.", short(&s.hash), s.action));
+                    let commit = short(&s.hash);
+                    return Err(if s.action == Squash {
+                        msg!("rebase.squashFirst", commit = commit)
+                    } else {
+                        msg!("rebase.fixupFirst", commit = commit)
+                    });
                 };
                 l.1 |= s.action == Squash;
                 // squash too: its message is part of the one the dialog sends
@@ -290,7 +312,7 @@ pub fn interactive_rebase(repo: &Path, from: &str, steps: &[RebaseStep]) -> R<St
         }
     }
     if lead.is_none() {
-        return Err("All commits are dropped. Keep at least one (or use Reset instead).".into());
+        return Err(msg!("rebase.allDropped"));
     }
     close(lead, &mut todo)?;
     run_rebase_todo(repo, base.as_deref(), &todo)
@@ -302,12 +324,12 @@ pub fn undo_commit(repo: &Path, hash: &str) -> R<String> {
     ensure_idle(repo)?;
     let full = commit_on_head(repo, hash)?;
     if resolve_commit(repo, "HEAD")? != full {
-        return Err(format!("{} is not the last commit (HEAD) any more.", short(&full)));
+        return Err(msg!("rebase.notHead", commit = short(&full)));
     }
     match commit_parents(repo, &full)?.as_slice() {
-        [] => Err("The first commit of the repository can't be undone.".into()),
+        [] => Err(msg!("rebase.undoRoot")),
         [p] => reset(repo, p, ResetMode::Soft),
-        _ => Err(format!("{} is a merge commit; use Reset Current Branch to Here… instead.", short(&full))),
+        _ => Err(msg!("rebase.undoMerge", commit = short(&full))),
     }
 }
 
@@ -320,9 +342,9 @@ pub fn fixup_commit(repo: &Path, hash: &str) -> R<String> {
     ensure_idle(repo)?;
     let full = commit_on_head(repo, hash)?;
     if run_full(repo, &["diff", "--cached", "--quiet"], None)?.ok {
-        return Err("Nothing is staged. Stage the changes to fold into the commit first.".into());
+        return Err(msg!("rebase.nothingStaged"));
     }
-    let (base, range) = rebase_range(repo, &full, "fixed up")?;
+    let (base, range) = rebase_range(repo, &full, Rewrite::Fixup)?;
     if range.last() == Some(&full) {
         return run_op(repo, &["commit", "--amend", "--no-edit"]);
     }
@@ -342,6 +364,7 @@ pub fn fixup_commit(repo: &Path, hash: &str) -> R<String> {
 mod tests {
     use super::*;
     use crate::git::test_util::*;
+    use crate::i18n::has_msg;
     use std::fs;
 
     #[test]
@@ -413,9 +436,10 @@ mod tests {
         commit(&r, "side", false, false).unwrap();
         let side = h("HEAD");
         checkout(&r, "main", CheckoutKind::Local).unwrap();
-        assert!(squash(&r, &[side.clone(), h("HEAD")], "x").unwrap_err().contains("not on the current branch"));
+        assert!(has_msg(&squash(&r, &[side.clone(), h("HEAD")], "x").unwrap_err(), "rebase.notOnBranch"));
         merge(&r, "side").unwrap();
-        assert!(squash(&r, &[h("HEAD~1"), h("HEAD~2")], "x").unwrap_err().contains("merge"));
+        let e = squash(&r, &[h("HEAD~1"), h("HEAD~2")], "x").unwrap_err();
+        assert!(has_msg(&e, "rebase.mergeNoSquash") || has_msg(&e, "rebase.mergeBetweenSquash"), "{e}");
         fs::remove_dir_all(&r).ok();
     }
 
@@ -536,7 +560,7 @@ mod tests {
         assert!(out.contains("Stopped"), "{out}");
         let st = status(&r).unwrap().state;
         assert_eq!(st.kind, "rebasing");
-        assert!(st.detail.as_deref().unwrap_or("").contains("stopped to edit"), "{:?}", st.detail);
+        assert!(has_msg(st.detail.as_deref().unwrap_or(""), "repo.rebasingStepEdit"), "{:?}", st.detail);
         assert_eq!(subjects_of(&r), ["c1", "c0"]);
         // amend the stopped commit, then continue
         fs::write(r.join("f1.txt"), "1 edited\n").unwrap();
@@ -583,32 +607,33 @@ mod tests {
         let all = |a: [&str; 3]| ids.iter().zip(a).map(|(h, a)| step(h, a, None)).collect::<Vec<_>>();
         let err = |from: &str, steps: &[RebaseStep]| interactive_rebase(&r, from, steps).unwrap_err();
         // option-like hashes
-        assert!(err("--root", &all(["pick"; 3])).contains("must not start with '-'"));
+        assert!(err("--root", &all(["pick"; 3])) == msg!("git.badCommit", value = "--root"));
         assert!(rebase_plan(&r, "--all").is_err());
         let mut s = all(["pick"; 3]);
         s[1].hash = "--exec=touch pwned".into();
-        assert!(err(&ids[0], &s).contains("must not start with '-'"));
+        assert!(err(&ids[0], &s) == msg!("git.badCommit", value = "--exec=touch pwned"));
         // nothing before a squash / fixup, all dropped, empty or missing messages, unknown action
-        assert!(err(&ids[0], &all(["squash", "pick", "pick"])).contains("no commit before"));
-        assert!(err(&ids[0], &all(["drop", "fixup", "pick"])).contains("no commit before"));
-        assert!(err(&ids[0], &all(["drop"; 3])).contains("Keep at least one"));
-        assert!(err(&ids[0], &all(["reword", "pick", "pick"])).contains("message"));
-        assert!(err(&ids[0], &all(["pick", "squash", "pick"])).contains("message"));
+        assert!(has_msg(&err(&ids[0], &all(["squash", "pick", "pick"])), "rebase.squashFirst"));
+        assert!(has_msg(&err(&ids[0], &all(["drop", "fixup", "pick"])), "rebase.fixupFirst"));
+        assert!(err(&ids[0], &all(["drop"; 3])) == msg!("rebase.allDropped"));
+        assert!(has_msg(&err(&ids[0], &all(["reword", "pick", "pick"])), "rebase.emptyMessageOf"));
+        assert!(has_msg(&err(&ids[0], &all(["pick", "squash", "pick"])), "rebase.emptyMessageOf"));
         // an unknown action is refused when the command's arguments are read
         assert!(serde_json::from_str::<RebaseStep>(r#"{"hash":"x","action":"exec"}"#).is_err());
         // the list must name each commit in the range exactly once
-        assert!(err(&ids[0], &all(["pick"; 3])[..2]).contains("changed"));
+        assert!(err(&ids[0], &all(["pick"; 3])[..2]) == msg!("rebase.branchChanged"));
         let mut dup = all(["pick"; 3]);
         dup[2].hash = ids[0].clone();
-        assert!(err(&ids[0], &dup).contains("changed"));
-        assert!(err(&ids[1], &all(["pick"; 3])).contains("changed"));
+        assert!(err(&ids[0], &dup) == msg!("rebase.branchChanged"));
+        assert!(err(&ids[1], &all(["pick"; 3])) == msg!("rebase.branchChanged"));
         // merges in the range are refused
         create_branch(&r, "side", &ids[1], true).unwrap();
         commit_with(&r, &[("side.txt", "s\n")], "side");
         checkout(&r, "main", CheckoutKind::Local).unwrap();
         merge(&r, "side").unwrap();
-        assert!(rebase_plan(&r, &ids[0]).unwrap_err().contains("merge"));
-        assert!(rebase_plan(&r, "HEAD").unwrap_err().contains("merge commit"));
+        let e = rebase_plan(&r, &ids[0]).unwrap_err();
+        assert!(has_msg(&e, "rebase.mergeNoRebase") || has_msg(&e, "rebase.mergeBetweenRebase"), "{e}");
+        assert!(has_msg(&rebase_plan(&r, "HEAD").unwrap_err(), "rebase.mergeNoRebase"));
         sh(&r, &["reset", "-q", "--hard", &head]);
         assert_eq!(run_s(&r, &["rev-parse", "HEAD"]).unwrap().trim(), head);
         assert_eq!(status(&r).unwrap().state.kind, "");
@@ -620,9 +645,9 @@ mod tests {
     fn undo_last_commit() {
         let r = tmp_repo("undo");
         let c1 = commit_with(&r, &[("a.txt", "a\n")], "c1");
-        assert!(undo_commit(&r, &c1).unwrap_err().contains("first commit"));
+        assert!(undo_commit(&r, &c1).unwrap_err() == msg!("rebase.undoRoot"));
         let c2 = commit_with(&r, &[("b.txt", "b\n")], "c2");
-        assert!(undo_commit(&r, &c1).unwrap_err().contains("not the last commit"));
+        assert!(has_msg(&undo_commit(&r, &c1).unwrap_err(), "rebase.notHead"));
         undo_commit(&r, &c2).unwrap();
         assert_eq!(subjects_of(&r), ["c1"]);
         // the commit's changes are staged again
@@ -633,7 +658,7 @@ mod tests {
         commit_with(&r, &[("s.txt", "s\n")], "side");
         checkout(&r, "main", CheckoutKind::Local).unwrap();
         sh(&r, &["merge", "-q", "--no-ff", "--no-edit", "side"]);
-        assert!(undo_commit(&r, "HEAD").unwrap_err().contains("merge commit"));
+        assert!(has_msg(&undo_commit(&r, "HEAD").unwrap_err(), "rebase.undoMerge"));
         fs::remove_dir_all(&r).ok();
     }
 
@@ -642,7 +667,7 @@ mod tests {
         let r = tmp_repo("fixup");
         let ids: Vec<String> = (1..=3).map(|i| commit_with(&r, &[(&format!("f{i}.txt"), &format!("{i}\n"))], &format!("c{i}"))).collect();
         let show = |rev: &str, path: &str| run_s(&r, &["show", &format!("{rev}:{path}")]).unwrap();
-        assert!(fixup_commit(&r, &ids[0]).unwrap_err().contains("Nothing is staged"));
+        assert!(fixup_commit(&r, &ids[0]).unwrap_err() == msg!("rebase.nothingStaged"));
 
         // an older commit: the staged change goes into it, the unstaged one survives
         fs::write(r.join("f1.txt"), "1 fixed\n").unwrap();
@@ -667,7 +692,7 @@ mod tests {
         let x = run_s(&r, &["rev-parse", "HEAD"]).unwrap().trim().to_string();
         sh(&r, &["reset", "-q", "--soft", "HEAD~1"]);
         stage(&r, &["f2.txt".into()]).unwrap();
-        assert!(fixup_commit(&r, &x).unwrap_err().contains("not on the current branch"));
+        assert!(has_msg(&fixup_commit(&r, &x).unwrap_err(), "rebase.notOnBranch"));
         assert_eq!(subjects_of(&r), ["c3", "c2", "c1"]);
 
         // a conflict (f2.txt doesn't exist yet in c1), then Abort: the branch is as it was, the change is kept

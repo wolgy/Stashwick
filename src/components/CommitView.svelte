@@ -3,10 +3,11 @@
   import { api, noteDiff, INDEX_REV, type FileDiff, type FileStatus } from '../lib/api'
   import { app, op, repo, confirm, toast, showMenu, openInEditor, refreshStatus, toggleGroupByDir, type MenuItem } from '../lib/store.svelte'
   import { addToGitignore, annotate, showHistory, acceptSide, commitChanges } from '../lib/actions'
-  import { splitter, copyText, splitPath, plural, statusLetter, statusClass, mod, modLabel, fileLabel, maybeChanged } from '../lib/ui'
+  import { splitter, copyText, splitPath, statusLetter, statusClass, mod, modLabel, fileLabel, maybeChanged } from '../lib/ui'
   import { fileTree, inDir, type TreeRow } from '../lib/filetree'
   import { resizable } from '../lib/resizable.svelte'
   import DiffView from './DiffView.svelte'
+  import { counted, t } from '../lib/i18n'
 
   type Group = 'conflicts' | 'staged' | 'changes' | 'untracked'
   interface Entry {
@@ -101,7 +102,7 @@
     if (key === diffKey && diff && !maybeChanged(untrack(() => app.statusFiles), e.f.path, e.f.origPath)) return
     diffKey = key
     if (e.group === 'conflicts') {
-      diff = noteDiff('This file has merge conflicts. Double-click it or press "Resolve" to open the merge tool.')
+      diff = noteDiff(t('commit.conflictNote'))
       return
     }
     const id = ++diffReq
@@ -145,19 +146,19 @@
   /** Leave out files whose name isn't valid UTF-8: git can't find them by the name we have. */
   function actionable(es: Entry[]) {
     const bad = es.filter((e) => e.f.badName).length
-    if (bad) toast('error', `${plural(bad, 'file')} left out: the name isn't valid UTF-8. Use a terminal for ${bad === 1 ? 'it' : 'them'}.`)
+    if (bad) toast('error', t('commit.badNamesLeftOut', { count: bad }))
     return bad ? es.filter((e) => !e.f.badName) : es
   }
 
   async function stage(es: Entry[]) {
     es = actionable(es)
     if (!es.length) return
-    await op(`Stage ${plural(es.length, 'file')}`, (r) => api.stage(r, pathsOf(es)))
+    await op(t('commit.stageFiles', { count: es.length }), (r) => api.stage(r, pathsOf(es)))
   }
   async function unstage(es: Entry[]) {
     es = actionable(es)
     if (!es.length) return
-    await op(`Unstage ${plural(es.length, 'file')}`, (r) => api.unstage(r, pathsOf(es)))
+    await op(t('commit.unstageFiles', { count: es.length }), (r) => api.unstage(r, pathsOf(es)))
   }
   async function rollback(es: Entry[]) {
     es = actionable(es)
@@ -165,10 +166,10 @@
     const fs = [...new Map(es.map((e) => [e.f.path, e.f])).values()]
     const deleting = fs.filter((f) => f.untracked || f.index === 'A')
     const msg =
-      `Roll back ${plural(fs.length, 'file')} to HEAD? Local changes (staged and unstaged) will be lost.` +
-      (deleting.length ? `\n\n${plural(deleting.length, 'new file')} will be deleted from disk.` : '')
-    if (!(await confirm('Rollback Changes', msg, 'Rollback', true, fs.map((f) => f.path).join('\n')))) return
-    await op('Rollback', (r) => api.rollback(r, fs))
+      t('commit.rollbackConfirm', { count: fs.length }) +
+      (deleting.length ? `\n\n${t('commit.rollbackDeletesNew', { count: deleting.length })}` : '')
+    if (!(await confirm(t('commit.rollbackChangesTitle'), msg, t('commit.rollback'), true, fs.map((f) => f.path).join('\n')))) return
+    await op(t('commit.rollback'), (r) => api.rollback(r, fs))
   }
 
   async function applyLines(action: 'stage' | 'unstage' | 'discard', sel: { hunk: number; line: number }[]) {
@@ -176,8 +177,8 @@
     if (!e || !diff || !sel.length) return
     // the diff `sel` was made on: if the file changes while the dialog is open, the backend refuses
     const fingerprint = diff.fingerprint
-    if (action === 'discard' && !(await confirm('Rollback Lines', `Discard ${plural(sel.length, 'changed line')} from the working tree? This cannot be undone.`, 'Rollback', true))) return
-    const label = action === 'stage' ? 'Stage lines' : action === 'unstage' ? 'Unstage lines' : 'Rollback lines'
+    if (action === 'discard' && !(await confirm(t('commit.rollbackLinesTitle'), t('commit.rollbackLinesConfirm', { count: sel.length }), t('commit.rollback'), true))) return
+    const label = action === 'stage' ? t('commit.stageLinesOp') : action === 'unstage' ? t('commit.unstageLinesOp') : t('commit.rollbackLinesOp')
     await op(label, (r) => api.applyLines(r, e.f.path, e.f.origPath, action, fingerprint, sel))
   }
 
@@ -201,29 +202,31 @@
     const ts = targets(e)
     const items: (MenuItem | '-')[] = []
     if (e.group === 'conflicts') {
+      const ours = app.status?.state.oursLabel
+      const theirs = app.status?.state.theirsLabel
       items.push(
-        { label: 'Resolve Conflict…', action: () => (app.mergeFile = e.f.path) },
-        { label: `Accept ${app.status?.state.oursLabel ?? 'Yours'}`, action: () => acceptSide(e.f.path, 'ours') },
-        { label: `Accept ${app.status?.state.theirsLabel ?? 'Theirs'}`, action: () => acceptSide(e.f.path, 'theirs') },
-        { label: 'Mark as Resolved (stage as-is)', action: () => stage(ts) },
+        { label: t('commit.resolveConflict'), action: () => (app.mergeFile = e.f.path) },
+        { label: ours ? t('commit.acceptSide', { label: ours }) : t('commit.acceptYours'), action: () => acceptSide(e.f.path, 'ours') },
+        { label: theirs ? t('commit.acceptSide', { label: theirs }) : t('commit.acceptTheirs'), action: () => acceptSide(e.f.path, 'theirs') },
+        { label: t('commit.markResolved'), action: () => stage(ts) },
         '-',
       )
     } else {
-      const canStage = ts.some((t) => t.group !== 'staged')
-      const canUnstage = ts.some((t) => t.group === 'staged')
-      if (canStage) items.push({ label: 'Stage', action: () => stage(ts.filter((t) => t.group !== 'staged')) })
-      if (canUnstage) items.push({ label: 'Unstage', action: () => unstage(ts.filter((t) => t.group === 'staged')) })
-      items.push({ label: 'Rollback…', danger: true, action: () => rollback(ts) }, '-')
+      const canStage = ts.some((x) => x.group !== 'staged')
+      const canUnstage = ts.some((x) => x.group === 'staged')
+      if (canStage) items.push({ label: t('commit.stage'), action: () => stage(ts.filter((x) => x.group !== 'staged')) })
+      if (canUnstage) items.push({ label: t('commit.unstage'), action: () => unstage(ts.filter((x) => x.group === 'staged')) })
+      items.push({ label: t('commit.rollbackMenu'), danger: true, action: () => rollback(ts) }, '-')
       if (e.group === 'untracked') {
-        const un = ts.filter((t) => t.group === 'untracked').map((t) => t.f.path)
-        items.push({ label: 'Add to .gitignore…', action: () => addToGitignore(un) }, '-')
+        const un = ts.filter((x) => x.group === 'untracked').map((x) => x.f.path)
+        items.push({ label: t('commit.addToGitignore'), action: () => addToGitignore(un) }, '-')
       }
     }
     items.push(
-      { label: 'Open in Editor', action: () => openInEditor(ts.map((t) => t.f.path)) },
-      { label: 'Annotate with Git Blame', disabled: !canAnnotate(e), action: () => annotateEntry(e) },
-      { label: 'Show History', disabled: e.group === 'untracked', action: () => showHistory(e.f.path) },
-      { label: 'Copy Path', action: () => copyText(ts.map((t) => t.f.path).join('\n')) },
+      { label: t('commit.openInEditor'), action: () => openInEditor(ts.map((x) => x.f.path)) },
+      { label: t('commit.annotateWithBlame'), disabled: !canAnnotate(e), action: () => annotateEntry(e) },
+      { label: t('commit.showHistory'), disabled: e.group === 'untracked', action: () => showHistory(e.f.path) },
+      { label: t('commit.copyPath'), action: () => copyText(ts.map((x) => x.f.path).join('\n')) },
     )
     showMenu(ev, items)
   }
@@ -231,10 +234,10 @@
   /** `dir`: the folder row that was right-clicked (folder tree), if any */
   function groupMenu(g: Group, ev: MouseEvent, es = groups[g], dir?: string) {
     const items: (MenuItem | '-')[] = []
-    if (g === 'staged') items.push({ label: 'Unstage All', action: () => unstage(es) })
-    else if (g !== 'conflicts') items.push({ label: 'Stage All', action: () => stage(es) }, { label: 'Rollback All…', danger: true, action: () => rollback(es) })
-    if (g === 'untracked' && dir !== undefined) items.push('-', { label: 'Add to .gitignore…', action: () => addToGitignore([], [dir]) })
-    if (es !== groups[g]) items.push('-', { label: 'Open in Editor', action: () => openInEditor(es.map((e) => e.f.path)) })
+    if (g === 'staged') items.push({ label: t('commit.unstageAll'), action: () => unstage(es) })
+    else if (g !== 'conflicts') items.push({ label: t('commit.stageAll'), action: () => stage(es) }, { label: t('commit.rollbackAll'), danger: true, action: () => rollback(es) })
+    if (g === 'untracked' && dir !== undefined) items.push('-', { label: t('commit.addToGitignore'), action: () => addToGitignore([], [dir]) })
+    if (es !== groups[g]) items.push('-', { label: t('commit.openInEditor'), action: () => openInEditor(es.map((e) => e.f.path)) })
     showMenu(ev, items)
   }
 
@@ -283,13 +286,14 @@
       }
     } else if (e.key === ' ' && selectedEntry) {
       const ts = targets(selectedEntry)
-      ts.every((t) => t.group === 'staged') ? unstage(ts) : stage(ts.filter((t) => t.group !== 'staged'))
+      ts.every((x) => x.group === 'staged') ? unstage(ts) : stage(ts.filter((x) => x.group !== 'staged'))
     } else if (e.key === 'Enter' && selectedEntry) {
       selectedEntry.group === 'conflicts' ? (app.mergeFile = selectedEntry.f.path) : openInEditor([selectedEntry.f.path])
     }
   }
 
-  const titles: Record<Group, string> = { conflicts: 'Merge Conflicts', staged: 'Staged', changes: 'Changes', untracked: 'Unversioned Files' }
+  const titles = (g: Group) =>
+    ({ conflicts: t('commit.groupConflicts'), staged: t('commit.groupStaged'), changes: t('commit.groupChanges'), untracked: t('commit.groupUntracked') })[g]
 </script>
 
 <div class="commitview">
@@ -297,20 +301,20 @@
     <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
     <div class="files" tabindex="0" onkeydown={fileKey} role="listbox">
       <div class="toolbar row">
-        <button class="icon" title="Refresh (F5)" onclick={refreshStatus}>⟳</button>
-        <button class="icon" title="Stage all" disabled={!groups.changes.length && !groups.untracked.length} onclick={() => stage([...groups.changes, ...groups.untracked])}>＋ Stage All</button>
-        <button class="icon" title="Unstage all" disabled={!groups.staged.length} onclick={() => unstage(groups.staged)}>－ Unstage All</button>
+        <button class="icon" title={t('commit.refreshTip')} onclick={refreshStatus}>⟳</button>
+        <button class="icon" title={t('commit.stageAllTip')} disabled={!groups.changes.length && !groups.untracked.length} onclick={() => stage([...groups.changes, ...groups.untracked])}>＋ {t('commit.stageAll')}</button>
+        <button class="icon" title={t('commit.unstageAllTip')} disabled={!groups.staged.length} onclick={() => unstage(groups.staged)}>－ {t('commit.unstageAll')}</button>
         <span class="grow"></span>
-        <button class="icon" class:on={grouped} title={grouped ? 'Grouped by directory — click for a flat list' : 'Group by directory'} onclick={toggleGroupByDir}>🗀 Folders</button>
-        <span class="dim small">{plural(files.length, 'file')}</span>
+        <button class="icon" class:on={grouped} title={grouped ? t('commit.groupedByDirTip') : t('commit.groupByDirTip')} onclick={toggleGroupByDir}>🗀 {t('commit.folders')}</button>
+        <span class="dim small">{t('common.files', { count: files.length })}</span>
       </div>
       {#if !app.status}
-        <div class="empty">Loading…</div>
+        <div class="empty">{t('common.loading')}</div>
       {:else if !files.length}
         <div class="empty">
           <div>
             <div style="font-size:28px">✓</div>
-            Working tree clean
+            {t('commit.workingTreeClean')}
           </div>
         </div>
       {/if}
@@ -319,11 +323,11 @@
           <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
           <div class="group-head row" class:conflict={g === 'conflicts'} onclick={() => (collapsed[g] = !collapsed[g])} oncontextmenu={(e) => groupMenu(g, e)}>
             <span class="caret">{collapsed[g] ? '▸' : '▾'}</span>
-            <span class="grow">{titles[g]} <span class="dim">{groups[g].length}</span></span>
+            <span class="grow">{titles(g)} <span class="dim">{groups[g].length}</span></span>
             {#if g === 'staged'}
-              <button class="icon small" title="Unstage all" onclick={(e) => { e.stopPropagation(); unstage(groups.staged) }}>－</button>
+              <button class="icon small" title={t('commit.unstageAllTip')} onclick={(e) => { e.stopPropagation(); unstage(groups.staged) }}>－</button>
             {:else if g !== 'conflicts'}
-              <button class="icon small" title="Stage all" onclick={(e) => { e.stopPropagation(); stage(groups[g]) }}>＋</button>
+              <button class="icon small" title={t('commit.stageAllTip')} onclick={(e) => { e.stopPropagation(); stage(groups[g]) }}>＋</button>
             {/if}
           </div>
           {#if !collapsed[g]}
@@ -338,10 +342,10 @@
                   <span class="dim small grow">{row.count}</span>
                   <span class="acts">
                     {#if g === 'staged'}
-                      <button class="mini" title="Unstage folder" onclick={(ev) => { ev.stopPropagation(); unstage(es()) }}>－</button>
+                      <button class="mini" title={t('commit.unstageFolder')} onclick={(ev) => { ev.stopPropagation(); unstage(es()) }}>－</button>
                     {:else if g !== 'conflicts'}
-                      <button class="mini" title="Rollback folder" onclick={(ev) => { ev.stopPropagation(); rollback(es()) }}>↺</button>
-                      <button class="mini" title="Stage folder" onclick={(ev) => { ev.stopPropagation(); stage(es()) }}>＋</button>
+                      <button class="mini" title={t('commit.rollbackFolder')} onclick={(ev) => { ev.stopPropagation(); rollback(es()) }}>↺</button>
+                      <button class="mini" title={t('commit.stageFolder')} onclick={(ev) => { ev.stopPropagation(); stage(es()) }}>＋</button>
                     {/if}
                   </span>
                 </div>
@@ -360,19 +364,19 @@
                 onclick={(ev) => click(e, ev)}
                 ondblclick={() => (e.group === 'conflicts' ? (app.mergeFile = e.f.path) : openInEditor([e.f.path]))}
                 oncontextmenu={(ev) => menu(e, ev)}
-                title={fileLabel(e.f) + (e.f.badName ? "\nThis name isn't valid UTF-8: Stashwick can't stage or roll back the file" : '')}
+                title={fileLabel(e.f) + (e.f.badName ? `\n${t('commit.badNameTip')}` : '')}
               >
                 <span class="st st-{cls}">{statusLetter(e.code)}</span>
                 <span class="fname fname-{cls}">{sp.name}</span>
                 <span class="dir dim ellipsis grow">{e.f.origPath && e.group === 'staged' ? `← ${e.f.origPath}` : grouped ? '' : sp.dir}</span>
                 <span class="acts">
                   {#if e.group === 'conflicts'}
-                    <button class="mini primary" onclick={(ev) => { ev.stopPropagation(); app.mergeFile = e.f.path }}>Resolve</button>
+                    <button class="mini primary" onclick={(ev) => { ev.stopPropagation(); app.mergeFile = e.f.path }}>{t('commit.resolve')}</button>
                   {:else if e.group === 'staged'}
-                    <button class="mini" title="Unstage" onclick={(ev) => { ev.stopPropagation(); unstage(targets(e)) }}>－</button>
+                    <button class="mini" title={t('commit.unstage')} onclick={(ev) => { ev.stopPropagation(); unstage(targets(e)) }}>－</button>
                   {:else}
-                    <button class="mini" title="Rollback" onclick={(ev) => { ev.stopPropagation(); rollback(targets(e)) }}>↺</button>
-                    <button class="mini" title="Stage" onclick={(ev) => { ev.stopPropagation(); stage(targets(e)) }}>＋</button>
+                    <button class="mini" title={t('commit.rollback')} onclick={(ev) => { ev.stopPropagation(); rollback(targets(e)) }}>↺</button>
+                    <button class="mini" title={t('commit.stage')} onclick={(ev) => { ev.stopPropagation(); stage(targets(e)) }}>＋</button>
                   {/if}
                 </span>
               </div>
@@ -380,8 +384,8 @@
             {/each}
             {#if shown[g].length < rows[g].length}
               <div class="more row dim small">
-                {(rows[g].length - shown[g].length).toLocaleString()} more rows not shown.
-                <button class="flat small" onclick={() => (showAllRows[g] = true)}>Show all</button>
+                {t('commit.moreRowsHidden', counted(rows[g].length - shown[g].length))}
+                <button class="flat small" onclick={() => (showAllRows[g] = true)}>{t('commit.showAll')}</button>
               </div>
             {/if}
           {/if}
@@ -395,18 +399,18 @@
       <textarea
         bind:value={message}
         onkeydown={onMsgKey}
-        placeholder={app.status?.state.kind === 'merging' ? 'Merge commit message (leave empty for the default)' : 'Commit message'}
+        placeholder={app.status?.state.kind === 'merging' ? t('commit.mergeMessagePlaceholder') : t('commit.messagePlaceholder')}
         spellcheck="true"
       ></textarea>
       <div class="row opts">
-        <label class="row"><input type="checkbox" bind:checked={amend} onchange={onAmend} /> Amend</label>
-        <label class="row"><input type="checkbox" bind:checked={signoff} /> Sign-off</label>
+        <label class="row"><input type="checkbox" bind:checked={amend} onchange={onAmend} /> {t('commit.amend')}</label>
+        <label class="row"><input type="checkbox" bind:checked={signoff} /> {t('commit.signoff')}</label>
         <span class="grow"></span>
-        <span class="dim small">{groups.staged.length} staged</span>
+        <span class="dim small">{t('commit.stagedCount', { count: groups.staged.length })}</span>
       </div>
       <div class="row">
-        <button class="primary grow" disabled={!!app.busy} onclick={() => commit(false)} title="{modLabel}Enter">{amend ? 'Amend Commit' : 'Commit'}</button>
-        <button disabled={!!app.busy} onclick={() => commit(true)} title="{modLabel}Shift+Enter">{amend ? 'Amend' : 'Commit'} and Push…</button>
+        <button class="primary grow" disabled={!!app.busy} onclick={() => commit(false)} title="{modLabel}Enter">{amend ? t('commit.amendCommit') : t('commit.commit')}</button>
+        <button disabled={!!app.busy} onclick={() => commit(true)} title="{modLabel}Shift+Enter">{amend ? t('commit.amendAndPush') : t('commit.commitAndPush')}</button>
       </div>
     </div>
   </div>
@@ -417,7 +421,7 @@
     <DiffView
       {diff}
       mode={selectedEntry?.group === 'staged' ? 'staged' : selectedEntry?.group === 'changes' || selectedEntry?.group === 'untracked' ? 'unstaged' : 'readonly'}
-      title={selectedEntry ? `${selectedEntry.f.path}  ·  ${selectedEntry.group === 'staged' ? 'Staged (HEAD ↔ Index)' : selectedEntry.group === 'untracked' ? 'Untracked' : selectedEntry.group === 'conflicts' ? 'Conflict' : 'Unstaged (Index ↔ Working tree)'}` : ''}
+      title={selectedEntry ? `${selectedEntry.f.path}  ·  ${selectedEntry.group === 'staged' ? t('commit.diffStaged') : selectedEntry.group === 'untracked' ? t('commit.diffUntracked') : selectedEntry.group === 'conflicts' ? t('commit.diffConflict') : t('commit.diffUnstaged')}` : ''}
       onApply={applyLines}
       blameSides={blameSides(selectedEntry)}
     />

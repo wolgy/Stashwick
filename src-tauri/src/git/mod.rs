@@ -172,7 +172,7 @@ fn run_cancellable(repo: &Path, args: &[&str], input: Option<Vec<u8>>, cancelled
 pub const CANCELLED: &str = "cancelled: a newer request replaced this one";
 
 fn spawn_error(e: std::io::Error) -> String {
-    format!("Could not run git ({}): {e}. Is git installed / is the path in Settings correct?", exe())
+    msg!("git.spawnFailed", exe = exe(), error = e.to_string())
 }
 
 /// The git command for `args` with the settings every call gets; stdout and stderr piped.
@@ -266,7 +266,7 @@ fn err_of(o: &Out) -> String {
         return e.to_string();
     }
     let s = String::from_utf8_lossy(&o.stdout).trim().to_string();
-    if s.is_empty() { "git command failed".into() } else { s }
+    if s.is_empty() { msg!("git.commandFailed") } else { s }
 }
 
 pub fn run(repo: &Path, args: &[&str]) -> R<Vec<u8>> {
@@ -297,7 +297,7 @@ fn run_op_env(repo: &Path, args: &[&str], input: Option<Vec<u8>>, envs: &[(&str,
         }
         s.push_str(e);
     }
-    if o.ok { Ok(s) } else { Err(if s.is_empty() { "git command failed".into() } else { s }) }
+    if o.ok { Ok(s) } else { Err(if s.is_empty() { msg!("git.commandFailed") } else { s }) }
 }
 
 fn lossy(b: &[u8]) -> String {
@@ -312,7 +312,7 @@ pub fn in_repo(repo: &Path, rel: &str) -> R<PathBuf> {
     use std::path::Component;
     let p = Path::new(rel);
     if rel.is_empty() || p.components().any(|c| !matches!(c, Component::Normal(_) | Component::CurDir)) {
-        return Err(format!("{rel}: path is outside the repository"));
+        return Err(msg!("git.outsideRepo", path = rel));
     }
     Ok(repo.join(p))
 }
@@ -330,7 +330,27 @@ fn lits<S: AsRef<str>>(paths: impl IntoIterator<Item = S>) -> Vec<String> {
 
 /// Refuse user-supplied names/revisions that git would parse as an option.
 fn not_option<'a>(what: &str, v: &'a str) -> R<&'a str> {
-    if v.starts_with('-') { Err(format!("Invalid {what} \"{v}\": must not start with '-'")) } else { Ok(v) }
+    if !v.starts_with('-') {
+        return Ok(v);
+    }
+    // one message per kind of value, so each language can word it whole
+    Err(match what {
+        "branch" => msg!("git.badBranch", value = v),
+        "branch name" => msg!("git.badBranchName", value = v),
+        "commit" => msg!("git.badCommit", value = v),
+        "destination" => msg!("git.badDestination", value = v),
+        "folder name" => msg!("git.badFolderName", value = v),
+        "remote" => msg!("git.badRemote", value = v),
+        "remote name" => msg!("git.badRemoteName", value = v),
+        "revision" => msg!("git.badRevision", value = v),
+        "start point" => msg!("git.badStartPoint", value = v),
+        "stash" => msg!("git.badStash", value = v),
+        "tag name" => msg!("git.badTagName", value = v),
+        "target" => msg!("git.badTarget", value = v),
+        "URL" => msg!("git.badUrl", value = v),
+        "worktree path" => msg!("git.badWorktreePath", value = v),
+        _ => msg!("git.badValue", what = what, value = v),
+    })
 }
 
 /// A hash shortened to 8 characters for messages.
@@ -338,10 +358,6 @@ fn short(h: &str) -> &str {
     h.char_indices().nth(8).map_or(h, |(i, _)| &h[..i])
 }
 
-/// `n word` or `n words`.
-fn plural(n: usize, word: &str) -> String {
-    format!("{n} {word}{}", if n == 1 { "" } else { "s" })
-}
 
 #[cfg(test)]
 mod tests {

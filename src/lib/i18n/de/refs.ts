@@ -1,0 +1,33 @@
+import type en from '../en/refs'
+import type { Translation } from '../types'
+
+export default {
+  hintWorkingTree: 'nicht committete Änderungen',
+  hintCurrent: 'aktuell',
+  hintLocal: 'lokal',
+  hintRemote: 'Remote',
+  hintTag: 'Tag',
+  hintRevision: 'Revision',
+  pickerTitle: '{prefix}: {rev} – zum Ändern klicken',
+  pickerTitleWorkingTree: '{prefix}: das Arbeitsverzeichnis – zum Ändern klicken',
+  pickerPlaceholder: 'Branch, Tag oder Revision',
+  pickerEmpty: 'Gib einen Branch, Tag oder eine Revision ein',
+  searchPlaceholder: 'Branches und Tags suchen  (Enter = auschecken)',
+  newBranch: 'Neuer Branch…',
+  checkoutTagOrRevision: 'Tag oder Revision auschecken…',
+  compareBranches: 'Branches vergleichen…',
+  newWorktree: 'Neuer Worktree…',
+  manageWorktrees: 'Worktrees verwalten…',
+  manageRemotes: 'Remotes verwalten…',
+  local: 'Lokal',
+  remote: 'Remote',
+  tags: 'Tags',
+  checkedOutInWorktree: 'Ausgecheckt im Worktree {worktree}',
+  worktree: 'Worktree',
+  upstreamGone: 'Upstream entfernt',
+  annotatedTagOn: 'Annotierter Tag auf {hash}: {subject}',
+  lightweightTagOn: 'Lightweight-Tag auf {hash}: {subject}',
+  annotatedTag: 'Annotierter Tag',
+  annotated: 'annotiert',
+  noMatch: 'Keine Branches oder Tags passen zu „{query}“',
+} satisfies Translation<typeof en>

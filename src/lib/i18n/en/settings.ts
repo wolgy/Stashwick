@@ -1,0 +1,52 @@
+import type { Area } from '../types'
+
+/** The Settings panel (src/components/SettingsPanel.svelte). */
+export default {
+  language: 'Language',
+  languageAuto: 'Follow system',
+
+  title: 'Settings',
+  saved: 'Settings saved',
+  gitExecutable: 'Git executable',
+  gitExecutableHint: '(empty = “git” from PATH)',
+  editorCommand: 'Editor command',
+  editorCommandHint: '(file paths are appended)',
+  editorExamples: 'e.g. <code>zed</code>, <code>code</code>, <code>subl</code>, <code>idea</code>; quote a path with spaces: <code>"C:\\Program Files\\…\\subl.exe"</code>',
+  pullStrategy: 'Pull strategy',
+  /** pull strategy option: git pull merges */
+  pullMerge: 'Merge',
+  /** pull strategy option: git pull --rebase */
+  pullRebase: 'Rebase',
+  logPageSize: 'Log page size',
+  hiddenWorktreeDirs: 'Hide worktrees in these folders',
+  hiddenWorktreeDirsHint: '(one per line)',
+  hiddenWorktreeDirsHelp: 'Hidden from the sidebar only; the Worktrees panel still lists them. A path hides that folder and everything in it; a bare name hides any folder with that name.',
+  watchFiles: 'Watch files for changes',
+  watchFilesHelp: 'Refresh as soon as files, branches or HEAD change on disk in any repository or worktree of the workspace. Off: check the open repository every 4 seconds while Stashwick is focused and the others every 30 seconds.',
+  theme: 'Theme',
+  themeAuto: 'Follow system',
+  themeDark: 'Dark',
+  themeLight: 'Light',
+
+  // ───── command line tool ─────
+  commandLine: 'Command line',
+  installCli: 'Install Command Line Tool…',
+  installingCli: 'Installing…',
+  installCliTitle: 'Install Command Line Tool',
+  /** {path} is where the command was saved; the command to run is shown below the message */
+  installCliNeedsAdmin: 'No folder on your PATH can be written to without an administrator password, so the command was saved as {path}. To finish, run this in a terminal:',
+  copyCommand: 'Copy Command',
+  /** {path} is the installed command; the folder it is in is on the PATH */
+  installCliDone: 'Installed {path}. Run “stashwick .” in a terminal to open the repository you are in, or “stashwick path/to/repo”.',
+  /** {path} is the installed command, {dir} its folder, which may not be on the PATH */
+  installCliDoneNotOnPath: 'Installed {path}. Run “stashwick .” in a terminal to open the repository you are in, or “stashwick path/to/repo”. If the command is not found, add {dir} to your PATH.',
+  cliMacHint: 'Adds a <code>stashwick</code> command: <code>stashwick .</code> in a terminal opens the repository you are in, <code>stashwick path/to/repo</code> another one. Install it again after moving Stashwick.',
+  /** followed by the line to add, shown on its own */
+  cliAppImageHint: 'To open repositories with <code>stashwick .</code> from a terminal, add this line to your shell profile (e.g. <code>~/.bashrc</code>):',
+  /** {name} is the command's name (stashwick) */
+  cliLinuxHint: '<code>{name} .</code> in a terminal opens the repository you are in, <code>{name} path/to/repo</code> another one.',
+  /** followed by the PowerShell command, shown on its own */
+  cliWindowsRun: 'To open the repository you are in from PowerShell, run',
+  /** after cliWindowsRun and the command; {dir}: Stashwick's folder, {name}: the command's name (stashwick) */
+  cliWindowsAddToPath: 'or add <code>{dir}</code> to your PATH and run <code>{name} .</code>',
+} satisfies Area

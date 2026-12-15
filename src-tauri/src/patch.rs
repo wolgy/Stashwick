@@ -220,7 +220,7 @@ impl RawDiff<'_> {
             binary: self.binary,
             fingerprint: self.fingerprint.clone(),
             note: if self.combined {
-                Some("File has merge conflicts — use the conflict resolver.".into())
+                Some(msg!("diff.conflicts"))
             } else {
                 None
             },

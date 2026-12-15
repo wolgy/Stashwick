@@ -39,7 +39,18 @@ src/lib/actions.ts       push/pull/branch/reset/… flows with their dialogs
 src/lib/graph.ts         commit-graph lane layout
 src/lib/diff3.ts         Myers line diff + 3-way merge for the conflict resolver
 src/components/          Sidebar, CommitView, DiffView, LogView, BranchesPopup, MergeTool, Panels, Overlays
+src/lib/i18n/            translations: t(), the English messages (en/) and one folder per language
+src-tauri/src/i18n.rs    msg!: backend messages for the user, sent as keys
 ```
+
+## Translations
+
+Every text the user reads goes through `t('area.key', { param })` (`src/lib/i18n/index.ts`); the UI has no English strings of its own.
+
+- **A new text**: add it to the right `src/lib/i18n/en/<area>.ts` (a `/** comment */` above it when the meaning isn't obvious out of context, for translators), use it with `t(...)`, or `<Rich>` when it contains `<code>`. Write whole sentences with `{placeholders}`; never glue translated pieces together, word order differs between languages. Counts are plural messages: `{ one: '{count} file', other: '{count} files' }`.
+- **In Rust**: `Err(msg!("module.key", name = value))` instead of English; the text goes in `en/be.ts` under the same key. git's own output stays as it is.
+- **Then translate it** in every other language folder (`zh-CN`, `ja`, `ko`, `es`, `fr`, `de`). `bun run check` fails while a language misses a key, and `bun test` checks that every language has the same placeholders and markup as English and every `msg!` key has a text.
+- **A new language**: copy a language folder, translate it, add the language to `LOCALES` and `loaders` in `src/lib/i18n/index.ts` (the tests pick it up from `LOCALES`). Also add a `README.<locale>.md` and link it from the language bar of every README.
 
 ## Releasing (maintainers)
 

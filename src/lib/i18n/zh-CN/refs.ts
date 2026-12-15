@@ -1,0 +1,33 @@
+import type en from '../en/refs'
+import type { Translation } from '../types'
+
+export default {
+  hintWorkingTree: '未提交的更改',
+  hintCurrent: '当前',
+  hintLocal: '本地',
+  hintRemote: '远程',
+  hintTag: '标签',
+  hintRevision: '修订',
+  pickerTitle: '{prefix}：{rev} — 点击更改',
+  pickerTitleWorkingTree: '{prefix}：工作树 — 点击更改',
+  pickerPlaceholder: '分支、标签或修订',
+  pickerEmpty: '输入分支、标签或修订',
+  searchPlaceholder: '搜索分支和标签  (Enter = 检出)',
+  newBranch: '新建分支…',
+  checkoutTagOrRevision: '检出标签或修订…',
+  compareBranches: '比较分支…',
+  newWorktree: '新建工作树…',
+  manageWorktrees: '管理工作树…',
+  manageRemotes: '管理远程…',
+  local: '本地',
+  remote: '远程',
+  tags: '标签',
+  checkedOutInWorktree: '已在工作树 {worktree} 中检出',
+  worktree: '工作树',
+  upstreamGone: '上游已删除',
+  annotatedTagOn: '{hash} 上的附注标签：{subject}',
+  lightweightTagOn: '{hash} 上的轻量标签：{subject}',
+  annotatedTag: '附注标签',
+  annotated: '附注',
+  noMatch: '没有与“{query}”匹配的分支或标签',
+} satisfies Translation<typeof en>

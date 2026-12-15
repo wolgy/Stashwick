@@ -65,7 +65,7 @@ pub fn append_ignore_lines(file: &Path, patterns: &[String]) -> R<usize> {
     for p in patterns {
         let p = p.trim_end();
         if p.is_empty() || p.contains(['\n', '\r']) {
-            return Err(format!("Invalid ignore pattern {p:?}"));
+            return Err(msg!("ignore.badPattern", pattern = format!("{p:?}")));
         }
         if !have.contains(p) && !add.contains(&p) {
             add.push(p);
@@ -101,8 +101,8 @@ pub fn add_to_ignore(repo: &Path, patterns: &[String], local: bool) -> R<String>
         (repo.join(".gitignore"), ".gitignore")
     };
     Ok(match append_ignore_lines(&file, patterns)? {
-        0 => format!("Already in {label}"),
-        n => format!("Added {} to {label}", plural(n, "line")),
+        0 => msg!("ignore.already", file = label),
+        n => msg!("ignore.added", file = label, count = n),
     })
 }
 
@@ -143,11 +143,11 @@ mod tests {
 
         // creates the file; the anchored nested path ignores only that file
         let gi = r.join(".gitignore");
-        assert_eq!(add_to_ignore(&r, &ignore_patterns(&["build/out/a.o".into()], "file"), false).unwrap(), "Added 1 line to .gitignore");
+        assert_eq!(add_to_ignore(&r, &ignore_patterns(&["build/out/a.o".into()], "file"), false).unwrap(), msg!("ignore.added", file = ".gitignore", count = 1));
         assert_eq!(fs::read_to_string(&gi).unwrap(), "/build/out/a.o\n");
         assert_eq!(untracked(&r), [".gitignore", "notes.txt"]);
         // no duplicates, also within one call
-        assert_eq!(add_to_ignore(&r, &["/build/out/a.o".into()], false).unwrap(), "Already in .gitignore");
+        assert_eq!(add_to_ignore(&r, &["/build/out/a.o".into()], false).unwrap(), msg!("ignore.already", file = ".gitignore"));
         add_to_ignore(&r, &["*.txt".into(), "*.txt".into(), "/build/out/a.o".into()], false).unwrap();
         assert_eq!(fs::read_to_string(&gi).unwrap(), "/build/out/a.o\n*.txt\n");
         assert_eq!(untracked(&r), [".gitignore"]);

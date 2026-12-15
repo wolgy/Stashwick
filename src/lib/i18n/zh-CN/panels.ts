@@ -1,0 +1,56 @@
+import type en from '../en/panels'
+import type { Translation } from '../types'
+
+export default {
+  more: '更多',
+
+  remotesTitle: '远程',
+  addRemote: '添加远程…',
+  changeUrl: '更改 URL…',
+  renameRemote: '重命名…',
+  copyUrl: '复制 URL',
+  removeRemote: '移除…',
+  noUrl: '无 URL',
+  editRemote: '编辑…',
+  editRemoteTooltip: '更改获取 / 推送 URL',
+  noRemotes: '没有远程。添加一个远程即可推送和拉取。',
+  remotesHint: '双击更改 URL，右键重命名或移除。移除远程不会更改服务器上的任何内容。',
+
+  stashesTitle: '储藏',
+  stashChanges: '储藏更改…',
+  // pop / apply / drop are kept as git's stash verbs, as in the README
+  stashPop: '弹出',
+  stashPopTooltip: '应用并移除',
+  stashApplyTooltip: '应用，保留储藏',
+  stashDeleteTooltip: '删除',
+  noStashes: '没有储藏',
+  dropStashTitle: '丢弃储藏',
+  dropStashConfirm: '删除 {ref}“{message}”？此操作无法撤销。',
+  dropStashOk: '丢弃',
+  stashPopOp: '弹出储藏 {ref}',
+  stashApplyOp: '应用储藏 {ref}',
+  stashDropOp: '丢弃储藏 {ref}',
+
+  worktreesTitle: '工作树',
+  pruneStale: '清理失效项',
+  pruneStaleTooltip: '忘掉文件夹已被删除的工作树',
+  newWorktree: '新建工作树…',
+  openInStashwick: '在 Stashwick 中打开',
+  unlockWorktree: '解锁',
+  lockWorktree: '锁定…',
+  moveWorktree: '移动…',
+  removeWorktree: '移除…',
+  tagMain: '主',
+  tagCurrent: '当前',
+  tagLocked: '已锁定',
+  tagMissing: '丢失',
+  bare: '(裸仓库)',
+  detachedAt: '分离于 {hash}',
+  openWorktreeTooltip: '将 Stashwick 切换到此工作树',
+  openInEditorTooltip: '在编辑器中打开',
+  worktreesHint: '一个分支同一时间只能在一个工作树中检出。双击打开，右键查看更多操作。',
+
+  consoleTitle: '控制台',
+  clearConsole: '清空',
+  noOperations: '还没有操作。',
+} satisfies Translation<typeof en>

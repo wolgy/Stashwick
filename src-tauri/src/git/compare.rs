@@ -27,12 +27,12 @@ const MAX_COMPARE_COMMITS: usize = 1000;
 pub(super) fn resolve_commit(repo: &Path, rev: &str) -> R<String> {
     let rev = rev.trim();
     if rev.is_empty() {
-        return Err("No revision given".into());
+        return Err(msg!("compare.noRevision"));
     }
     not_option("revision", rev)?;
     match run_s(repo, &["rev-parse", "--verify", "--quiet", &format!("{rev}^{{commit}}")]) {
         Ok(h) if !h.trim().is_empty() => Ok(h.trim().to_string()),
-        _ => Err(format!("Unknown revision \"{rev}\"")),
+        _ => Err(msg!("compare.unknownRevision", rev = rev)),
     }
 }
 
@@ -53,7 +53,7 @@ fn merge_base(repo: &Path, a: &str, b: &str) -> R<Option<String>> {
 fn compare_tip(repo: &Path, b: Option<&str>) -> R<String> {
     match b {
         Some(b) => resolve_commit(repo, b),
-        None => resolve_commit(repo, "HEAD").map_err(|_| "The current branch has no commits yet".to_string()),
+        None => resolve_commit(repo, "HEAD").map_err(|_| msg!("compare.noCommits")),
     }
 }
 
@@ -113,13 +113,13 @@ fn compare_sides(repo: &Path, a: &str, b: Option<&str>, mode: CompareMode) -> R<
     let direct = mode == CompareMode::Direct;
     let a = resolve_commit(repo, a)?;
     let b = b.map(|b| resolve_commit(repo, b)).transpose()?;
-    let side = |base: String, merge_base: Option<String>, mode: CompareMode, note: Option<&str>| CompareFiles {
+    let side = |base: String, merge_base: Option<String>, mode: CompareMode, note: Option<String>| CompareFiles {
         a: a.clone(),
         b: b.clone(),
         base,
         merge_base,
         mode,
-        note: note.map(String::from),
+        note,
         files: vec![],
     };
     if direct {
@@ -130,12 +130,12 @@ fn compare_sides(repo: &Path, a: &str, b: Option<&str>, mode: CompareMode) -> R<
         Some(b) => b.clone(),
         None => match compare_tip(repo, None) {
             Ok(head) => head,
-            Err(_) => return Ok(side(a.clone(), None, CompareMode::Direct, Some("The current branch has no commits yet: showing the direct diff"))),
+            Err(_) => return Ok(side(a.clone(), None, CompareMode::Direct, Some(msg!("compare.noCommitsDirect")))),
         },
     };
     Ok(match merge_base(repo, &a, &tip)? {
         Some(mb) => side(mb.clone(), Some(mb), CompareMode::MergeBase, None),
-        None => side(a.clone(), None, CompareMode::Direct, Some("No common ancestor (unrelated histories): showing the direct diff")),
+        None => side(a.clone(), None, CompareMode::Direct, Some(msg!("compare.unrelatedDirect"))),
     })
 }
 
@@ -489,7 +489,7 @@ mod tests {
         assert!(compare_file_diff(&r, "main", Some("--output=x"), "a.txt", None).is_err());
         assert!(serde_json::from_str::<CompareMode>("\"sideways\"").is_err(), "refused when the command's arguments are read");
         let e = compare_files(&r, "no-such-branch", Some("main"), CompareMode::Direct).unwrap_err();
-        assert!(e.contains("Unknown revision"), "{e}");
+        assert_eq!(e, msg!("compare.unknownRevision", rev = "no-such-branch"));
         fs::remove_dir_all(&r).ok();
     }
 

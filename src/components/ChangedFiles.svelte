@@ -4,6 +4,7 @@
   import { app, toggleGroupByDir } from '../lib/store.svelte'
   import { splitPath, statusLetter, statusClass, fileLabel, flagStore } from '../lib/ui'
   import { fileTree, type TreeRow } from '../lib/filetree'
+  import { counted, t } from '../lib/i18n'
 
   // Read-only list of changed files (status letter, rename, 🗀 Folders tree toggle), used by the
   // Log details and the Compare tab. Status '?' is an untracked file. With `viewed` (Compare: review)
@@ -14,7 +15,7 @@
     selected = null,
     onOpen,
     onMenu,
-    title = 'Changed files',
+    title,
     empty = '',
     viewed = null,
     onViewed,
@@ -24,6 +25,7 @@
     selected?: string | null
     onOpen: (f: ChangedFile) => void
     onMenu?: (f: ChangedFile, e: MouseEvent) => void
+    /** the header; default "Changed files" */
     title?: string
     /** shown when there are no files */
     empty?: string
@@ -86,22 +88,31 @@
     }
   }
 
-  const statusName: Record<string, string> = { A: 'Added', M: 'Modified', D: 'Deleted', R: 'Renamed', C: 'Copied', T: 'Type changed', '?': 'Untracked' }
+  const statusName = (s: string): string | undefined =>
+    ({
+      A: t('commit.statusAdded'),
+      M: t('commit.statusModified'),
+      D: t('commit.statusDeleted'),
+      R: t('commit.statusRenamed'),
+      C: t('commit.statusCopied'),
+      T: t('commit.statusTypeChanged'),
+      '?': t('commit.statusUntracked'),
+    })[s]
 </script>
 
 <div class="changed">
   <div class="files-head section-title row">
-    <span class="grow ellipsis">{title} <span class="dim">{files.length}</span></span>
+    <span class="grow ellipsis">{title ?? t('commit.changedFiles')} <span class="dim">{files.length}</span></span>
     {#if viewed && files.length}
-      <span class="progress" class:done={nViewed === files.length} title="Files marked as viewed. A file whose change differs from when you marked it is unmarked again.">{nViewed}/{files.length} viewed</span>
-      <button class="flat tiny" class:on={hideViewed} title={hideViewed ? 'Show viewed files' : 'Hide viewed files'} onclick={toggleHide}>Hide viewed</button>
+      <span class="progress" class:done={nViewed === files.length} title={t('commit.viewedTip')}>{t('commit.viewedProgress', { viewed: nViewed, total: files.length })}</span>
+      <button class="flat tiny" class:on={hideViewed} title={hideViewed ? t('commit.showViewedTip') : t('commit.hideViewedTip')} onclick={toggleHide}>{t('commit.hideViewed')}</button>
     {/if}
-    <button class="flat tiny" class:on={grouped} title={grouped ? 'Grouped by directory — click for a flat list' : 'Group by directory'} onclick={toggleGroupByDir}>🗀 Folders</button>
+    <button class="flat tiny" class:on={grouped} title={grouped ? t('commit.groupedByDirTip') : t('commit.groupByDirTip')} onclick={toggleGroupByDir}>🗀 {t('commit.folders')}</button>
   </div>
   <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
   <div class="cfiles" bind:this={listEl} tabindex="0" onkeydown={onKey} role="listbox">
     {#if !files.length && empty}<div class="empty">{empty}</div>
-    {:else if !shown.length && files.length}<div class="empty">All {files.length} files viewed</div>{/if}
+    {:else if !shown.length && files.length}<div class="empty">{t('commit.allViewed', { count: files.length })}</div>{/if}
     {#each drawn as row (row.key)}
       {#if row.kind === 'dir'}
         <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
@@ -121,14 +132,14 @@
           class:viewed={viewed?.has(f.path)}
           onclick={() => onOpen(f)}
           oncontextmenu={(e) => onMenu?.(f, e)}
-          title={(statusName[f.status] ?? f.status) + ': ' + fileLabel(f)}
+          title={t('commit.fileStatusTip', { status: statusName(f.status) ?? f.status, file: fileLabel(f) })}
         >
           {#if viewed}
             <input
               type="checkbox"
               class="vbox"
               checked={viewed.has(f.path)}
-              title="Viewed (Space)"
+              title={t('commit.viewedCheckboxTip')}
               onclick={(e) => {
                 e.stopPropagation()
                 onViewed?.(f, !viewed.has(f.path))
@@ -143,8 +154,8 @@
     {/each}
     {#if drawn.length < rows.length}
       <div class="more row dim small">
-        {(rows.length - drawn.length).toLocaleString()} more rows not shown.
-        <button class="flat small" onclick={() => (showAll = true)}>Show all</button>
+        {t('commit.moreRowsHidden', counted(rows.length - drawn.length))}
+        <button class="flat small" onclick={() => (showAll = true)}>{t('commit.showAll')}</button>
       </div>
     {/if}
   </div>

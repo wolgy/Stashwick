@@ -55,7 +55,7 @@ pub fn file_diff(repo: &Path, path: &str, orig: Option<&str>, staged: bool, untr
         let full = in_repo(repo, path)?;
         let meta = std::fs::metadata(&full).map_err(|e| e.to_string())?;
         if meta.is_dir() {
-            return Ok(FileDiff { untracked: true, note: Some("Directory (nested repository or submodule)".into()), ..Default::default() });
+            return Ok(FileDiff { untracked: true, note: Some(msg!("diff.directory")), ..Default::default() });
         }
         if meta.len() as usize > MAX_DIFF_BYTES {
             return Ok(FileDiff { untracked: true, too_large: true, ..Default::default() });
@@ -86,14 +86,14 @@ pub struct LineSel {
 /// "discard" (worktree diff, reversed into worktree)
 pub fn apply_lines(repo: &Path, path: &str, orig: Option<&str>, mode: LineMode, fingerprint: &str, sel: Vec<LineSel>) -> R<String> {
     let staged = mode == LineMode::Unstage;
-    let bytes = worktree_raw_diff(repo, path, orig, staged)?.ok_or("The diff is too large to stage or roll back lines.")?;
+    let bytes = worktree_raw_diff(repo, path, orig, staged)?.ok_or_else(|| msg!("diff.tooLarge"))?;
     let raw = patch::parse(&bytes);
     if raw.fingerprint != fingerprint {
-        return Err("The file changed since the diff was shown. Refreshed — please select again.".into());
+        return Err(msg!("diff.changed"));
     }
     let set: HashSet<(usize, usize)> = sel.into_iter().map(|s| (s.hunk, s.line)).collect();
     let reverse = mode != LineMode::Stage;
-    let p = raw.build_partial(&set, reverse).ok_or("Nothing selected")?;
+    let p = raw.build_partial(&set, reverse).ok_or_else(|| msg!("diff.nothingSelected"))?;
     let mut args = vec!["apply", "--whitespace=nowarn", "--recount"];
     if mode != LineMode::Discard {
         args.push("--cached");

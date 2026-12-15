@@ -5,6 +5,7 @@
   import { annotatePrevious, annotateBack, showInLog } from '../lib/actions'
   import { copyText, short, fmtDate, splitPath, maybeChanged } from '../lib/ui'
   import { blameDate, blameShades } from '../lib/blame'
+  import { counted, t } from '../lib/i18n'
 
   const ROW = 18
 
@@ -27,32 +28,32 @@
   let running: string | null = null
   let again: (() => void) | null = null
   $effect(() => {
-    const t = app.annotate
+    const at = app.annotate
     const r = repo()
-    if (!t || !r) return
-    t.path
-    t.rev
+    if (!at || !r) return
+    at.path
+    at.rev
     // a ref (HEAD, a branch) may now point elsewhere; the working tree changes when files do, but
     // not when the watcher saw only other files change
     const refs = app.refsToken
-    if (t.rev === null) app.treeToken
-    const target = `${r}\0${t.path}\0${t.rev}`
+    if (at.rev === null) app.treeToken
+    const targetKey = `${r}\0${at.path}\0${at.rev}`
     untrack(() => {
-      if (target === lastTarget && refs === lastRefs && !maybeChanged(app.statusFiles, t.path)) return
-      lastTarget = target
+      if (targetKey === lastTarget && refs === lastRefs && !maybeChanged(app.statusFiles, at.path)) return
+      lastTarget = targetKey
       lastRefs = refs
-      load(r, t)
+      load(r, at)
     })
   })
   let lastTarget = ''
   let lastRefs = -1
 
-  async function load(r: string, t: AnnotateTarget) {
-    const key = `${r}\0${t.path}\0${t.rev}`
+  async function load(r: string, tg: AnnotateTarget) {
+    const key = `${r}\0${tg.path}\0${tg.rev}`
     // every change in the repository bumps treeToken: slow blames (big files, long history) would
     // pile up while an editor or agent saves other files
     if (running === key) {
-      again = () => load(r, t)
+      again = () => load(r, tg)
       return
     }
     running = key
@@ -68,14 +69,14 @@
       loading = true
     }
     try {
-      const b = await api.blame(r, t.path, t.rev, 'annotate')
+      const b = await api.blame(r, tg.path, tg.rev, 'annotate')
       if (id !== req) return
       data = b
       error = null
       if (selHash && !b.commits.some((c) => c.hash === selHash)) selHash = null
       if (fresh) {
         await tick()
-        if (scroller) scroller.scrollTop = t.line ? Math.max(0, (t.line - 1) * ROW - viewH / 3) : 0
+        if (scroller) scroller.scrollTop = tg.line ? Math.max(0, (tg.line - 1) * ROW - viewH / 3) : 0
         scrollTop = scroller?.scrollTop ?? 0
       }
     } catch (e) {
@@ -96,16 +97,18 @@
   const labels = $derived(
     (data?.commits ?? []).map((c) =>
       c.uncommitted
-        ? { date: '', author: 'Not committed yet', hash: '', tip: 'Not committed yet (working tree)' }
+        ? { date: '', author: t('annotate.notCommittedYet'), hash: '', tip: t('annotate.notCommittedYetTip') }
         : {
             date: blameDate(c.time),
             author: c.author,
             hash: short(c.hash),
-            tip: `${c.hash}\n${c.author} <${c.email}>\n${fmtDate(c.time)}${c.path !== app.annotate?.path ? `\nas ${c.path}` : ''}\n\n${c.summary}\n\nClick for details · double-click to show in Log`,
+            tip: `${c.hash}\n${c.author} <${c.email}>\n${fmtDate(c.time)}${c.path !== app.annotate?.path ? `\n${t('annotate.asPath', { path: c.path })}` : ''}\n\n${c.summary}\n\n${t('annotate.clickForDetails')}`,
           },
     ),
   )
   const shade = $derived(blameShades(data?.commits ?? []))
+  /** how many commits the annotated lines come from (uncommitted lines are not one) */
+  const committed = $derived(data ? data.commits.filter((c) => !c.uncommitted).length : 0)
   const selIdx = $derived(selHash && data ? data.commits.findIndex((c) => c.hash === selHash) : -1)
   const selCommit = $derived(selIdx >= 0 ? data!.commits[selIdx] : null)
 
@@ -159,40 +162,40 @@
     if (!c) return
     pick(ci)
     const items: (MenuItem | '-')[] = [
-      { label: 'Show in Log', disabled: c.uncommitted, action: () => reveal(c) },
-      { label: 'Annotate Previous Revision', disabled: !c.previous, action: () => annotatePrevious(c, orig) },
+      { label: t('annotate.showInLog'), disabled: c.uncommitted, action: () => reveal(c) },
+      { label: t('annotate.annotatePrevious'), disabled: !c.previous, action: () => annotatePrevious(c, orig) },
       '-',
-      { label: 'Copy Revision Number', disabled: c.uncommitted, action: () => copyText(c.hash) },
-      { label: 'Copy Subject', disabled: c.uncommitted, action: () => copyText(c.summary) },
+      { label: t('annotate.copyRevision'), disabled: c.uncommitted, action: () => copyText(c.hash) },
+      { label: t('annotate.copySubject'), disabled: c.uncommitted, action: () => copyText(c.summary) },
     ]
     showMenu(e, items)
   }
 
-  const t = $derived(app.annotate)
-  const name = $derived(t ? splitPath(t.path).name : '')
+  const target = $derived(app.annotate)
+  const name = $derived(target ? splitPath(target.path).name : '')
 </script>
 
 <div class="annotate">
   <div class="bar row">
     {#if app.annotateBack.length}
-      <button class="flat" onclick={annotateBack} title="Back to the newer revision">◀ Back</button>
+      <button class="flat" onclick={annotateBack} title={t('annotate.backTip')}>◀ {t('annotate.back')}</button>
     {/if}
-    <span class="ellipsis grow" title={t?.path}>
+    <span class="ellipsis grow" title={target?.path}>
       <b>{name}</b>
-      <span class="dim">{t && t.path !== name ? t.path : ''}</span>
-      <span class="muted">· {t?.rev ? `at ${/^[0-9a-f]{40}$/.test(t.rev) ? short(t.rev) : t.rev}` : 'working tree'}</span>
+      <span class="dim">{target && target.path !== name ? target.path : ''}</span>
+      <span class="muted">· {target?.rev ? t('annotate.atRev', { rev: /^[0-9a-f]{40}$/.test(target.rev) ? short(target.rev) : target.rev }) : t('annotate.workingTree')}</span>
     </span>
     {#if data && !data.note}
       <span class="dim small">
-        {data.totalLines.toLocaleString()} lines · {data.commits.filter((c) => !c.uncommitted).length} commits
-        {#if data.truncated}· first {data.lines.length.toLocaleString()} annotated{/if}
+        {t('annotate.lineCount', counted(data.totalLines))} · {t('annotate.commitCount', counted(committed))}
+        {#if data.truncated}· {t('annotate.firstAnnotated', counted(data.lines.length))}{/if}
       </span>
     {/if}
-    {#if loading}<span class="dim small">Annotating…</span>{/if}
-    {#if t && !t.rev}
-      <button class="flat" onclick={() => openInEditor([t.path])} title="Open in Editor">Open in Editor</button>
+    {#if loading}<span class="dim small">{t('annotate.annotating')}</span>{/if}
+    {#if target && !target.rev}
+      <button class="flat" onclick={() => openInEditor([target.path])} title={t('annotate.openInEditor')}>{t('annotate.openInEditor')}</button>
     {/if}
-    <button class="flat" onclick={() => closeTab('annotate')} title="Close">✕</button>
+    <button class="flat" onclick={() => closeTab('annotate')} title={t('common.close')}>✕</button>
   </div>
 
   {#if error}
@@ -200,9 +203,9 @@
   {:else if data?.note}
     <div class="empty">{data.note}</div>
   {:else if data && !data.lines.length}
-    <div class="empty">Empty file</div>
+    <div class="empty">{t('annotate.emptyFile')}</div>
   {:else if !data}
-    <div class="empty">{loading ? 'Annotating…' : ''}</div>
+    <div class="empty">{loading ? t('annotate.annotating') : ''}</div>
   {:else}
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
     <div class="scroller mono" bind:this={scroller} bind:clientHeight={viewH} onscroll={onScroll} tabindex="0">
@@ -241,24 +244,24 @@
     <div class="details row">
       <div class="grow meta selectable">
         {#if selCommit.uncommitted}
-          <div><b>Not committed yet</b> <span class="dim">— changes in the working tree</span></div>
+          <div><b>{t('annotate.notCommittedYet')}</b> <span class="dim">{t('annotate.workingTreeChanges')}</span></div>
         {:else}
           <div class="msg">{detail?.message.trim() ?? selCommit.summary}</div>
           <div class="dim small">
             <span class="mono">{short(selCommit.hash)}</span> · {selCommit.author} &lt;{selCommit.email}&gt; · {fmtDate(selCommit.time)}
-            {#if selCommit.path !== t?.path}· as {selCommit.path}{/if}
+            {#if selCommit.path !== target?.path}· {t('annotate.asPath', { path: selCommit.path })}{/if}
           </div>
         {/if}
       </div>
       <div class="actions">
         {#if !selCommit.uncommitted}
-          <button class="primary" onclick={() => reveal(selCommit!)}>Show in Log</button>
+          <button class="primary" onclick={() => reveal(selCommit!)}>{t('annotate.showInLog')}</button>
         {/if}
-        <button disabled={!selCommit.previous} onclick={() => annotatePrevious(selCommit!, data?.lines.find((l) => l.commit === selIdx)?.orig)} title={selCommit.previous ? `Annotate ${selCommit.previousPath ?? ''} at ${short(selCommit.previous)}` : 'No earlier revision'}>Annotate Previous Revision</button>
+        <button disabled={!selCommit.previous} onclick={() => annotatePrevious(selCommit!, data?.lines.find((l) => l.commit === selIdx)?.orig)} title={selCommit.previous ? t('annotate.annotatePreviousTip', { path: selCommit.previousPath ?? '', rev: short(selCommit.previous) }) : t('annotate.noEarlierRevision')}>{t('annotate.annotatePrevious')}</button>
         {#if !selCommit.uncommitted}
-          <button class="flat" onclick={() => copyText(selCommit!.hash)}>Copy Hash</button>
+          <button class="flat" onclick={() => copyText(selCommit!.hash)}>{t('annotate.copyHash')}</button>
         {/if}
-        <button class="flat" onclick={() => (selHash = null)} title="Hide details">✕</button>
+        <button class="flat" onclick={() => (selHash = null)} title={t('annotate.hideDetails')}>✕</button>
       </div>
     </div>
   {/if}

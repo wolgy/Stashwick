@@ -1,0 +1,31 @@
+import type en from '../en/common'
+import type { Translation } from '../types'
+
+export default {
+  ok: '확인',
+  cancel: '취소',
+  close: '닫기',
+  save: '저장',
+  delete: '삭제',
+  remove: '제거',
+  rename: '이름 변경',
+  apply: '적용',
+  open: '열기',
+  create: '만들기',
+  add: '추가',
+  browse: '찾아보기…',
+  refresh: '새로 고침',
+  continue: '계속',
+  skip: '건너뛰기',
+  abort: '중단',
+  loading: '불러오는 중…',
+  today: '오늘 {time}',
+  yesterday: '어제 {time}',
+  workingTree: '워킹 트리',
+  stateMerging: '병합 중',
+  stateRebasing: '리베이스 중',
+  stateCherryPicking: '체리픽 중',
+  stateReverting: '리버트 중',
+  files: { other: '파일 {count}개' },
+  commits: { other: '커밋 {count}개' },
+} satisfies Translation<typeof en>

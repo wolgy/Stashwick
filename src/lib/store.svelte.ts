@@ -1,6 +1,7 @@
 import { api, IpcError, type ErrorCode, type Launch, type WatchFailure, type BranchInfo, type BulkResult, type CompareMode, type RebaseCommit, type RepoStatus, type RepoSummary, type SequencerOp, type Worktree } from './api'
 import { singleFlight } from './singleFlight'
-import { normPath, samePath, plural, repoName, copyText, isTyping } from './ui'
+import { setLocale, t, type LocaleSetting } from './i18n'
+import { normPath, samePath, repoName, copyText, isTyping } from './ui'
 
 export interface Workspace {
   id: string
@@ -23,6 +24,8 @@ export interface Settings {
   hiddenWorktreeDirs: string
   /** refresh on file system changes (see watch.rs) instead of polling every few seconds */
   watchFiles: boolean
+  /** the UI's language; 'auto' = the system's */
+  language: LocaleSetting
 }
 export interface Config {
   workspaces: Workspace[]
@@ -43,7 +46,7 @@ const defaultConfig = (): Config => ({
   lastRepoByWorkspace: {},
   collapsedRepos: [],
   cloneParent: '',
-  settings: { gitPath: '', editor: 'zed', pullRebase: false, logPageSize: 1000, theme: 'auto', groupByDir: false, hiddenWorktreeDirs: '', watchFiles: true },
+  settings: { gitPath: '', editor: 'zed', pullRebase: false, logPageSize: 1000, theme: 'auto', groupByDir: false, hiddenWorktreeDirs: '', watchFiles: true, language: 'auto' },
 })
 
 export interface ConsoleEntry {
@@ -216,10 +219,11 @@ export async function initApp() {
       if (!app.config.workspaces.length) app.config.workspaces = d.workspaces
     }
   } catch (e) {
-    toast('error', `Could not load config: ${e}`)
+    toast('error', t('store.loadConfigFailed', { error: String(e) }))
   }
   await api.setGitPath(app.config.settings.gitPath)
   applyTheme()
+  await setLocale(app.config.settings.language)
   app.ready = true
   await refreshAll()
   listMainCheckouts()
@@ -286,10 +290,13 @@ export function copySelectedName() {
   copyName(name)
   return true
 }
-/** Copy a name and say so (a keyboard copy shows nothing else); `label` names longer text in the toast. */
-export async function copyName(name: string, label = name) {
-  if (await copyText(name)) toast('info', `Copied ${label}`, 1500)
-  else toast('error', `Could not copy ${label}`)
+/**
+ * Copy a name and say so (a keyboard copy shows nothing else); `msgs` replaces the toasts' texts
+ * for longer text (e.g. "Copied the commit message").
+ */
+export async function copyName(name: string, msgs?: { copied: string; failed: string }) {
+  if (await copyText(name)) toast('info', msgs?.copied ?? t('store.copied', { name }), 1500)
+  else toast('error', msgs?.failed ?? t('store.copyFailed', { name }))
 }
 
 /** Add a Console entry for any repository (not only the active one). */
@@ -305,10 +312,10 @@ export function dialog(spec: Omit<DialogSpec, 'resolve'>): Promise<Record<string
     app.dialog = { ...spec, resolve }
   })
 }
-export async function confirm(title: string, message: string, ok = 'OK', danger = false, detail?: string) {
+export async function confirm(title: string, message: string, ok = t('common.ok'), danger = false, detail?: string) {
   return (await dialog({ title, message, ok, danger, detail })) !== null
 }
-export async function promptText(title: string, label: string, value = '', ok = 'OK') {
+export async function promptText(title: string, label: string, value = '', ok = t('common.ok')) {
   const r = await dialog({ title, fields: [{ key: 'v', label, type: 'text', value }], ok })
   return r ? String(r.v ?? '').trim() : null
 }
@@ -544,7 +551,7 @@ export function watchFailed(list: WatchFailure[]) {
     polled.add(path)
     if (noted.has(path)) continue
     noted.add(path)
-    logConsole(`Not watching ${repoName(path)} for changes; checking it every few seconds instead`, error, true, path)
+    logConsole(t('store.notWatching', { repo: repoName(path) }), error, true, path)
   }
 }
 
@@ -628,7 +635,7 @@ export async function op<T>(
   } catch (e) {
     const msg = String(e)
     log(msg, false)
-    if (!opts.handled?.(msg, e instanceof IpcError ? e.code : null)) toast('error', `${title} failed:\n${msg}`)
+    if (!opts.handled?.(msg, e instanceof IpcError ? e.code : null)) toast('error', t('store.opFailed', { title, error: msg }))
     return undefined
   } finally {
     setBusy(title, false)
@@ -792,7 +799,7 @@ export async function addRepoPaths(paths: string[], quiet = false) {
   }
   saveConfig()
   const n = added.length
-  if (n && !quiet) toast('success', `Added ${plural(n, 'repository', 'repositories')} to ${ws.name}`)
+  if (n && !quiet) toast('success', t('store.reposAdded', { count: n, workspace: ws.name }))
   await Promise.all(added.map(refreshSummary))
   if (!app.config.activeRepo) setActiveRepo(first)
 }
@@ -859,7 +866,7 @@ export async function openLaunches() {
   }
   for (const l of list) {
     if (!l.path) {
-      toast('error', l.error ?? 'Could not open the repository')
+      toast('error', l.error ?? t('store.openRepoFailed'))
       continue
     }
     const listed = l.main ?? l.path
@@ -871,7 +878,7 @@ export async function openLaunches() {
         const ws = workspace()
         ws.repos.push(listed)
         saveConfig()
-        toast('success', `Added ${repoName(listed)} to ${ws.name}`)
+        toast('success', t('store.repoAdded', { repo: repoName(listed), workspace: ws.name }))
       }
     }
     if (app.view === 'overview') app.view = 'commit'

@@ -121,7 +121,7 @@ pub fn log(repo: &Path, q: &LogQuery) -> R<Vec<Commit>> {
         let check = q.in_main.then(|| s.spawn(|| not_in_main(repo, &revs, &refs)));
         let raw = log_page(repo, &a, &refs, q.skip, q.limit)?;
         let outside_main = match check {
-            Some(t) => t.join().map_err(|_| "The in-main check failed.".to_string())??,
+            Some(t) => t.join().map_err(|_| msg!("log.inMainFailed"))??,
             None => Arc::new(None),
         };
         Ok((raw, outside_main))
@@ -232,7 +232,7 @@ fn log_page(repo: &Path, args: &[String], refs: &str, skip: usize, limit: usize)
             if let Some(mut e) = c.child.stderr.take() {
                 let _ = e.read_to_string(&mut err);
             }
-            return Err(if err.trim().is_empty() { "git log failed".into() } else { err.trim().to_string() });
+            return Err(if err.trim().is_empty() { msg!("log.failed") } else { err.trim().to_string() });
         }
     } else {
         let mut kept = lock(&LOG_CURSORS);
@@ -375,7 +375,7 @@ pub fn commit_detail(repo: &Path, hash: &str) -> R<CommitDetail> {
     let raw = run_s(repo, &["show", "-s", "--format=%H%x1f%P%x1f%an%x1f%ae%x1f%at%x1f%cn%x1f%ce%x1f%ct%x1f%B", hash])?;
     let f: Vec<&str> = raw.splitn(9, '\x1f').collect();
     if f.len() < 9 {
-        return Err("Could not read commit".into());
+        return Err(msg!("log.readFailed"));
     }
     let parents: Vec<String> = f[1].split(' ').filter(|s| !s.is_empty()).map(String::from).collect();
     let files_raw = match parents.first() {
@@ -402,7 +402,7 @@ pub fn commit_patch(repo: &Path, hash: &str) -> R<String> {
     not_option("commit", hash)?;
     // format-patch skips merges: `-1 <merge>` would give an ancestor instead
     if commit_parents(repo, hash)?.len() > 1 {
-        return Err("A merge commit can't be copied as a patch.".into());
+        return Err(msg!("log.mergePatch"));
     }
     run_s(repo, &["format-patch", "-1", "--stdout", "--no-color", "--no-attach", "--no-signature", hash])
 }
@@ -530,7 +530,7 @@ mod tests {
         checkout(&r, "main", CheckoutKind::Local).unwrap();
         commit_with(&r, &[("b.txt", "b\n")], "second");
         sh(&r, &["merge", "-q", "--no-edit", "side"]);
-        assert!(commit_patch(&r, "HEAD").unwrap_err().contains("merge commit"));
+        assert!(commit_patch(&r, "HEAD").unwrap_err() == msg!("log.mergePatch"));
         fs::remove_dir_all(&r).ok();
     }
 }

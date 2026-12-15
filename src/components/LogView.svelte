@@ -6,6 +6,8 @@
   import { splitter, sizeStore, copyText, splitRemote, fmtDate, short, mod, fileLabel } from '../lib/ui'
   import { resizable } from '../lib/resizable.svelte'
   import { untrack } from 'svelte'
+  import { t } from '../lib/i18n'
+  import type { RefKind } from '../lib/bindings/RefKind'
   import DiffView from './DiffView.svelte'
   import ChangedFiles from './ChangedFiles.svelte'
 
@@ -401,33 +403,33 @@
     const merge = c.parents.length > 1
     const busy = !!app.status?.state.kind // a merge / rebase / cherry-pick in progress
     const items: (MenuItem | '-')[] = [
-      { label: 'Copy Revision Number', action: () => copyText(c.hash) },
-      { label: 'Copy Subject', action: () => copyText(c.subject) },
-      { label: 'Copy Message', action: () => copyCommitMessage(c) },
-      { label: 'Copy Changes (Patch)', disabled: merge, action: () => copyCommitPatch(c) },
+      { label: t('log.copyRevisionNumber'), action: () => copyText(c.hash) },
+      { label: t('log.copySubject'), action: () => copyText(c.subject) },
+      { label: t('log.copyMessage'), action: () => copyCommitMessage(c) },
+      { label: t('log.copyPatch'), disabled: merge, action: () => copyCommitPatch(c) },
       '-',
-      { label: 'Undo Commit', disabled: busy || app.status?.head !== c.hash || c.parents.length !== 1, action: () => undoCommit(c) },
-      { label: 'Edit Commit Message…', shortcut: 'F2', action: () => rewordCommit(c) },
-      { label: 'Fixup Commit…', disabled: merge || busy, action: () => fixupCommit(c) },
-      { label: 'Interactively Rebase from Here…', disabled: merge || busy, action: () => interactiveRebaseFrom(c) },
+      { label: t('log.undoCommit'), disabled: busy || app.status?.head !== c.hash || c.parents.length !== 1, action: () => undoCommit(c) },
+      { label: t('log.editCommitMessage'), shortcut: 'F2', action: () => rewordCommit(c) },
+      { label: t('log.fixupCommit'), disabled: merge || busy, action: () => fixupCommit(c) },
+      { label: t('log.rebaseFromHere'), disabled: merge || busy, action: () => interactiveRebaseFrom(c) },
       '-',
-      { label: 'Checkout Revision', action: () => checkout({ name: c.hash, kind: 'commit' }) },
-      ...(local ? [{ label: `Checkout '${local.name}'`, action: () => checkout(app.branches.find((b) => b.kind === 'local' && b.name === local.name) ?? { name: local.name, kind: 'local' }) }] : []),
-      { label: 'New Branch…', action: () => newBranch(c.hash, short(c.hash)) },
-      { label: 'New Worktree at This Revision…', action: () => newWorktree({ name: c.hash, kind: 'commit' }) },
-      { label: 'New Tag…', action: () => newTag(c.hash, short(c.hash)) },
+      { label: t('log.checkoutRevision'), action: () => checkout({ name: c.hash, kind: 'commit' }) },
+      ...(local ? [{ label: t('log.checkoutBranch', { branch: local.name }), action: () => checkout(app.branches.find((b) => b.kind === 'local' && b.name === local.name) ?? { name: local.name, kind: 'local' }) }] : []),
+      { label: t('log.newBranch'), action: () => newBranch(c.hash, short(c.hash)) },
+      { label: t('log.newWorktreeHere'), action: () => newWorktree({ name: c.hash, kind: 'commit' }) },
+      { label: t('log.newTag'), action: () => newTag(c.hash, short(c.hash)) },
       '-',
-      { label: 'Cherry-Pick', action: () => cherryPick(c) },
-      { label: 'Revert Commit', action: () => revertCommit(c) },
-      { label: `Reset Current Branch to Here…`, danger: true, action: () => resetTo(c.hash) },
+      { label: t('log.cherryPick'), action: () => cherryPick(c) },
+      { label: t('log.revertCommit'), action: () => revertCommit(c) },
+      { label: t('log.resetHere'), danger: true, action: () => resetTo(c.hash) },
       '-',
-      { label: `Merge '${label}' into Current`, action: () => mergeInto(target) },
-      { label: `Rebase Current onto '${label}'`, action: () => rebaseOnto(target) },
+      { label: t('log.mergeInto', { ref: label }), action: () => mergeInto(target) },
+      { label: t('log.rebaseOnto', { ref: label }), action: () => rebaseOnto(target) },
       '-',
-      { label: 'Compare with Current', action: () => compareWithCurrent(c.hash, 'direct') },
-      { label: 'Compare with Working Tree', action: () => compareWithWorkingTree(c.hash) },
+      { label: t('log.compareWithCurrent'), action: () => compareWithCurrent(c.hash, 'direct') },
+      { label: t('log.compareWithWorkingTree'), action: () => compareWithWorkingTree(c.hash) },
       '-',
-      { label: 'Open Commit on Remote', action: () => openCommitOnRemote(c) },
+      { label: t('log.openOnRemote'), action: () => openCommitOnRemote(c) },
     ]
     showMenu(e, items)
   }
@@ -436,12 +438,14 @@
     const list = commits.filter((c) => markedSet.has(c.hash)) // newest first
     const merges = list.some((c) => c.parents.length > 1)
     showMenu(e, [
-      { label: 'Copy Revision Numbers', action: () => copyText(list.map((c) => c.hash).join('\n')) },
-      ...(list.length === 2 ? ['-' as const, { label: 'Compare These 2 Commits', action: () => compareTwoCommits(list[1].hash, list[0].hash) }] : []),
+      { label: t('log.copyRevisionNumbers'), action: () => copyText(list.map((c) => c.hash).join('\n')) },
+      ...(list.length === 2 ? ['-' as const, { label: t('log.compareTwo'), action: () => compareTwoCommits(list[1].hash, list[0].hash) }] : []),
       '-',
-      { label: `Squash ${list.length} Commits…${merges ? ' (no merge commits)' : ''}`, disabled: merges, action: () => squashCommits(list) },
+      { label: t(merges ? 'log.squashCommitsNoMerges' : 'log.squashCommits', { count: list.length }), disabled: merges, action: () => squashCommits(list) },
     ])
   }
+
+  const refKind = (k: RefKind) => t(({ head: 'log.refHead', local: 'log.refLocal', remote: 'log.refRemote', tag: 'log.refTag' } as const)[k])
 
   // ───── branch tree ─────
   const tf = $derived(treeFilter.toLowerCase())
@@ -467,7 +471,7 @@
     return f === 'HEAD' ? app.status?.branch : app.branches.find((b) => b.name === f)?.name
   }
   function treeMenu(b: BranchInfo, e: MouseEvent) {
-    const only: MenuItem = { label: 'Show in Log Only', action: () => setBranch(b.name) }
+    const only: MenuItem = { label: t('log.showInLogOnly'), action: () => setBranch(b.name) }
     showMenu(e, b.kind === 'tag' ? tagMenuItems(b, [only]) : branchMenuItems(b, ['-', only]))
   }
 
@@ -475,11 +479,11 @@
     if (!detail) return
     const hash = detail.hash
     showMenu(e, [
-      { label: 'Show Diff', action: () => openFile(f) },
-      { label: `Annotate at ${short(hash)}`, disabled: f.status === 'D', action: () => annotate(f.path, hash) },
-      { label: 'Show History', action: () => (app.logFilter.path = f.path) },
+      { label: t('log.showDiff'), action: () => openFile(f) },
+      { label: t('log.annotateAt', { hash: short(hash) }), disabled: f.status === 'D', action: () => annotate(f.path, hash) },
+      { label: t('log.showHistory'), action: () => (app.logFilter.path = f.path) },
       '-',
-      { label: 'Copy Path', action: () => copyText(f.path) },
+      { label: t('log.copyPath'), action: () => copyText(f.path) },
     ])
   }
 </script>
@@ -487,12 +491,12 @@
 <div class="logview">
   <!-- branch tree -->
   <div class="tree" style="width:{tree.size}px">
-    <div class="tree-search"><input type="text" placeholder="Filter branches" bind:value={treeFilter} spellcheck="false" /></div>
+    <div class="tree-search"><input type="text" placeholder={t('log.filterBranches')} bind:value={treeFilter} spellcheck="false" /></div>
     <div class="tree-body" role="presentation" onpointerdown={(e) => setCopySource(treeCopyName, e)}>
-      <button class="node top" class:on={app.logFilter.branch === null} onclick={() => setBranch(null)}>All branches</button>
-      <button class="node top" class:on={app.logFilter.branch === 'HEAD'} onclick={() => setBranch('HEAD')}>HEAD (Current Branch)</button>
+      <button class="node top" class:on={app.logFilter.branch === null} onclick={() => setBranch(null)}>{t('log.allBranches')}</button>
+      <button class="node top" class:on={app.logFilter.branch === 'HEAD'} onclick={() => setBranch('HEAD')}>{t('log.headCurrent')}</button>
 
-      <button class="node head" onclick={() => (collapsed.local = !collapsed.local)}>{collapsed.local ? '▸' : '▾'} Local <span class="dim">{locals.length}</span></button>
+      <button class="node head" onclick={() => (collapsed.local = !collapsed.local)}>{collapsed.local ? '▸' : '▾'} {t('log.local')} <span class="dim">{locals.length}</span></button>
       {#if !collapsed.local}
         {#each locals as b (b.full)}
           <button
@@ -502,18 +506,18 @@
             onclick={() => setBranch(b.name)}
             ondblclick={() => !b.current && checkout(b)}
             oncontextmenu={(e) => treeMenu(b, e)}
-            title={(b.upstream ? `tracks ${b.upstream}` : 'no upstream') + (otherWorktree(b) ? `\nchecked out in worktree ${b.worktree}` : '')}
+            title={(b.upstream ? t('log.tracks', { upstream: b.upstream }) : t('log.noUpstream')) + (otherWorktree(b) ? '\n' + t('log.checkedOutInWorktreeLine', { worktree: b.worktree ?? '' }) : '')}
           >
             <span class="ellipsis grow">{b.current ? '◆ ' : ''}{b.name}</span>
-            {#if otherWorktree(b)}<span class="wt" title="Checked out in worktree {b.worktree}">⧉</span>{/if}
+            {#if otherWorktree(b)}<span class="wt" title={t('log.checkedOutInWorktree', { worktree: b.worktree ?? '' })}>⧉</span>{/if}
             {#if b.ahead}<span class="ab">↑{b.ahead}</span>{/if}
             {#if b.behind}<span class="ab">↓{b.behind}</span>{/if}
-            {#if b.gone}<span class="dim small">gone</span>{/if}
+            {#if b.gone}<span class="dim small">{t('log.gone')}</span>{/if}
           </button>
         {/each}
       {/if}
 
-      <button class="node head" onclick={() => (collapsed.remote = !collapsed.remote)}>{collapsed.remote ? '▸' : '▾'} Remote</button>
+      <button class="node head" onclick={() => (collapsed.remote = !collapsed.remote)}>{collapsed.remote ? '▸' : '▾'} {t('log.remote')}</button>
       {#if !collapsed.remote}
         {#each Object.entries(remotesByName) as [rname, list] (rname)}
           {@const folded = remoteFolded(rname, list.length)}
@@ -528,7 +532,7 @@
         {/each}
       {/if}
 
-      <button class="node head" onclick={() => (collapsed.tags = !collapsed.tags)}>{collapsed.tags ? '▸' : '▾'} Tags <span class="dim">{tags.length}</span></button>
+      <button class="node head" onclick={() => (collapsed.tags = !collapsed.tags)}>{collapsed.tags ? '▸' : '▾'} {t('log.tags')} <span class="dim">{tags.length}</span></button>
       {#if !collapsed.tags}
         {#each tags as b (b.full)}
           <button class="node leaf" class:on={app.logFilter.branch === b.name} onclick={() => setBranch(b.name)} oncontextmenu={(e) => treeMenu(b, e)}>
@@ -543,25 +547,25 @@
   <!-- commit table -->
   <div class="center" style={colStyle} bind:clientWidth={centerW}>
     <div class="filters row">
-      <input type="text" class="grow" placeholder="Text or hash in message" bind:value={app.logFilter.text} spellcheck="false" />
-      <input type="text" style="width:130px" placeholder="User" bind:value={app.logFilter.author} spellcheck="false" />
-      <input type="text" style="width:170px" placeholder="Path" bind:value={app.logFilter.path} spellcheck="false" />
+      <input type="text" class="grow" placeholder={t('log.filterText')} bind:value={app.logFilter.text} spellcheck="false" />
+      <input type="text" style="width:130px" placeholder={t('log.filterUser')} bind:value={app.logFilter.author} spellcheck="false" />
+      <input type="text" style="width:170px" placeholder={t('log.filterPath')} bind:value={app.logFilter.path} spellcheck="false" />
       {#if app.logFilter.branch}
         <span class="chip">⎇ {app.logFilter.branch} <button class="flat x" onclick={() => setBranch(null)}>×</button></span>
       {/if}
-      {#if filtered}<button class="flat" onclick={() => Object.assign(app.logFilter, { text: '', author: '', path: '' })}>Clear</button>{/if}
+      {#if filtered}<button class="flat" onclick={() => Object.assign(app.logFilter, { text: '', author: '', path: '' })}>{t('log.clear')}</button>{/if}
     </div>
     <div class="thead row">
       <span class="th-graph" style="width:{layout.graph}px"></span>
-      <span class="subject ellipsis">Subject</span>
+      <span class="subject ellipsis">{t('log.subject')}</span>
       <span class="refs"></span>
       {#each COLS as col}
         <span class="c-{col} th">
-          {{ author: 'Author', date: 'Date', hash: 'Hash' }[col]}
+          {t(`log.${col}`)}
           <!-- svelte-ignore a11y_no_static_element_interactions -->
           <span
             class="col-grip"
-            title="Drag to resize · double-click to fit content{colW[col] ? '' : ' (auto)'}"
+            title={t(colW[col] ? 'log.colGrip' : 'log.colGripAuto')}
             use:splitter={colDrag(col)}
             ondblclick={() => colAuto(col)}
           ></span>
@@ -573,7 +577,7 @@
       {#if error}
         <div class="empty">{error}</div>
       {:else if !commits.length && !loading}
-        <div class="empty">No commits</div>
+        <div class="empty">{t('log.noCommits')}</div>
       {/if}
       <div style="height:{commits.length * ROW}px;position:relative">
         {#each commits.slice(start, end) as c, i (c.hash)}
@@ -593,15 +597,15 @@
                 {#each shownEdges(g.passes, (p) => Math.min(p.from, p.to)) as p}<path d={curve(x(p.from), 0, x(p.to), ROW)} stroke={laneColor(p.color)} />{/each}
                 {#each shownEdges(g.incoming, (p) => Math.min(p.from, g.col)) as p}<path d={curve(x(p.from), 0, x(g.col), ROW / 2)} stroke={laneColor(p.color)} />{/each}
                 {#each shownEdges(g.outgoing, (p) => Math.min(p.to, g.col)) as p}<path d={curve(x(g.col), ROW / 2, x(p.to), ROW)} stroke={laneColor(p.color)} />{/each}
-                <circle cx={x(g.col)} cy={ROW / 2} r={c.parents.length > 1 ? 3 : 4} fill={laneColor(g.color)} stroke="var(--bg2)" stroke-width="1.5"><title>{c.inMain ? 'Already in main' : 'Not in main yet'}</title></circle>
+                <circle cx={x(g.col)} cy={ROW / 2} r={c.parents.length > 1 ? 3 : 4} fill={laneColor(g.color)} stroke="var(--bg2)" stroke-width="1.5"><title>{t(c.inMain ? 'log.inMain' : 'log.notInMain')}</title></circle>
               {:else}
-                <circle cx="9" cy={ROW / 2} r="3.5" fill={c.inMain ? laneColor(MAIN) : 'var(--accent)'}><title>{c.inMain ? 'Already in main' : 'Not in main yet'}</title></circle>
+                <circle cx="9" cy={ROW / 2} r="3.5" fill={c.inMain ? laneColor(MAIN) : 'var(--accent)'}><title>{t(c.inMain ? 'log.inMain' : 'log.notInMain')}</title></circle>
               {/if}
             </svg>
             <span class="subject ellipsis" class:dim={c.parents.length > 1}>{c.subject}</span>
             <span class="refs">
               {#each c.refs as r}
-                <span class="ref {r.kind}" class:current={r.current} title={r.kind}>{r.kind === 'tag' ? '🏷 ' : ''}{r.name}</span>
+                <span class="ref {r.kind}" class:current={r.current} title={refKind(r.kind)}>{r.kind === 'tag' ? '🏷 ' : ''}{r.name}</span>
               {/each}
             </span>
             <span class="c-author ellipsis muted">{c.author}</span>
@@ -610,7 +614,7 @@
           </div>
         {/each}
       </div>
-      {#if loading && !commits.length}<div class="empty">Loading…</div>{/if}
+      {#if loading && !commits.length}<div class="empty">{t('common.loading')}</div>{/if}
     </div>
   </div>
   <div class="splitter" use:splitter={details.drag}></div>
@@ -622,23 +626,23 @@
       <div class="meta selectable">
         <div class="msg">{detail.message}</div>
         <div class="kv">
-          <span class="dim">Commit</span>
-          <span class="mono">{detail.hash.slice(0, 12)} <button class="flat tiny" onclick={() => copyText(detail!.hash)}>copy</button></span>
-          <span class="dim">Author</span><span>{detail.author} &lt;{detail.email}&gt;</span>
-          <span class="dim">Date</span><span>{fmtDate(detail.authorTime)}</span>
+          <span class="dim">{t('log.commit')}</span>
+          <span class="mono">{detail.hash.slice(0, 12)} <button class="flat tiny" onclick={() => copyText(detail!.hash)}>{t('log.copyHash')}</button></span>
+          <span class="dim">{t('log.author')}</span><span>{detail.author} &lt;{detail.email}&gt;</span>
+          <span class="dim">{t('log.date')}</span><span>{fmtDate(detail.authorTime)}</span>
           {#if detail.committer !== detail.author || detail.commitTime !== detail.authorTime}
-            <span class="dim">Committer</span><span>{detail.committer} &lt;{detail.committerEmail}&gt;, {fmtDate(detail.commitTime)}</span>
+            <span class="dim">{t('log.committer')}</span><span>{detail.committer} &lt;{detail.committerEmail}&gt;, {fmtDate(detail.commitTime)}</span>
           {/if}
           {#if detailRefs.length}
-            <span class="dim">Refs</span>
+            <span class="dim">{t('log.refs')}</span>
             <span class="detail-refs">
               {#each detailRefs as r}
-                <span class="ref {r.kind}" class:current={r.current} title={r.kind}>{r.kind === 'tag' ? '🏷 ' : ''}{r.name}</span>
+                <span class="ref {r.kind}" class:current={r.current} title={refKind(r.kind)}>{r.kind === 'tag' ? '🏷 ' : ''}{r.name}</span>
               {/each}
             </span>
           {/if}
           {#if detail.parents.length}
-            <span class="dim">Parents</span>
+            <span class="dim">{t('log.parents')}</span>
             <span>
               {#each detail.parents as p}<button class="flat tiny mono" onclick={() => select(p)}>{short(p)}</button>{/each}
             </span>
@@ -646,7 +650,7 @@
         </div>
       </div>
     {:else}
-      <div class="empty">Select a commit</div>
+      <div class="empty">{t('log.selectCommit')}</div>
     {/if}
   </div>
 </div>
@@ -657,8 +661,8 @@
     <div class="modal">
       <div class="modal-head row">
         <span class="grow ellipsis"><b>{diffFile.path}</b> <span class="dim">· {short(detail?.hash ?? '')} {detail?.message.split('\n')[0]}</span></span>
-        <button class="flat" onclick={() => stepFile(-1)} title="Previous file">◀</button>
-        <button class="flat" onclick={() => stepFile(1)} title="Next file">▶</button>
+        <button class="flat" onclick={() => stepFile(-1)} title={t('log.previousFile')}>◀</button>
+        <button class="flat" onclick={() => stepFile(1)} title={t('log.nextFile')}>▶</button>
         <button class="flat" onclick={() => (diffFile = null)}>✕</button>
       </div>
       <div class="modal-body">

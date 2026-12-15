@@ -2,13 +2,14 @@
   import { onMount, untrack } from 'svelte'
   import { listen } from '@tauri-apps/api/event'
   import type { RepoChanged, WatchFailure } from './lib/api'
+  import { localizeDeep, t } from './lib/i18n'
   import {
     app, initApp, refreshAll, refreshStatus, refreshSummaries, workspace, setActiveRepo, closeTab,
-    stateOp, watching, syncWatch, watchFailed, onRepoChanged, refreshActive,
+    watching, syncWatch, watchFailed, onRepoChanged, refreshActive,
     refreshPolled, polled, openLaunches, refreshStaleSummaries, setCopySource, copySelectedName,
   } from './lib/store.svelte'
   import { fetchAll, pull, pullDialog, pushDialog, sequencer, stashChanges, fetchWorkspace, pullWorkspace, reviewWorktree, finishWorktree } from './lib/actions'
-  import { splitter, plural, repoName, mod, isCopyKey, modLabel, revLabel, splitPath, headLabel } from './lib/ui'
+  import { splitter, repoName, mod, isCopyKey, modLabel, revLabel, splitPath, headLabel } from './lib/ui'
   import { resizable } from './lib/resizable.svelte'
   import Sidebar from './components/Sidebar.svelte'
   import CommitView from './components/CommitView.svelte'
@@ -28,6 +29,8 @@
   const conflictCount = $derived(st?.files.filter((f) => f.conflict).length ?? 0)
   const changeCount = $derived(st?.files.length ?? 0)
   const current = $derived(app.branches.find((b) => b.kind === 'local' && b.current))
+  const inProgress = (k: string) =>
+    ({ merging: t('app.mergeInProgress'), rebasing: t('app.rebaseInProgress'), 'cherry-picking': t('app.cherryPickInProgress'), reverting: t('app.revertInProgress') })[k] ?? k
   // the tab shown: a closed Annotate, Compare or Overview tab shows the Log
   const shown = $derived(
     (app.view === 'annotate' && !app.annotate) || (app.view === 'compare' && !app.compare) || (app.view === 'overview' && !app.overview) ? 'log' : app.view,
@@ -56,7 +59,7 @@
     window.addEventListener('focus', onFocus)
     const off = [
       listen<RepoChanged>('repo-changed', ({ payload: e }) => onRepoChanged(e.path, e.refs, e.files)),
-      listen<WatchFailure>('watch-failed', ({ payload: f }) => watchFailed([f])),
+      listen<WatchFailure>('watch-failed', ({ payload: f }) => watchFailed([localizeDeep(f)])),
       listen('cli-open', () => openLaunches()),
     ]
     // Watching: the active repository's status on focus, the other sidebar rows on focus and every
@@ -136,20 +139,20 @@
       <div class="empty welcome">
         <div>
           <h2>Stashwick</h2>
-          <p class="muted">Add, clone or init a repository with the buttons on the left to get started.<br />Workspaces group related repositories; switch with the selector at the top-left.</p>
+          <p class="muted">{t('app.welcome')}<br />{t('app.welcomeWorkspaces')}</p>
           <p class="dim small">
-            {modLabel}K commit · {modLabel}Shift+K push · {modLabel}T pull · {modLabel}Shift+F / {modLabel}Shift+T fetch / pull all · {modLabel}B branches · {modLabel}L log · {modLabel}1–9 switch repo · F5 refresh
+            {t('app.shortcutsHint', { mod: modLabel })}
           </p>
         </div>
       </div>
     {:else}
       <header class="toolbar row">
         <span class="repo-name ellipsis" title={app.config.activeRepo}>{repoName(app.config.activeRepo)}</span>
-        <button class="branch-btn" onclick={() => (app.worktreesOpen = true)} title="Worktrees: list, add, open and remove">
+        <button class="branch-btn" onclick={() => (app.worktreesOpen = true)} title={t('app.worktreesTitle')}>
           <span class="ellipsis">⧉ {repoName(app.config.activeRepo)}</span>
           <span class="dim">▾</span>
         </button>
-        <button class="branch-btn" onclick={() => (app.branchesOpen = !app.branchesOpen)} title="Branches ({modLabel}B)">
+        <button class="branch-btn" onclick={() => (app.branchesOpen = !app.branchesOpen)} title={t('app.branchesTitle', { shortcut: `${modLabel}B` })}>
           <span class="mono">⎇ {headLabel(st?.branch, st?.head)}</span>
           {#if st?.ahead}<span class="ab">↑{st.ahead}</span>{/if}
           {#if st?.behind}<span class="ab">↓{st.behind}</span>{/if}
@@ -158,56 +161,56 @@
 
         <div class="tabs row">
           <button class:on={app.view === 'commit'} onclick={() => (app.view = 'commit')} title="{modLabel}K">
-            Commit {#if changeCount}<span class="badge">{changeCount}</span>{/if}
+            {t('app.commitTab')} {#if changeCount}<span class="badge">{changeCount}</span>{/if}
           </button>
-          <button class:on={app.view === 'log'} onclick={() => (app.view = 'log')} title="{modLabel}L">Log</button>
+          <button class:on={app.view === 'log'} onclick={() => (app.view = 'log')} title="{modLabel}L">{t('app.logTab')}</button>
           {#snippet tab(view: 'annotate' | 'compare' | 'overview', label: string, title: string)}
             <button class="ann" class:on={app.view === view} onclick={() => (app.view = view)} {title}>
               <span class="ellipsis">{label}</span>
               <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-              <span class="x" title="Close" onclick={(e) => { e.stopPropagation(); closeTab(view) }}>×</span>
+              <span class="x" title={t('common.close')} onclick={(e) => { e.stopPropagation(); closeTab(view) }}>×</span>
             </button>
           {/snippet}
-          {#if app.annotate}{@render tab('annotate', `Annotate: ${splitPath(app.annotate.path).name}`, `Annotate ${app.annotate.path}`)}{/if}
+          {#if app.annotate}{@render tab('annotate', t('app.annotateTab', { name: splitPath(app.annotate.path).name }), t('app.annotateTabTitle', { path: app.annotate.path }))}{/if}
           {#if app.compare}
-            {@const cmp = `${revLabel(app.compare.a)} ↔ ${revLabel(app.compare.b)}`}
-            {@render tab('compare', `Compare: ${cmp}`, `Compare ${cmp}`)}
+            {@const sides = { a: revLabel(app.compare.a), b: revLabel(app.compare.b) }}
+            {@render tab('compare', t('app.compareTab', sides), t('app.compareTabTitle', sides))}
           {/if}
-          {#if app.overview}{@render tab('overview', 'Overview', 'Workspace overview: every repository and worktree')}{/if}
+          {#if app.overview}{@render tab('overview', t('app.overviewTab'), t('app.overviewTabTitle'))}{/if}
         </div>
 
         <span class="grow"></span>
 
-        <button class="flat" onclick={() => app.config.activeRepo && reviewWorktree(app.config.activeRepo)} title="Review Changes: this checkout against its base branch since the merge base, uncommitted and untracked files included">Review</button>
+        <button class="flat" onclick={() => app.config.activeRepo && reviewWorktree(app.config.activeRepo)} title={t('app.reviewTitle')}>{t('app.review')}</button>
         {#if app.config.activeRepo && app.summaries[app.config.activeRepo]?.linked}
-          <button class="flat" disabled={!!app.busy} onclick={() => app.config.activeRepo && finishWorktree(app.config.activeRepo)} title="Finish Worktree: merge, squash or rebase this worktree's branch into the base branch, then remove the worktree and delete the branch">Finish…</button>
+          <button class="flat" disabled={!!app.busy} onclick={() => app.config.activeRepo && finishWorktree(app.config.activeRepo)} title={t('app.finishTitle')}>{t('app.finish')}</button>
         {/if}
         <span class="vsep"></span>
-        <button class="flat" disabled={!!app.busy} onclick={fetchAll} title="Fetch all remotes">⇣ Fetch</button>
-        <button class="flat" disabled={!!app.busy} onclick={pull} oncontextmenu={(e) => { e.preventDefault(); pullDialog() }} title="Pull ({modLabel}T) — right-click for options">⤓ Pull</button>
-        <button class="flat" disabled={!!app.busy} onclick={() => pushDialog()} title="Push ({modLabel}Shift+K)">⤒ Push</button>
+        <button class="flat" disabled={!!app.busy} onclick={fetchAll} title={t('app.fetchTitle')}>⇣ {t('app.fetch')}</button>
+        <button class="flat" disabled={!!app.busy} onclick={pull} oncontextmenu={(e) => { e.preventDefault(); pullDialog() }} title={t('app.pullTitle', { shortcut: `${modLabel}T` })}>⤓ {t('app.pull')}</button>
+        <button class="flat" disabled={!!app.busy} onclick={() => pushDialog()} title={t('app.pushTitle', { shortcut: `${modLabel}Shift+K` })}>⤒ {t('app.push')}</button>
         <span class="vsep"></span>
-        <button class="flat" disabled={!!app.busy} onclick={stashChanges} title="Stash changes">Stash</button>
-        <button class="flat" onclick={() => (app.stashOpen = true)} title="Stash list">Stashes…</button>
+        <button class="flat" disabled={!!app.busy} onclick={stashChanges} title={t('app.stashTitle')}>{t('app.stash')}</button>
+        <button class="flat" onclick={() => (app.stashOpen = true)} title={t('app.stashesTitle')}>{t('app.stashes')}</button>
         <span class="vsep"></span>
-        <button class="flat" onclick={() => refreshAll(true)} title="Refresh (F5)">⟳</button>
-        <button class="flat" onclick={() => (app.settingsOpen = true)} title="Settings">⚙</button>
+        <button class="flat" onclick={() => refreshAll(true)} title={t('app.refreshTitle')}>⟳</button>
+        <button class="flat" onclick={() => (app.settingsOpen = true)} title={t('app.settings')}>⚙</button>
       </header>
 
       {#if st?.state.kind}
         <div class="banner row">
-          <b>{stateOp[st.state.kind].replace(/^./, (c) => c.toUpperCase())} in progress</b>
+          <b>{inProgress(st.state.kind)}</b>
           <span class="muted ellipsis grow">{st.state.detail ?? ''}</span>
           {#if conflictCount}
-            <span class="conf">{plural(conflictCount, 'conflicted file')}</span>
-            <button class="primary" onclick={() => (app.mergeFile = st.files.find((f) => f.conflict)!.path)}>Resolve Conflicts…</button>
+            <span class="conf">{t('app.conflictedFiles', { count: conflictCount })}</span>
+            <button class="primary" onclick={() => (app.mergeFile = st.files.find((f) => f.conflict)!.path)}>{t('app.resolveConflicts')}</button>
           {:else}
-            <button class="primary" disabled={!!app.busy} onclick={() => sequencer('continue')}>Continue</button>
+            <button class="primary" disabled={!!app.busy} onclick={() => sequencer('continue')}>{t('common.continue')}</button>
           {/if}
           {#if st.state.kind === 'rebasing' || st.state.kind === 'cherry-picking'}
-            <button disabled={!!app.busy} onclick={() => sequencer('skip')}>Skip</button>
+            <button disabled={!!app.busy} onclick={() => sequencer('skip')}>{t('common.skip')}</button>
           {/if}
-          <button disabled={!!app.busy} onclick={() => sequencer('abort')}>Abort</button>
+          <button disabled={!!app.busy} onclick={() => sequencer('abort')}>{t('common.abort')}</button>
         </div>
       {/if}
 
@@ -229,11 +232,11 @@
     {/if}
 
     <footer class="statusbar row">
-      {#if app.busy}<span class="spin">◐</span><span>{app.busy}…</span>{:else if !app.bulk}<span class="dim">Ready</span>{/if}
+      {#if app.busy}<span class="spin">◐</span><span>{app.busy}…</span>{:else if !app.bulk}<span class="dim">{t('app.ready')}</span>{/if}
       {#if app.bulk}<span class="spin">◐</span><span>{app.bulk.title}… {app.bulk.done}/{app.bulk.total}</span>{/if}
       <span class="grow"></span>
-      {#if current?.upstream}<span class="dim">tracking {current.upstream}{current.gone ? ' (gone)' : ''}</span>{/if}
-      <button class="flat sb" onclick={() => (app.consoleOpen = !app.consoleOpen)}>Console{app.console.some((c) => !c.ok) ? ' •' : ''}</button>
+      {#if current?.upstream}<span class="dim">{t(current.gone ? 'app.trackingGone' : 'app.tracking', { upstream: current.upstream })}</span>{/if}
+      <button class="flat sb" onclick={() => (app.consoleOpen = !app.consoleOpen)}>{t('app.console')}{app.console.some((c) => !c.ok) ? ' •' : ''}</button>
     </footer>
   </div>
 </div>

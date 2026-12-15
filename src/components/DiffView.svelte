@@ -3,7 +3,8 @@
   import { api, INDEX_REV, type Blame, type BlameLine, type FileDiff, type DiffLine } from '../lib/api'
   import type { Gap } from '../lib/bindings/Gap'
   import { showInLog } from '../lib/actions'
-  import { plural, flagStore, short, fmtDate } from '../lib/ui'
+  import { flagStore, short, fmtDate } from '../lib/ui'
+  import { counted, t } from '../lib/i18n'
   import { blameDate, blameShades } from '../lib/blame'
   import { decorateHunk, type LineDeco } from '../lib/inlineDiff'
 
@@ -56,14 +57,14 @@
       const id = ++req
       untrack(() => {
         if (!sameFile) ann = setSide(ann, side, null)
-        annNotes = setSide(annNotes, side, s ? 'Annotating…' : null)
+        annNotes = setSide(annNotes, side, s ? t('diff.annotating') : null)
       })
       if (!s) return
       api.blame(s.repo, s.path, s.rev, `diff-${side}`).then(
         (b) => {
           if (id !== req) return
           ann = setSide(untrack(() => ann), side, sideAnn(b))
-          annNotes = setSide(untrack(() => annNotes), side, b.note ?? (b.truncated ? 'Annotated in part (the file is too long)' : null))
+          annNotes = setSide(untrack(() => annNotes), side, b.note ?? (b.truncated ? t('diff.annotatedInPart') : null))
         },
         (e) => {
           if (id !== req) return
@@ -80,10 +81,10 @@
     const shades = blameShades(b.commits)
     const commits = b.commits.map((c, i) =>
       c.uncommitted
-        ? { label: 'Not committed yet', tip: 'Not committed yet', shade: shades[i], hash: null }
+        ? { label: t('diff.notCommittedYet'), tip: t('diff.notCommittedYet'), shade: shades[i], hash: null }
         : {
             label: `${blameDate(c.time)} ${c.author}`,
-            tip: `${c.hash}\n${c.author} <${c.email}>\n${fmtDate(c.time)}\n\n${c.summary}\n\nDouble-click to show ${short(c.hash)} in the Log`,
+            tip: `${c.hash}\n${c.author} <${c.email}>\n${fmtDate(c.time)}\n\n${c.summary}\n\n${t('diff.doubleClickToShow', { hash: short(c.hash) })}`,
             shade: shades[i],
             hash: c.hash,
           },
@@ -125,10 +126,10 @@
     let budget = showAll ? Infinity : RENDER_LIMIT
     let hidden = 0
     const take = (n: number) => {
-      const t = Math.min(n, budget)
-      budget -= t
-      hidden += n - t
-      return t
+      const took = Math.min(n, budget)
+      budget -= took
+      hidden += n - took
+      return took
     }
     const hunks = diff?.hunks ?? []
     const caps: number[] = []
@@ -173,9 +174,9 @@
     if (e.shiftKey && lastClicked) {
       const a = changeKeys.indexOf(lastClicked)
       const b = changeKeys.indexOf(k)
-      const [s, t] = a < b ? [a, b] : [b, a]
+      const [from, to] = a < b ? [a, b] : [b, a]
       const on = !selected.has(k)
-      for (const kk of changeKeys.slice(s, t + 1)) on ? next.add(kk) : next.delete(kk)
+      for (const kk of changeKeys.slice(from, to + 1)) on ? next.add(kk) : next.delete(kk)
     } else {
       next.has(k) ? next.delete(k) : next.add(k)
     }
@@ -275,8 +276,8 @@
 {#snippet gapLines(k: number, n: number | 'fold')}
   {@const g = diff!.gaps![k]}
   {#if n === 'fold'}
-    <button class="fold" onclick={() => (opened = new Set(opened).add(k))} title="Show these lines">
-      ⋯ {plural(g.lines.length, 'unchanged line')}
+    <button class="fold" onclick={() => (opened = new Set(opened).add(k))} title={t('diff.showTheseLines')}>
+      ⋯ {t('diff.unchangedLines', { count: g.lines.length })}
     </button>
   {:else}
     {@const cells = gapCells(g, n)}
@@ -291,48 +292,48 @@
       <span class="add">+{stats.a}</span><span class="del">−{stats.d}</span>
     {/if}
     {#if selectable && selected.size}
-      <span class="muted">{plural(selected.size, 'line')} selected</span>
+      <span class="muted">{t('diff.linesSelected', { count: selected.size })}</span>
       {#if mode === 'unstaged'}
-        <button class="primary" onclick={() => onApply?.('stage', selection())}>Stage Selected</button>
-        <button onclick={() => onApply?.('discard', selection())}>Rollback Selected</button>
+        <button class="primary" onclick={() => onApply?.('stage', selection())}>{t('diff.stageSelected')}</button>
+        <button onclick={() => onApply?.('discard', selection())}>{t('diff.rollbackSelected')}</button>
       {:else}
-        <button class="primary" onclick={() => onApply?.('unstage', selection())}>Unstage Selected</button>
+        <button class="primary" onclick={() => onApply?.('unstage', selection())}>{t('diff.unstageSelected')}</button>
       {/if}
-      <button class="flat" onclick={() => (selected = new Set())}>Clear</button>
+      <button class="flat" onclick={() => (selected = new Set())}>{t('diff.clear')}</button>
     {/if}
     {#if annNote}
       <span class="dim ellipsis ann-note" title={annNote}>{annNote}</span>
     {/if}
     {#if blameSides && diff?.hunks.length && !diff.untracked}
-      <button class="flat ann" onclick={() => (annotating = !annotating)} title={annotating ? 'Hide the annotations' : 'Annotate both sides with Git Blame'}>
-        {annotating ? 'Close Annotations' : 'Annotate'}
+      <button class="flat ann" onclick={() => (annotating = !annotating)} title={annotating ? t('diff.hideAnnotationsTip') : t('diff.annotateBothTip')}>
+        {annotating ? t('diff.closeAnnotations') : t('diff.annotate')}
       </button>
     {/if}
     {#if diff?.gaps && diff.hunks.length}
-      <button class="flat fold-toggle" onclick={() => setFold(!fold)} title={fold ? 'Show the whole file' : 'Fold the unchanged lines'}>
-        {fold ? 'Show Whole File' : 'Collapse Unchanged'}
+      <button class="flat fold-toggle" onclick={() => setFold(!fold)} title={fold ? t('diff.showWholeFileTip') : t('diff.foldUnchangedTip')}>
+        {fold ? t('diff.showWholeFile') : t('diff.collapseUnchanged')}
       </button>
     {/if}
     <div class="seg">
-      <button class:on={!sideBySide} onclick={() => setSbs(false)} title="Unified">Unified</button>
-      <button class:on={sideBySide} onclick={() => setSbs(true)} title="Side-by-side">Side-by-side</button>
+      <button class:on={!sideBySide} onclick={() => setSbs(false)} title={t('diff.unified')}>{t('diff.unified')}</button>
+      <button class:on={sideBySide} onclick={() => setSbs(true)} title={t('diff.sideBySide')}>{t('diff.sideBySide')}</button>
     </div>
   </div>
 
   <div class="body mono">
     {#if !diff}
-      <div class="empty">Select a file to see changes</div>
+      <div class="empty">{t('diff.selectFile')}</div>
     {:else if diff.note}
       <div class="empty">{diff.note}</div>
     {:else if diff.binary}
-      <div class="empty">Binary file</div>
+      <div class="empty">{t('diff.binaryFile')}</div>
     {:else if diff.tooLarge}
-      <div class="empty">File too large to display</div>
+      <div class="empty">{t('diff.tooLarge')}</div>
     {:else if !diff.hunks.length}
-      <div class="empty">{diff.header.some((h) => h.startsWith('old mode')) ? 'File mode changed' : diff.header.some((h) => h.startsWith('rename from')) ? 'Renamed without content changes' : 'No content changes'}</div>
+      <div class="empty">{diff.header.some((h) => h.startsWith('old mode')) ? t('diff.modeChanged') : diff.header.some((h) => h.startsWith('rename from')) ? t('diff.renamedNoChanges') : t('diff.noContentChanges')}</div>
     {:else}
       {#if diff.untracked && mode === 'unstaged'}
-        <div class="info">New untracked file — stage it as a whole from the file list.</div>
+        <div class="info">{t('diff.untrackedInfo')}</div>
       {/if}
       {#each diff.hunks as h, hi}
         {@const gap = drawn.gaps[hi]}
@@ -345,10 +346,10 @@
           <span class="grow"></span>
           {#if selectable}
             {#if mode === 'unstaged'}
-              <button class="flat small" onclick={() => onApply?.('stage', selectHunk(hi))}>Stage Hunk</button>
-              <button class="flat small" onclick={() => onApply?.('discard', selectHunk(hi))}>Rollback Hunk</button>
+              <button class="flat small" onclick={() => onApply?.('stage', selectHunk(hi))}>{t('diff.stageHunk')}</button>
+              <button class="flat small" onclick={() => onApply?.('discard', selectHunk(hi))}>{t('diff.rollbackHunk')}</button>
             {:else}
-              <button class="flat small" onclick={() => onApply?.('unstage', selectHunk(hi))}>Unstage Hunk</button>
+              <button class="flat small" onclick={() => onApply?.('unstage', selectHunk(hi))}>{t('diff.unstageHunk')}</button>
             {/if}
           {/if}
         </div>
@@ -360,12 +361,12 @@
       {#if tail !== null}{@render gapLines(diff.hunks.length, tail)}{/if}
       {#if drawn.hidden > 0}
         <div class="info">
-          {drawn.hidden.toLocaleString()} more lines not shown.
-          <button class="flat small" onclick={() => (showAll = true)}>Show all</button>
+          {t('diff.moreLinesHidden', counted(drawn.hidden))}
+          <button class="flat small" onclick={() => (showAll = true)}>{t('diff.showAll')}</button>
         </div>
       {/if}
       {#if selectable}
-        <div class="tip dim">Tip: click line numbers to select lines (Shift-click for a range), then stage or roll back just those lines.</div>
+        <div class="tip dim">{t('diff.selectTip')}</div>
       {/if}
     {/if}
   </div>

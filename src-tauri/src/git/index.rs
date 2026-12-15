@@ -24,7 +24,7 @@ pub fn rollback(repo: &Path, files: &[FileStatus]) -> R<String> {
     for f in files.iter().filter(|f| f.untracked) {
         let p = in_repo(repo, &f.path)?;
         if p.is_dir() {
-            return Err(format!("{}: is a directory (nested repository?) — remove it manually", f.path));
+            return Err(msg!("index.isDirectory", path = f.path));
         }
         delete.push(p);
     }

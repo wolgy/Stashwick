@@ -63,13 +63,40 @@ pub struct Target {
     pub main: Option<String>,
 }
 
+/// Why `resolve` found no checkout for a path.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Unresolved {
+    Missing,
+    NotInRepo,
+}
+
+impl Unresolved {
+    /// For the terminal (stays English).
+    #[cfg_attr(any(debug_assertions, not(unix)), allow(dead_code))]
+    pub fn english(self, path: &Path) -> String {
+        match self {
+            Unresolved::Missing => format!("{}: no such file or folder", path.display()),
+            Unresolved::NotInRepo => format!("{} is not inside a git repository", path.display()),
+        }
+    }
+
+    /// For the app (a message key, see i18n.rs).
+    pub fn message(self, path: &Path) -> String {
+        let path = path.display().to_string();
+        match self {
+            Unresolved::Missing => msg!("cli.noSuchPath", path = path),
+            Unresolved::NotInRepo => msg!("repo.notInRepo", path = path),
+        }
+    }
+}
+
 /// The repository (or linked worktree) that `path`, a folder or a file in it, belongs to.
-pub fn resolve(path: &Path) -> R<Target> {
+pub fn resolve(path: &Path) -> Result<Target, Unresolved> {
     if !path.exists() {
-        return Err(format!("{}: no such file or folder", path.display()));
+        return Err(Unresolved::Missing);
     }
     let dir = if path.is_dir() { path } else { path.parent().unwrap_or(path) };
-    let top = git::toplevel(dir).map_err(|_| format!("{} is not inside a git repository", path.display()))?;
+    let top = git::toplevel(dir).map_err(|_| Unresolved::NotInRepo)?;
     let main = if git::is_linked_worktree(Path::new(&top)) { git::main_worktree(Path::new(&top)) } else { None };
     Ok(Target { path: top, main })
 }
@@ -87,7 +114,7 @@ pub struct Launch {
 pub fn launch(path: &Path) -> Launch {
     match resolve(path) {
         Ok(t) => Launch { path: Some(t.path), main: t.main, error: None },
-        Err(e) => Launch { path: None, main: None, error: Some(e) },
+        Err(e) => Launch { path: None, main: None, error: Some(e.message(path)) },
     }
 }
 
@@ -120,7 +147,7 @@ pub fn detach() -> Option<i32> {
     if let Err(e) = resolve(&path) {
         // a git that doesn't run here may be set in Settings: the app reports it then
         if !path.exists() || git::version().is_ok() {
-            eprintln!("stashwick: {e}");
+            eprintln!("stashwick: {}", e.english(&path));
             code = 1;
         }
     }
@@ -207,7 +234,7 @@ pub fn write_script(file: &Path, script: &str) -> R<()> {
     if res.is_err() {
         let _ = std::fs::remove_file(&tmp);
     }
-    res.map_err(|e| format!("Could not write {}: {e}", file.display()))
+    res.map_err(|e| msg!("cli.writeFailed", path = file.display().to_string(), error = e.to_string()))
 }
 
 /// Install the script as `stashwick` in the first of `dirs` that can be written to (None: none
@@ -216,7 +243,7 @@ pub fn install(dirs: &[PathBuf], script: &str) -> R<Option<PathBuf>> {
     for d in dirs {
         let f = d.join("stashwick");
         if f.symlink_metadata().is_ok() && !std::fs::read_to_string(&f).is_ok_and(|s| s.contains(SCRIPT_MARK)) {
-            return Err(format!("{} already exists and was not installed by Stashwick. Remove or rename it, then try again.", f.display()));
+            return Err(msg!("cli.notOurs", path = f.display().to_string()));
         }
         if write_script(&f, script).is_ok() {
             return Ok(Some(f));
@@ -287,16 +314,16 @@ pub fn install_tool(fallback: &Path) -> R<Installed> {
     let exe = std::fs::canonicalize(&exe).unwrap_or(exe);
     let s = exe.to_string_lossy();
     if s.contains("/AppTranslocation/") || s.starts_with("/Volumes/") {
-        return Err("Stashwick is running from the disk image or a temporary location. Move Stashwick to the Applications folder, open it from there and install the command again.".into());
+        return Err(msg!("cli.translocated"));
     }
     let script = script(&exe);
-    let home = std::env::var_os("HOME").map(PathBuf::from).ok_or("HOME is not set")?;
+    let home = std::env::var_os("HOME").map(PathBuf::from).ok_or_else(|| msg!("cli.noHome"))?;
     let shell = shell_path();
     let candidates = [home.join(".local/bin"), PathBuf::from("/opt/homebrew/bin"), PathBuf::from("/usr/local/bin")];
     if let Some(f) = install(&install_dirs(&candidates, shell.as_deref()), &script)? {
         return Ok(Installed { path: f.to_string_lossy().into_owned(), on_path: shell.map(|_| true), command: None });
     }
-    std::fs::create_dir_all(fallback).map_err(|e| format!("Could not create {}: {e}", fallback.display()))?;
+    std::fs::create_dir_all(fallback).map_err(|e| msg!("cli.createFailed", path = fallback.display().to_string(), error = e.to_string()))?;
     let f = fallback.join("stashwick");
     write_script(&f, &script)?;
     let command = format!("sudo mkdir -p /usr/local/bin && sudo ln -sf {} /usr/local/bin/stashwick", sh_quote(&f.to_string_lossy()));
@@ -305,12 +332,13 @@ pub fn install_tool(fallback: &Path) -> R<Installed> {
 
 #[cfg(not(unix))]
 pub fn install_tool(_fallback: &Path) -> R<Installed> {
-    Err("Not available on this platform".into())
+    Err(msg!("cli.unsupported"))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::i18n::has_msg;
     use std::fs;
 
     fn tmp(name: &str) -> PathBuf {
@@ -382,12 +410,13 @@ mod tests {
         // not a repository, or missing
         let plain = base.join("plain");
         fs::create_dir(&plain).unwrap();
-        let e = resolve(&plain).unwrap_err();
-        assert!(e.contains("not inside a git repository"), "{e}");
-        let e = resolve(&base.join("missing")).unwrap_err();
-        assert!(e.contains("no such file or folder"), "{e}");
+        assert_eq!(resolve(&plain).unwrap_err(), Unresolved::NotInRepo);
+        assert!(Unresolved::NotInRepo.english(&plain).ends_with("is not inside a git repository"));
+        let missing = base.join("missing");
+        assert_eq!(resolve(&missing).unwrap_err(), Unresolved::Missing);
+        assert!(Unresolved::Missing.english(&missing).ends_with(": no such file or folder"));
         let l = launch(&plain);
-        assert!(l.path.is_none() && l.error.is_some());
+        assert!(l.path.is_none() && has_msg(l.error.as_deref().unwrap(), "repo.notInRepo"));
         fs::remove_dir_all(&base).ok();
     }
 
@@ -455,7 +484,7 @@ mod tests {
         assert!(fs::read_to_string(&f).unwrap().contains("/elsewhere/stashwick"));
         fs::write(brew.join("stashwick"), "#!/bin/sh\necho other tool\n").unwrap();
         let e = install(&[brew.clone(), usr.clone()], &s).unwrap_err();
-        assert!(e.contains("not installed by Stashwick"), "{e}");
+        assert!(has_msg(&e, "cli.notOurs"), "{e}");
         assert_eq!(fs::read_to_string(brew.join("stashwick")).unwrap(), "#!/bin/sh\necho other tool\n");
         fs::remove_dir_all(&base).ok();
     }

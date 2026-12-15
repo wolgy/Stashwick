@@ -134,7 +134,7 @@ fn status_counts(repo: &Path, cap: usize) -> R<(RepoStatus, usize, usize, bool)>
     let stderr = lossy(&errs.join().unwrap_or_default());
     if !capped && !status.success() {
         let e = stderr.trim();
-        return Err(if e.is_empty() { "git status failed".into() } else { e.to_string() });
+        return Err(if e.is_empty() { msg!("status.failed") } else { e.to_string() });
     }
     Ok((st, changes, conflicts, capped))
 }

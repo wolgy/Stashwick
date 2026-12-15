@@ -99,7 +99,7 @@ pub fn worktree_list(repo: &Path) -> R<Vec<Worktree>> {
 /// "remote" (create local tracking branch `branch` from remote `start`), "detached" (at `start`).
 pub fn worktree_add(repo: &Path, path: &str, mode: WorktreeMode, branch: &str, start: &str) -> R<String> {
     if path.trim().is_empty() {
-        return Err("Worktree path is empty".into());
+        return Err(msg!("worktrees.emptyPath"));
     }
     not_option("worktree path", path)?;
     let start = if start.trim().is_empty() { "HEAD" } else { not_option("start point", start.trim())? };

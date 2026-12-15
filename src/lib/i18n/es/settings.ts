@@ -1,0 +1,51 @@
+import type en from '../en/settings'
+import type { Translation } from '../types'
+
+export default {
+  language: 'Idioma',
+  languageAuto: 'Según el sistema',
+
+  title: 'Ajustes',
+  saved: 'Ajustes guardados',
+  gitExecutable: 'Ejecutable de Git',
+  gitExecutableHint: '(vacío = «git» del PATH)',
+  editorCommand: 'Comando del editor',
+  editorCommandHint: '(se añaden las rutas de los archivos)',
+  editorExamples:
+    'p. ej. <code>zed</code>, <code>code</code>, <code>subl</code>, <code>idea</code>; pon entre comillas una ruta con espacios: <code>"C:\\Program Files\\…\\subl.exe"</code>',
+  pullStrategy: 'Estrategia de pull',
+  pullMerge: 'Merge',
+  pullRebase: 'Rebase',
+  logPageSize: 'Tamaño de página del Log',
+  hiddenWorktreeDirs: 'Ocultar árboles de trabajo en estas carpetas',
+  hiddenWorktreeDirsHint: '(una por línea)',
+  hiddenWorktreeDirsHelp:
+    'Solo se ocultan de la barra lateral; el panel de Árboles de trabajo los sigue listando. Una ruta oculta esa carpeta y todo lo que contiene; un nombre suelto oculta cualquier carpeta con ese nombre.',
+  watchFiles: 'Vigilar cambios en los archivos',
+  watchFilesHelp:
+    'Actualizar en cuanto cambien en disco los archivos, las ramas o HEAD de cualquier repositorio o árbol de trabajo del espacio de trabajo. Desactivado: comprobar el repositorio abierto cada 4 segundos mientras Stashwick tiene el foco y los demás cada 30 segundos.',
+  theme: 'Tema',
+  themeAuto: 'Según el sistema',
+  themeDark: 'Oscuro',
+  themeLight: 'Claro',
+
+  commandLine: 'Línea de comandos',
+  installCli: 'Instalar herramienta de línea de comandos…',
+  installingCli: 'Instalando…',
+  installCliTitle: 'Instalar herramienta de línea de comandos',
+  installCliNeedsAdmin:
+    'No se puede escribir en ninguna carpeta de tu PATH sin contraseña de administrador, así que el comando se guardó como {path}. Para terminar, ejecuta esto en una terminal:',
+  copyCommand: 'Copiar comando',
+  installCliDone:
+    'Se instaló {path}. Ejecuta «stashwick .» en una terminal para abrir el repositorio en el que estás, o «stashwick path/to/repo».',
+  installCliDoneNotOnPath:
+    'Se instaló {path}. Ejecuta «stashwick .» en una terminal para abrir el repositorio en el que estás, o «stashwick path/to/repo». Si no se encuentra el comando, añade {dir} a tu PATH.',
+  cliMacHint:
+    'Añade un comando <code>stashwick</code>: <code>stashwick .</code> en una terminal abre el repositorio en el que estás, <code>stashwick path/to/repo</code> otro. Vuelve a instalarlo después de mover Stashwick.',
+  cliAppImageHint:
+    'Para abrir repositorios con <code>stashwick .</code> desde una terminal, añade esta línea al perfil de tu shell (p. ej. <code>~/.bashrc</code>):',
+  cliLinuxHint:
+    '<code>{name} .</code> en una terminal abre el repositorio en el que estás, <code>{name} path/to/repo</code> otro.',
+  cliWindowsRun: 'Para abrir desde PowerShell el repositorio en el que estás, ejecuta',
+  cliWindowsAddToPath: 'o añade <code>{dir}</code> a tu PATH y ejecuta <code>{name} .</code>',
+} satisfies Translation<typeof en>

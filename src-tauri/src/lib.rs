@@ -39,6 +39,9 @@ macro_rules! str_enum {
     };
 }
 
+/// `msg!`: declared first so every module can use it.
+#[macro_use]
+mod i18n;
 mod cli;
 mod git;
 mod patch;
@@ -75,16 +78,19 @@ impl From<String> for IpcError {
     }
 }
 
-/// The code for an error message from git (LC_MESSAGES=C keeps it in English) or from the git module.
-/// One place for the wordings the UI depends on; the tests run the real commands.
+/// The code for an error message from git (LC_MESSAGES=C keeps it in English) or from the git module
+/// (by its message key, see i18n.rs). One place for the wordings the UI depends on; the tests run
+/// the real commands.
 fn error_code(message: &str) -> Option<ErrorCode> {
+    // git::init_repo without `nested`
+    if i18n::has_msg(message, "clone.insideRepo") {
+        return Some(ErrorCode::InsideRepository);
+    }
     [
         // git branch -d
         ("is not fully merged", ErrorCode::BranchNotMerged),
         // git worktree remove
         ("contains modified or untracked files", ErrorCode::WorktreeDirty),
-        // git::init_repo without `nested`
-        ("is inside the repository", ErrorCode::InsideRepository),
     ]
     .into_iter()
     .find(|(text, _)| message.contains(text))
@@ -386,7 +392,7 @@ fn launch_url(url: &str) -> R<()> {
     };
     #[cfg(all(unix, not(target_os = "macos")))]
     let mut c = std::process::Command::new("xdg-open");
-    spawn_detached(c.arg(url)).map_err(|e| format!("Could not open the browser: {e}"))
+    spawn_detached(c.arg(url)).map_err(|e| msg!("app.browserFailed", error = e.to_string()))
 }
 
 /// Start a program without a console window (Windows) and reap it when it exits,
@@ -411,12 +417,12 @@ fn open_in_editor(command: String, args: Vec<String>, cwd: String) -> Ipc<()> {
 fn launch_editor(command: &str, args: &[String], cwd: &str) -> R<()> {
     let parts = split_command(command);
     let mut parts = parts.iter();
-    let prog = parts.next().ok_or("No editor command configured")?;
+    let prog = parts.next().ok_or_else(|| msg!("app.noEditor"))?;
     let mut c = std::process::Command::new(prog);
     // Absolute paths, so a repo file named e.g. `--some-flag` can't become an editor option.
     let base = Path::new(cwd);
     c.args(parts).args(args.iter().map(|a| base.join(a))).current_dir(cwd);
-    spawn_detached(&mut c).map_err(|e| format!("Could not launch '{prog}': {e}. Set the editor command in Settings."))
+    spawn_detached(&mut c).map_err(|e| msg!("app.editorFailed", prog = prog, error = e.to_string()))
 }
 
 /// The editor command's words: split at spaces, except inside "double" or 'single' quotes, so a
@@ -468,8 +474,8 @@ fn read_config(app: &tauri::AppHandle) -> R<serde_json::Value> {
         let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
         let bak = p.with_extension(format!("json.broken-{secs}"));
         match std::fs::rename(&p, &bak) {
-            Ok(()) => format!("{e}. The file was moved to {}; starting with default settings.", bak.display()),
-            Err(re) => format!("{e} (could not back it up: {re})"),
+            Ok(()) => msg!("app.configMovedAside", error = e.to_string(), path = bak.display().to_string()),
+            Err(re) => msg!("app.configBackupFailed", error = e.to_string(), reason = re.to_string()),
         }
     })
 }

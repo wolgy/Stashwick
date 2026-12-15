@@ -1,0 +1,33 @@
+import type en from '../en/refs'
+import type { Translation } from '../types'
+
+export default {
+  hintWorkingTree: 'modifications non commitées',
+  hintCurrent: 'actuelle',
+  hintLocal: 'locale',
+  hintRemote: 'distante',
+  hintTag: 'tag',
+  hintRevision: 'révision',
+  pickerTitle: '{prefix} : {rev} — cliquer pour changer',
+  pickerTitleWorkingTree: '{prefix} : l’arbre de travail — cliquer pour changer',
+  pickerPlaceholder: 'Branche, tag ou révision',
+  pickerEmpty: 'Saisissez une branche, un tag ou une révision',
+  searchPlaceholder: 'Rechercher des branches et des tags  (Enter = basculer)',
+  newBranch: 'Nouvelle branche…',
+  checkoutTagOrRevision: 'Basculer vers un tag ou une révision…',
+  compareBranches: 'Comparer les branches…',
+  newWorktree: 'Nouvel arbre de travail…',
+  manageWorktrees: 'Gérer les arbres de travail…',
+  manageRemotes: 'Gérer les dépôts distants…',
+  local: 'Locales',
+  remote: 'Distantes',
+  tags: 'Tags',
+  checkedOutInWorktree: 'Extraite dans l’arbre de travail {worktree}',
+  worktree: 'arbre de travail',
+  upstreamGone: 'amont supprimé',
+  annotatedTagOn: 'Tag annoté sur {hash} : {subject}',
+  lightweightTagOn: 'Tag léger sur {hash} : {subject}',
+  annotatedTag: 'Tag annoté',
+  annotated: 'annoté',
+  noMatch: 'Aucune branche ni aucun tag ne correspond à « {query} »',
+} satisfies Translation<typeof en>

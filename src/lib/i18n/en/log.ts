@@ -1,0 +1,96 @@
+import type { Area } from '../types'
+
+/** The Log tab (src/components/LogView.svelte). */
+export default {
+  // commit context menu
+  copyRevisionNumber: 'Copy Revision Number',
+  copySubject: 'Copy Subject',
+  copyMessage: 'Copy Message',
+  copyPatch: 'Copy Changes (Patch)',
+  undoCommit: 'Undo Commit',
+  editCommitMessage: 'Edit Commit Message…',
+  fixupCommit: 'Fixup Commit…',
+  rebaseFromHere: 'Interactively Rebase from Here…',
+  checkoutRevision: 'Checkout Revision',
+  /** {branch}: a local branch name */
+  checkoutBranch: "Checkout '{branch}'",
+  newBranch: 'New Branch…',
+  newWorktreeHere: 'New Worktree at This Revision…',
+  newTag: 'New Tag…',
+  cherryPick: 'Cherry-Pick',
+  revertCommit: 'Revert Commit',
+  resetHere: 'Reset Current Branch to Here…',
+  /** {ref}: a branch name or short commit hash */
+  mergeInto: "Merge '{ref}' into Current",
+  /** {ref}: a branch name or short commit hash */
+  rebaseOnto: "Rebase Current onto '{ref}'",
+  compareWithCurrent: 'Compare with Current',
+  compareWithWorkingTree: 'Compare with Working Tree',
+  openOnRemote: 'Open Commit on Remote',
+  // menu for several selected commits
+  copyRevisionNumbers: 'Copy Revision Numbers',
+  compareTwo: 'Compare These 2 Commits',
+  squashCommits: { one: 'Squash {count} Commit…', other: 'Squash {count} Commits…' },
+  /** Shown disabled when the selection holds a merge commit. */
+  squashCommitsNoMerges: { one: 'Squash {count} Commit… (no merge commits)', other: 'Squash {count} Commits… (no merge commits)' },
+  // branch tree
+  showInLogOnly: 'Show in Log Only',
+  filterBranches: 'Filter branches',
+  allBranches: 'All branches',
+  headCurrent: 'HEAD (Current Branch)',
+  /** Branch tree section: local branches */
+  local: 'Local',
+  /** Branch tree section: remote branches */
+  remote: 'Remote',
+  tags: 'Tags',
+  /** Tooltip of a local branch; {upstream}: its remote-tracking branch */
+  tracks: 'tracks {upstream}',
+  /** Tooltip of a local branch without a remote-tracking branch */
+  noUpstream: 'no upstream',
+  /** Second tooltip line of a branch; {worktree}: a folder path */
+  checkedOutInWorktreeLine: 'checked out in worktree {worktree}',
+  /** {worktree}: a folder path */
+  checkedOutInWorktree: 'Checked out in worktree {worktree}',
+  /** The branch's upstream was deleted on the remote */
+  gone: 'gone',
+  // file context menu
+  showDiff: 'Show Diff',
+  /** {hash}: a short commit hash */
+  annotateAt: 'Annotate at {hash}',
+  showHistory: 'Show History',
+  copyPath: 'Copy Path',
+  // filters
+  filterText: 'Text or hash in message',
+  filterUser: 'User',
+  filterPath: 'Path',
+  /** Button: clears the filters */
+  clear: 'Clear',
+  // columns and commit details
+  subject: 'Subject',
+  author: 'Author',
+  date: 'Date',
+  hash: 'Hash',
+  colGrip: 'Drag to resize · double-click to fit content',
+  colGripAuto: 'Drag to resize · double-click to fit content (auto)',
+  noCommits: 'No commits',
+  inMain: 'Already in main',
+  notInMain: 'Not in main yet',
+  /** Tooltip of a ref label: HEAD */
+  refHead: 'head',
+  /** Tooltip of a ref label: a local branch */
+  refLocal: 'local',
+  /** Tooltip of a ref label: a remote branch */
+  refRemote: 'remote',
+  /** Tooltip of a ref label: a tag */
+  refTag: 'tag',
+  /** Label in the commit details (noun) */
+  commit: 'Commit',
+  /** Button: copies the commit hash */
+  copyHash: 'copy',
+  committer: 'Committer',
+  refs: 'Refs',
+  parents: 'Parents',
+  selectCommit: 'Select a commit',
+  previousFile: 'Previous file',
+  nextFile: 'Next file',
+} satisfies Area

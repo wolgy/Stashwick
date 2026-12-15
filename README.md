@@ -2,6 +2,8 @@
 
 [![CI](https://github.com/wolgy/Stashwick/actions/workflows/ci.yml/badge.svg)](https://github.com/wolgy/Stashwick/actions/workflows/ci.yml)
 
+**English** · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · [Français](README.fr.md) · [Deutsch](README.de.md)
+
 A free, open-source desktop Git client for working across many repositories and worktrees at once, with the Git tools from JetBrains IDEs. Use it alongside an editor with basic Git support (Zed, Helix, Neovim…).
 
 - **Many repos and worktrees in one window.** The sidebar lists every repo in your workspace with its linked worktrees under it, each showing its branch, changes and ahead/behind. Create, open, lock, move and remove worktrees from the app.
@@ -33,12 +35,13 @@ Built with Tauri 2 (Rust) and Svelte 5. The installer is about 2–5 MB.
 | **Tags** | The Branches popup lists tags with their commit, date and whether they are annotated (they are also under *Tags* in the Log's branch tree). Right-click a tag to check it out (detached HEAD, after a warning), create a branch from it, show its commit in the Log, copy its name, push it to a remote, or delete it locally or on a remote. *New Tag…* can push the new tag right away. |
 | **Push dialog** (`Ctrl/⌘+Shift+K`) | Shows the outgoing commits first. Publishes new branches with upstream. Optional `--force-with-lease`. |
 | **Remotes** | *Remotes…* in a repo's right-click menu or the Branches popup lists each remote with its fetch and push URLs. Add a remote (and fetch it), rename it (its remote-tracking branches and upstreams follow), change its URL or set a separate push URL, or remove it. |
-| **Conflict resolver** | 3-way merge: Yours | Result | Theirs. Non-conflicting changes are applied automatically. For each conflict pick left, right, both (either order), base, or edit the text by hand. Handles binary files and modify/delete conflicts. |
+| **Conflict resolver** | 3-way merge: Yours \| Result \| Theirs. Non-conflicting changes are applied automatically. For each conflict pick left, right, both (either order), base, or edit the text by hand. Handles binary files and modify/delete conflicts. |
 | **Merge / rebase / cherry-pick state** | A banner with *Resolve*, *Continue*, *Skip* and *Abort*. |
 | **Stash** | Stash (optionally including untracked files), then pop, apply or drop. |
 | **Command line** | `stashwick .` in a terminal opens the repository you are in, `stashwick path/to/repo` another one, in the Stashwick that is already running if there is one. See [Command line](#command-line). |
 | **Editor integration** | Double-click a file or use *Open in Editor* (`zed` by default; configurable). |
 | **Console** | Every git operation and its output, for when something goes wrong. |
+| **Languages** | English, 简体中文, 日本語, 한국어, Español, Français and Deutsch. The app uses your system's language; *Settings → Language* picks another. git's own messages in the Console stay in English. |
 
 The app watches the selected repository or worktree and refreshes as soon as its files, branches or HEAD change on disk, so edits from Zed, a terminal or a coding agent show up right away. The other rows in the sidebar are not watched, which keeps the app idle in the background: they refresh when you switch back to the app, every 90 seconds while it is focused, after Stashwick's own operations, and (for worktrees of the selected repository) when its branches or HEAD change. Hover a row's change count to see when it was read. A row counts at most 10,000 changed files (shown as `10000+`), so a folder of untracked files can't make every refresh slow. Ignored folders at the top of a repository (`node_modules`, `target`…) and git's own housekeeping don't trigger a refresh. *Settings → Watch files for changes* turns this off; the app then refreshes when you switch back to it and every few seconds while focused.
 

@@ -4,6 +4,7 @@
   import { branchMenuItems, tagMenuItems, newBranch, checkoutRevision, checkout, checkoutTag, newWorktree, otherWorktree, compareBranches } from '../lib/actions'
   import { filterRefs, listNav, fmtDate, short, isCopyKey } from '../lib/ui'
   import { tick } from 'svelte'
+  import { t } from '../lib/i18n'
 
   let q = $state('')
   let input = $state<HTMLInputElement>()
@@ -55,29 +56,29 @@
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div class="back" onclick={close}></div>
   <div class="popup">
-    <input bind:this={input} type="text" placeholder="Search branches and tags  (Enter = checkout)" bind:value={q} onkeydown={onKey} spellcheck="false" />
+    <input bind:this={input} type="text" placeholder={t('refs.searchPlaceholder')} bind:value={q} onkeydown={onKey} spellcheck="false" />
     <div class="list">
       {#if !q}
-        <button class="item act" onclick={() => { close(); newBranch() }}>＋ New Branch…</button>
-        <button class="item act" onclick={() => { close(); checkoutRevision() }}>⎋ Checkout Tag or Revision…</button>
-        <button class="item act" onclick={() => { close(); compareBranches() }}>⇄ Compare Branches…</button>
-        <button class="item act" onclick={() => { close(); newWorktree() }}>⧉ New Worktree…</button>
-        <button class="item act" onclick={() => { close(); app.worktreesOpen = true }}>⧉ Manage Worktrees…</button>
-        <button class="item act" onclick={() => { close(); app.remotesOpen = true }}>⇅ Manage Remotes…</button>
+        <button class="item act" onclick={() => { close(); newBranch() }}>＋ {t('refs.newBranch')}</button>
+        <button class="item act" onclick={() => { close(); checkoutRevision() }}>⎋ {t('refs.checkoutTagOrRevision')}</button>
+        <button class="item act" onclick={() => { close(); compareBranches() }}>⇄ {t('refs.compareBranches')}</button>
+        <button class="item act" onclick={() => { close(); newWorktree() }}>⧉ {t('refs.newWorktree')}</button>
+        <button class="item act" onclick={() => { close(); app.worktreesOpen = true }}>⧉ {t('refs.manageWorktrees')}</button>
+        <button class="item act" onclick={() => { close(); app.remotesOpen = true }}>⇅ {t('refs.manageRemotes')}</button>
       {/if}
-      {#if locals.length}<div class="section-title">Local</div>{/if}
+      {#if locals.length}<div class="section-title">{t('refs.local')}</div>{/if}
       {#each locals as b, i (b.full)}
         <button class="item" class:active={active === i} onclick={(e) => openMenu(b, e)} onmouseenter={() => (active = i)}>
           <span class="star">{b.current ? '◆' : ''}</span>
           <span class="name ellipsis grow" class:cur={b.current}>{b.name}</span>
-          {#if otherWorktree(b)}<span class="ab" title="Checked out in worktree {b.worktree}">⧉ worktree</span>{/if}
+          {#if otherWorktree(b)}<span class="ab" title={t('refs.checkedOutInWorktree', { worktree: b.worktree ?? '' })}>⧉ {t('refs.worktree')}</span>{/if}
           {#if b.ahead}<span class="ab">↑{b.ahead}</span>{/if}
           {#if b.behind}<span class="ab">↓{b.behind}</span>{/if}
-          {#if b.upstream}<span class="dim up ellipsis">{b.gone ? 'upstream gone' : b.upstream}</span>{/if}
+          {#if b.upstream}<span class="dim up ellipsis">{b.gone ? t('refs.upstreamGone') : b.upstream}</span>{/if}
           <span class="chev">›</span>
         </button>
       {/each}
-      {#if remotes.length}<div class="section-title">Remote</div>{/if}
+      {#if remotes.length}<div class="section-title">{t('refs.remote')}</div>{/if}
       {#each remotes as b, i (b.full)}
         <button class="item" class:active={active === locals.length + i} onclick={(e) => openMenu(b, e)} onmouseenter={() => (active = locals.length + i)} title={fmtDate(b.time)}>
           <span class="star"></span>
@@ -85,25 +86,25 @@
           <span class="chev">›</span>
         </button>
       {/each}
-      {#if tags.length}<div class="section-title">Tags</div>{/if}
-      {#each tags as t, i (t.name)}
+      {#if tags.length}<div class="section-title">{t('refs.tags')}</div>{/if}
+      {#each tags as tag, i (tag.name)}
         {@const n = locals.length + remotes.length + i}
         <button
           class="item"
           class:active={active === n}
-          onclick={(e) => openMenu(t, e)}
+          onclick={(e) => openMenu(tag, e)}
           onmouseenter={() => (active = n)}
-          title="{t.annotated ? 'Annotated' : 'Lightweight'} tag on {short(t.hash)}: {t.subject ?? ''}"
+          title={t(tag.annotated ? 'refs.annotatedTagOn' : 'refs.lightweightTagOn', { hash: short(tag.hash), subject: tag.subject ?? '' })}
         >
           <span class="star"></span>
-          <span class="name ellipsis grow">{t.name}</span>
-          {#if t.annotated}<span class="ab dim" title="Annotated tag">annotated</span>{/if}
-          <span class="dim mono ab">{short(t.hash)}</span>
-          <span class="dim up ellipsis">{fmtDate(t.time)}</span>
+          <span class="name ellipsis grow">{tag.name}</span>
+          {#if tag.annotated}<span class="ab dim" title={t('refs.annotatedTag')}>{t('refs.annotated')}</span>{/if}
+          <span class="dim mono ab">{short(tag.hash)}</span>
+          <span class="dim up ellipsis">{fmtDate(tag.time)}</span>
           <span class="chev">›</span>
         </button>
       {/each}
-      {#if !all.length}<div class="dim pad">No branches or tags match “{q}”</div>{/if}
+      {#if !all.length}<div class="dim pad">{t('refs.noMatch', { query: q })}</div>{/if}
     </div>
   </div>
 {/if}

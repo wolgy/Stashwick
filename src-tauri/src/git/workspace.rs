@@ -53,7 +53,7 @@ fn fetch_one(path: &str) -> BulkResult {
         let repo = Path::new(path);
         match remote_names(repo) {
             Err(e) => bulk(path, BulkOutcome::Error, e),
-            Ok(r) if r.is_empty() => bulk(path, BulkOutcome::Skipped, "no remotes"),
+            Ok(r) if r.is_empty() => bulk(path, BulkOutcome::Skipped, msg!("workspace.noRemotes")),
             Ok(_) => match run_op(repo, &["fetch", "--all", "--prune"]) {
                 Ok(out) => bulk(path, BulkOutcome::Fetched, out),
                 Err(e) => bulk(path, BulkOutcome::Error, e),
@@ -79,21 +79,21 @@ pub fn pull_ff(repo: &Path) -> BulkResult {
     let path = &repo.to_string_lossy();
     match repo_state(repo) {
         Err(e) => return bulk(path, BulkOutcome::Error, e),
-        Ok(s) if s.kind.in_progress() => return bulk(path, BulkOutcome::Skipped, format!("{} in progress", s.kind.op())),
+        Ok(s) if s.kind.in_progress() => return bulk(path, BulkOutcome::Skipped, msg!("workspace.inProgress", op = s.kind.op())),
         Ok(_) => {}
     }
     let Some(branch) = current_branch(repo) else {
-        return bulk(path, BulkOutcome::Skipped, "detached HEAD");
+        return bulk(path, BulkOutcome::Skipped, msg!("workspace.detached"));
     };
     if !has_head(repo) {
-        return bulk(path, BulkOutcome::Skipped, format!("{branch} has no commits yet"));
+        return bulk(path, BulkOutcome::Skipped, msg!("workspace.noCommits", branch = branch));
     }
     let upstream = match run_s(repo, &["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"]) {
         Ok(u) => u.trim().to_string(),
         Err(_) => {
             let tracking = branch_config(repo, &branch, "merge").is_some();
-            let why = if tracking { "its upstream branch is gone" } else { "no upstream branch" };
-            return bulk(path, BulkOutcome::Skipped, format!("{branch}: {why}"));
+            let why = if tracking { msg!("workspace.upstreamGone", branch = branch) } else { msg!("workspace.noUpstream", branch = branch) };
+            return bulk(path, BulkOutcome::Skipped, why);
         }
     };
     let (ahead, behind) = match left_right(repo, "HEAD...@{u}") {
@@ -101,18 +101,22 @@ pub fn pull_ff(repo: &Path) -> BulkResult {
         Err(e) => return bulk(path, BulkOutcome::Error, e),
     };
     if behind == 0 {
-        let push = if ahead > 0 { format!(" ({} to push)", plural(ahead, "commit")) } else { String::new() };
-        return bulk(path, BulkOutcome::UpToDate, format!("{branch} is up to date with {upstream}{push}"));
+        let m = if ahead > 0 {
+            msg!("workspace.upToDateToPush", branch = branch, upstream = upstream, count = ahead)
+        } else {
+            msg!("workspace.upToDate", branch = branch, upstream = upstream)
+        };
+        return bulk(path, BulkOutcome::UpToDate, m);
     }
     if ahead > 0 {
         return bulk(
             path,
             BulkOutcome::Skipped,
-            format!("{branch} and {upstream} have diverged ({ahead} ahead, {behind} behind): needs merge or rebase"),
+            msg!("workspace.diverged", branch = branch, upstream = upstream, ahead = ahead, behind = behind),
         );
     }
     match run_op(repo, &["merge", "--ff-only", "@{u}"]) {
-        Ok(out) => bulk(path, BulkOutcome::Updated, format!("{branch}: fast-forwarded {} from {upstream}\n{out}", plural(behind, "commit"))),
+        Ok(out) => bulk(path, BulkOutcome::Updated, format!("{}\n{out}", msg!("workspace.fastForwarded", branch = branch, upstream = upstream, count = behind))),
         Err(e) => bulk(path, BulkOutcome::Error, e),
     }
 }
@@ -135,9 +139,9 @@ pub fn pull_all(groups: &[PullGroup], done: impl Fn(&BulkResult) + Sync) -> Vec<
         for (i, p) in std::iter::once(&g.repo).chain(&g.worktrees).enumerate() {
             let r = if fetched.outcome == "error" {
                 if i == 0 {
-                    bulk(p, BulkOutcome::Error, format!("fetch failed: {}", fetched.message))
+                    bulk(p, BulkOutcome::Error, msg!("workspace.fetchFailed", error = fetched.message))
                 } else {
-                    bulk(p, BulkOutcome::Skipped, format!("fetch failed in {}", g.repo))
+                    bulk(p, BulkOutcome::Skipped, msg!("workspace.fetchFailedIn", repo = g.repo))
                 }
             } else {
                 with_repo_locks(&[p], || pull_ff(Path::new(p)))
@@ -247,6 +251,7 @@ pub fn scan_repos(root: &Path, depth: usize) -> Vec<String> {
 mod tests {
     use super::*;
     use crate::git::test_util::*;
+    use crate::i18n::has_msg;
     use std::fs;
 
     #[test]
@@ -357,7 +362,7 @@ mod tests {
         let res = fetch_all(&paths, |r| calls.lock().unwrap().push(r.path.clone()));
         let outcomes: Vec<&str> = res.iter().map(|r| r.outcome.as_str()).collect();
         assert_eq!(outcomes, ["fetched", "fetched", "skipped", "error"], "{res:?}");
-        assert_eq!(res[2].message, "no remotes");
+        assert_eq!(res[2].message, msg!("workspace.noRemotes"));
         assert_eq!(calls.lock().unwrap().len(), 4);
         // fetched, not merged
         assert_eq!(run_s(&ff, &["rev-parse", "origin/main"]).unwrap().trim(), tip);
@@ -393,12 +398,12 @@ mod tests {
         assert_eq!(n.get(), res.len());
         assert_eq!(head(&ff), tip);
         assert_eq!(head(&wt), tip);
-        assert!(res[2].message.contains("needs merge or rebase"), "{}", res[2].message);
-        assert_eq!(res[3].message, "detached HEAD");
-        assert_eq!(res[4].message, "local-only: no upstream branch");
+        assert!(has_msg(&res[2].message, "workspace.diverged"), "{}", res[2].message);
+        assert_eq!(res[3].message, msg!("workspace.detached"));
+        assert_eq!(res[4].message, msg!("workspace.noUpstream", branch = "local-only"));
         assert!(res[5].message.contains("would be overwritten"), "{}", res[5].message);
-        assert_eq!(res[6].message, "merge in progress");
-        assert!(res[7].message.starts_with("fetch failed"), "{}", res[7].message);
+        assert_eq!(res[6].message, msg!("workspace.inProgress", op = msg!("op.merge")));
+        assert!(has_msg(&res[7].message, "workspace.fetchFailed"), "{}", res[7].message);
         // nothing was stashed or reset
         assert_eq!(fs::read_to_string(dirty.join("a.txt")).unwrap(), "edited\n");
         assert!(run_s(&dirty, &["stash", "list"]).unwrap().is_empty());
@@ -408,7 +413,8 @@ mod tests {
         let again = pull_ff(&ff);
         assert_eq!(again.outcome, "up-to-date", "{again:?}");
         commit_file(&ff, "b.txt", "b\n");
-        assert!(pull_ff(&ff).message.contains("1 commit to push"));
+        let m = pull_ff(&ff).message;
+        assert!(has_msg(&m, "workspace.upToDateToPush") && m.contains("\"count\":1"), "{m}");
 
         // overview details
         let d = repo_details(&ff);

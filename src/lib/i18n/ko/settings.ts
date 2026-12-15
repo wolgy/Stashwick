@@ -1,0 +1,42 @@
+import type en from '../en/settings'
+import type { Translation } from '../types'
+
+export default {
+  language: '언어',
+  languageAuto: '시스템 설정 따르기',
+
+  title: '설정',
+  saved: '설정을 저장했습니다',
+  gitExecutable: 'Git 실행 파일',
+  gitExecutableHint: '(비워 두면 PATH의 “git”)',
+  editorCommand: '편집기 명령',
+  editorCommandHint: '(파일 경로가 뒤에 붙습니다)',
+  editorExamples: '예: <code>zed</code>, <code>code</code>, <code>subl</code>, <code>idea</code>. 공백이 있는 경로는 따옴표로 감싸세요: <code>"C:\\Program Files\\…\\subl.exe"</code>',
+  pullStrategy: '풀 전략',
+  pullMerge: '병합',
+  pullRebase: '리베이스',
+  logPageSize: '로그 페이지 크기',
+  hiddenWorktreeDirs: '다음 폴더의 워크트리 숨기기',
+  hiddenWorktreeDirsHint: '(한 줄에 하나씩)',
+  hiddenWorktreeDirsHelp: '사이드바에서만 숨겨지며 워크트리 패널에는 계속 나열됩니다. 경로를 지정하면 그 폴더와 그 안의 모든 항목을 숨기고, 이름만 지정하면 그 이름의 모든 폴더를 숨깁니다.',
+  watchFiles: '변경 사항 감시',
+  watchFilesHelp: '워크스페이스의 저장소나 워크트리에서 디스크의 파일, 브랜치, HEAD가 바뀌면 즉시 새로 고칩니다. 끄면 Stashwick에 포커스가 있는 동안 열린 저장소는 4초마다, 나머지는 30초마다 확인합니다.',
+  theme: '테마',
+  themeAuto: '시스템 설정 따르기',
+  themeDark: '어둡게',
+  themeLight: '밝게',
+
+  commandLine: '명령줄',
+  installCli: '명령줄 도구 설치…',
+  installingCli: '설치하는 중…',
+  installCliTitle: '명령줄 도구 설치',
+  installCliNeedsAdmin: 'PATH에 있는 폴더 중 관리자 암호 없이 쓸 수 있는 곳이 없어 명령을 {path}에 저장했습니다. 마무리하려면 터미널에서 다음을 실행하세요:',
+  copyCommand: '명령 복사',
+  installCliDone: '{path}을(를) 설치했습니다. 터미널에서 “stashwick .”을 실행하면 현재 있는 저장소가, “stashwick path/to/repo”를 실행하면 해당 저장소가 열립니다.',
+  installCliDoneNotOnPath: '{path}을(를) 설치했습니다. 터미널에서 “stashwick .”을 실행하면 현재 있는 저장소가, “stashwick path/to/repo”를 실행하면 해당 저장소가 열립니다. 명령을 찾을 수 없다면 {dir}을(를) PATH에 추가하세요.',
+  cliMacHint: '<code>stashwick</code> 명령을 추가합니다. 터미널에서 <code>stashwick .</code>은 현재 있는 저장소를, <code>stashwick path/to/repo</code>는 다른 저장소를 엽니다. Stashwick을 옮긴 뒤에는 다시 설치하세요.',
+  cliAppImageHint: '터미널에서 <code>stashwick .</code>으로 저장소를 열려면 셸 프로필(예: <code>~/.bashrc</code>)에 다음 줄을 추가하세요:',
+  cliLinuxHint: '터미널에서 <code>{name} .</code>은 현재 있는 저장소를, <code>{name} path/to/repo</code>는 다른 저장소를 엽니다.',
+  cliWindowsRun: 'PowerShell에서 현재 있는 저장소를 열려면 다음을 실행하세요',
+  cliWindowsAddToPath: '또는 <code>{dir}</code>을(를) PATH에 추가하고 <code>{name} .</code>을 실행하세요',
+} satisfies Translation<typeof en>

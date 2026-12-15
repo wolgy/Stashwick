@@ -242,7 +242,7 @@ pub fn create_branch(repo: &Path, name: &str, start: &str, do_checkout: bool) ->
 pub fn delete_branch(repo: &Path, name: &str, kind: BranchScope, force: bool) -> R<String> {
     match kind {
         BranchScope::Remote => {
-            let (r, b) = split_remote_ref(repo, name).map_err(|_| format!("{name}: not a remote branch"))?;
+            let (r, b) = split_remote_ref(repo, name).map_err(|_| msg!("branches.notRemote", name = name))?;
             run_op(repo, &["push", not_option("remote", &r)?, "--delete", &format!("refs/heads/{b}")])
         }
         BranchScope::Local => run_op(repo, &["branch", if force { "-D" } else { "-d" }, "--", name]),
@@ -274,7 +274,7 @@ pub fn sequencer(repo: &Path, op: SequencerOp, action: SequencerAction) -> R<Str
         return match action {
             SequencerAction::Abort => run_op(repo, &["merge", "--abort"]),
             SequencerAction::Continue => run_op(repo, &["commit", "--no-edit"]),
-            SequencerAction::Skip => Err("A merge can't be skipped.".into()),
+            SequencerAction::Skip => Err(msg!("branches.mergeNoSkip")),
         };
     }
     run_op(repo, &[op.as_str(), &format!("--{action}")])
@@ -315,7 +315,7 @@ pub fn create_tag(repo: &Path, name: &str, rev: &str, message: &str) -> R<String
 fn tag_args<'a>(remote: &'a str, name: &str) -> R<(&'a str, String)> {
     let name = not_option("tag name", name.trim())?;
     if name.is_empty() {
-        return Err("No tag name given.".into());
+        return Err(msg!("branches.noTagName"));
     }
     Ok((not_option("remote", remote)?, format!("refs/tags/{name}")))
 }

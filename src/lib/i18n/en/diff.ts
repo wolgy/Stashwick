@@ -1,0 +1,43 @@
+import type { Area } from '../types'
+
+/** The diff viewer (src/components/DiffView.svelte). */
+export default {
+  annotating: 'Annotating…',
+  annotatedInPart: 'Annotated in part (the file is too long)',
+  notCommittedYet: 'Not committed yet',
+  /** Last line of a commit's tooltip; {hash} is a short commit hash */
+  doubleClickToShow: 'Double-click to show {hash} in the Log',
+  showTheseLines: 'Show these lines',
+  unchangedLines: { one: '{count} unchanged line', other: '{count} unchanged lines' },
+  linesSelected: { one: '{count} line selected', other: '{count} lines selected' },
+  stageSelected: 'Stage Selected',
+  rollbackSelected: 'Rollback Selected',
+  unstageSelected: 'Unstage Selected',
+  /** Button: clear the selected lines */
+  clear: 'Clear',
+  hideAnnotationsTip: 'Hide the annotations',
+  annotateBothTip: 'Annotate both sides with Git Blame',
+  closeAnnotations: 'Close Annotations',
+  /** Button (verb): show git blame beside the lines */
+  annotate: 'Annotate',
+  showWholeFileTip: 'Show the whole file',
+  foldUnchangedTip: 'Fold the unchanged lines',
+  showWholeFile: 'Show Whole File',
+  collapseUnchanged: 'Collapse Unchanged',
+  unified: 'Unified',
+  sideBySide: 'Side-by-side',
+  selectFile: 'Select a file to see changes',
+  binaryFile: 'Binary file',
+  tooLarge: 'File too large to display',
+  modeChanged: 'File mode changed',
+  renamedNoChanges: 'Renamed without content changes',
+  noContentChanges: 'No content changes',
+  untrackedInfo: 'New untracked file — stage it as a whole from the file list.',
+  stageHunk: 'Stage Hunk',
+  rollbackHunk: 'Rollback Hunk',
+  unstageHunk: 'Unstage Hunk',
+  /** {n}: the number of lines, formatted */
+  moreLinesHidden: { one: '{n} more line not shown.', other: '{n} more lines not shown.' },
+  showAll: 'Show all',
+  selectTip: 'Tip: click line numbers to select lines (Shift-click for a range), then stage or roll back just those lines.',
+} satisfies Area

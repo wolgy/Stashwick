@@ -1,4 +1,5 @@
 import type { BranchInfo } from './api'
+import { formatLocale, t } from './i18n'
 
 /** Svelte action: drag a splitter. Calls onDelta with pixel movement since drag start. */
 export function splitter(node: HTMLElement, params: { onStart: () => void; onDelta: (dx: number, dy: number) => void }) {
@@ -105,9 +106,6 @@ export function listNav(e: KeyboardEvent, active: number, count: number) {
   return Math.max(0, Math.min(count - 1, active + (e.key === 'ArrowDown' ? 1 : -1)))
 }
 
-/** "1 file", "2 files"; `many` for other plurals. */
-export const plural = (n: number, one: string, many = one + 's') => `${n} ${n === 1 ? one : many}`
-
 /** A file status letter for display: untracked ('?') shows as U. */
 export const statusLetter = (s: string) => (s === '?' ? 'U' : s)
 /** The suffix of a status's CSS classes (st-…, fname-…): Q for untracked. */
@@ -164,19 +162,22 @@ export function changesLabel(s: { changes: number; changesCapped: boolean }) {
 export function fmtDate(unix: number) {
   const d = new Date(unix * 1000)
   const now = new Date()
-  const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  const time = d.toLocaleTimeString(formatLocale(), { hour: '2-digit', minute: '2-digit' })
   const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString()
-  if (sameDay(d, now)) return `Today ${time}`
+  if (sameDay(d, now)) return t('common.today', { time })
   const y = new Date(now)
   y.setDate(now.getDate() - 1)
-  if (sameDay(d, y)) return `Yesterday ${time}`
-  return d.toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' }) + ' ' + time
+  if (sameDay(d, y)) return t('common.yesterday', { time })
+  return d.toLocaleDateString(formatLocale(), { year: 'numeric', month: 'short', day: 'numeric' }) + ' ' + time
 }
 export const short = (h: string) => h.slice(0, 8)
 /** What a checkout has checked out: its branch, `(short hash)` when detached, `…` before it's known. */
 export const headLabel = (branch: string | null | undefined, head: string | null | undefined) => branch ?? (head ? `(${short(head)})` : '…')
 /** A compare side for display: the ref name, a short hash, or "Working tree" (null). */
-export const revLabel = (rev: string | null) => (rev === null ? 'Working tree' : /^[0-9a-f]{40}$/i.test(rev) ? short(rev) : rev)
+export const revLabel = (rev: string | null) => (rev === null ? t('common.workingTree') : /^[0-9a-f]{40}$/i.test(rev) ? short(rev) : rev)
+/** What is in progress in a checkout (a `StateKind`), as a small label: "merging". */
+export const stateLabel = (k: string) =>
+  ({ merging: t('common.stateMerging'), rebasing: t('common.stateRebasing'), 'cherry-picking': t('common.stateCherryPicking'), reverting: t('common.stateReverting') })[k] ?? k
 const isMac = (globalThis.navigator?.platform ?? '').toLowerCase().includes('mac')
 export const mod = (e: KeyboardEvent | MouseEvent) => (isMac ? e.metaKey : e.ctrlKey)
 export const modLabel = isMac ? '⌘' : 'Ctrl+'

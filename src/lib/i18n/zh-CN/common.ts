@@ -1,0 +1,31 @@
+import type en from '../en/common'
+import type { Translation } from '../types'
+
+export default {
+  ok: '确定',
+  cancel: '取消',
+  close: '关闭',
+  save: '保存',
+  delete: '删除',
+  remove: '移除',
+  rename: '重命名',
+  apply: '应用',
+  open: '打开',
+  create: '创建',
+  add: '添加',
+  browse: '浏览…',
+  refresh: '刷新',
+  continue: '继续',
+  skip: '跳过',
+  abort: '中止',
+  loading: '加载中…',
+  today: '今天 {time}',
+  yesterday: '昨天 {time}',
+  workingTree: '工作树',
+  stateMerging: '合并中',
+  stateRebasing: '变基中',
+  stateCherryPicking: '拣选中',
+  stateReverting: '还原中',
+  files: { other: '{count} 个文件' },
+  commits: { other: '{count} 个提交' },
+} satisfies Translation<typeof en>

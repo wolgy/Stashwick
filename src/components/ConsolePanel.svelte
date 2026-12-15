@@ -1,21 +1,22 @@
 <script lang="ts">
   import { app } from '../lib/store.svelte'
+  import { formatLocale, t } from '../lib/i18n'
 </script>
 
 <div class="console">
   <div class="head row">
-    <b class="grow">Console</b>
-    <button class="flat" onclick={() => (app.console = [])}>Clear</button>
+    <b class="grow">{t('panels.consoleTitle')}</b>
+    <button class="flat" onclick={() => (app.console = [])}>{t('panels.clearConsole')}</button>
     <button class="flat" onclick={() => (app.consoleOpen = false)}>✕</button>
   </div>
   <div class="cbody mono selectable">
     {#each app.console as c (c.id)}
       <div class="centry" class:fail={!c.ok}>
-        <div><span class="dim">{new Date(c.time).toLocaleTimeString()}</span> <b>{c.title}</b> <span class="dim">{c.repo}</span></div>
+        <div><span class="dim">{new Date(c.time).toLocaleTimeString(formatLocale())}</span> <b>{c.title}</b> <span class="dim">{c.repo}</span></div>
         {#if c.output}<pre>{c.output}</pre>{/if}
       </div>
     {:else}
-      <div class="dim">No operations yet.</div>
+      <div class="dim">{t('panels.noOperations')}</div>
     {/each}
   </div>
 </div>

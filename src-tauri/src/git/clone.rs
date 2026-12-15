@@ -34,10 +34,10 @@ pub fn clone_dir_name(url: &str) -> String {
 pub fn clone_repo(parent: &Path, url: &str, name: &str) -> R<String> {
     let url = not_option("URL", url.trim())?;
     if url.is_empty() {
-        return Err("Enter the URL or path of the repository to clone.".into());
+        return Err(msg!("clone.enterUrl"));
     }
     if !parent.is_dir() {
-        return Err(format!("{}: folder does not exist", parent.display()));
+        return Err(msg!("clone.noFolder", path = parent.display().to_string()));
     }
     let name = match name.trim() {
         "" => clone_dir_name(url),
@@ -46,11 +46,11 @@ pub fn clone_repo(parent: &Path, url: &str, name: &str) -> R<String> {
     not_option("folder name", &name)?;
     let mut comps = Path::new(&name).components();
     if !matches!((comps.next(), comps.next()), (Some(std::path::Component::Normal(_)), None)) {
-        return Err(format!("Invalid folder name \"{name}\""));
+        return Err(msg!("clone.badFolderName", name = name));
     }
     let target = parent.join(&name);
     if target.is_file() || std::fs::read_dir(&target).map(|mut d| d.next().is_some()).unwrap_or(false) {
-        return Err(format!("{} already exists and is not empty.", target.display()));
+        return Err(msg!("clone.notEmpty", path = target.display().to_string()));
     }
     run_op(parent, &["clone", "--", url, &name])
 }
@@ -59,14 +59,14 @@ pub fn clone_repo(parent: &Path, url: &str, name: &str) -> R<String> {
 /// of a repository. A folder inside another repository is only initialised with `nested`.
 pub fn init_repo(dir: &Path, nested: bool) -> R<String> {
     if !dir.is_dir() {
-        return Err(format!("{}: folder does not exist", dir.display()));
+        return Err(msg!("clone.noFolder", path = dir.display().to_string()));
     }
     if let Ok(top) = toplevel(dir) {
         if same_path(&top, &dir.to_string_lossy()) {
-            return Ok(format!("{} is already a Git repository", dir.display()));
+            return Ok(msg!("clone.alreadyRepo", path = dir.display().to_string()));
         }
         if !nested {
-            return Err(format!("{} is inside the repository {top}", dir.display()));
+            return Err(msg!("clone.insideRepo", repo = top, path = dir.display().to_string()));
         }
     }
     run_op(dir, &["init"])
@@ -76,6 +76,7 @@ pub fn init_repo(dir: &Path, nested: bool) -> R<String> {
 mod tests {
     use super::*;
     use crate::git::test_util::*;
+    use crate::i18n::has_msg;
     use std::fs;
 
     #[test]
@@ -116,7 +117,7 @@ mod tests {
         assert!(same_path(&toplevel(&dst).unwrap(), &dst.to_string_lossy()));
         assert_eq!(run_s(&dst, &["log", "--format=%s"]).unwrap(), "first\n");
         // the target exists and is not empty
-        assert!(clone_repo(&parent, &url, "").unwrap_err().contains("not empty"));
+        assert!(has_msg(&clone_repo(&parent, &url, "").unwrap_err(), "clone.notEmpty"));
         // an empty folder is fine; bad names are refused
         fs::create_dir(parent.join("empty")).unwrap();
         clone_repo(&parent, &url, "empty").unwrap();
@@ -130,10 +131,10 @@ mod tests {
         fs::create_dir(&fresh).unwrap();
         init_repo(&fresh, false).unwrap();
         assert!(same_path(&toplevel(&fresh).unwrap(), &fresh.to_string_lossy()));
-        assert!(init_repo(&fresh, false).unwrap().contains("already"));
+        assert!(has_msg(&init_repo(&fresh, false).unwrap(), "clone.alreadyRepo"));
         let sub = fresh.join("sub");
         fs::create_dir(&sub).unwrap();
-        assert!(init_repo(&sub, false).unwrap_err().contains("inside the repository"));
+        assert!(has_msg(&init_repo(&sub, false).unwrap_err(), "clone.insideRepo"));
         init_repo(&sub, true).unwrap();
         assert!(same_path(&toplevel(&sub).unwrap(), &sub.to_string_lossy()));
         assert!(init_repo(&parent.join("missing"), false).is_err());

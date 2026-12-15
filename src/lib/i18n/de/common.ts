@@ -1,0 +1,31 @@
+import type en from '../en/common'
+import type { Translation } from '../types'
+
+export default {
+  ok: 'OK',
+  cancel: 'Abbrechen',
+  close: 'Schließen',
+  save: 'Speichern',
+  delete: 'Löschen',
+  remove: 'Entfernen',
+  rename: 'Umbenennen',
+  apply: 'Anwenden',
+  open: 'Öffnen',
+  create: 'Erstellen',
+  add: 'Hinzufügen',
+  browse: 'Durchsuchen…',
+  refresh: 'Aktualisieren',
+  continue: 'Fortsetzen',
+  skip: 'Überspringen',
+  abort: 'Abbrechen',
+  loading: 'Wird geladen…',
+  today: 'Heute {time}',
+  yesterday: 'Gestern {time}',
+  workingTree: 'Arbeitsverzeichnis',
+  stateMerging: 'Merge',
+  stateRebasing: 'Rebase',
+  stateCherryPicking: 'Cherry-Pick',
+  stateReverting: 'Revert',
+  files: { one: '{count} Datei', other: '{count} Dateien' },
+  commits: { one: '{count} Commit', other: '{count} Commits' },
+} satisfies Translation<typeof en>

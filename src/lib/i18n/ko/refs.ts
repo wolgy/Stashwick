@@ -1,0 +1,33 @@
+import type en from '../en/refs'
+import type { Translation } from '../types'
+
+export default {
+  hintWorkingTree: '커밋하지 않은 변경',
+  hintCurrent: '현재',
+  hintLocal: '로컬',
+  hintRemote: '원격',
+  hintTag: '태그',
+  hintRevision: '리비전',
+  pickerTitle: '{prefix}: {rev} — 클릭하여 변경',
+  pickerTitleWorkingTree: '{prefix}: 워킹 트리 — 클릭하여 변경',
+  pickerPlaceholder: '브랜치, 태그 또는 리비전',
+  pickerEmpty: '브랜치, 태그 또는 리비전을 입력하세요',
+  searchPlaceholder: '브랜치와 태그 검색  (Enter = 체크아웃)',
+  newBranch: '새 브랜치…',
+  checkoutTagOrRevision: '태그 또는 리비전 체크아웃…',
+  compareBranches: '브랜치 비교…',
+  newWorktree: '새 워크트리…',
+  manageWorktrees: '워크트리 관리…',
+  manageRemotes: '원격 관리…',
+  local: '로컬',
+  remote: '원격',
+  tags: '태그',
+  checkedOutInWorktree: '워크트리 {worktree}에 체크아웃됨',
+  worktree: '워크트리',
+  upstreamGone: '업스트림 사라짐',
+  annotatedTagOn: '{hash}의 주석 태그: {subject}',
+  lightweightTagOn: '{hash}의 경량 태그: {subject}',
+  annotatedTag: '주석 태그',
+  annotated: '주석',
+  noMatch: '“{query}”와(과) 일치하는 브랜치나 태그가 없습니다',
+} satisfies Translation<typeof en>

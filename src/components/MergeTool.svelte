@@ -1,7 +1,8 @@
 <script lang="ts">
   import { api, type ConflictVersions } from '../lib/api'
   import { app, repo, op, confirm, toast, openInEditor } from '../lib/store.svelte'
-  import { plural } from '../lib/ui'
+  import { t } from '../lib/i18n'
+  import Rich from '../lib/i18n/Rich.svelte'
   import { merge3, buildResult, resolvedLines, type Chunk, type Resolution } from '../lib/diff3'
   import { acceptSide } from '../lib/actions'
 
@@ -57,12 +58,12 @@
   async function save() {
     const f = app.mergeFile
     if (!f) return
-    if (unresolved && !(await confirm('Unresolved Conflicts', `${unresolved === 1 ? '1 conflict is' : `${unresolved} conflicts are`} not resolved. Save with conflict markers and mark the file as resolved anyway?`, 'Save Anyway', true))) return
+    if (unresolved && !(await confirm(t('merge.unresolvedTitle'), t('merge.unresolvedConfirm', { count: unresolved }), t('merge.saveAnyway'), true))) return
     if (app.mergeFile !== f) return
     const content = buildResult(chunks, v?.oursLabel, v?.theirsLabel)
-    const res = await op(`Resolve ${f}`, (r) => api.resolveConflict(r, f, content))
+    const res = await op(t('merge.resolveOp', { path: f }), (r) => api.resolveConflict(r, f, content))
     if (res !== undefined) {
-      toast('success', `${f} resolved`)
+      toast('success', t('merge.resolvedToast', { path: f }))
       nextOrClose()
     }
   }
@@ -86,40 +87,40 @@
     <div class="tool">
       <div class="head row">
         <div class="grow">
-          <div class="title">Merge Conflict: <span class="mono">{app.mergeFile}</span></div>
+          <div class="title"><Rich k="merge.title" p={{ path: app.mergeFile }} /></div>
           {#if app.status?.state.detail}<div class="dim small">{app.status.state.detail}</div>{/if}
         </div>
         {#if chunks.length}
-          <span class="muted small">{plural(conflicts.length, 'conflict')}, {unresolved} unresolved · {plural(autoCount, 'change')} merged automatically</span>
+          <span class="muted small">{t('merge.conflictsSummary', { count: conflicts.length, unresolved })} · {t('merge.autoMerged', { count: autoCount })}</span>
         {/if}
-        <button class="flat" onclick={() => openInEditor([app.mergeFile!])} title="Open the file (with conflict markers) in your editor">Open in Editor</button>
+        <button class="flat" onclick={() => openInEditor([app.mergeFile!])} title={t('merge.openInEditorTip')}>{t('merge.openInEditor')}</button>
         <button class="flat" onclick={close}>✕</button>
       </div>
 
       {#if error}
         <div class="empty">{error}</div>
       {:else if !v}
-        <div class="empty">Loading…</div>
+        <div class="empty">{t('common.loading')}</div>
       {:else if v.binary || deletedSide}
         <div class="empty">
           <div>
             {#if v.binary}
-              <p>Binary file — choose which version to keep.</p>
+              <p>{t('merge.binaryChoose')}</p>
             {:else}
               <p>
-                {v.ours === null ? `Deleted in ${v.oursLabel}, modified in ${v.theirsLabel}.` : `Modified in ${v.oursLabel}, deleted in ${v.theirsLabel}.`}
+                {v.ours === null ? t('merge.deletedOursModifiedTheirs', { ours: v.oursLabel, theirs: v.theirsLabel }) : t('merge.modifiedOursDeletedTheirs', { ours: v.oursLabel, theirs: v.theirsLabel })}
               </p>
             {/if}
             <div class="row" style="justify-content:center;gap:10px">
-              <button onclick={() => accept('ours')}>{v.ours === null ? 'Delete file' : 'Keep'} — {v.oursLabel}</button>
-              <button onclick={() => accept('theirs')}>{v.theirs === null ? 'Delete file' : 'Keep'} — {v.theirsLabel}</button>
+              <button onclick={() => accept('ours')}>{v.ours === null ? t('merge.deleteFileSide', { label: v.oursLabel }) : t('merge.keepSide', { label: v.oursLabel })}</button>
+              <button onclick={() => accept('theirs')}>{v.theirs === null ? t('merge.deleteFileSide', { label: v.theirsLabel }) : t('merge.keepSide', { label: v.theirsLabel })}</button>
             </div>
           </div>
         </div>
       {:else}
         <div class="cols row">
           <div class="col-h ours">{v.oursLabel}</div>
-          <div class="col-h result">Result</div>
+          <div class="col-h result">{t('merge.result')}</div>
           <div class="col-h theirs">{v.theirsLabel}</div>
         </div>
         <div class="grid mono">
@@ -130,7 +131,7 @@
                 <div class="chunk same">
                   <pre>{ls.slice(0, COLLAPSE).join('\n')}</pre><pre>{ls.slice(0, COLLAPSE).join('\n')}</pre><pre>{ls.slice(0, COLLAPSE).join('\n')}</pre>
                 </div>
-                <button class="fold" onclick={() => (expanded[i] = true)}>⋯ {ls.length - COLLAPSE * 2} unchanged lines ⋯</button>
+                <button class="fold" onclick={() => (expanded[i] = true)}>⋯ {t('merge.unchangedLines', { count: ls.length - COLLAPSE * 2 })} ⋯</button>
                 <div class="chunk same">
                   <pre>{ls.slice(-COLLAPSE).join('\n')}</pre><pre>{ls.slice(-COLLAPSE).join('\n')}</pre><pre>{ls.slice(-COLLAPSE).join('\n')}</pre>
                 </div>
@@ -147,7 +148,7 @@
               <div class="chunk conflict" class:resolved={c.resolution !== null}>
                 <div class="side">
                   <pre>{lines(c.ours).join('\n')}</pre>
-                  <button class="take" onclick={() => resolve(i, 'ours')} title="Accept this side">Accept »</button>
+                  <button class="take" onclick={() => resolve(i, 'ours')} title={t('merge.acceptThisSideTip')}>{t('merge.accept')} »</button>
                 </div>
                 <div class="mid">
                   {#if editing === i}
@@ -158,33 +159,33 @@
                     <pre class="res">{lines(resolvedLines(c)).join('\n') || ' '}</pre>
                   {/if}
                   <div class="opts row">
-                    <button class="flat mini" class:on={c.resolution === 'ours'} onclick={() => resolve(i, 'ours')}>Left</button>
-                    <button class="flat mini" class:on={c.resolution === 'theirs'} onclick={() => resolve(i, 'theirs')}>Right</button>
-                    <button class="flat mini" class:on={c.resolution === 'ours+theirs'} onclick={() => resolve(i, 'ours+theirs')}>Left+Right</button>
-                    <button class="flat mini" class:on={c.resolution === 'theirs+ours'} onclick={() => resolve(i, 'theirs+ours')}>Right+Left</button>
-                    <button class="flat mini" class:on={c.resolution === 'base'} onclick={() => resolve(i, 'base')} title="Keep the common ancestor's version">Base</button>
-                    <button class="flat mini" class:on={c.resolution === 'custom'} onclick={() => resolve(i, 'custom')}>Edit</button>
-                    {#if c.resolution !== null}<button class="flat mini" onclick={() => resolve(i, null)}>Reset</button>{/if}
+                    <button class="flat mini" class:on={c.resolution === 'ours'} onclick={() => resolve(i, 'ours')}>{t('merge.left')}</button>
+                    <button class="flat mini" class:on={c.resolution === 'theirs'} onclick={() => resolve(i, 'theirs')}>{t('merge.right')}</button>
+                    <button class="flat mini" class:on={c.resolution === 'ours+theirs'} onclick={() => resolve(i, 'ours+theirs')}>{t('merge.leftRight')}</button>
+                    <button class="flat mini" class:on={c.resolution === 'theirs+ours'} onclick={() => resolve(i, 'theirs+ours')}>{t('merge.rightLeft')}</button>
+                    <button class="flat mini" class:on={c.resolution === 'base'} onclick={() => resolve(i, 'base')} title={t('merge.baseTip')}>{t('merge.base')}</button>
+                    <button class="flat mini" class:on={c.resolution === 'custom'} onclick={() => resolve(i, 'custom')}>{t('merge.edit')}</button>
+                    {#if c.resolution !== null}<button class="flat mini" onclick={() => resolve(i, null)}>{t('merge.reset')}</button>{/if}
                   </div>
                 </div>
                 <div class="side">
                   <pre>{lines(c.theirs).join('\n')}</pre>
-                  <button class="take" onclick={() => resolve(i, 'theirs')} title="Accept this side">« Accept</button>
+                  <button class="take" onclick={() => resolve(i, 'theirs')} title={t('merge.acceptThisSideTip')}>« {t('merge.accept')}</button>
                 </div>
               </div>
             {/if}
           {/each}
         </div>
         <div class="foot row">
-          <button onclick={() => accept('ours')}>Accept Left (whole file)</button>
-          <button onclick={() => accept('theirs')}>Accept Right (whole file)</button>
+          <button onclick={() => accept('ours')}>{t('merge.acceptLeftWhole')}</button>
+          <button onclick={() => accept('theirs')}>{t('merge.acceptRightWhole')}</button>
           {#if conflicts.length > 1}
-            <button class="flat" onclick={() => resolveAll('ours')}>All conflicts → Left</button>
-            <button class="flat" onclick={() => resolveAll('theirs')}>All conflicts → Right</button>
+            <button class="flat" onclick={() => resolveAll('ours')}>{t('merge.allToLeft')}</button>
+            <button class="flat" onclick={() => resolveAll('theirs')}>{t('merge.allToRight')}</button>
           {/if}
           <span class="grow"></span>
-          <button onclick={close}>Cancel</button>
-          <button class="primary" onclick={save}>Save & Mark Resolved</button>
+          <button onclick={close}>{t('common.cancel')}</button>
+          <button class="primary" onclick={save}>{t('merge.saveMarkResolved')}</button>
         </div>
       {/if}
     </div>
@@ -217,6 +218,9 @@
   }
   .title {
     font-weight: 600;
+  }
+  .title :global(code) {
+    font-family: var(--mono);
   }
   .small {
     font-size: 12px;

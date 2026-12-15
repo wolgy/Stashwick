@@ -4,7 +4,8 @@
     app, workspace, setActiveRepo, selectWorkspace, addRepoPaths, removeRepo, newWorkspace, saveConfig, showMenu, promptText, confirm, toast, openInEditor, dialog, listedRepo, visibleWorktrees, refreshSummaries, setCopySource,
 } from '../lib/store.svelte'
   import { api, type Worktree } from '../lib/api'
-  import { plural, samePath, repoName, summaryBranch, modLabel, headLabel, changesLabel } from '../lib/ui'
+  import { samePath, repoName, summaryBranch, modLabel, headLabel, changesLabel, stateLabel } from '../lib/ui'
+  import { formatLocale, t } from '../lib/i18n'
   import { removeWorktree, lockWorktree, cloneRepository, initRepository, fetchWorkspace, pullWorkspace, worktreeMenuItems, copyItems } from '../lib/actions'
 
   let filter = $state('')
@@ -21,7 +22,7 @@
   // rows other than the active one aren't watched: say when their counts were read
   const changesTitle = (p: string) => {
     const at = app.summaryAt[p]
-    return isActive(p) || !at ? 'Changed files' : `Changed files (as of ${new Date(at).toLocaleTimeString()})`
+    return isActive(p) || !at ? t('sidebar.changedFiles') : t('sidebar.changedFilesAsOf', { time: new Date(at).toLocaleTimeString(formatLocale()) })
   }
 
   function shownWorktrees(r: string) {
@@ -39,15 +40,15 @@
   }
   function wtMenu(e: MouseEvent, main: string, w: Worktree) {
     showMenu(e, worktreeMenuItems(w.path, {
-      open: { label: 'Open', disabled: isActive(w.path), action: () => setActiveRepo(w.path) },
+      open: { label: t('common.open'), disabled: isActive(w.path), action: () => setActiveRepo(w.path) },
       branch: w.branch,
       tail: [
         '-',
         // the worktree actions run against the active repo; make it this repo first
-        { label: w.locked !== null ? 'Unlock' : 'Lock…', action: () => { if (!isActive(w.path)) setActiveRepo(main); lockWorktree(w) } },
-        { label: 'Worktrees…', action: () => { if (!isActive(w.path)) setActiveRepo(main); app.worktreesOpen = true } },
+        { label: w.locked !== null ? t('sidebar.unlock') : t('sidebar.lock'), action: () => { if (!isActive(w.path)) setActiveRepo(main); lockWorktree(w) } },
+        { label: t('sidebar.worktrees'), action: () => { if (!isActive(w.path)) setActiveRepo(main); app.worktreesOpen = true } },
         '-',
-        { label: 'Remove…', danger: true, action: () => { if (!isActive(w.path)) setActiveRepo(main); removeWorktree(w) } },
+        { label: t('sidebar.removeWorktree'), danger: true, action: () => { if (!isActive(w.path)) setActiveRepo(main); removeWorktree(w) } },
       ],
     }))
   }
@@ -101,8 +102,8 @@
   async function sortRepos(by: 'name' | 'path' | 'activity') {
     if (by === 'activity') {
       if (ws.repos.some((r) => !app.summaries[r])) await refreshSummaries()
-      const t = (r: string) => app.summaries[r]?.lastActivity ?? 0
-      ws.repos = [...ws.repos].sort((a, b) => t(b) - t(a) || repoName(a).localeCompare(repoName(b)))
+      const at = (r: string) => app.summaries[r]?.lastActivity ?? 0
+      ws.repos = [...ws.repos].sort((a, b) => at(b) - at(a) || repoName(a).localeCompare(repoName(b)))
     } else {
       const key = (p: string) => (by === 'name' ? repoName(p) : p).toLowerCase()
       ws.repos = [...ws.repos].sort((a, b) => key(a).localeCompare(key(b)))
@@ -111,26 +112,26 @@
   }
 
   async function addRepo() {
-    const sel = await open({ directory: true, multiple: true, title: 'Add Git repositories' })
+    const sel = await open({ directory: true, multiple: true, title: t('sidebar.addReposDialog') })
     if (!sel) return
     await addRepoPaths(Array.isArray(sel) ? sel : [sel])
   }
 
   async function scanFolder() {
-    const dir = await open({ directory: true, title: 'Scan a folder for Git repositories' })
+    const dir = await open({ directory: true, title: t('sidebar.scanFolderDialog') })
     if (!dir || Array.isArray(dir)) return
     const found = await api.scanRepos(dir, 3)
-    if (!found.length) return toast('info', 'No Git repositories found (searched 3 levels deep).')
+    if (!found.length) return toast('info', t('sidebar.noReposFound'))
     const r = await pickRepos(found)
     if (r?.length) await addRepoPaths(r)
   }
 
   async function pickRepos(found: string[]) {
     const res = await dialog({
-      title: `Found ${found.length} repositories`,
-      message: 'Select the repositories to add to this workspace:',
+      title: t('sidebar.foundRepos', { count: found.length }),
+      message: t('sidebar.pickReposMessage'),
       fields: found.map((f, i) => ({ key: String(i), label: f, type: 'checkbox' as const, value: !ws.repos.includes(f) })),
-      ok: 'Add selected',
+      ok: t('sidebar.addSelected'),
     })
     return res ? found.filter((_, i) => res[String(i)]) : null
   }
@@ -142,25 +143,25 @@
         action: () => selectWorkspace(w.id),
       })),
       '-',
-      { label: 'Workspace Overview', disabled: !ws.repos.length, action: () => { app.overview = true; app.view = 'overview' } },
-      { label: 'Fetch All Repositories', shortcut: `${modLabel}Shift+F`, disabled: !ws.repos.length || !!app.bulk, action: fetchWorkspace },
-      { label: 'Pull All (Fast-Forward Only)', shortcut: `${modLabel}Shift+T`, disabled: !ws.repos.length || !!app.bulk, action: pullWorkspace },
+      { label: t('sidebar.workspaceOverview'), disabled: !ws.repos.length, action: () => { app.overview = true; app.view = 'overview' } },
+      { label: t('sidebar.fetchAll'), shortcut: `${modLabel}Shift+F`, disabled: !ws.repos.length || !!app.bulk, action: fetchWorkspace },
+      { label: t('sidebar.pullAll'), shortcut: `${modLabel}Shift+T`, disabled: !ws.repos.length || !!app.bulk, action: pullWorkspace },
       '-',
       {
-        label: 'New Workspace…',
+        label: t('sidebar.newWorkspace'),
         action: async () => {
-          const n = await promptText('New Workspace', 'Name')
+          const n = await promptText(t('sidebar.newWorkspaceTitle'), t('sidebar.workspaceName'))
           if (n) newWorkspace(n)
         },
       },
-      { label: 'Sort Repositories by Name', disabled: ws.repos.length < 2, action: () => sortRepos('name') },
-      { label: 'Sort Repositories by Path', disabled: ws.repos.length < 2, action: () => sortRepos('path') },
-      { label: 'Sort Repositories by Last Modified', disabled: ws.repos.length < 2, action: () => sortRepos('activity') },
+      { label: t('sidebar.sortByName'), disabled: ws.repos.length < 2, action: () => sortRepos('name') },
+      { label: t('sidebar.sortByPath'), disabled: ws.repos.length < 2, action: () => sortRepos('path') },
+      { label: t('sidebar.sortByLastModified'), disabled: ws.repos.length < 2, action: () => sortRepos('activity') },
       '-',
       {
-        label: 'Rename Workspace…',
+        label: t('sidebar.renameWorkspace'),
         action: async () => {
-          const n = await promptText('Rename Workspace', 'Name', ws.name)
+          const n = await promptText(t('sidebar.renameWorkspaceTitle'), t('sidebar.workspaceName'), ws.name)
           if (n) {
             ws.name = n
             saveConfig()
@@ -168,11 +169,11 @@
         },
       },
       {
-        label: 'Delete Workspace',
+        label: t('sidebar.deleteWorkspace'),
         danger: true,
         disabled: app.config.workspaces.length < 2,
         action: async () => {
-          if (!(await confirm('Delete Workspace', `Delete workspace "${ws.name}"? Repositories on disk are not touched.`, 'Delete', true))) return
+          if (!(await confirm(t('sidebar.deleteWorkspace'), t('sidebar.deleteWorkspaceConfirm', { name: ws.name }), t('common.delete'), true))) return
           app.config.workspaces = app.config.workspaces.filter((w) => w.id !== ws.id)
           selectWorkspace(app.config.workspaces[0].id)
         },
@@ -183,33 +184,33 @@
   function repoMenu(e: MouseEvent, path: string) {
     const others = app.config.workspaces.filter((w) => w.id !== ws.id)
     showMenu(e, [
-      { label: 'Open in Editor', action: () => { setActiveRepo(path); openInEditor([path]) } },
+      { label: t('sidebar.openInEditor'), action: () => { setActiveRepo(path); openInEditor([path]) } },
       ...copyItems(path, summaryBranch(app.summaries[path]?.branch)),
       '-',
-      { label: 'Worktrees…', action: () => { setActiveRepo(path); app.worktreesOpen = true } },
-      { label: 'Remotes…', action: () => { setActiveRepo(path); app.remotesOpen = true } },
+      { label: t('sidebar.worktrees'), action: () => { setActiveRepo(path); app.worktreesOpen = true } },
+      { label: t('sidebar.remotes'), action: () => { setActiveRepo(path); app.remotesOpen = true } },
       '-',
       ...others.map((w) => ({
-        label: `Move to "${w.name}"`,
+        label: t('sidebar.moveToWorkspace', { workspace: w.name }),
         action: () => {
           if (!w.repos.includes(path)) w.repos.push(path)
           removeRepo(path)
         },
       })),
       ...others.map((w) => ({
-        label: `Also add to "${w.name}"`,
+        label: t('sidebar.alsoAddToWorkspace', { workspace: w.name }),
         action: () => {
           if (!w.repos.includes(path)) w.repos.push(path)
           saveConfig()
         },
       })),
       ...(others.length ? ['-' as const] : []),
-      { label: 'Move to Top', disabled: ws.repos.indexOf(path) === 0, action: () => move(path, -ws.repos.length) },
-      { label: 'Move Up', disabled: ws.repos.indexOf(path) === 0, action: () => move(path, -1) },
-      { label: 'Move Down', disabled: ws.repos.indexOf(path) === ws.repos.length - 1, action: () => move(path, 1) },
-      { label: 'Move to Bottom', disabled: ws.repos.indexOf(path) === ws.repos.length - 1, action: () => move(path, ws.repos.length) },
+      { label: t('sidebar.moveToTop'), disabled: ws.repos.indexOf(path) === 0, action: () => move(path, -ws.repos.length) },
+      { label: t('sidebar.moveUp'), disabled: ws.repos.indexOf(path) === 0, action: () => move(path, -1) },
+      { label: t('sidebar.moveDown'), disabled: ws.repos.indexOf(path) === ws.repos.length - 1, action: () => move(path, 1) },
+      { label: t('sidebar.moveToBottom'), disabled: ws.repos.indexOf(path) === ws.repos.length - 1, action: () => move(path, ws.repos.length) },
       '-',
-      { label: 'Remove from Workspace', danger: true, action: () => removeRepo(path) },
+      { label: t('sidebar.removeFromWorkspace'), danger: true, action: () => removeRepo(path) },
     ])
   }
 
@@ -226,18 +227,18 @@
 </script>
 
 <aside class="sidebar">
-  <button class="ws flat" onclick={wsMenu} title="Switch workspace">
-    <span class="ws-label dim">WORKSPACE</span>
+  <button class="ws flat" onclick={wsMenu} title={t('sidebar.switchWorkspace')}>
+    <span class="ws-label dim">{t('sidebar.workspaceCaption')}</span>
     <span class="row"><span class="grow ellipsis ws-name">{ws.name}</span><span class="dim">▾</span></span>
   </button>
   {#if app.bulk}
-    <div class="bulk row dim" title="{app.bulk.title}: {app.bulk.done} of {app.bulk.total} done">
+    <div class="bulk row dim" title={t('sidebar.bulkProgress', { title: app.bulk.title, done: app.bulk.done, total: app.bulk.total })}>
       <span class="ellipsis grow">{app.bulk.title}…</span><span>{app.bulk.done}/{app.bulk.total}</span>
     </div>
   {/if}
 
   <div class="search">
-    <input type="text" placeholder="Filter repositories" bind:value={filter} spellcheck="false" />
+    <input type="text" placeholder={t('sidebar.filterPlaceholder')} bind:value={filter} spellcheck="false" />
   </div>
 
   <!-- ⌘C copies the active repository / worktree name (capture: the fold arrow stops pointerdown) -->
@@ -263,7 +264,7 @@
         onpointerup={dragEnd}
         onpointercancel={() => (drag = null)}
         oncontextmenu={(e) => repoMenu(e, path)}
-        title={path + (i < 9 ? `\n${modLabel}${i + 1}` : '') + (filter ? '' : '\nDrag to reorder')}
+        title={path + (i < 9 ? `\n${modLabel}${i + 1}` : '') + (filter ? '' : `\n${t('sidebar.dragToReorder')}`)}
       >
         <div class="row">
           {#if nWt}
@@ -271,18 +272,18 @@
               class="fold"
               role="button"
               tabindex="-1"
-              title={folded ? `Show ${plural(nWt, 'worktree')}` : 'Hide worktrees'}
+              title={folded ? t('sidebar.showWorktrees', { count: nWt }) : t('sidebar.hideWorktrees')}
               onclick={(e) => toggleCollapsed(e, path)}
               onpointerdown={(e) => e.stopPropagation()}
               onkeydown={() => {}}
             >{folded ? '▸' : '▾'}</span>
           {/if}
           <span class="name grow ellipsis">{repoName(path)}</span>
-          {#if folded && nWt}<span class="wt dim" title={plural(nWt, 'linked worktree')}>⧉{nWt}</span>{/if}
-          {#if s?.linked}<span class="wt" title="Linked worktree">⧉</span>{/if}
+          {#if folded && nWt}<span class="wt dim" title={t('sidebar.linkedWorktrees', { count: nWt })}>⧉{nWt}</span>{/if}
+          {#if s?.linked}<span class="wt" title={t('sidebar.linkedWorktree')}>⧉</span>{/if}
           {#if app.bulk?.pending.includes(path)}<span class="dim" title="{app.bulk.title}…">⋯</span>{/if}
-          {#if bulkError(path)}<span class="err" title={`Fetch / Pull failed (details in the Console):\n${bulkError(path)}`}>⚠</span>{/if}
-          {#if s?.conflicts}<span class="badge conflict" title="Conflicts">!{s.conflicts}</span>
+          {#if bulkError(path)}<span class="err" title={t('sidebar.fetchPullFailed', { error: bulkError(path) ?? '' })}>⚠</span>{/if}
+          {#if s?.conflicts}<span class="badge conflict" title={t('sidebar.conflicts')}>!{s.conflicts}</span>
           {:else if s?.changes}<span class="badge" title={changesTitle(path)}>{changesLabel(s)}</span>{/if}
         </div>
         <div class="row sub">
@@ -290,9 +291,9 @@
             <span class="err ellipsis grow">⚠ {s.error}</span>
           {:else}
             <span class="branch ellipsis grow">⎇ {s?.branch ?? '…'}</span>
-            {#if s?.state}<span class="state">{s.state}</span>{/if}
-            {#if s?.ahead}<span class="ab" title="Ahead">↑{s.ahead}</span>{/if}
-            {#if s?.behind}<span class="ab" title="Behind">↓{s.behind}</span>{/if}
+            {#if s?.state}<span class="state">{stateLabel(s.state)}</span>{/if}
+            {#if s?.ahead}<span class="ab" title={t('sidebar.ahead')}>↑{s.ahead}</span>{/if}
+            {#if s?.behind}<span class="ab" title={t('sidebar.behind')}>↓{s.behind}</span>{/if}
           {/if}
         </div>
       </button>
@@ -303,38 +304,38 @@
           class:active={isActive(w.path)}
           onclick={() => setActiveRepo(w.path)}
           oncontextmenu={(e) => wtMenu(e, path, w)}
-          title={w.path + (w.locked !== null ? `\nLocked${w.locked ? `: ${w.locked}` : ''}` : '')}
+          title={w.path + (w.locked !== null ? `\n${w.locked ? t('sidebar.lockedReason', { reason: w.locked }) : t('sidebar.locked')}` : '')}
         >
           <div class="row">
             <span class="wt">⧉</span>
             <span class="name ellipsis grow">{repoName(w.path)}</span>
-            {#if w.locked !== null}<span class="dim" title="Locked">🔒</span>{/if}
+            {#if w.locked !== null}<span class="dim" title={t('sidebar.locked')}>🔒</span>{/if}
             {#if app.bulk?.pending.includes(w.path)}<span class="dim" title="{app.bulk.title}…">⋯</span>{/if}
-            {#if bulkError(w.path)}<span class="err" title={`Pull failed (details in the Console):\n${bulkError(w.path)}`}>⚠</span>{/if}
-            {#if ws_?.conflicts}<span class="badge conflict" title="Conflicts">!{ws_.conflicts}</span>
+            {#if bulkError(w.path)}<span class="err" title={t('sidebar.pullFailed', { error: bulkError(w.path) ?? '' })}>⚠</span>{/if}
+            {#if ws_?.conflicts}<span class="badge conflict" title={t('sidebar.conflicts')}>!{ws_.conflicts}</span>
             {:else if ws_?.changes}<span class="badge" title={changesTitle(w.path)}>{changesLabel(ws_)}</span>{/if}
           </div>
           <div class="row sub">
             <span class="branch ellipsis grow">⎇ {headLabel(w.branch, w.head)}</span>
-            {#if ws_?.state}<span class="state">{ws_.state}</span>{/if}
-            {#if ws_?.ahead}<span class="ab" title="Ahead">↑{ws_.ahead}</span>{/if}
-            {#if ws_?.behind}<span class="ab" title="Behind">↓{ws_.behind}</span>{/if}
+            {#if ws_?.state}<span class="state">{stateLabel(ws_.state)}</span>{/if}
+            {#if ws_?.ahead}<span class="ab" title={t('sidebar.ahead')}>↑{ws_.ahead}</span>{/if}
+            {#if ws_?.behind}<span class="ab" title={t('sidebar.behind')}>↓{ws_.behind}</span>{/if}
           </div>
         </button>
       {/each}
       </div>
     {:else}
       <div class="hint dim">
-        {#if filter}No match.{:else}No repositories in this workspace yet.{/if}
+        {#if filter}{t('sidebar.noMatch')}{:else}{t('sidebar.noRepos')}{/if}
       </div>
     {/each}
   </div>
 
   <div class="actions">
-    <button onclick={addRepo}>+ Add Repository</button>
-    <button class="flat" disabled={!!app.busy} onclick={cloneRepository} title="Clone Repository…">Clone…</button>
-    <button class="flat" disabled={!!app.busy} onclick={initRepository} title="Init Repository… (git init in a folder)">Init…</button>
-    <button class="flat" onclick={scanFolder} title="Find all repositories inside a folder">Scan Folder…</button>
+    <button onclick={addRepo}>{t('sidebar.addRepository')}</button>
+    <button class="flat" disabled={!!app.busy} onclick={cloneRepository} title={t('sidebar.cloneTitle')}>{t('sidebar.clone')}</button>
+    <button class="flat" disabled={!!app.busy} onclick={initRepository} title={t('sidebar.initTitle')}>{t('sidebar.init')}</button>
+    <button class="flat" onclick={scanFolder} title={t('sidebar.scanFolderTitle')}>{t('sidebar.scanFolder')}</button>
   </div>
 </aside>
 

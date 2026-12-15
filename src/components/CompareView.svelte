@@ -5,6 +5,7 @@
   import { showInLog, showHistory, annotate, reviewWorktree } from '../lib/actions'
   import { splitter, copyText, splitRemote, short, fmtDate, revLabel, fileLabel, isTyping } from '../lib/ui'
   import { resizable } from '../lib/resizable.svelte'
+  import { counted, t } from '../lib/i18n'
   import DiffView from './DiffView.svelte'
   import ChangedFiles from './ChangedFiles.svelte'
   import RefPicker from './RefPicker.svelte'
@@ -24,7 +25,7 @@
   let file = $state<ChangedFile | null>(null)
   let diff = $state.raw<FileDiff | null>(null) // only replaced; large diffs would be proxied line by line
 
-  const t = $derived(app.compare)
+  const cmp = $derived(app.compare)
 
   // ───── loading ─────
   let req = 0
@@ -105,21 +106,21 @@
     ;[c.a, c.b] = [c.b, c.a]
   }
 
-  const aName = $derived(t ? revLabel(t.a) : '')
+  const aName = $derived(cmp ? revLabel(cmp.a) : '')
   // the commits of the working tree are HEAD's
-  const bName = $derived(t ? (t.b === null ? 'HEAD' : revLabel(t.b)) : '')
-  const identical = $derived(!!t && t.b !== null && !!commits && commits.a === commits.b)
+  const bName = $derived(cmp ? (cmp.b === null ? 'HEAD' : revLabel(cmp.b)) : '')
+  const identical = $derived(!!cmp && cmp.b !== null && !!commits && commits.a === commits.b)
   const notes = $derived.by(() => {
     const n: string[] = []
     if (ownBase) n.push(ownBase)
-    if (identical) n.push(`${aName} and ${bName} point to the same commit (${short(commits!.a)}): there is nothing to compare.`)
+    if (identical) n.push(t('compare.sameCommit', { a: aName, b: bName, hash: short(commits!.a) }))
     if (files?.note) n.push(files.note)
-    if (!identical && t?.mode === 'merge-base' && files?.mode === 'merge-base' && commits && !commits.onlyB.length && commits.onlyA.length && t.b !== null)
-      n.push(`${bName} is already contained in ${aName}, so it adds nothing since the merge base. Switch to Direct diff to see how the two differ.`)
+    if (!identical && cmp?.mode === 'merge-base' && files?.mode === 'merge-base' && commits && !commits.onlyB.length && commits.onlyA.length && cmp.b !== null)
+      n.push(t('compare.alreadyContained', { a: aName, b: bName }))
     return n
   })
   const filesTitle = $derived(
-    !files ? 'Changed files' : files.mode === 'merge-base' ? `Changes since merge base ${short(files.base)}` : 'Changed files (direct diff)',
+    !files ? t('compare.changedFiles') : files.mode === 'merge-base' ? t('compare.changesSinceMergeBase', { hash: short(files.base) }) : t('compare.changedFilesDirect'),
   )
 
   // ───── commits ─────
@@ -129,16 +130,16 @@
 
   function commitMenu(c: Commit, e: MouseEvent) {
     showMenu(e, [
-      { label: 'Show in Log', action: () => showInLog(c.hash) },
+      { label: t('compare.showInLog'), action: () => showInLog(c.hash) },
       '-',
-      { label: 'Copy Revision Number', action: () => copyText(c.hash) },
-      { label: 'Copy Subject', action: () => copyText(c.subject) },
+      { label: t('compare.copyRevisionNumber'), action: () => copyText(c.hash) },
+      { label: t('compare.copySubject'), action: () => copyText(c.subject) },
     ])
   }
 
   // ───── viewed marks (see loadViewed) ─────
   let changesList = $state<ChangedFiles>()
-  const vKey = $derived(t ? viewedKey(t.repo, t.a, t.b) : '')
+  const vKey = $derived(cmp ? viewedKey(cmp.repo, cmp.a, cmp.b) : '')
   let marks = $state.raw<Record<string, string>>({})
   $effect(() => {
     const k = vKey
@@ -164,7 +165,7 @@
     if (k === 'n' || k === 'p') {
       e.preventDefault()
       if (!changesList?.step(k === 'n' ? 1 : -1, true) && files?.files.length)
-        toast('info', viewed.size === files.files.length ? 'All files are viewed' : `No unviewed file ${k === 'n' ? 'after' : 'before'} this one`)
+        toast('info', viewed.size === files.files.length ? t('compare.allViewed') : k === 'n' ? t('compare.noUnviewedAfter') : t('compare.noUnviewedBefore'))
     } else if (k === 'v' && file) {
       e.preventDefault()
       setViewed(file, !viewed.has(file.path))
@@ -174,13 +175,13 @@
   // the branch checked out here is A itself (or A is its remote counterpart): only its own new work shows
   const ownBase = $derived.by(() => {
     const br = app.status?.branch
-    if (!t || t.b !== null || !br) return null
-    const remote = app.branches.find((b) => b.kind === 'remote' && b.name === t.a)
-    const local = remote ? splitRemote(remote).branch : t.a
+    if (!cmp || cmp.b !== null || !br) return null
+    const remote = app.branches.find((b) => b.kind === 'remote' && b.name === cmp.a)
+    const local = remote ? splitRemote(remote).branch : cmp.a
     if (local !== br) return null
     return remote
-      ? `${br} is the base branch itself: this shows what it has that ${t.a} doesn't (unpushed commits) and its uncommitted changes.`
-      : `${br} is the base branch itself: this shows only its uncommitted changes.`
+      ? t('compare.ownBaseRemote', { branch: br, remote: cmp.a })
+      : t('compare.ownBaseLocal', { branch: br })
   })
 
   // ───── files ─────
@@ -190,34 +191,34 @@
   }
   function fileMenu(f: ChangedFile, e: MouseEvent) {
     showMenu(e, [
-      { label: 'Show Diff', action: () => openFile(f) },
-      { label: files?.b ? `Annotate at ${revLabel(t?.b ?? files.b)}` : 'Annotate', disabled: f.status === 'D', action: () => annotateFile(f) },
-      { label: 'Show History', disabled: f.status === '?', action: () => showHistory(f.path) },
+      { label: t('compare.showDiff'), action: () => openFile(f) },
+      { label: files?.b ? t('compare.annotateAt', { rev: revLabel(cmp?.b ?? files.b) }) : t('compare.annotate'), disabled: f.status === 'D', action: () => annotateFile(f) },
+      { label: t('compare.showHistory'), disabled: f.status === '?', action: () => showHistory(f.path) },
       '-',
-      { label: 'Copy Path', action: () => copyText(f.path) },
+      { label: t('compare.copyPath'), action: () => copyText(f.path) },
     ])
   }
 </script>
 
 <svelte:window onkeydown={onKey} />
 
-{#if t}
+{#if cmp}
   <div class="compare">
     <div class="bar row">
-      <RefPicker prefix="A" value={t.a} onPick={(v) => v !== null && app.compare && (app.compare.a = v)} />
-      <button class="flat" onclick={swap} disabled={t.b === null} title={t.b === null ? 'The working tree can only be B' : 'Swap A and B'}>⇄</button>
-      <RefPicker prefix="B" value={t.b} worktree onPick={(v) => app.compare && (app.compare.b = v)} />
+      <RefPicker prefix="A" value={cmp.a} onPick={(v) => v !== null && app.compare && (app.compare.a = v)} />
+      <button class="flat" onclick={swap} disabled={cmp.b === null} title={cmp.b === null ? t('compare.workingTreeOnlyB') : t('compare.swap')}>⇄</button>
+      <RefPicker prefix="B" value={cmp.b} worktree onPick={(v) => app.compare && (app.compare.b = v)} />
       <div class="seg">
-        <button class:on={t.mode === 'merge-base'} onclick={() => setMode('merge-base')} title="What B adds since it forked from A (git diff A...B): for reviewing a branch">Changes since merge base</button>
-        <button class:on={t.mode === 'direct'} onclick={() => setMode('direct')} title="Everything that differs between A and B (git diff A B)">Direct diff</button>
+        <button class:on={cmp.mode === 'merge-base'} onclick={() => setMode('merge-base')} title={t('compare.mergeBaseModeTitle')}>{t('compare.mergeBaseMode')}</button>
+        <button class:on={cmp.mode === 'direct'} onclick={() => setMode('direct')} title={t('compare.directModeTitle')}>{t('compare.directMode')}</button>
       </div>
       <span class="grow"></span>
-      {#if loading}<span class="dim small">Comparing…</span>{/if}
+      {#if loading}<span class="dim small">{t('compare.comparing')}</span>{/if}
       {#if files?.mergeBase && files.mode === 'merge-base'}
-        <span class="dim small" title="Merge base (common ancestor) of A and B: {files.mergeBase}">merge base <span class="mono">{short(files.mergeBase)}</span></span>
+        <span class="dim small" title={t('compare.mergeBaseTitle', { hash: files.mergeBase })}>{t('compare.mergeBase')} <span class="mono">{short(files.mergeBase)}</span></span>
       {/if}
-      <button class="flat" onclick={() => reviewWorktree(t.repo)} title="Review Changes: the base branch (A) against this checkout's working tree (B), since the merge base">Review</button>
-      <button class="flat" onclick={() => closeTab('compare')} title="Close">✕</button>
+      <button class="flat" onclick={() => reviewWorktree(cmp.repo)} title={t('compare.reviewTitle')}>{t('compare.review')}</button>
+      <button class="flat" onclick={() => closeTab('compare')} title={t('common.close')}>✕</button>
     </div>
     {#each notes as n}<div class="note">{n}</div>{/each}
 
@@ -225,22 +226,22 @@
       <div class="left" style="width:{left.size}px">
         <div class="commits" style="height:{top.size}px">
           <div class="ctabs row">
-            <button class:on={tab === 'b'} onclick={() => (tab = 'b')} title="Commits in {bName} that are not in {aName}">
-              <span class="ellipsis">In {bName}, not {aName}</span> <span class="badge">{count(commits?.onlyB, commits?.moreB)}</span>
+            <button class:on={tab === 'b'} onclick={() => (tab = 'b')} title={t('compare.commitsOnlyInTitle', { inRef: bName, notRef: aName })}>
+              <span class="ellipsis">{t('compare.commitsOnlyIn', { inRef: bName, notRef: aName })}</span> <span class="badge">{count(commits?.onlyB, commits?.moreB)}</span>
             </button>
-            <button class:on={tab === 'a'} onclick={() => (tab = 'a')} title="Commits in {aName} that are not in {bName}">
-              <span class="ellipsis">In {aName}, not {bName}</span> <span class="badge">{count(commits?.onlyA, commits?.moreA)}</span>
+            <button class:on={tab === 'a'} onclick={() => (tab = 'a')} title={t('compare.commitsOnlyInTitle', { inRef: aName, notRef: bName })}>
+              <span class="ellipsis">{t('compare.commitsOnlyIn', { inRef: aName, notRef: bName })}</span> <span class="badge">{count(commits?.onlyA, commits?.moreA)}</span>
             </button>
           </div>
           <div class="clist">
             {#if commitsError}
               <div class="empty">{commitsError}</div>
             {:else if commits && !list.length}
-              <div class="empty">No commits</div>
+              <div class="empty">{t('compare.noCommits')}</div>
             {/if}
             {#each list as c (c.hash)}
               <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-              <div class="crow row" onclick={() => showInLog(c.hash)} oncontextmenu={(e) => commitMenu(c, e)} title={`${c.subject}\n${short(c.hash)} · ${c.author} · ${fmtDate(c.time)}\n\nClick to show in the Log`}>
+              <div class="crow row" onclick={() => showInLog(c.hash)} oncontextmenu={(e) => commitMenu(c, e)} title={`${c.subject}\n${short(c.hash)} · ${c.author} · ${fmtDate(c.time)}\n\n${t('compare.clickToShowInLog')}`}>
                 <span class="subject ellipsis grow" class:dim={c.parents.length > 1}>{c.subject}</span>
                 {#each c.refs.slice(0, 2) as r}<span class="ref {r.kind}" class:current={r.current}>{r.name}</span>{/each}
                 <span class="muted ellipsis author">{c.author}</span>
@@ -248,7 +249,7 @@
                 <span class="mono dim">{short(c.hash)}</span>
               </div>
             {/each}
-            {#if more}<div class="dim small pad">Only the newest {list.length.toLocaleString()} commits are listed.</div>{/if}
+            {#if more}<div class="dim small pad">{t('compare.onlyNewest', counted(list.length))}</div>{/if}
           </div>
         </div>
         <div class="splitter h" use:splitter={top.drag}></div>
@@ -265,7 +266,7 @@
               onOpen={(f) => openFile(f)}
               onMenu={fileMenu}
               title={filesTitle}
-              empty={files ? (identical ? 'Same commit' : 'No differences') : loading ? 'Comparing…' : ''}
+              empty={files ? (identical ? t('compare.sameCommitEmpty') : t('compare.noDifferences')) : loading ? t('compare.comparing') : ''}
             />
           {/if}
         </div>
@@ -276,10 +277,10 @@
           {diff}
           mode="readonly"
           title={file ? fileLabel(file) : ''}
-          blameSides={file && files && t
+          blameSides={file && files && cmp
             ? {
-                old: file.status === 'A' || file.status === '?' ? null : { repo: t.repo, path: file.origPath ?? file.path, rev: files.base },
-                new: file.status === 'D' ? null : { repo: t.repo, path: file.path, rev: files.b },
+                old: file.status === 'A' || file.status === '?' ? null : { repo: cmp.repo, path: file.origPath ?? file.path, rev: files.base },
+                new: file.status === 'D' ? null : { repo: cmp.repo, path: file.path, rev: files.b },
               }
             : undefined}
         />

@@ -1,0 +1,33 @@
+import type en from '../en/refs'
+import type { Translation } from '../types'
+
+export default {
+  hintWorkingTree: 'cambios sin commit',
+  hintCurrent: 'actual',
+  hintLocal: 'local',
+  hintRemote: 'remota',
+  hintTag: 'etiqueta',
+  hintRevision: 'revisión',
+  pickerTitle: '{prefix}: {rev} — clic para cambiar',
+  pickerTitleWorkingTree: '{prefix}: el árbol de trabajo — clic para cambiar',
+  pickerPlaceholder: 'Rama, etiqueta o revisión',
+  pickerEmpty: 'Escribe una rama, etiqueta o revisión',
+  searchPlaceholder: 'Buscar ramas y etiquetas  (Enter = checkout)',
+  newBranch: 'Nueva rama…',
+  checkoutTagOrRevision: 'Checkout de etiqueta o revisión…',
+  compareBranches: 'Comparar ramas…',
+  newWorktree: 'Nuevo árbol de trabajo…',
+  manageWorktrees: 'Gestionar árboles de trabajo…',
+  manageRemotes: 'Gestionar remotos…',
+  local: 'Locales',
+  remote: 'Remotas',
+  tags: 'Etiquetas',
+  checkedOutInWorktree: 'Con checkout en el árbol de trabajo {worktree}',
+  worktree: 'árbol de trabajo',
+  upstreamGone: 'upstream eliminado',
+  annotatedTagOn: 'Etiqueta anotada en {hash}: {subject}',
+  lightweightTagOn: 'Etiqueta ligera en {hash}: {subject}',
+  annotatedTag: 'Etiqueta anotada',
+  annotated: 'anotada',
+  noMatch: 'Ninguna rama ni etiqueta coincide con «{query}»',
+} satisfies Translation<typeof en>

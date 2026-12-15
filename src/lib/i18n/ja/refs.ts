@@ -1,0 +1,33 @@
+import type en from '../en/refs'
+import type { Translation } from '../types'
+
+export default {
+  hintWorkingTree: '未コミットの変更',
+  hintCurrent: '現在',
+  hintLocal: 'ローカル',
+  hintRemote: 'リモート',
+  hintTag: 'タグ',
+  hintRevision: 'リビジョン',
+  pickerTitle: '{prefix}: {rev} — クリックで変更',
+  pickerTitleWorkingTree: '{prefix}: 作業ツリー — クリックで変更',
+  pickerPlaceholder: 'ブランチ、タグ、リビジョン',
+  pickerEmpty: 'ブランチ、タグ、リビジョンを入力してください',
+  searchPlaceholder: 'ブランチとタグを検索  (Enter = チェックアウト)',
+  newBranch: '新規ブランチ…',
+  checkoutTagOrRevision: 'タグまたはリビジョンをチェックアウト…',
+  compareBranches: 'ブランチを比較…',
+  newWorktree: '新規ワークツリー…',
+  manageWorktrees: 'ワークツリーを管理…',
+  manageRemotes: 'リモートを管理…',
+  local: 'ローカル',
+  remote: 'リモート',
+  tags: 'タグ',
+  checkedOutInWorktree: 'ワークツリー {worktree} でチェックアウト中',
+  worktree: 'ワークツリー',
+  upstreamGone: 'アップストリーム削除済み',
+  annotatedTagOn: '{hash} の注釈付きタグ: {subject}',
+  lightweightTagOn: '{hash} の軽量タグ: {subject}',
+  annotatedTag: '注釈付きタグ',
+  annotated: '注釈付き',
+  noMatch: '「{query}」に一致するブランチやタグはありません',
+} satisfies Translation<typeof en>

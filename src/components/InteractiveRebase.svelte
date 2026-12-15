@@ -3,7 +3,9 @@
   import type { RebaseAction, RebaseCommit, RebaseStep } from '../lib/api'
   import { app } from '../lib/store.svelte'
   import { runInteractiveRebase } from '../lib/actions'
-  import { plural, fmtDate, short, mod, modLabel } from '../lib/ui'
+  import { fmtDate, short, mod, modLabel } from '../lib/ui'
+  import { t, type Key } from '../lib/i18n'
+  import Rich from '../lib/i18n/Rich.svelte'
 
   interface Row {
     c: RebaseCommit
@@ -19,13 +21,14 @@
     bad: boolean
   }
 
-  const ACTIONS: { value: RebaseAction; key: string; hint: string }[] = [
-    { value: 'pick', key: 'p', hint: 'Keep the commit' },
-    { value: 'reword', key: 'r', hint: 'Keep the commit, change its message' },
-    { value: 'edit', key: 'e', hint: 'Stop after this commit to amend it, then Continue' },
-    { value: 'squash', key: 's', hint: 'Combine into the commit above and edit the combined message' },
-    { value: 'fixup', key: 'f', hint: "Combine into the commit above, discard this commit's message" },
-    { value: 'drop', key: 'd', hint: 'Remove the commit' },
+  // hint: a message key, translated where it is shown
+  const ACTIONS: { value: RebaseAction; key: string; hint: Key }[] = [
+    { value: 'pick', key: 'p', hint: 'rebase.hintPick' },
+    { value: 'reword', key: 'r', hint: 'rebase.hintReword' },
+    { value: 'edit', key: 'e', hint: 'rebase.hintEdit' },
+    { value: 'squash', key: 's', hint: 'rebase.hintSquash' },
+    { value: 'fixup', key: 'f', hint: 'rebase.hintFixup' },
+    { value: 'drop', key: 'd', hint: 'rebase.hintDrop' },
   ]
 
   let rows = $state<Row[]>([])
@@ -35,8 +38,8 @@
   let running = $state(false)
   let listEl = $state<HTMLDivElement>()
 
-  const t = $derived(app.rebase)
-  const pushed = $derived(new Set(t?.pushed ?? []))
+  const task = $derived(app.rebase)
+  const pushed = $derived(new Set(task?.pushed ?? []))
 
   function startOver() {
     rows = (app.rebase?.commits ?? []).map((c) => ({ c, action: 'pick' as RebaseAction, msg: c.message }))
@@ -79,17 +82,17 @@
   const errors = $derived.by(() => {
     const e: string[] = []
     for (const g of groups.filter((g) => g.bad))
-      e.push(`${short(rows[g.lead].c.hash)} can't be ${rows[g.lead].action}: there is no kept commit above it to combine it into.`)
-    if (!groups.length) e.push('All commits are dropped. Keep at least one.')
+      e.push(t('rebase.cantCombine', { hash: short(rows[g.lead].c.hash), action: rows[g.lead].action }))
+    if (!groups.length) e.push(t('rebase.allDropped'))
     for (const g of groups) {
       const m = g.bad ? null : messageOf(g)
-      if (m !== null && !m.trim()) e.push(`The message for ${short(rows[g.lead].c.hash)} is empty.`)
+      if (m !== null && !m.trim()) e.push(t('rebase.emptyMessage', { hash: short(rows[g.lead].c.hash) }))
     }
     return e
   })
   const unchanged = $derived(
     rows.every(
-      (r, i) => r.c.hash === t?.commits[i]?.hash && (r.action === 'pick' || (r.action === 'reword' && r.msg.trim() === r.c.message.trim())),
+      (r, i) => r.c.hash === task?.commits[i]?.hash && (r.action === 'pick' || (r.action === 'reword' && r.msg.trim() === r.c.message.trim())),
     ),
   )
   const pushedCount = $derived(rows.filter((r) => pushed.has(r.c.hash)).length)
@@ -102,10 +105,10 @@
     })
 
   async function start() {
-    if (!t || running || errors.length || unchanged) return
+    if (!task || running || errors.length || unchanged) return
     running = true
     try {
-      if (await runInteractiveRebase(t.from, steps())) app.rebase = null
+      if (await runInteractiveRebase(task.from, steps())) app.rebase = null
     } finally {
       running = false
     }
@@ -197,16 +200,15 @@
 
 <svelte:window onkeydown={onWindowKey} />
 
-{#if t}
+{#if task}
   <div class="back">
     <div class="panel" role="dialog" aria-modal="true">
       <div class="head row">
-        <b class="grow ellipsis">Interactively Rebase from {short(t.from)} <span class="dim">({plural(t.commits.length, 'commit')})</span></b>
+        <b class="grow ellipsis">{t('rebase.title', { from: short(task.from) })} <span class="dim">({t('common.commits', { count: task.commits.length })})</span></b>
         <button class="flat" disabled={running} onclick={close}>✕</button>
       </div>
       <div class="hint dim small">
-        Oldest first: commits are applied from top to bottom. Squash and fixup combine a commit into the kept commit above it.
-        Drag or Alt+↑/↓ to reorder; P R E S F D set the action.
+        {t('rebase.help')}
       </div>
       <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
       <div class="list" class:dragging={drag?.active} bind:this={listEl} tabindex="0" role="listbox" onkeydown={onListKey}>
@@ -231,28 +233,28 @@
             onpointercancel={() => (drag = null)}
           >
             <div class="line row">
-              <span class="grip dim" title="Drag to reorder">⋮⋮</span>
-              <select bind:value={r.action} disabled={running} title={ACTIONS.find((a) => a.value === r.action)?.hint} onfocus={() => (sel = i)}>
-                {#each ACTIONS as a}<option value={a.value} title={a.hint}>{a.value}</option>{/each}
+              <span class="grip dim" title={t('rebase.dragToReorder')}>⋮⋮</span>
+              <select bind:value={r.action} disabled={running} title={t(ACTIONS.find((a) => a.value === r.action)?.hint ?? 'rebase.hintPick')} onfocus={() => (sel = i)}>
+                {#each ACTIONS as a}<option value={a.value} title={t(a.hint)}>{a.value}</option>{/each}
               </select>
               <span class="mono dim">{short(r.c.hash)}</span>
               <span class="subj grow ellipsis" title={r.c.message}>
                 {#if r.action === 'squash' || r.action === 'fixup'}<span class="dim">↳ </span>{/if}{r.action === 'reword' ? r.msg.split('\n')[0] : r.c.subject}
               </span>
               {#if into}
-                <span class="into small ellipsis" title="{r.action === 'squash' ? 'Squashed' : 'Fixed up'} into {short(into.c.hash)} {into.c.subject}">into {short(into.c.hash)}</span>
+                <span class="into small ellipsis" title={t(r.action === 'squash' ? 'rebase.squashedInto' : 'rebase.fixedUpInto', { hash: short(into.c.hash), subject: into.c.subject })}>{t('rebase.intoHash', { hash: short(into.c.hash) })}</span>
               {:else if g?.bad}
-                <span class="into small bad">nothing to combine into</span>
+                <span class="into small bad">{t('rebase.nothingToCombineInto')}</span>
               {/if}
-              {#if pushed.has(r.c.hash)}<span class="tag warn" title="Already pushed to {t.upstream}">pushed</span>{/if}
+              {#if pushed.has(r.c.hash)}<span class="tag warn" title={t('rebase.alreadyPushedTo', { upstream: task.upstream ?? '' })}>{t('rebase.pushed')}</span>{/if}
               <span class="dim small ellipsis author">{r.c.author}</span>
               <span class="dim small date">{fmtDate(r.c.time)}</span>
             </div>
             {#if r.action === 'reword'}
               {#if g && hasSquash(g)}
-                <div class="note dim small">The new message is set in the combined message below.</div>
+                <div class="note dim small">{t('rebase.rewordInCombined')}</div>
               {:else}
-                <textarea rows="3" bind:value={r.msg} disabled={running} placeholder="New commit message" spellcheck="false"></textarea>
+                <textarea rows="3" bind:value={r.msg} disabled={running} placeholder={t('rebase.newCommitMessage')} spellcheck="false"></textarea>
               {/if}
             {/if}
           </div>
@@ -266,12 +268,10 @@
             <label class="field">
               <span class="row lbl">
                 <span class="grow ellipsis">
-                  Combined message for <span class="mono">{short(h)}</span>
-                  + {plural(g.members.length, 'commit')}
-                  ({g.members.map((m) => short(rows[m].c.hash)).join(', ')})
+                  <Rich k="rebase.combinedFor" p={{ hash: short(h), count: g.members.length, hashes: g.members.map((m) => short(rows[m].c.hash)).join(', ') }} />
                 </span>
                 {#if combined[h] !== undefined}
-                  <button class="flat small" disabled={running} onclick={(e) => { e.preventDefault(); delete combined[h] }} title="Rebuild it from the commit messages">Reset</button>
+                  <button class="flat small" disabled={running} onclick={(e) => { e.preventDefault(); delete combined[h] }} title={t('rebase.rebuildMessage')}>{t('rebase.reset')}</button>
                 {/if}
               </span>
               <textarea rows="5" value={messageOf(g) ?? ''} disabled={running} oninput={(e) => (combined[h] = e.currentTarget.value)} spellcheck="false"></textarea>
@@ -284,18 +284,18 @@
         {#each errors as e}<div class="err small">{e}</div>{/each}
         {#if pushedCount}
           <div class="warn small">
-            ⚠ {pushedCount === rows.length ? 'These commits are' : `${pushedCount} of these commits are`} already pushed to {t.upstream}. After rebasing you'll need to force push.
+            ⚠ {pushedCount === rows.length ? t('rebase.allPushed', { upstream: task.upstream ?? '' }) : t('rebase.somePushed', { count: pushedCount, upstream: task.upstream ?? '' })}
           </div>
         {/if}
-        {#if edits}<div class="dim small">The rebase stops after each commit marked edit: amend it, then click Continue in the banner.</div>{/if}
+        {#if edits}<div class="dim small">{t('rebase.editStops')}</div>{/if}
         <div class="row buttons">
           <span class="dim small grow">
-            Result: {plural(groups.length, 'commit')} (now {rows.length}). Uncommitted changes are stashed and restored.
+            {t('rebase.result', { count: groups.length, now: rows.length })}
           </span>
-          <button disabled={running} onclick={startOver} title="Undo all changes to the list">Start Over</button>
-          <button disabled={running} onclick={close}>Cancel</button>
+          <button disabled={running} onclick={startOver} title={t('rebase.undoAll')}>{t('rebase.startOver')}</button>
+          <button disabled={running} onclick={close}>{t('common.cancel')}</button>
           <button class="primary" disabled={running || !!errors.length || unchanged} onclick={start} title="{modLabel}Enter">
-            {running ? 'Rebasing…' : 'Start Rebasing'}
+            {running ? t('rebase.rebasing') : t('rebase.startRebasing')}
           </button>
         </div>
       </div>
@@ -442,6 +442,10 @@
   }
   .lbl {
     color: var(--fg2);
+    font-size: 12px;
+  }
+  .lbl :global(code) {
+    font-family: var(--mono);
     font-size: 12px;
   }
   .foot {

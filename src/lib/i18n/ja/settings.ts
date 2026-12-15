@@ -1,0 +1,42 @@
+import type en from '../en/settings'
+import type { Translation } from '../types'
+
+export default {
+  language: '言語',
+  languageAuto: 'システムに従う',
+
+  title: '設定',
+  saved: '設定を保存しました',
+  gitExecutable: 'Git 実行ファイル',
+  gitExecutableHint: '(空欄 = PATH 上の “git”)',
+  editorCommand: 'エディターコマンド',
+  editorCommandHint: '(ファイルパスが末尾に追加されます)',
+  editorExamples: '例: <code>zed</code>、<code>code</code>、<code>subl</code>、<code>idea</code>。スペースを含むパスは引用符で囲みます: <code>"C:\\Program Files\\…\\subl.exe"</code>',
+  pullStrategy: 'プルの方法',
+  pullMerge: 'マージ',
+  pullRebase: 'リベース',
+  logPageSize: 'ログのページサイズ',
+  hiddenWorktreeDirs: 'これらのフォルダのワークツリーを非表示',
+  hiddenWorktreeDirsHint: '(1 行に 1 つ)',
+  hiddenWorktreeDirsHelp: 'サイドバーでのみ非表示になり、ワークツリーパネルには表示されます。パスを指定するとそのフォルダとその中のすべてを、名前だけを指定するとその名前のフォルダをすべて非表示にします。',
+  watchFiles: 'ファイルの変更を監視',
+  watchFilesHelp: 'ワークスペース内のいずれかのリポジトリやワークツリーで、ディスク上のファイル、ブランチ、HEAD が変わるとすぐに更新します。オフの場合は、Stashwick にフォーカスがある間、開いているリポジトリを 4 秒ごと、その他を 30 秒ごとに確認します。',
+  theme: 'テーマ',
+  themeAuto: 'システムに従う',
+  themeDark: 'ダーク',
+  themeLight: 'ライト',
+
+  commandLine: 'コマンドライン',
+  installCli: 'コマンドラインツールをインストール…',
+  installingCli: 'インストール中…',
+  installCliTitle: 'コマンドラインツールをインストール',
+  installCliNeedsAdmin: 'PATH 上に管理者パスワードなしで書き込めるフォルダがないため、コマンドを {path} として保存しました。完了するには、ターミナルで次を実行してください:',
+  copyCommand: 'コマンドをコピー',
+  installCliDone: '{path} をインストールしました。ターミナルで “stashwick .” を実行すると現在のリポジトリが、“stashwick path/to/repo” で指定したリポジトリが開きます。',
+  installCliDoneNotOnPath: '{path} をインストールしました。ターミナルで “stashwick .” を実行すると現在のリポジトリが、“stashwick path/to/repo” で指定したリポジトリが開きます。コマンドが見つからない場合は、{dir} を PATH に追加してください。',
+  cliMacHint: '<code>stashwick</code> コマンドを追加します。ターミナルで <code>stashwick .</code> を実行すると現在のリポジトリが、<code>stashwick path/to/repo</code> で別のリポジトリが開きます。Stashwick を移動した後は再インストールしてください。',
+  cliAppImageHint: 'ターミナルから <code>stashwick .</code> でリポジトリを開くには、シェルのプロファイル (例: <code>~/.bashrc</code>) に次の行を追加してください:',
+  cliLinuxHint: 'ターミナルで <code>{name} .</code> を実行すると現在のリポジトリが、<code>{name} path/to/repo</code> で別のリポジトリが開きます。',
+  cliWindowsRun: 'PowerShell から現在のリポジトリを開くには、次を実行します',
+  cliWindowsAddToPath: 'または <code>{dir}</code> を PATH に追加して <code>{name} .</code> を実行します',
+} satisfies Translation<typeof en>

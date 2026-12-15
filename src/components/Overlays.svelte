@@ -2,6 +2,7 @@
   import { app } from '../lib/store.svelte'
   import { tick } from 'svelte'
   import { open } from '@tauri-apps/plugin-dialog'
+  import { t } from '../lib/i18n'
 
   let values = $state<Record<string, any>>({})
   let dlgEl = $state<HTMLDivElement>()
@@ -106,7 +107,7 @@
             {:else if f.type === 'folder'}
               <span class="row folder">
                 <input class="grow" type="text" bind:value={values[f.key]} placeholder={f.placeholder} spellcheck="false" />
-                <button type="button" onclick={(e) => { e.preventDefault(); browse(f.key, f.label) }}>Browse…</button>
+                <button type="button" onclick={(e) => { e.preventDefault(); browse(f.key, f.label) }}>{t('common.browse')}</button>
               </span>
             {:else if f.type === 'select'}
               <select bind:value={values[f.key]}>
@@ -119,17 +120,17 @@
         </label>
       {/each}
       <div class="buttons">
-        {#if d.cancel !== null}<button onclick={() => close(false)}>{d.cancel ?? 'Cancel'}</button>{/if}
-        <button class={d.danger ? 'danger' : 'primary'} onclick={() => close(true)}>{d.ok ?? 'OK'}</button>
+        {#if d.cancel !== null}<button onclick={() => close(false)}>{d.cancel ?? t('common.cancel')}</button>{/if}
+        <button class={d.danger ? 'danger' : 'primary'} onclick={() => close(true)}>{d.ok ?? t('common.ok')}</button>
       </div>
     </div>
   </div>
 {/if}
 
 <div class="toasts">
-  {#each app.toasts as t (t.id)}
+  {#each app.toasts as toast (toast.id)}
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-    <div class="toast {t.kind}" onclick={() => (app.toasts = app.toasts.filter((x) => x.id !== t.id))}>{t.text}</div>
+    <div class="toast {toast.kind}" onclick={() => (app.toasts = app.toasts.filter((x) => x.id !== toast.id))}>{toast.text}</div>
   {/each}
 </div>
 

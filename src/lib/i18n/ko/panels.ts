@@ -1,0 +1,56 @@
+import type en from '../en/panels'
+import type { Translation } from '../types'
+
+export default {
+  more: '더 보기',
+
+  remotesTitle: '원격',
+  addRemote: '원격 추가…',
+  changeUrl: 'URL 변경…',
+  renameRemote: '이름 변경…',
+  copyUrl: 'URL 복사',
+  removeRemote: '제거…',
+  noUrl: 'URL 없음',
+  editRemote: '편집…',
+  editRemoteTooltip: '페치 / 푸시 URL 변경',
+  noRemotes: '원격이 없습니다. 푸시와 풀을 하려면 원격을 추가하세요.',
+  remotesHint: '더블클릭하면 URL을 변경하고, 우클릭하면 이름을 변경하거나 제거할 수 있습니다. 원격을 제거해도 서버의 내용은 바뀌지 않습니다.',
+
+  stashesTitle: '스태시',
+  stashChanges: '변경 사항 스태시…',
+  // pop / apply / drop stay in English, as in the README
+  stashPop: 'Pop',
+  stashPopTooltip: '적용 후 제거',
+  stashApplyTooltip: '적용하고 스태시는 유지',
+  stashDeleteTooltip: '삭제',
+  noStashes: '스태시 없음',
+  dropStashTitle: '스태시 Drop',
+  dropStashConfirm: '{ref} "{message}"을(를) 삭제할까요? 이 작업은 취소할 수 없습니다.',
+  dropStashOk: 'Drop',
+  stashPopOp: '스태시 pop {ref}',
+  stashApplyOp: '스태시 apply {ref}',
+  stashDropOp: '스태시 drop {ref}',
+
+  worktreesTitle: '워크트리',
+  pruneStale: '오래된 항목 정리',
+  pruneStaleTooltip: '폴더가 삭제된 워크트리 정보 제거',
+  newWorktree: '새 워크트리…',
+  openInStashwick: 'Stashwick에서 열기',
+  unlockWorktree: '잠금 해제',
+  lockWorktree: '잠금…',
+  moveWorktree: '이동…',
+  removeWorktree: '제거…',
+  tagMain: '메인',
+  tagCurrent: '현재',
+  tagLocked: '잠김',
+  tagMissing: '누락',
+  bare: '(bare)',
+  detachedAt: 'detached {hash}',
+  openWorktreeTooltip: 'Stashwick을 이 워크트리로 전환',
+  openInEditorTooltip: '편집기에서 열기',
+  worktreesHint: '브랜치는 한 번에 하나의 워크트리에만 체크아웃할 수 있습니다. 더블클릭하면 열리고, 우클릭하면 더 많은 메뉴가 나옵니다.',
+
+  consoleTitle: '콘솔',
+  clearConsole: '지우기',
+  noOperations: '아직 작업이 없습니다.',
+} satisfies Translation<typeof en>

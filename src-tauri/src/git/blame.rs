@@ -136,7 +136,7 @@ fn parse_blame(raw: &[u8]) -> (Vec<BlameCommit>, Vec<BlameLine>) {
         }
     }
     for c in commits.iter_mut().filter(|c| c.uncommitted) {
-        c.summary = "Not committed yet".into();
+        c.summary = msg!("blame.notCommitted");
     }
     (commits, lines)
 }
@@ -148,7 +148,7 @@ fn uncommitted_blame(path: &str, content: &[u8], cap: usize) -> (Vec<BlameCommit
         hash: "0".repeat(40),
         author: "Not Committed Yet".into(),
         time: now,
-        summary: "Not committed yet".into(),
+        summary: msg!("blame.notCommitted"),
         path: path.to_string(),
         uncommitted: true,
         ..Default::default()
@@ -170,7 +170,7 @@ fn blame_content(repo: &Path, path: &str, rev: Option<&str>) -> R<Option<Vec<u8>
         None => {
             let meta = std::fs::metadata(&full).map_err(|e| format!("{path}: {e}"))?;
             if meta.is_dir() {
-                return Err(format!("{path} is a directory"));
+                return Err(msg!("blame.isDirectory", path = path));
             }
             if meta.len() as usize > MAX_DIFF_BYTES {
                 return Ok(None);
@@ -211,12 +211,12 @@ fn blame_capped(repo: &Path, path: &str, rev: Option<&str>, slot: &str, cap: usi
         not_option("revision", r)?;
     }
     let Some(content) = blame_content(repo, path, rev)? else {
-        return Ok(Blame { note: Some(format!("File too large to annotate (over {} MB)", MAX_DIFF_BYTES >> 20)), ..Default::default() });
+        return Ok(Blame { note: Some(msg!("blame.tooLarge", mb = MAX_DIFF_BYTES >> 20)), ..Default::default() });
     };
     // like git: a NUL in the first 8000 bytes, or a `binary` / `-diff` attribute
     let attr = run_s(repo, &["check-attr", "diff", "--", path]).unwrap_or_default();
     if content.iter().take(8000).any(|&b| b == 0) || attr.trim_end().ends_with(": diff: unset") {
-        return Ok(Blame { binary: true, note: Some("Binary file: nothing to annotate".into()), ..Default::default() });
+        return Ok(Blame { binary: true, note: Some(msg!("blame.binary")), ..Default::default() });
     }
     let total_lines = content.iter().filter(|&&b| b == b'\n').count() + usize::from(content.last().is_some_and(|&b| b != b'\n'));
     let truncated = total_lines > cap;
@@ -332,7 +332,7 @@ mod tests {
         assert_eq!(texts(&b), ["one", "TWO", "three", "caf\u{fffd}", "last"]);
         let un = &b.commits[b.lines[3].commit];
         assert!(un.uncommitted && un.hash.bytes().all(|c| c == b'0'));
-        assert_eq!(un.summary, "Not committed yet");
+        assert_eq!(un.summary, msg!("blame.notCommitted"));
         assert_eq!(un.previous.as_deref(), Some(c2.as_str()));
         assert_eq!(b.lines.iter().map(|l| l.first).collect::<Vec<_>>(), [true, true, true, true, false]);
 

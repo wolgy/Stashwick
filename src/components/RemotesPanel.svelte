@@ -4,6 +4,7 @@
   import { addRemote, renameRemote, removeRemote, editRemoteUrls } from '../lib/actions'
   import { copyText } from '../lib/ui'
   import Panel from './Panel.svelte'
+  import { t } from '../lib/i18n'
 
   let remoteList = $state<Remote[] | null>(null)
   let remoteError = $state('')
@@ -21,17 +22,17 @@
   })
   function remoteMenu(e: MouseEvent, rm: Remote) {
     showMenu(e, [
-      { label: 'Change URL…', action: () => edited(editRemoteUrls(rm)) },
-      { label: 'Rename…', action: () => edited(renameRemote(rm)) },
-      { label: 'Copy URL', disabled: !rm.urls.length, action: () => copyText(rm.urls[0]) },
+      { label: t('panels.changeUrl'), action: () => edited(editRemoteUrls(rm)) },
+      { label: t('panels.renameRemote'), action: () => edited(renameRemote(rm)) },
+      { label: t('panels.copyUrl'), disabled: !rm.urls.length, action: () => copyText(rm.urls[0]) },
       '-',
-      { label: 'Remove…', danger: true, action: () => edited(removeRemote(rm)) },
+      { label: t('panels.removeRemote'), danger: true, action: () => edited(removeRemote(rm)) },
     ])
   }
 </script>
 
-<Panel title="Remotes" size="wide" onclose={() => (app.remotesOpen = false)}>
-  {#snippet actions()}<button onclick={() => edited(addRemote())}>Add Remote…</button>{/snippet}
+<Panel title={t('panels.remotesTitle')} size="wide" onclose={() => (app.remotesOpen = false)}>
+  {#snippet actions()}<button onclick={() => edited(addRemote())}>{t('panels.addRemote')}</button>{/snippet}
   <div class="body">
     {#if remoteError}<div class="empty err">{remoteError}</div>{/if}
     {#each remoteList ?? [] as rm (rm.name)}
@@ -41,14 +42,14 @@
           <b class="ellipsis">{rm.name}</b>
           {#each rm.urls as u}<div class="small mono ellipsis selectable" title={u}><span class="dim">fetch</span> {u}</div>{/each}
           {#each rm.pushUrls.length ? rm.pushUrls : rm.urls as u}<div class="small mono ellipsis selectable" title={u}><span class="dim">push&nbsp;</span> {u}</div>{/each}
-          {#if !rm.urls.length}<div class="small dim">no URL</div>{/if}
+          {#if !rm.urls.length}<div class="small dim">{t('panels.noUrl')}</div>{/if}
         </div>
-        <button onclick={() => edited(editRemoteUrls(rm))} title="Change the fetch / push URL">Edit…</button>
-        <button class="flat" onclick={(e) => remoteMenu(e, rm)} title="More">⋯</button>
+        <button onclick={() => edited(editRemoteUrls(rm))} title={t('panels.editRemoteTooltip')}>{t('panels.editRemote')}</button>
+        <button class="flat" onclick={(e) => remoteMenu(e, rm)} title={t('panels.more')}>⋯</button>
       </div>
     {:else}
-      {#if !remoteError}<div class="empty">{remoteList ? 'No remotes. Add one to push and pull.' : 'Loading…'}</div>{/if}
+      {#if !remoteError}<div class="empty">{remoteList ? t('panels.noRemotes') : t('common.loading')}</div>{/if}
     {/each}
-    <div class="dim small hintline">Double-click to change the URL, right-click to rename or remove. Removing a remote never changes anything on the server.</div>
+    <div class="dim small hintline">{t('panels.remotesHint')}</div>
   </div>
 </Panel>

@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
+import { localize, localizeDeep } from './i18n'
 
 // The types the backend sends and takes are generated from the Rust structs and enums by ts-rs
 // (`cargo test` writes src/lib/bindings; CI fails when they are out of date): don't edit them here.
@@ -118,7 +119,7 @@ export type {
 /** A diff that only shows a message (a conflicted file, an error). */
 export const noteDiff = (note: string): FileDiff => ({ header: [], hunks: [], binary: false, tooLarge: false, untracked: false, fingerprint: '', note, gaps: null })
 
-/** A failed command: git's (or Stashwick's) message, shown as is (`String(e)`), and its code. */
+/** A failed command: git's (or Stashwick's, in the current language) message, shown as is (`String(e)`), and its code. */
 export class IpcError extends Error {
   code: ErrorCode | null
   constructor(message: string, code: ErrorCode | null) {
@@ -130,9 +131,10 @@ export class IpcError extends Error {
   }
 }
 
+/** Run a backend command. Its messages for the user (in results and errors) come back in the current language (i18n `localize`). */
 const call = <T>(cmd: string, args: Record<string, unknown> = {}) =>
-  invoke<T>(cmd, args).catch((e: unknown) => {
-    throw e && typeof e === 'object' && 'message' in e ? new IpcError(String(e.message), ((e as { code?: ErrorCode | null }).code ?? null)) : e
+  invoke<T>(cmd, args).then(localizeDeep, (e: unknown) => {
+    throw e && typeof e === 'object' && 'message' in e ? new IpcError(localize(String(e.message)), ((e as { code?: ErrorCode | null }).code ?? null)) : e
   })
 
 /** the `rev` of api.blame that annotates the index (the staged version of a file) */

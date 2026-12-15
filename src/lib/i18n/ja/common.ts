@@ -1,0 +1,31 @@
+import type en from '../en/common'
+import type { Translation } from '../types'
+
+export default {
+  ok: 'OK',
+  cancel: 'キャンセル',
+  close: '閉じる',
+  save: '保存',
+  delete: '削除',
+  remove: '削除',
+  rename: '名前を変更',
+  apply: '適用',
+  open: '開く',
+  create: '作成',
+  add: '追加',
+  browse: '参照…',
+  refresh: '更新',
+  continue: '続行',
+  skip: 'スキップ',
+  abort: '中止',
+  loading: '読み込み中…',
+  today: '今日 {time}',
+  yesterday: '昨日 {time}',
+  workingTree: '作業ツリー',
+  stateMerging: 'マージ中',
+  stateRebasing: 'リベース中',
+  stateCherryPicking: 'チェリーピック中',
+  stateReverting: 'リバート中',
+  files: { other: '{count} 個のファイル' },
+  commits: { other: '{count} 個のコミット' },
+} satisfies Translation<typeof en>

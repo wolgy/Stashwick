@@ -12,20 +12,20 @@ impl StateKind {
     pub fn in_progress(self) -> bool {
         self != StateKind::None
     }
-    /// The word in messages: Merging → "merge".
-    pub fn op(self) -> &'static str {
+    /// The operation's name as a message, for the `op` parameter of others: Merging → "merge".
+    pub fn op(self) -> String {
         match self {
-            StateKind::None => "",
-            StateKind::Merging => "merge",
-            StateKind::Rebasing => "rebase",
-            StateKind::CherryPicking => "cherry-pick",
-            StateKind::Reverting => "revert",
+            StateKind::None => String::new(),
+            StateKind::Merging => msg!("op.merge"),
+            StateKind::Rebasing => msg!("op.rebase"),
+            StateKind::CherryPicking => msg!("op.cherryPick"),
+            StateKind::Reverting => msg!("op.revert"),
         }
     }
 }
 
 pub fn toplevel(path: &Path) -> R<String> {
-    let s = run_s(path, &["rev-parse", "--show-toplevel"]).map_err(|_| format!("{} is not inside a git repository", path.display()))?;
+    let s = run_s(path, &["rev-parse", "--show-toplevel"]).map_err(|_| msg!("repo.notInRepo", path = path.display().to_string()))?;
     Ok(s.trim().to_string())
 }
 
@@ -52,7 +52,7 @@ pub fn dirs(repo: &Path) -> R<Dirs> {
     let out = run_s(repo, &["rev-parse", "--absolute-git-dir", "--git-common-dir"])?;
     let mut l = out.lines();
     let (Some(gd), Some(common)) = (l.next(), l.next()) else {
-        return Err(format!("{}: could not find the git dir", repo.display()));
+        return Err(msg!("repo.noGitDir", path = repo.display().to_string()));
     };
     let (git_dir, common_dir) = (PathBuf::from(gd), repo.join(common));
     let d = Dirs { linked: canonical(&git_dir) != canonical(&common_dir), git_dir, common_dir };
@@ -114,32 +114,32 @@ pub(super) fn repo_state_in(gd: &Path) -> RepoState {
     let read = |p: &str| std::fs::read_to_string(gd.join(p)).ok().map(|s| s.trim().to_string());
     let branch = |s: String| s.trim_start_matches("refs/heads/").to_string();
     let mut st = RepoState {
-        ours_label: "Yours (HEAD)".into(),
-        theirs_label: "Theirs".into(),
+        ours_label: msg!("repo.oursHead"),
+        theirs_label: msg!("repo.theirs"),
         ..Default::default()
     };
     for dir in ["rebase-merge", "rebase-apply"] {
         if gd.join(dir).is_dir() && (dir == "rebase-merge" || !gd.join(dir).join("applying").exists()) {
             st.kind = StateKind::Rebasing;
-            let head = read(&format!("{dir}/head-name")).map(branch).unwrap_or_else(|| "detached".into());
+            let head = read(&format!("{dir}/head-name")).map(branch).unwrap_or_else(|| msg!("repo.detached"));
             let onto = read(&format!("{dir}/onto")).map(|s| short(&s).to_string()).unwrap_or_default();
             let (n, e) = if dir == "rebase-merge" {
                 (read("rebase-merge/msgnum"), read("rebase-merge/end"))
             } else {
                 (read("rebase-apply/next"), read("rebase-apply/last"))
             };
-            let step = match (n, e) {
-                (Some(n), Some(e)) => format!(" (step {n}/{e})"),
-                _ => String::new(),
-            };
             // an `edit` line stopped it (git writes `amend` with the commit to amend)
-            let edit = read("rebase-merge/amend")
-                .filter(|_| dir == "rebase-merge")
-                .map(|h| format!(" — stopped to edit {}: amend it, then Continue", short(&h)))
-                .unwrap_or_default();
-            st.detail = Some(format!("Rebasing {head} onto {onto}{step}{edit}"));
-            st.ours_label = "Upstream (rebasing onto)".into();
-            st.theirs_label = format!("Yours ({head})");
+            let edit = read("rebase-merge/amend").filter(|_| dir == "rebase-merge").map(|h| short(&h).to_string());
+            st.detail = Some(match ((n, e), edit) {
+                ((Some(step), Some(total)), Some(commit)) => {
+                    msg!("repo.rebasingStepEdit", head = head, onto = onto, step = step, total = total, commit = commit)
+                }
+                ((Some(step), Some(total)), None) => msg!("repo.rebasingStep", head = head, onto = onto, step = step, total = total),
+                (_, Some(commit)) => msg!("repo.rebasingEdit", head = head, onto = onto, commit = commit),
+                (_, None) => msg!("repo.rebasing", head = head, onto = onto),
+            });
+            st.ours_label = msg!("repo.oursUpstream");
+            st.theirs_label = msg!("repo.yoursOf", name = head);
             return st;
         }
     }
@@ -151,23 +151,23 @@ pub(super) fn repo_state_in(gd: &Path) -> RepoState {
             .as_deref()
             .and_then(|m| m.split('\'').nth(1))
             .map(|s| s.to_string())
-            .unwrap_or_else(|| "merged branch".into());
-        st.theirs_label = format!("Theirs ({theirs})");
+            .unwrap_or_else(|| msg!("repo.mergedBranch"));
+        st.theirs_label = msg!("repo.theirsOf", name = theirs);
     } else if gd.join("CHERRY_PICK_HEAD").exists() {
         st.kind = StateKind::CherryPicking;
         let h = read("CHERRY_PICK_HEAD").unwrap_or_default();
-        st.detail = Some(format!("Cherry-picking {}", short(&h)));
-        st.theirs_label = "Cherry-picked commit".into();
+        st.detail = Some(msg!("repo.cherryPicking", commit = short(&h)));
+        st.theirs_label = msg!("repo.theirsCherryPick");
     } else if gd.join("REVERT_HEAD").exists() {
         st.kind = StateKind::Reverting;
         let h = read("REVERT_HEAD").unwrap_or_default();
-        st.detail = Some(format!("Reverting {}", short(&h)));
-        st.theirs_label = "Reverted commit (inverse)".into();
+        st.detail = Some(msg!("repo.reverting", commit = short(&h)));
+        st.theirs_label = msg!("repo.theirsRevert");
     } else if let Some((b, t)) = pending_squash(gd) {
         // shown as a merge: Continue commits with the prepared message, Abort resets (see sequencer)
         st.kind = StateKind::Merging;
-        st.detail = Some(format!("Squash merge of {b} into {t} (Finish Worktree): resolve the conflicts, then Continue to commit"));
-        st.theirs_label = format!("Theirs ({b})");
+        st.detail = Some(msg!("repo.squashPending", branch = b, target = t));
+        st.theirs_label = msg!("repo.theirsOf", name = b);
     }
     st
 }

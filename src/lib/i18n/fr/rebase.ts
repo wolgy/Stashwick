@@ -1,0 +1,48 @@
+import type en from '../en/rebase'
+import type { Translation } from '../types'
+
+export default {
+  hintPick: 'Conserver le commit',
+  hintReword: 'Conserver le commit, modifier son message',
+  hintEdit: 'S’arrêter après ce commit pour l’amender, puis Continuer',
+  hintSquash: 'Fusionner dans le commit au-dessus et modifier le message combiné',
+  hintFixup: 'Fusionner dans le commit au-dessus, abandonner le message de ce commit',
+  hintDrop: 'Supprimer le commit',
+  cantCombine: '{hash} ne peut pas recevoir {action} : aucun commit conservé au-dessus pour l’y fusionner.',
+  allDropped: 'Tous les commits sont supprimés (drop). Conservez-en au moins un.',
+  emptyMessage: 'Le message de {hash} est vide.',
+  title: 'Rebaser interactivement à partir de {from}',
+  help: 'Du plus ancien au plus récent : les commits sont appliqués de haut en bas. Squash et fixup fusionnent un commit dans le commit conservé au-dessus. Faites glisser ou utilisez Alt+↑/↓ pour réordonner ; P R E S F D définissent l’action.',
+  dragToReorder: 'Faire glisser pour réordonner',
+  squashedInto: 'Fusionné (squash) dans {hash} {subject}',
+  fixedUpInto: 'Fusionné (fixup) dans {hash} {subject}',
+  intoHash: 'dans {hash}',
+  nothingToCombineInto: 'aucun commit dans lequel fusionner',
+  alreadyPushedTo: 'Déjà poussé vers {upstream}',
+  pushed: 'poussé',
+  rewordInCombined: 'Le nouveau message se définit dans le message combiné ci-dessous.',
+  newCommitMessage: 'Nouveau message de commit',
+  combinedFor: {
+    one: 'Message combiné pour <code>{hash}</code> + {count} commit ({hashes})',
+    many: 'Message combiné pour <code>{hash}</code> + {count} commits ({hashes})',
+    other: 'Message combiné pour <code>{hash}</code> + {count} commits ({hashes})',
+  },
+  rebuildMessage: 'Le reconstruire à partir des messages des commits',
+  reset: 'Réinitialiser',
+  allPushed: 'Ces commits sont déjà poussés vers {upstream}. Après le rebase, vous devrez forcer le push.',
+  somePushed: {
+    one: '{count} de ces commits est déjà poussé vers {upstream}. Après le rebase, vous devrez forcer le push.',
+    many: '{count} de ces commits sont déjà poussés vers {upstream}. Après le rebase, vous devrez forcer le push.',
+    other: '{count} de ces commits sont déjà poussés vers {upstream}. Après le rebase, vous devrez forcer le push.',
+  },
+  editStops: 'Le rebase s’arrête après chaque commit marqué edit : amendez-le, puis cliquez sur Continuer dans le bandeau.',
+  result: {
+    one: 'Résultat : {count} commit (actuellement {now}). Les modifications non commitées sont mises en remise puis restaurées.',
+    many: 'Résultat : {count} commits (actuellement {now}). Les modifications non commitées sont mises en remise puis restaurées.',
+    other: 'Résultat : {count} commits (actuellement {now}). Les modifications non commitées sont mises en remise puis restaurées.',
+  },
+  undoAll: 'Annuler toutes les modifications de la liste',
+  startOver: 'Recommencer',
+  rebasing: 'Rebase en cours…',
+  startRebasing: 'Lancer le rebase',
+} satisfies Translation<typeof en>

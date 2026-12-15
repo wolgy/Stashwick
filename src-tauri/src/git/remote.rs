@@ -34,7 +34,7 @@ pub(super) fn split_remote<'a>(remotes: &[String], name: &'a str) -> Option<(&'a
 /// A remote-tracking branch's remote and branch name: `origin/feature/x` → (`origin`, `feature/x`).
 pub(super) fn split_remote_ref(repo: &Path, name: &str) -> R<(String, String)> {
     let rs = remote_names(repo)?;
-    let (r, b) = split_remote(&rs, name).ok_or_else(|| format!("No remote found for {name}"))?;
+    let (r, b) = split_remote(&rs, name).ok_or_else(|| msg!("remote.noRemoteFor", name = name))?;
     Ok((r.to_string(), b.to_string()))
 }
 
@@ -65,7 +65,7 @@ pub fn pull_branch(repo: &Path, name: &str, kind: BranchScope, rebase: bool) -> 
                 return pull(repo, rebase);
             }
             let (Some(remote), Some(merge)) = (branch_config(repo, name, "remote"), branch_config(repo, name, "merge")) else {
-                return Err(format!("{name} has no upstream branch to pull from."));
+                return Err(msg!("remote.noUpstream", branch = name));
             };
             // No leading '+': git refuses anything but a fast-forward.
             run_op(repo, &["fetch", not_option("remote", &remote)?, &format!("{merge}:refs/heads/{name}")])
@@ -77,7 +77,7 @@ pub fn pull_branch(repo: &Path, name: &str, kind: BranchScope, rebase: bool) -> 
 pub fn push(repo: &Path, branch: Option<&str>, force: bool, tags: bool) -> R<String> {
     let br = match branch.map(String::from).or_else(|| current_branch(repo)) {
         Some(b) if !b.is_empty() => b,
-        _ => return Err("HEAD is detached — create a branch first.".into()),
+        _ => return Err(msg!("remote.detached")),
     };
     let (up_remote, up_merge) = (branch_config(repo, &br, "remote"), branch_config(repo, &br, "merge"));
     let mut a: Vec<String> = vec!["push".into(), "--porcelain".into()];
@@ -96,7 +96,7 @@ pub fn push(repo: &Path, branch: Option<&str>, force: bool, tags: bool) -> R<Str
         }
         (local_upstream, _) => {
             let rs = remote_names(repo)?;
-            let remote = default_remote(&rs).ok_or("No remote configured")?;
+            let remote = default_remote(&rs).ok_or_else(|| msg!("remote.noneConfigured"))?;
             // Publishing: set upstream, unless the branch deliberately tracks a local branch.
             if local_upstream.is_none() {
                 a.push("-u".into());
@@ -144,7 +144,7 @@ pub fn remote_list(repo: &Path) -> R<Vec<Remote>> {
 pub fn remote_add(repo: &Path, name: &str, url: &str) -> R<String> {
     let (name, url) = (name.trim(), url.trim());
     if name.is_empty() || url.is_empty() {
-        return Err("Enter a name and a URL for the remote.".into());
+        return Err(msg!("remote.enterNameAndUrl"));
     }
     run_op(repo, &["remote", "add", "--", not_option("remote name", name)?, not_option("URL", url)?])
 }
@@ -153,7 +153,7 @@ pub fn remote_add(repo: &Path, name: &str, url: &str) -> R<String> {
 pub fn remote_rename(repo: &Path, old: &str, new: &str) -> R<String> {
     let new = new.trim();
     if new.is_empty() {
-        return Err("Enter the new remote name.".into());
+        return Err(msg!("remote.enterNewName"));
     }
     run_op(repo, &["remote", "rename", "--", not_option("remote", old)?, not_option("remote name", new)?])
 }
@@ -168,11 +168,11 @@ pub fn remote_set_url(repo: &Path, name: &str, url: &str, push: bool) -> R<Strin
     not_option("remote", name)?;
     let url = not_option("URL", url.trim())?;
     if !remote_names(repo)?.iter().any(|r| r == name) {
-        return Err(format!("No such remote: {name}"));
+        return Err(msg!("remote.noSuchRemote", name = name));
     }
     if !push {
         if url.is_empty() {
-            return Err("The URL is empty.".into());
+            return Err(msg!("remote.emptyUrl"));
         }
         return run_op(repo, &["remote", "set-url", "--", name, url]);
     }
@@ -201,10 +201,10 @@ pub fn commit_web_url(repo: &Path, hash: &str) -> R<String> {
         .and_then(|b| branch_config(repo, &b, "remote"))
         .filter(|r| names.contains(r))
         .or_else(|| default_remote(&names))
-        .ok_or("This repository has no remote.")?;
+        .ok_or_else(|| msg!("remote.noRemote"))?;
     // get-url applies `insteadOf` rewriting
     let url = run_s(repo, &["remote", "get-url", "--", &remote])?.trim().to_string();
-    let (host, base) = web_base(&url).ok_or_else(|| format!("Don't know the web page for remote '{remote}' ({url})."))?;
+    let (host, base) = web_base(&url).ok_or_else(|| msg!("remote.unknownWebPage", remote = remote, url = url))?;
     let path = if host.contains("gitlab") {
         "-/commit"
     } else if host.contains("bitbucket") {
@@ -348,7 +348,6 @@ mod tests {
         assert_eq!(split_remote(&rs, "origin/"), None);
         assert_eq!(split_remote(&rs, "originx/main"), None);
         assert_eq!(split_remote(&rs, "main"), None);
-        assert_eq!((plural(0, "file"), plural(1, "file"), plural(2, "commit")), ("0 files".into(), "1 file".into(), "2 commits".into()));
         assert_eq!((short("0123456789abcdef"), short("abc"), short("")), ("01234567", "abc", ""));
     }
 
@@ -373,7 +372,7 @@ mod tests {
     fn commit_web_url_picks_the_remote() {
         let r = tmp_repo("web-url");
         let h = commit_with(&r, &[("a.txt", "a\n")], "c1");
-        assert!(commit_web_url(&r, &h).unwrap_err().contains("no remote"));
+        assert!(commit_web_url(&r, &h).unwrap_err() == msg!("remote.noRemote"));
         sh(&r, &["remote", "add", "fork", "git@bitbucket.org:me/repo.git"]);
         assert_eq!(commit_web_url(&r, &h).unwrap(), format!("https://bitbucket.org/me/repo/commits/{h}"));
         sh(&r, &["remote", "add", "origin", "git@gitlab.com:team/repo.git"]);
