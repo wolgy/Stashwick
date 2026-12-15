@@ -1,8 +1,8 @@
 import { open } from '@tauri-apps/plugin-dialog'
 import { listen } from '@tauri-apps/api/event'
-import { api, type BulkProgress, type BulkResult, type PullGroup, type BlameCommit, type BranchInfo, type Commit, type CompareMode, type FinishMethod, type FinishPlan, type FinishResult, type RebaseStep, type Remote, type ResetMode, type SequencerAction, type Worktree, type WorktreeMode } from './api'
+import { api, type BranchScope, type BulkProgress, type BulkResult, type PullGroup, type BlameCommit, type BranchInfo, type Commit, type CompareMode, type FinishMethod, type FinishPlan, type FinishResult, type RebaseStep, type Remote, type ResetMode, type SequencerAction, type Worktree, type WorktreeMode } from './api'
 import {
-  app, op, dialog, confirm, promptText, repo, toast, openWorktree, forgetRepoPath, saveConfig, addRepoPaths, workspace, openCompare, logConsole, refreshAll, visibleWorktrees, stateOp, openInEditor, logFilter, copyName, type MenuItem, type Field,
+  app, op, dialog, confirm, promptText, repo, toast, openWorktree, forgetRepoPath, saveConfig, addRepoPaths, workspace, openCompare, logConsole, refreshAll, visibleWorktrees, stateOp, openInEditor, logFilter, copyName, listedRepo, type MenuItem, type Field,
 } from './store.svelte'
 import { plural, samePath, joinPath, parentDir, splitRemote, short, repoName, splitPath } from './ui'
 
@@ -231,14 +231,19 @@ export async function deleteBranch(b: BranchInfo) {
   const kind = b.kind === 'remote' ? 'remote' : 'local'
   const what = b.kind === 'remote' ? 'remote branch' : 'branch'
   if (!(await confirm(`Delete ${what}`, `Delete ${what} "${b.name}"?${b.kind === 'remote' ? '\nThis deletes it on the server.' : ''}`, 'Delete', true))) return
+  await deleteBranchNamed(b.name, kind)
+}
+
+/** Delete a branch (`-d`); when it isn't fully merged, offer to force it. True when it was deleted. */
+async function deleteBranchNamed(name: string, kind: BranchScope) {
   let notMerged = false
-  await op(`Delete ${b.name}`, (r) => api.deleteBranch(r, b.name, kind, false), {
+  const res = await op(`Delete ${name}`, (r) => api.deleteBranch(r, name, kind, false), {
     handled: (_, code) => (notMerged = code === 'branch-not-merged'),
   })
-  if (notMerged) {
-    if (await confirm('Branch not fully merged', `"${b.name}" is not fully merged. Delete anyway? Its unmerged commits will only be reachable via reflog.`, 'Force Delete', true))
-      await op(`Force delete ${b.name}`, (r) => api.deleteBranch(r, b.name, kind, true))
-  }
+  if (res !== undefined) return true
+  if (!notMerged || !(await confirm('Branch not fully merged', `"${name}" is not fully merged. Delete anyway? Its unmerged commits will only be reachable via reflog.`, 'Force Delete', true)))
+    return false
+  return (await op(`Force delete ${name}`, (r) => api.deleteBranch(r, name, kind, true))) !== undefined
 }
 
 export async function renameBranch(b: BranchInfo) {
@@ -914,6 +919,9 @@ export function branchMenuItems(b: BranchInfo, extra: (MenuItem | '-')[] = []): 
   if (!isCur) items.push({ label: 'Compare with Current', action: () => compareWithCurrent(b.name) })
   items.push({ label: 'Copy Name', action: () => copyName(b.name) }, ...extra)
   if (!isCur && !wt) items.push('-', { label: 'Delete', danger: true, action: () => deleteBranch(b) })
+  // checked out in a linked worktree (this one or another): git can't delete it without removing that first
+  else if (b.kind === 'local' && b.worktree && !samePath(b.worktree, listedRepo(repo()) ?? ''))
+    items.push('-', { label: 'Delete Branch and Worktree…', danger: true, action: () => removeWorktreeOf(b) })
   return items
 }
 
@@ -1039,19 +1047,38 @@ async function removeWorktreeAt(main: string, path: string, affects?: string[]) 
   return op(`Force remove worktree ${name}`, () => api.worktreeAction(main, 'force-remove', path), { affects })
 }
 
+/** Remove a linked worktree and, if ticked in the dialog (it is by default), the branch it has checked out. */
 export async function removeWorktree(w: Worktree) {
   const r = repo()
   if (!r || w.main) return
   const label = repoName(w.path)
   if (w.locked !== null) return toast('error', `Worktree "${label}" is locked${w.locked ? ` (${w.locked})` : ''}. Unlock it first.`)
-  if (!(await confirm('Remove Worktree', `Delete the worktree folder\n${w.path}\n\nThe branch${w.branch ? ` "${w.branch}"` : ''} and its commits are kept.`, 'Remove', true))) return
+  const branch = w.branch
+  const res = await dialog({
+    title: 'Remove Worktree',
+    message: `Delete the worktree folder\n${w.path}${branch ? '\n\nIf the branch is not merged, you are asked before it is deleted.' : ''}`,
+    fields: branch ? [{ key: 'branch', label: `Also delete branch "${branch}"`, type: 'checkbox', value: true }] : [],
+    ok: 'Remove',
+    danger: true,
+  })
+  if (!res) return
   // run from the main worktree (and step out of it first), so removing the worktree you are in also works
   const main = await mainWorktree(r)
   if (samePath(r, w.path)) await openWorktree(main)
-  if ((await removeWorktreeAt(main, w.path)) !== undefined) {
-    forgetRepoPath(w.path, main)
-    toast('success', `Removed worktree ${label}`)
-  }
+  if ((await removeWorktreeAt(main, w.path)) === undefined) return
+  forgetRepoPath(w.path, main)
+  if (branch && res.branch) {
+    if (await deleteBranchNamed(branch, 'local')) toast('success', `Removed worktree ${label} and branch ${branch}`)
+  } else toast('success', `Removed worktree ${label}`)
+}
+
+/** Branch menu: remove the linked worktree that has `b` checked out, and the branch with it. */
+async function removeWorktreeOf(b: BranchInfo) {
+  const r = repo()
+  if (!r || !b.worktree) return
+  const w = (await api.worktreeList(r).catch(() => [] as Worktree[])).find((x) => samePath(x.path, b.worktree!))
+  if (!w || w.main) return toast('error', `"${b.name}" is not checked out in a linked worktree any more.`)
+  await removeWorktree(w)
 }
 
 export async function lockWorktree(w: Worktree) {
