@@ -3,23 +3,49 @@
   import { t } from '../lib/i18n'
   import type { Snippet } from 'svelte'
 
-  /** A modal panel (Stashes, Worktrees, Remotes, Settings): backdrop, title bar with `actions` and a close button, then `children`. */
+  /**
+   * A modal panel (Stashes, Worktrees, Remotes, Settings, Interactive rebase): backdrop, title bar
+   * with `actions` and a close button, then `children`.
+   * `title`: plain text, also the dialog's accessible name; `heading`: richer markup shown instead.
+   * `closeDisabled`: the close button is disabled (e.g. while an operation runs).
+   * `backdropCloses`: a click on the backdrop (pressed and released there) closes the panel; off
+   * where that would lose edits.
+   */
   let {
     title,
+    heading,
     size = 'normal',
     onclose,
+    closeDisabled = false,
+    backdropCloses = true,
     actions,
     children,
-  }: { title: string; size?: 'normal' | 'wide' | 'narrow'; onclose: () => void; actions?: Snippet; children: Snippet } = $props()
+  }: {
+    title: string
+    heading?: Snippet
+    size?: 'normal' | 'wide' | 'narrow' | 'large'
+    onclose: () => void
+    closeDisabled?: boolean
+    backdropCloses?: boolean
+    actions?: Snippet
+    children: Snippet
+  } = $props()
+
+  // a press that starts inside the panel (selecting text, dragging) and ends on the backdrop is no click on it
+  let downOnBackdrop = false
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div class="back" onclick={(e) => e.target === e.currentTarget && onclose()}>
-  <div class="panel" class:wide={size === 'wide'} class:narrow={size === 'narrow'}>
+<div
+  class="back"
+  onpointerdown={(e) => (downOnBackdrop = e.target === e.currentTarget)}
+  onclick={(e) => backdropCloses && downOnBackdrop && e.target === e.currentTarget && onclose()}
+>
+  <div class="panel" class:wide={size === 'wide'} class:narrow={size === 'narrow'} class:large={size === 'large'} role="dialog" aria-modal="true" aria-label={title}>
     <div class="head row">
-      <b class="grow">{title}</b>
+      <b class="grow ellipsis">{#if heading}{@render heading()}{:else}{title}{/if}</b>
       {@render actions?.()}
-      <button class="flat" onclick={onclose} title={t('common.close')}><Icon name="close" /></button>
+      <button class="flat" disabled={closeDisabled} onclick={onclose} title={t('common.close')}><Icon name="close" /></button>
     </div>
     {@render children()}
   </div>
@@ -52,6 +78,10 @@
   }
   .panel.narrow {
     width: 480px;
+  }
+  .panel.large {
+    width: 880px;
+    max-height: 86vh;
   }
   .head {
     padding: 8px 12px;

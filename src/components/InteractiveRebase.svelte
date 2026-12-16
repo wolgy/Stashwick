@@ -1,5 +1,5 @@
 <script lang="ts">
-  import Icon from './Icon.svelte'
+  import Panel from './Panel.svelte'
   import { tick, untrack } from 'svelte'
   import type { RebaseAction, RebaseCommit, RebaseStep } from '../lib/api'
   import { app } from '../lib/store.svelte'
@@ -202,140 +202,106 @@
 <svelte:window onkeydown={onWindowKey} />
 
 {#if task}
-  <div class="back">
-    <div class="panel" role="dialog" aria-modal="true">
-      <div class="head row">
-        <b class="grow ellipsis">{t('rebase.title', { from: short(task.from) })} <span class="dim">({t('common.commits', { count: task.commits.length })})</span></b>
-        <button class="flat" disabled={running} onclick={close} title={t('common.close')}><Icon name="close" /></button>
-      </div>
-      <div class="hint dim small">
-        {t('rebase.help')}
-      </div>
-      <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-      <div class="list" class:dragging={drag?.active} bind:this={listEl} tabindex="0" role="listbox" onkeydown={onListKey}>
-        {#each rows as r, i (r.c.hash)}
-          {@const g = groupOf.get(i)}
-          {@const into = g && g.lead !== i ? rows[g.lead] : null}
-          <!-- svelte-ignore a11y_click_events_have_key_events -->
-          <div
-            class="rrow {r.action}"
-            class:sel={sel === i}
-            class:drop-before={drag?.active && drag.to === i}
-            class:drop-after={drag?.active && drag.to === rows.length && i === rows.length - 1}
-            class:dragged={drag?.active && drag.from === i}
-            data-i={i}
-            role="option"
-            aria-selected={sel === i}
-            tabindex="-1"
-            onclick={() => (sel = i)}
-            onpointerdown={(e) => dragStart(e, i)}
-            onpointermove={dragMove}
-            onpointerup={dragEnd}
-            onpointercancel={() => (drag = null)}
-          >
-            <div class="line row">
-              <span class="grip dim" title={t('rebase.dragToReorder')}>⋮⋮</span>
-              <select bind:value={r.action} disabled={running} title={t(ACTIONS.find((a) => a.value === r.action)?.hint ?? 'rebase.hintPick')} onfocus={() => (sel = i)}>
-                {#each ACTIONS as a}<option value={a.value} title={t(a.hint)}>{a.value}</option>{/each}
-              </select>
-              <span class="mono dim">{short(r.c.hash)}</span>
-              <span class="subj grow ellipsis" title={r.c.message}>
-                {#if r.action === 'squash' || r.action === 'fixup'}<span class="dim">↳ </span>{/if}{r.action === 'reword' ? r.msg.split('\n')[0] : r.c.subject}
-              </span>
-              {#if into}
-                <span class="into small ellipsis" title={t(r.action === 'squash' ? 'rebase.squashedInto' : 'rebase.fixedUpInto', { hash: short(into.c.hash), subject: into.c.subject })}>{t('rebase.intoHash', { hash: short(into.c.hash) })}</span>
-              {:else if g?.bad}
-                <span class="into small bad">{t('rebase.nothingToCombineInto')}</span>
-              {/if}
-              {#if pushed.has(r.c.hash)}<span class="tag warn" title={t('rebase.alreadyPushedTo', { upstream: task.upstream ?? '' })}>{t('rebase.pushed')}</span>{/if}
-              <span class="dim small ellipsis author">{r.c.author}</span>
-              <span class="dim small date">{fmtDate(r.c.time)}</span>
-            </div>
-            {#if r.action === 'reword'}
-              {#if g && hasSquash(g)}
-                <div class="note dim small">{t('rebase.rewordInCombined')}</div>
-              {:else}
-                <textarea rows="3" bind:value={r.msg} disabled={running} placeholder={t('rebase.newCommitMessage')} spellcheck="false"></textarea>
-              {/if}
+  {@const title = t('rebase.title', { from: short(task.from) })}
+  <!-- the backdrop doesn't close it: a stray click would lose the edited list -->
+  <Panel {title} size="large" onclose={close} closeDisabled={running} backdropCloses={false}>
+    {#snippet heading()}{title} <span class="dim">({t('common.commits', { count: task!.commits.length })})</span>{/snippet}
+    <div class="hintline dim small">
+      {t('rebase.help')}
+    </div>
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+    <div class="list" class:dragging={drag?.active} bind:this={listEl} tabindex="0" role="listbox" onkeydown={onListKey}>
+      {#each rows as r, i (r.c.hash)}
+        {@const g = groupOf.get(i)}
+        {@const into = g && g.lead !== i ? rows[g.lead] : null}
+        <!-- svelte-ignore a11y_click_events_have_key_events -->
+        <div
+          class="rrow {r.action}"
+          class:sel={sel === i}
+          class:drop-before={drag?.active && drag.to === i}
+          class:drop-after={drag?.active && drag.to === rows.length && i === rows.length - 1}
+          class:dragged={drag?.active && drag.from === i}
+          data-i={i}
+          role="option"
+          aria-selected={sel === i}
+          tabindex="-1"
+          onclick={() => (sel = i)}
+          onpointerdown={(e) => dragStart(e, i)}
+          onpointermove={dragMove}
+          onpointerup={dragEnd}
+          onpointercancel={() => (drag = null)}
+        >
+          <div class="line row">
+            <span class="grip dim" title={t('rebase.dragToReorder')}>⋮⋮</span>
+            <select bind:value={r.action} disabled={running} title={t(ACTIONS.find((a) => a.value === r.action)?.hint ?? 'rebase.hintPick')} onfocus={() => (sel = i)}>
+              {#each ACTIONS as a}<option value={a.value} title={t(a.hint)}>{a.value}</option>{/each}
+            </select>
+            <span class="mono dim">{short(r.c.hash)}</span>
+            <span class="subj grow ellipsis" title={r.c.message}>
+              {#if r.action === 'squash' || r.action === 'fixup'}<span class="dim">↳ </span>{/if}{r.action === 'reword' ? r.msg.split('\n')[0] : r.c.subject}
+            </span>
+            {#if into}
+              <span class="into small ellipsis" title={t(r.action === 'squash' ? 'rebase.squashedInto' : 'rebase.fixedUpInto', { hash: short(into.c.hash), subject: into.c.subject })}>{t('rebase.intoHash', { hash: short(into.c.hash) })}</span>
+            {:else if g?.bad}
+              <span class="into small bad">{t('rebase.nothingToCombineInto')}</span>
             {/if}
+            {#if pushed.has(r.c.hash)}<span class="tag warn" title={t('rebase.alreadyPushedTo', { upstream: task.upstream ?? '' })}>{t('rebase.pushed')}</span>{/if}
+            <span class="dim small ellipsis author">{r.c.author}</span>
+            <span class="dim small date">{fmtDate(r.c.time)}</span>
           </div>
+          {#if r.action === 'reword'}
+            {#if g && hasSquash(g)}
+              <div class="note dim small">{t('rebase.rewordInCombined')}</div>
+            {:else}
+              <textarea rows="3" bind:value={r.msg} disabled={running} placeholder={t('rebase.newCommitMessage')} spellcheck="false"></textarea>
+            {/if}
+          {/if}
+        </div>
+      {/each}
+    </div>
+
+    {#if squashGroups.length}
+      <div class="msgs">
+        {#each squashGroups as g (rows[g.lead].c.hash)}
+          {@const h = rows[g.lead].c.hash}
+          <label class="field">
+            <span class="row lbl">
+              <span class="grow ellipsis">
+                <Rich k="rebase.combinedFor" p={{ hash: short(h), count: g.members.length, hashes: g.members.map((m) => short(rows[m].c.hash)).join(', ') }} />
+              </span>
+              {#if combined[h] !== undefined}
+                <button class="flat small" disabled={running} onclick={(e) => { e.preventDefault(); delete combined[h] }} title={t('rebase.rebuildMessage')}>{t('rebase.reset')}</button>
+              {/if}
+            </span>
+            <textarea rows="5" value={messageOf(g) ?? ''} disabled={running} oninput={(e) => (combined[h] = e.currentTarget.value)} spellcheck="false"></textarea>
+          </label>
         {/each}
       </div>
+    {/if}
 
-      {#if squashGroups.length}
-        <div class="msgs">
-          {#each squashGroups as g (rows[g.lead].c.hash)}
-            {@const h = rows[g.lead].c.hash}
-            <label class="field">
-              <span class="row lbl">
-                <span class="grow ellipsis">
-                  <Rich k="rebase.combinedFor" p={{ hash: short(h), count: g.members.length, hashes: g.members.map((m) => short(rows[m].c.hash)).join(', ') }} />
-                </span>
-                {#if combined[h] !== undefined}
-                  <button class="flat small" disabled={running} onclick={(e) => { e.preventDefault(); delete combined[h] }} title={t('rebase.rebuildMessage')}>{t('rebase.reset')}</button>
-                {/if}
-              </span>
-              <textarea rows="5" value={messageOf(g) ?? ''} disabled={running} oninput={(e) => (combined[h] = e.currentTarget.value)} spellcheck="false"></textarea>
-            </label>
-          {/each}
+    <div class="foot">
+      {#each errors as e}<div class="err small">{e}</div>{/each}
+      {#if pushedCount}
+        <div class="warn small">
+          ⚠ {pushedCount === rows.length ? t('rebase.allPushed', { upstream: task.upstream ?? '' }) : t('rebase.somePushed', { count: pushedCount, upstream: task.upstream ?? '' })}
         </div>
       {/if}
-
-      <div class="foot">
-        {#each errors as e}<div class="err small">{e}</div>{/each}
-        {#if pushedCount}
-          <div class="warn small">
-            ⚠ {pushedCount === rows.length ? t('rebase.allPushed', { upstream: task.upstream ?? '' }) : t('rebase.somePushed', { count: pushedCount, upstream: task.upstream ?? '' })}
-          </div>
-        {/if}
-        {#if edits}<div class="dim small">{t('rebase.editStops')}</div>{/if}
-        <div class="row buttons">
-          <span class="dim small grow">
-            {t('rebase.result', { count: groups.length, now: rows.length })}
-          </span>
-          <button disabled={running} onclick={startOver} title={t('rebase.undoAll')}>{t('rebase.startOver')}</button>
-          <button disabled={running} onclick={close}>{t('common.cancel')}</button>
-          <button class="primary" disabled={running || !!errors.length || unchanged} onclick={start} title="{modLabel}Enter">
-            {running ? t('rebase.rebasing') : t('rebase.startRebasing')}
-          </button>
-        </div>
+      {#if edits}<div class="dim small">{t('rebase.editStops')}</div>{/if}
+      <div class="row buttons">
+        <span class="dim small grow">
+          {t('rebase.result', { count: groups.length, now: rows.length })}
+        </span>
+        <button disabled={running} onclick={startOver} title={t('rebase.undoAll')}>{t('rebase.startOver')}</button>
+        <button disabled={running} onclick={close}>{t('common.cancel')}</button>
+        <button class="primary" disabled={running || !!errors.length || unchanged} onclick={start} title="{modLabel}Enter">
+          {running ? t('rebase.rebasing') : t('rebase.startRebasing')}
+        </button>
       </div>
     </div>
-  </div>
+  </Panel>
 {/if}
 
 <style>
-  .back {
-    position: fixed;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.35);
-    z-index: 60;
-    display: flex;
-    align-items: flex-start;
-    justify-content: center;
-    padding-top: 6vh;
-  }
-  .panel {
-    width: 880px;
-    max-width: 94vw;
-    max-height: 86vh;
-    display: flex;
-    flex-direction: column;
-    background: var(--panel);
-    border: 1px solid var(--border2);
-    border-radius: 8px;
-    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
-  }
-  .head {
-    padding: 8px 12px;
-    border-bottom: 1px solid var(--border);
-  }
-  .hint {
-    padding: 6px 12px;
-  }
-  .small {
-    font-size: 12px;
-  }
   .list {
     flex: 1 1 auto;
     min-height: 80px;
