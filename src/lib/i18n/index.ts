@@ -10,6 +10,7 @@
  *
  * The Rust backend sends its messages as keys too, not as English (see `localize`).
  */
+import { invoke } from '@tauri-apps/api/core'
 import { createSubscriber } from 'svelte/reactivity'
 import en from './en'
 import type { Msg, Params, Translation } from './types'
@@ -55,21 +56,33 @@ const subscribe = createSubscriber((update) => {
 })
 
 /**
- * The locale for formatting dates and numbers: the system's own tag when it has the language in use
- * (en-GB, de-CH, es-MX keep their formats), the system's when the UI fell back to English because
- * Stashwick doesn't have the system's language (undefined), else the language in use.
+ * The system's preferred languages, most preferred first. The OS's, from the backend: a WebView may
+ * report only the app's own language (WKWebView: "en-US" for an app without localizations). Until
+ * then, or outside the app (tests), the WebView's.
  */
-export function formatLocale(): string | undefined {
+let systemPrefs: readonly string[] = globalThis.navigator?.languages?.length ? navigator.languages : [globalThis.navigator?.language ?? 'en']
+let prefsLoaded: Promise<void> | undefined
+const loadSystemPrefs = () =>
+  (prefsLoaded ??= invoke<string[]>('system_locales').then(
+    (l) => void (l.length && (systemPrefs = l)),
+    () => {},
+  ))
+
+/**
+ * The locale for formatting dates and numbers: the system's own tag when it has the language in use
+ * (en-GB, de-CH, es-MX keep their formats), the system's first when the UI fell back to English
+ * because Stashwick doesn't have the system's language (ru-RU keeps Russian dates), else the language
+ * in use.
+ */
+export function formatLocale(): string {
   subscribe()
-  const prefs = globalThis.navigator?.languages ?? []
   const base = current.split('-')[0]
-  return prefs.find((p) => p.toLowerCase().split('-')[0] === base) ?? (current === 'en' && systemLocale() === 'en' ? undefined : current)
+  return systemPrefs.find((p) => p.toLowerCase().split('-')[0] === base) ?? (current === 'en' && systemLocale() === 'en' ? systemPrefs[0] : current)
 }
 
 /** The system's language among the ones Stashwick has, else English. Any Chinese gets Simplified Chinese. */
 export function systemLocale(): Locale {
-  const prefs = globalThis.navigator?.languages?.length ? navigator.languages : [globalThis.navigator?.language ?? 'en']
-  for (const p of prefs) {
+  for (const p of systemPrefs) {
     const tag = p.toLowerCase()
     if (tag.startsWith('zh')) return 'zh-CN'
     const found = LOCALES.find((l) => l.code === tag.split('-')[0])
@@ -81,6 +94,7 @@ export function systemLocale(): Locale {
 let loading = 0
 /** Switch to the language of a Language setting, loading it first. English stays when loading fails. */
 export async function setLocale(setting: LocaleSetting) {
+  await loadSystemPrefs()
   const next = setting === 'auto' ? systemLocale() : setting
   const run = ++loading
   let d: Dict = en

@@ -374,6 +374,12 @@ fn set_git_path(path: String) {
     git::set_git_exe(&path);
 }
 
+/// The OS's preferred languages, most preferred first (BCP 47 tags such as "zh-Hans-CN").
+#[tauri::command]
+fn system_locales() -> Vec<String> {
+    sys_locale::get_locales().collect()
+}
+
 #[tauri::command]
 async fn git_version() -> Ipc<String> {
     bg(git::version).await
@@ -585,6 +591,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            system_locales,
             status, file_diff, apply_lines, stage, unstage, rollback, commit, last_message, add_to_ignore, ignore_patterns, log, commit_detail,
             commit_file_diff, blame, compare_commits, compare_files, compare_file_diff, branches, remote_names, remote_list, remote_add, remote_rename, remote_remove, remote_set_url, checkout, create_branch, delete_branch, delete_tag, rename_branch, merge, rebase,
             sequencer, cherry_pick, revert, reset, squash, reword, undo_commit, fixup_commit, commit_patch, open_commit_on_remote, rebase_plan, interactive_rebase, create_tag, push_tag, delete_remote_tag, fetch, pull, pull_branch, push, stash_list, stash_push, stash_action,
@@ -603,6 +610,13 @@ mod tests {
 
     /// The error codes come from git's own messages: run the commands, so a git that words them
     /// differently fails here rather than in the UI.
+    #[test]
+    fn system_locales_come_from_the_os() {
+        let l = super::system_locales();
+        println!("system locales: {l:?}");
+        assert!(!l.is_empty() && l.iter().all(|t| !t.is_empty()));
+    }
+
     #[test]
     fn error_codes_from_real_failures() {
         let d = std::env::temp_dir().join(format!("stashwick-test-codes-{}", std::process::id()));
