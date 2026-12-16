@@ -52,14 +52,39 @@
   })
 
   /**
-   * Place a submenu when it appears: at its item's right, or its left when that is off-screen; moved
-   * up when it would go past the bottom. Focuses its first item when it was opened from the keyboard.
+   * Place a submenu when it appears: at its item's right, or its left when it goes past the right edge
+   * and less so there; moved up when it goes past the bottom, but not past the top (a submenu taller
+   * than the window scrolls). Focuses its first item when it was opened from the keyboard.
    */
   function placeSub(sub: HTMLElement) {
+    const W = window.innerWidth
+    const H = window.innerHeight
+    if (sub.offsetHeight > H - 8) {
+      sub.style.maxHeight = `${H - 8}px`
+      sub.style.overflowY = 'auto'
+    }
     const r = sub.getBoundingClientRect()
-    if (r.right > window.innerWidth - 4) sub.classList.add('left')
-    if (r.bottom > window.innerHeight - 4) sub.style.top = `${window.innerHeight - 4 - r.bottom - 5}px`
-    if (sub.parentElement?.contains(document.activeElement)) sub.querySelector<HTMLElement>('.item:not(:disabled)')?.focus()
+    const item = sub.parentElement!.getBoundingClientRect()
+    if (r.right > W - 4 && 4 - (item.left - r.width) < r.right - (W - 4)) sub.classList.add('left')
+    if (r.bottom > H - 4) sub.style.top = `${Math.max(H - 4 - r.bottom, 4 - r.top) - 5}px`
+    if (sub.parentElement!.contains(document.activeElement)) focusFirst(sub)
+  }
+  const focusFirst = (sub: Element | null) => sub?.querySelector<HTMLElement>('.item:not(:disabled)')?.focus()
+  /** → on an item with a submenu opens it, or moves into it when it is already open */
+  function subItemKey(e: KeyboardEvent, depth: number, it: MenuItem) {
+    if (e.key !== 'ArrowRight') return
+    e.preventDefault()
+    if (openSubs[depth] === it) focusFirst((e.currentTarget as HTMLElement).nextElementSibling)
+    else openSub(depth, it)
+  }
+  /** ← or Escape in a submenu closes it (not the whole menu) and goes back to its item */
+  function subKey(e: KeyboardEvent, depth: number) {
+    if (e.key !== 'ArrowLeft' && e.key !== 'Escape') return
+    e.preventDefault()
+    e.stopPropagation()
+    const parent = (e.currentTarget as HTMLElement).previousElementSibling as HTMLElement | null
+    openSub(depth, null)
+    parent?.focus()
   }
 
   async function browse(key: string, title: string) {
@@ -111,12 +136,16 @@
           class:open
           disabled={it.disabled}
           onclick={() => openSub(depth, it)}
-          onkeydown={(e) => e.key === 'ArrowRight' && openSub(depth, it)}
+          onkeydown={(e) => subItemKey(e, depth, it)}
         >
           <span class="grow">{it.label}</span>
           <span class="arrow">▸</span>
         </button>
-        {#if open}{#await it.submenu() then items}<div class="menu sub" {@attach placeSub}>{@render menuItems(items, depth + 1)}</div>{/await}{/if}
+        {#if open}
+          <!-- svelte-ignore a11y_no_static_element_interactions -->
+          {#await it.submenu() then items}<div class="menu sub" {@attach placeSub} onkeydown={(e) => subKey(e, depth)}>{@render menuItems(items, depth + 1)}</div>
+          {:catch err}<div class="menu sub" {@attach placeSub}><button class="item" disabled><span class="grow">{String(err)}</span></button></div>{/await}
+        {/if}
       </div>
     {:else}
       <!-- on a wrapper: WebKit fires no pointer events on a disabled button -->

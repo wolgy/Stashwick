@@ -396,9 +396,11 @@ fn content_root(root: &Path, path: &str, modules: &mut std::collections::HashMap
     };
     let parts: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
     // the file is below `src/<set>/<dir>/` of folder `parts[..n]`
-    let has_layout = |n: usize| parts[n] == "src" && n + 3 < parts.len() && SOURCE_DIRS.contains(&parts[n + 2]);
+    let has_layout = |n: usize| n + 3 < parts.len() && parts[n] == "src" && SOURCE_DIRS.contains(&parts[n + 2]);
+    // a folder (a nested repository, an untracked folder) can be a module itself
+    let end = if root.join(path).is_dir() { parts.len() } else { parts.len().saturating_sub(1) };
     // the folders above the file, closest first; the root itself ('') is the fallback
-    (1..parts.len())
+    (1..=end)
         .rev()
         .filter(|&n| !parts[..n].contains(&"src"))
         .find(|&n| has_layout(n) || *modules.entry(parts[..n].join("/")).or_insert_with_key(|d| is_module(d)))
@@ -721,6 +723,8 @@ mod tests {
         assert_eq!(r("pom.xml"), "");
         assert_eq!(r("lib/core/src/main/java/C.java"), "lib/core"); // no build file of its own
         assert_eq!(r("lib/src/lib/x.ts"), ""); // not a source root layout
+        assert_eq!(r("svc/"), "svc"); // a module folder is its own content root
+        assert_eq!(r("docs"), "");
         let _ = std::fs::remove_dir_all(&d);
     }
 

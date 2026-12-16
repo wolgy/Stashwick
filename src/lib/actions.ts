@@ -672,15 +672,17 @@ export function tagMenuItems(tag: TagRef, extra: (MenuItem | '-')[] = []): (Menu
  *   root (`src/main/java`…, see `sourceRoot`) and from the repository root;
  * - the Copy Reference (`com.acme.Foo`) of a JVM source file.
  * Several files are copied one per line (each once). Each item shows what it copies (the first
- * file's); an item that doesn't apply to every file is left out. The content roots are looked up
- * when the submenu is first opened.
+ * file's); an item that doesn't apply to every file is left out (e.g. the path from the content root
+ * of a folder that is a module itself). Folders (a nested repository, an untracked folder) may be
+ * listed with a trailing `/`, which is dropped. The content roots are looked up when the submenu is
+ * first opened.
  */
 export function copyPathMenu(selected: string[], root = repo() ?? ''): MenuItem {
-  const paths = [...new Set(selected)]
+  const paths = [...new Set(selected.map((p) => p.replace(/\/+$/, '')))]
   const hint = (values: string[]) => elide(values[0] + (values.length > 1 ? ` (+${values.length - 1})` : ''))
-  /** an item, or nothing when a file has no such value */
+  /** an item, or nothing when a file has no such value (or an empty one) */
   const item = (label: string, values: (string | null)[]): MenuItem[] =>
-    values.every((v) => v !== null) ? [{ label, hint: hint(values), action: () => copyValues(values) }] : []
+    values.every((v): v is string => !!v) ? [{ label, hint: hint(values), action: () => copyValues(values) }] : []
   const copyValues = (values: string[]) => {
     const name = hint(values)
     copyName(values.join('\n'), { copied: t('store.copied', { name }), failed: t('store.copyFailed', { name }) })
@@ -707,7 +709,12 @@ export function copyPathMenu(selected: string[], root = repo() ?? ''): MenuItem 
     ]
   }
   let items: Promise<(MenuItem | '-')[]> | undefined
-  return { label: t('actions.copyPathReference'), disabled: !paths.length, submenu: () => (items ??= load()) }
+  // a failed load is tried again when the submenu next opens
+  const retry = (e: unknown): never => {
+    items = undefined
+    throw e
+  }
+  return { label: t('actions.copyPathReference'), disabled: !paths.length, submenu: () => (items ??= load().catch(retry)) }
 }
 /** A long path cut at the front, keeping the end (the file name), for a menu hint. */
 const elide = (s: string, max = 48) => (s.length > max ? '…' + s.slice(s.length - max + 1) : s)

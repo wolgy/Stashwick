@@ -7,6 +7,9 @@
  * and `closest('[title]')` still finds the element from its children). A MutationObserver follows
  * the app's own changes meanwhile: a new title replaces the text, an emptied or removed one hides
  * the tooltip and stays so. When the pointer leaves, the latest title is put back.
+ *
+ * A click, key or wheel hides the tooltip but keeps the title blank until the pointer leaves:
+ * putting it back under a still pointer would bring up the native tooltip.
  */
 const DELAY = 300
 
@@ -36,7 +39,7 @@ function hideBox() {
 }
 
 function show() {
-  if (!target?.isConnected || !text) return
+  if (!target?.isConnected || !target.matches(':hover') || !text) return
   box = document.createElement('div')
   box.className = 'tip'
   box.setAttribute('role', 'tooltip')
@@ -48,8 +51,15 @@ function show() {
   const left = Math.max(4, Math.min(r.left + r.width / 2 - b.width / 2, window.innerWidth - b.width - 4))
   box.style.left = `${left}px`
   box.style.top = `${below ? r.bottom + 6 : Math.max(4, r.top - 6 - b.height)}px`
-  // a re-render may remove the element under a still pointer, which fires no mouse event
-  watchdog = setInterval(() => target?.isConnected || release(), 250)
+  // fires no mouse event: a re-render removing the element under a still pointer, or the pointer
+  // moving onto a disabled button (WebKit sends it none); `:hover` still follows the pointer
+  watchdog = setInterval(() => (target?.isConnected && target.matches(':hover')) || release(), 250)
+}
+
+/** Hide the tooltip (and the pending one), keeping the title blank while the pointer stays. */
+function dismiss() {
+  clearTimeout(timer)
+  hideBox()
 }
 
 function release() {
@@ -87,9 +97,9 @@ function over(e: MouseEvent) {
 
 export function installTooltips() {
   document.addEventListener('mouseover', over)
-  document.addEventListener('pointerdown', release, true)
-  document.addEventListener('keydown', release, true)
-  document.addEventListener('wheel', release, { capture: true, passive: true })
+  document.addEventListener('pointerdown', dismiss, true)
+  document.addEventListener('keydown', dismiss, true)
+  document.addEventListener('wheel', dismiss, { capture: true, passive: true })
   document.documentElement.addEventListener('mouseleave', release)
   window.addEventListener('blur', release)
 }
