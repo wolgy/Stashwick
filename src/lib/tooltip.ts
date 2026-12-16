@@ -5,24 +5,24 @@
  *
  * While hovered, the element's `title` is blanked to "" (an empty title shows no native tooltip,
  * and `closest('[title]')` still finds the element from its children). A MutationObserver follows
- * the app's own changes meanwhile: a new title replaces the text, a removed one hides the tooltip
- * and stays removed. When the pointer leaves, the latest title is put back.
+ * the app's own changes meanwhile: a new title replaces the text, an emptied or removed one hides
+ * the tooltip and stays so. When the pointer leaves, the latest title is put back.
  */
 const DELAY = 300
 
 let target: HTMLElement | null = null
-let text: string | null = null // the title to show and put back; null once the app removed it
+let text: string | null = null // the title to show and put back ('' or null once the app emptied or removed it)
 let addedDescription = false
 let timer: ReturnType<typeof setTimeout> | undefined
 let watchdog: ReturnType<typeof setInterval> | undefined
 let box: HTMLDivElement | null = null
 
-const observer = new MutationObserver(() => {
-  if (!target) return
+const observer = new MutationObserver((records) => {
+  // the app's changes start from our blank title; our own re-blanking below starts from its value
+  if (!target || !records.some((r) => r.oldValue === '')) return
   const t = target.getAttribute('title')
-  if (t === '') return // our own blanking
-  text = t // a new title, or null when removed
-  if (t !== null) target.setAttribute('title', '')
+  text = t
+  if (t) target.setAttribute('title', '')
   if (box) {
     if (t) box.textContent = t
     else hideBox()
@@ -67,10 +67,10 @@ function release() {
 }
 
 function over(e: MouseEvent) {
-  const node = e.target as Element | null
-  if (target && node && target.contains(node)) return
+  // the innermost titled element: moving onto a titled child (a tab's ×) switches to the child's tooltip
+  const el = (e.target as Element | null)?.closest('[title]') as HTMLElement | null
+  if (el && el === target) return
   release()
-  const el = node?.closest('[title]') as HTMLElement | null
   const title = el?.getAttribute('title')
   if (!el || !title) return
   target = el
@@ -81,7 +81,7 @@ function over(e: MouseEvent) {
     el.setAttribute('aria-description', title)
     addedDescription = true
   }
-  observer.observe(el, { attributes: true, attributeFilter: ['title'] })
+  observer.observe(el, { attributes: true, attributeFilter: ['title'], attributeOldValue: true })
   timer = setTimeout(show, DELAY)
 }
 
