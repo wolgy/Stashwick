@@ -130,9 +130,8 @@ export interface MenuItem {
   shortcut?: string
   /** greyed text at the right, e.g. the value a Copy item copies */
   hint?: string
-  /** items of a submenu, shown beside this item while the pointer is on it (no `action` then); a
-   *  promise for items that need a lookup first (the submenu shows once it resolves) */
-  submenu?: (MenuItem | '-')[] | Promise<(MenuItem | '-')[]>
+  /** a submenu's items, got each time it opens (pointed at or clicked; no `action` then) */
+  submenu?: () => Promise<(MenuItem | '-')[]>
 }
 
 /** the Log's filters: a branch (null = all), a path, an author and message text ('' = any) */

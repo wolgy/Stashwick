@@ -356,8 +356,10 @@ async fn existing_dirs(paths: Vec<String>) -> Ipc<Vec<String>> {
 
 /// Each file's content root, as IntelliJ IDEA's Copy Path From Content Root uses it: the closest
 /// folder above the file (at most the repository `root`) that has a module's build file or an
-/// IDEA or .NET project file (`*.iml`, `*.csproj`), relative to `root` with `/` ('' = the root
-/// itself). Folders inside a `src` folder don't count: a `package.json` in
+/// IDEA or .NET project file (`*.iml`, `*.csproj`), or that holds the file's `src/<set>/<dir>`
+/// source root (a module without a build file of its own: a Gradle subproject set up from the root
+/// project), relative to `root` with `/` ('' = the root itself). A `src` folder and the folders in it
+/// don't count: a `package.json` in
 /// `src/main/resources/static` is a module's resources, not a module. Read from the working tree.
 /// `paths` are relative to `root`; a file that no longer exists is fine (its folders are looked at).
 #[tauri::command]
@@ -369,11 +371,16 @@ async fn content_roots(root: String, paths: Vec<String>) -> Ipc<Vec<String>> {
     .await
 }
 
-/// Files that make their folder a module (Maven, Gradle, sbt, npm, Cargo, Go, Python, PHP, Ruby, Elixir, Dart, .NET, Swift).
+/// Files that make their folder a module (Maven, Gradle, sbt, Ant, npm, Cargo, Go, Python, PHP, Ruby, Elixir, Dart, .NET, Swift).
 const MODULE_FILES: &[&str] = &[
-    "pom.xml", "build.gradle", "build.gradle.kts", "build.sbt", "package.json", "Cargo.toml", "go.mod", "pyproject.toml",
-    "setup.py", "composer.json", "Gemfile", "mix.exs", "pubspec.yaml", "Package.swift",
+    "pom.xml", "build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts", "build.sbt", "build.xml",
+    "package.json", "Cargo.toml", "go.mod", "pyproject.toml", "setup.py", "composer.json", "Gemfile", "mix.exs",
+    "pubspec.yaml", "Package.swift",
 ];
+
+/// Folders in `src/<set>/` that IDEA marks as source or resource roots (as `CODE_DIRS` and
+/// `RESOURCE_DIRS` in ui.ts).
+const SOURCE_DIRS: &[&str] = &["java", "kotlin", "scala", "groovy", "resources", "res", "assets", "proto", "antlr"];
 
 /// `modules` remembers which folders are modules, as many files share their folders.
 fn content_root(root: &Path, path: &str, modules: &mut std::collections::HashMap<String, bool>) -> String {
@@ -388,12 +395,14 @@ fn content_root(root: &Path, path: &str, modules: &mut std::collections::HashMap
         })
     };
     let parts: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
+    // the file is below `src/<set>/<dir>/` of folder `parts[..n]`
+    let has_layout = |n: usize| parts[n] == "src" && n + 3 < parts.len() && SOURCE_DIRS.contains(&parts[n + 2]);
     // the folders above the file, closest first; the root itself ('') is the fallback
     (1..parts.len())
         .rev()
-        .filter(|&n| !parts[..n - 1].contains(&"src"))
+        .filter(|&n| !parts[..n].contains(&"src"))
+        .find(|&n| has_layout(n) || *modules.entry(parts[..n].join("/")).or_insert_with_key(|d| is_module(d)))
         .map(|n| parts[..n].join("/"))
-        .find(|d| *modules.entry(d.clone()).or_insert_with(|| is_module(d)))
         .unwrap_or_default()
 }
 
@@ -695,7 +704,7 @@ mod tests {
     fn content_root_is_the_closest_module_folder() {
         let d = std::env::temp_dir().join(format!("stashwick-test-roots-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
-        for (f, body) in [("pom.xml", ""), ("svc/pom.xml", ""), ("svc/src/main/A.java", ""), ("web/app.iml", ""), ("web/src/b.ts", ""), ("docs/x.md", ""), ("svc/src/main/resources/static/package.json", ""), ("svc/src/main/resources/static/app.js", "")] {
+        for (f, body) in [("pom.xml", ""), ("svc/pom.xml", ""), ("svc/src/main/A.java", ""), ("web/app.iml", ""), ("web/src/b.ts", ""), ("docs/x.md", ""), ("svc/src/main/resources/static/package.json", ""), ("svc/src/main/resources/static/app.js", ""), ("lib/core/src/main/java/C.java", ""), ("lib/core/src/build.xml", "")] {
             let f = d.join(f);
             std::fs::create_dir_all(f.parent().unwrap()).unwrap();
             std::fs::write(f, body).unwrap();
@@ -709,6 +718,8 @@ mod tests {
         assert_eq!(r("docs/x.md"), "");
         assert_eq!(r("svc/src/main/resources/static/app.js"), "svc");
         assert_eq!(r("pom.xml"), "");
+        assert_eq!(r("lib/core/src/main/java/C.java"), "lib/core"); // no build file of its own
+        assert_eq!(r("lib/src/lib/x.ts"), ""); // not a source root layout
         let _ = std::fs::remove_dir_all(&d);
     }
 

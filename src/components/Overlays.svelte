@@ -22,8 +22,23 @@
     })
   })
 
+  /** the open submenu items, one per menu level (the top menu's first) */
+  let openSubs = $state.raw<MenuItem[]>([])
+  /** Open `it`'s submenu at `depth` (null: only close deeper ones). */
+  const openSub = (depth: number, it: MenuItem | null) => {
+    if ((openSubs[depth] ?? null) !== it || openSubs.length > depth + 1) openSubs = it ? [...openSubs.slice(0, depth), it] : openSubs.slice(0, depth)
+  }
+  /** Drop separators at the ends or next to each other (left by items a menu leaves out). */
+  function tidy(items: (MenuItem | '-')[]) {
+    const out: (MenuItem | '-')[] = []
+    for (const it of items) if (it !== '-' || (out.length && out.at(-1) !== '-')) out.push(it)
+    if (out.at(-1) === '-') out.pop()
+    return out
+  }
+
   $effect(() => {
     const m = app.menu
+    openSubs = []
     if (!m) return
     menuPos = { x: m.x, y: m.y }
     tick().then(() => {
@@ -37,17 +52,14 @@
   })
 
   /**
-   * Place a submenu (shown by CSS while the pointer is on its item): at the item's right, or its left
-   * when that is off-screen; moved up when it would go past the bottom. Runs when the pointer enters
-   * the item and when a submenu that was still loading appears.
+   * Place a submenu when it appears: at its item's right, or its left when that is off-screen; moved
+   * up when it would go past the bottom. Focuses its first item when it was opened from the keyboard.
    */
-  function placeSub(sub: HTMLElement | null | undefined) {
-    if (!sub) return
-    sub.classList.remove('left')
-    sub.style.top = ''
+  function placeSub(sub: HTMLElement) {
     const r = sub.getBoundingClientRect()
     if (r.right > window.innerWidth - 4) sub.classList.add('left')
     if (r.bottom > window.innerHeight - 4) sub.style.top = `${window.innerHeight - 4 - r.bottom - 5}px`
+    if (sub.parentElement?.contains(document.activeElement)) sub.querySelector<HTMLElement>('.item:not(:disabled)')?.focus()
   }
 
   async function browse(key: string, title: string) {
@@ -81,38 +93,48 @@
   <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
   <div class="menu-backdrop" onclick={() => (app.menu = null)} oncontextmenu={(e) => { e.preventDefault(); app.menu = null }}></div>
   <div class="menu" bind:this={menuEl} style="left:{menuPos.x}px;top:{menuPos.y}px">
-    {@render menuItems(app.menu.items)}
+    {@render menuItems(app.menu.items, 0)}
   </div>
 {/if}
 
-<!-- A menu's items; an item with a submenu shows it beside itself while the pointer is on it. -->
-<!-- Separators at the ends or next to each other (left by items a menu leaves out) aren't shown. -->
-{#snippet menuItems(items: (MenuItem | '-')[])}
-  {#each items.filter((it, i) => it !== '-' || (i > 0 && i < items.length - 1 && items[i + 1] !== '-')) as it}
+<!-- A menu's items at a menu level (0: the top menu). An item with a submenu opens it when it is
+     pointed at, clicked or given → (Enter and Space click); pointing at another item closes it. -->
+{#snippet menuItems(items: (MenuItem | '-')[], depth: number)}
+  {#each tidy(items) as it}
     {#if it === '-'}
       <div class="sep"></div>
     {:else if it.submenu}
-      <div class="has-sub" role="presentation" onpointerenter={(e) => placeSub(e.currentTarget.querySelector<HTMLElement>(':scope > .sub'))}>
-        <button class="item" disabled={it.disabled}>
+      {@const open = !it.disabled && openSubs[depth] === it}
+      <div class="has-sub" role="presentation" onpointerenter={() => openSub(depth, it)}>
+        <button
+          class="item"
+          class:open
+          disabled={it.disabled}
+          onclick={() => openSub(depth, it)}
+          onkeydown={(e) => e.key === 'ArrowRight' && openSub(depth, it)}
+        >
           <span class="grow">{it.label}</span>
           <span class="arrow">▸</span>
         </button>
-        {#if !it.disabled}{#await it.submenu then items}<div class="menu sub" {@attach placeSub}>{@render menuItems(items)}</div>{/await}{/if}
+        {#if open}{#await it.submenu() then items}<div class="menu sub" {@attach placeSub}>{@render menuItems(items, depth + 1)}</div>{/await}{/if}
       </div>
     {:else}
-      <button
-        class="item"
-        class:danger={it.danger}
-        disabled={it.disabled}
-        onclick={() => {
-          app.menu = null
-          it.action?.()
-        }}
-      >
-        <span class="grow">{it.label}</span>
-        {#if it.hint}<span class="hint">{it.hint}</span>{/if}
-        {#if it.shortcut}<kbd>{it.shortcut}</kbd>{/if}
-      </button>
+      <!-- on a wrapper: WebKit fires no pointer events on a disabled button -->
+      <div role="presentation" onpointerenter={() => openSub(depth, null)}>
+        <button
+          class="item"
+          class:danger={it.danger}
+          disabled={it.disabled}
+          onclick={() => {
+            app.menu = null
+            it.action?.()
+          }}
+        >
+          <span class="grow">{it.label}</span>
+          {#if it.hint}<span class="hint">{it.hint}</span>{/if}
+          {#if it.shortcut}<kbd>{it.shortcut}</kbd>{/if}
+        </button>
+      </div>
     {/if}
   {/each}
 {/snippet}
@@ -204,7 +226,6 @@
     position: relative;
   }
   .sub {
-    display: none;
     position: absolute;
     left: 100%;
     top: -5px;
@@ -213,10 +234,7 @@
     left: auto;
     right: 100%;
   }
-  .has-sub:hover > .sub {
-    display: block;
-  }
-  .has-sub:hover > .item:not(:disabled) {
+  .item.open {
     background: var(--accent);
     color: #fff;
   }
