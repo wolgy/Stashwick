@@ -1,3 +1,5 @@
+import { isTauri } from '@tauri-apps/api/core'
+import { getCurrentWindow } from '@tauri-apps/api/window'
 import { api, IpcError, type ErrorCode, type LogOrder, type Launch, type WatchFailure, type BranchInfo, type BulkResult, type CompareMode, type RebaseCommit, type RepoStatus, type RepoSummary, type SequencerOp, type Worktree } from './api'
 import { singleFlight } from './singleFlight'
 import { setLocale, t, type LocaleSetting } from './i18n'
@@ -259,10 +261,13 @@ export function toggleGroupByDir() {
 /** The system's light / dark preference, which the 'auto' theme follows (also when it changes). */
 const systemLight = typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: light)') : null
 systemLight?.addEventListener('change', () => applyTheme())
-/** Set the page's theme: 'light' or 'dark' (app.css has one palette for each), 'auto' resolved. */
+/** Set the page's theme: 'light' or 'dark' (app.css has one palette for each), 'auto' resolved.
+ *  The native window (macOS title bar) follows too, null = the system's; a forced window theme also
+ *  sets prefers-color-scheme, so back on 'auto' systemLight's change event re-resolves the page. */
 export function applyTheme() {
   const t = app.config.settings.theme
   document.documentElement.dataset.theme = t === 'auto' ? (systemLight?.matches ? 'light' : 'dark') : t
+  if (isTauri()) getCurrentWindow().setTheme(t === 'auto' ? null : t).catch(() => {})
 }
 
 // ───────── toasts / console ─────────
