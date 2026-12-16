@@ -50,7 +50,6 @@ export default {
   openInEditor: 'Open in Editor',
   annotateWithBlame: 'Annotate with Git Blame',
   showHistory: 'Show History',
-  copyPath: 'Copy Path',
   unstageAll: 'Unstage All',
   stageAll: 'Stage All',
   rollbackAll: 'Rollback All…',

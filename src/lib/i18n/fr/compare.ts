@@ -25,7 +25,6 @@ export default {
   annotateAt: 'Annoter à {rev}',
   annotate: 'Annoter',
   showHistory: 'Afficher l’historique',
-  copyPath: 'Copier le chemin',
 
   workingTreeOnlyB: 'L’arbre de travail ne peut être que B',
   swap: 'Échanger A et B',

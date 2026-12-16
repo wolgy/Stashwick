@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { app } from '../lib/store.svelte'
+  import { app, type MenuItem } from '../lib/store.svelte'
   import { tick } from 'svelte'
   import { open } from '@tauri-apps/plugin-dialog'
   import { t } from '../lib/i18n'
@@ -36,6 +36,20 @@
     })
   })
 
+  /**
+   * Place a submenu (shown by CSS while the pointer is on its item): at the item's right, or its left
+   * when that is off-screen; moved up when it would go past the bottom. Runs when the pointer enters
+   * the item and when a submenu that was still loading appears.
+   */
+  function placeSub(sub: HTMLElement | null | undefined) {
+    if (!sub) return
+    sub.classList.remove('left')
+    sub.style.top = ''
+    const r = sub.getBoundingClientRect()
+    if (r.right > window.innerWidth - 4) sub.classList.add('left')
+    if (r.bottom > window.innerHeight - 4) sub.style.top = `${window.innerHeight - 4 - r.bottom - 5}px`
+  }
+
   async function browse(key: string, title: string) {
     const dir = await open({ directory: true, title, defaultPath: values[key] || undefined })
     if (dir && !Array.isArray(dir)) values[key] = dir
@@ -67,26 +81,41 @@
   <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
   <div class="menu-backdrop" onclick={() => (app.menu = null)} oncontextmenu={(e) => { e.preventDefault(); app.menu = null }}></div>
   <div class="menu" bind:this={menuEl} style="left:{menuPos.x}px;top:{menuPos.y}px">
-    {#each app.menu.items as it}
-      {#if it === '-'}
-        <div class="sep"></div>
-      {:else}
-        <button
-          class="item"
-          class:danger={it.danger}
-          disabled={it.disabled}
-          onclick={() => {
-            app.menu = null
-            it.action?.()
-          }}
-        >
-          <span class="grow">{it.label}</span>
-          {#if it.shortcut}<kbd>{it.shortcut}</kbd>{/if}
-        </button>
-      {/if}
-    {/each}
+    {@render menuItems(app.menu.items)}
   </div>
 {/if}
+
+<!-- A menu's items; an item with a submenu shows it beside itself while the pointer is on it. -->
+<!-- Separators at the ends or next to each other (left by items a menu leaves out) aren't shown. -->
+{#snippet menuItems(items: (MenuItem | '-')[])}
+  {#each items.filter((it, i) => it !== '-' || (i > 0 && i < items.length - 1 && items[i + 1] !== '-')) as it}
+    {#if it === '-'}
+      <div class="sep"></div>
+    {:else if it.submenu}
+      <div class="has-sub" role="presentation" onpointerenter={(e) => placeSub(e.currentTarget.querySelector<HTMLElement>(':scope > .sub'))}>
+        <button class="item" disabled={it.disabled}>
+          <span class="grow">{it.label}</span>
+          <span class="arrow">▸</span>
+        </button>
+        {#if !it.disabled}{#await it.submenu then items}<div class="menu sub" {@attach placeSub}>{@render menuItems(items)}</div>{/await}{/if}
+      </div>
+    {:else}
+      <button
+        class="item"
+        class:danger={it.danger}
+        disabled={it.disabled}
+        onclick={() => {
+          app.menu = null
+          it.action?.()
+        }}
+      >
+        <span class="grow">{it.label}</span>
+        {#if it.hint}<span class="hint">{it.hint}</span>{/if}
+        {#if it.shortcut}<kbd>{it.shortcut}</kbd>{/if}
+      </button>
+    {/if}
+  {/each}
+{/snippet}
 
 {#if app.dialog}
   {@const d = app.dialog}
@@ -170,6 +199,30 @@
   .item.danger:hover {
     background: var(--danger);
     color: #fff;
+  }
+  .has-sub {
+    position: relative;
+  }
+  .sub {
+    display: none;
+    position: absolute;
+    left: 100%;
+    top: -5px;
+  }
+  .sub.left {
+    left: auto;
+    right: 100%;
+  }
+  .has-sub:hover > .sub {
+    display: block;
+  }
+  .has-sub:hover > .item:not(:disabled) {
+    background: var(--accent);
+    color: #fff;
+  }
+  .arrow,
+  .hint {
+    opacity: 0.6;
   }
   .sep {
     height: 1px;

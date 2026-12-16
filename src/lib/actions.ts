@@ -5,7 +5,7 @@ import {
   app, op, dialog, confirm, promptText, repo, toast, openWorktree, forgetRepoPath, saveConfig, addRepoPaths, workspace, openCompare, logConsole, refreshAll, visibleWorktrees, stateOp, openInEditor, logFilter, copyName, listedRepo, type MenuItem, type Field,
 } from './store.svelte'
 import { t } from './i18n'
-import { samePath, joinPath, parentDir, splitRemote, short, repoName, splitPath } from './ui'
+import { samePath, joinPath, parentDir, splitRemote, short, repoName, splitPath, sourceRoot, jvmReference } from './ui'
 
 export async function fetchAll() {
   await op(t('actions.opFetch'), (r) => api.fetch(r), { success: t('actions.fetchedAll') })
@@ -663,6 +663,50 @@ export function tagMenuItems(tag: TagRef, extra: (MenuItem | '-')[] = []): (Menu
   )
   return items
 }
+
+/**
+ * Copy Path/Reference (as in IntelliJ IDEA): a submenu that copies, for files given by their paths
+ * from the repository `root`:
+ * - the absolute path, the file name;
+ * - the path from the content root (the module folder, see `api.contentRoots`), from the source
+ *   root (`src/main/java`…, see `sourceRoot`) and from the repository root;
+ * - the Copy Reference (`com.acme.Foo`) of a JVM source file.
+ * Several files are copied one per line. Each item shows what it copies (the first file's); an item
+ * that doesn't apply to every file is left out. The submenu is ready once the content roots are known.
+ */
+export function copyPathMenu(paths: string[], root = repo() ?? ''): MenuItem {
+  const hint = (values: string[]) => elide(values[0] + (values.length > 1 ? ` (+${values.length - 1})` : ''))
+  /** an item, or nothing when a file has no such value */
+  const item = (label: string, values: (string | null)[]): MenuItem[] =>
+    values.every((v) => v !== null) ? [{ label, hint: hint(values), action: () => copyValues(values) }] : []
+  const copyValues = (values: string[]) => {
+    const name = hint(values)
+    copyName(values.join('\n'), { copied: t('store.copied', { name }), failed: t('store.copyFailed', { name }) })
+  }
+  const after = (dir: string, p: string) => (dir ? p.slice(dir.length + 1) : p)
+
+  const contentRoots = (root ? api.contentRoots(root, paths) : Promise.reject()).catch(() => paths.map(() => ''))
+  const submenu = contentRoots.then((dirs): (MenuItem | '-')[] => {
+    const fromContent = paths.map((p, i) => after(dirs[i], p))
+    const fromSource = fromContent.map((p) => {
+      const s = sourceRoot(p)
+      return s === null ? null : after(s, p)
+    })
+    return [
+      ...item(t('actions.copyAbsolutePath'), paths.map((p) => (root ? joinPath(root, p) : null))),
+      ...item(t('actions.copyFileName'), paths.map((p) => splitPath(p).name)),
+      '-',
+      ...item(t('actions.copyPathFromContentRoot'), fromContent),
+      ...item(t('actions.copyPathFromSourceRoot'), fromSource),
+      ...item(t('actions.copyPathFromRoot'), paths),
+      '-',
+      ...item(t('actions.copyReference'), fromContent.map(jvmReference)),
+    ]
+  })
+  return { label: t('actions.copyPathReference'), disabled: !paths.length, submenu }
+}
+/** A long path cut at the front, keeping the end (the file name), for a menu hint. */
+const elide = (s: string, max = 48) => (s.length > max ? '…' + s.slice(s.length - max + 1) : s)
 
 /** Copy Name / Copy Branch Name / Copy Path for a checkout; Copy Branch Name is disabled without a branch (detached, unknown). */
 export function copyItems(path: string, branch?: string | null): MenuItem[] {

@@ -43,7 +43,6 @@ export default {
   openInEditor: 'Ouvrir dans l’éditeur',
   annotateWithBlame: 'Annoter avec Git Blame',
   showHistory: 'Afficher l’historique',
-  copyPath: 'Copier le chemin',
   unstageAll: 'Tout désindexer',
   stageAll: 'Tout indexer',
   rollbackAll: 'Tout annuler…',

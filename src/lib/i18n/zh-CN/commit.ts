@@ -27,7 +27,6 @@ export default {
   openInEditor: '在编辑器中打开',
   annotateWithBlame: '使用 Git Blame 注解',
   showHistory: '显示历史',
-  copyPath: '复制路径',
   unstageAll: '全部取消暂存',
   stageAll: '全部暂存',
   rollbackAll: '全部回滚…',

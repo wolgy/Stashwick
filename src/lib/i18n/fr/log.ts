@@ -47,7 +47,6 @@ export default {
   showDiff: 'Afficher le diff',
   annotateAt: 'Annoter à {hash}',
   showHistory: 'Afficher l’historique',
-  copyPath: 'Copier le chemin',
   filterText: 'Texte ou hash dans le message',
   filterUser: 'Utilisateur',
   filterPath: 'Chemin',

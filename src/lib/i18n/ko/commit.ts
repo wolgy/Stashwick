@@ -36,7 +36,6 @@ export default {
   openInEditor: '편집기에서 열기',
   annotateWithBlame: 'Git Blame으로 어노테이트',
   showHistory: '히스토리 보기',
-  copyPath: '경로 복사',
   unstageAll: '모두 스테이지 해제',
   stageAll: '모두 스테이지',
   rollbackAll: '모두 롤백…',

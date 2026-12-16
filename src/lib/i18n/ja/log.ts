@@ -42,7 +42,6 @@ export default {
   showDiff: '差分を表示',
   annotateAt: '{hash} 時点でアノテーション',
   showHistory: '履歴を表示',
-  copyPath: 'パスをコピー',
   filterText: 'メッセージ内のテキストまたはハッシュ',
   filterUser: 'ユーザー',
   filterPath: 'パス',

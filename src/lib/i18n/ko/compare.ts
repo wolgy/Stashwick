@@ -23,7 +23,6 @@ export default {
   annotateAt: '{rev} 시점으로 어노테이트',
   annotate: '어노테이트',
   showHistory: '히스토리 보기',
-  copyPath: '경로 복사',
 
   workingTreeOnlyB: '워킹 트리는 B에만 지정할 수 있습니다',
   swap: 'A와 B 맞바꾸기',

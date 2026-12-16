@@ -23,7 +23,6 @@ export default {
   annotateAt: '{rev} 時点でアノテーション',
   annotate: 'アノテーション',
   showHistory: '履歴を表示',
-  copyPath: 'パスをコピー',
 
   workingTreeOnlyB: '作業ツリーは B にのみ指定できます',
   swap: 'A と B を入れ替え',

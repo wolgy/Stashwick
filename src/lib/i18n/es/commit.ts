@@ -47,7 +47,6 @@ export default {
   openInEditor: 'Abrir en el editor',
   annotateWithBlame: 'Anotar con Git Blame',
   showHistory: 'Mostrar historial',
-  copyPath: 'Copiar ruta',
   unstageAll: 'Quitar todo de preparación',
   stageAll: 'Preparar todo',
   rollbackAll: 'Revertir todo…',

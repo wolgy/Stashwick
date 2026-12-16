@@ -354,6 +354,49 @@ async fn existing_dirs(paths: Vec<String>) -> Ipc<Vec<String>> {
     bg(move || Ok(paths.into_iter().filter(|p| Path::new(p).is_dir()).collect())).await
 }
 
+/// Each file's content root, as IntelliJ IDEA's Copy Path From Content Root uses it: the closest
+/// folder above the file (at most the repository `root`) that has a module's build file or an
+/// IDEA or .NET project file (`*.iml`, `*.csproj`), relative to `root` with `/` ('' = the root
+/// itself). Folders inside a `src` folder don't count: a `package.json` in
+/// `src/main/resources/static` is a module's resources, not a module. Read from the working tree.
+/// `paths` are relative to `root`; a file that no longer exists is fine (its folders are looked at).
+#[tauri::command]
+async fn content_roots(root: String, paths: Vec<String>) -> Ipc<Vec<String>> {
+    bg(move || {
+        let mut modules = std::collections::HashMap::new();
+        Ok(paths.iter().map(|p| content_root(Path::new(&root), p, &mut modules)).collect())
+    })
+    .await
+}
+
+/// Files that make their folder a module (Maven, Gradle, sbt, npm, Cargo, Go, Python, PHP, Ruby, Elixir, Dart, .NET, Swift).
+const MODULE_FILES: &[&str] = &[
+    "pom.xml", "build.gradle", "build.gradle.kts", "build.sbt", "package.json", "Cargo.toml", "go.mod", "pyproject.toml",
+    "setup.py", "composer.json", "Gemfile", "mix.exs", "pubspec.yaml", "Package.swift",
+];
+
+/// `modules` remembers which folders are modules, as many files share their folders.
+fn content_root(root: &Path, path: &str, modules: &mut std::collections::HashMap<String, bool>) -> String {
+    // one listing per folder: a module file, or an IDEA / .NET project file
+    let is_module = |dir: &str| {
+        std::fs::read_dir(root.join(dir)).is_ok_and(|es| {
+            es.flatten().any(|e| {
+                let n = e.file_name();
+                let n = n.to_string_lossy();
+                MODULE_FILES.contains(&n.as_ref()) || n.ends_with(".iml") || n.ends_with(".csproj")
+            })
+        })
+    };
+    let parts: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
+    // the folders above the file, closest first; the root itself ('') is the fallback
+    (1..parts.len())
+        .rev()
+        .filter(|&n| !parts[..n - 1].contains(&"src"))
+        .map(|n| parts[..n].join("/"))
+        .find(|d| *modules.entry(d.clone()).or_insert_with(|| is_module(d)))
+        .unwrap_or_default()
+}
+
 #[tauri::command]
 fn clone_dir_name(url: String) -> String {
     git::clone_dir_name(&url)
@@ -595,7 +638,7 @@ pub fn run() {
             status, file_diff, apply_lines, stage, unstage, rollback, commit, last_message, add_to_ignore, ignore_patterns, log, commit_detail,
             commit_file_diff, blame, compare_commits, compare_files, compare_file_diff, branches, remote_names, remote_list, remote_add, remote_rename, remote_remove, remote_set_url, checkout, create_branch, delete_branch, delete_tag, rename_branch, merge, rebase,
             sequencer, cherry_pick, revert, reset, squash, reword, undo_commit, fixup_commit, commit_patch, open_commit_on_remote, rebase_plan, interactive_rebase, create_tag, push_tag, delete_remote_tag, fetch, pull, pull_branch, push, stash_list, stash_push, stash_action,
-            conflict_versions, resolve_conflict, accept_side, worktree_list, worktree_add, worktree_action, finish_plan, finish_worktree, finish_delete_branch, open_repo, summaries, save_index, watch_repos, repo_details, fetch_repos, pull_repos, scan_repos, existing_dirs, clone_dir_name, clone_repo,
+            conflict_versions, resolve_conflict, accept_side, worktree_list, worktree_add, worktree_action, finish_plan, finish_worktree, finish_delete_branch, open_repo, summaries, save_index, watch_repos, repo_details, fetch_repos, pull_repos, scan_repos, existing_dirs, content_roots, clone_dir_name, clone_repo,
             init_repo, set_git_path,
             git_version, open_in_editor, load_config, save_config, take_launches, cli_info, install_cli
         ])
@@ -645,6 +688,27 @@ mod tests {
         assert_eq!(IpcError::from("anything else".to_string()), IpcError { code: None, message: "anything else".into() });
         let _ = git::worktree_action(&d, WorktreeAction::ForceRemove, &wts, "");
         let _ = std::fs::remove_dir_all(&wt);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn content_root_is_the_closest_module_folder() {
+        let d = std::env::temp_dir().join(format!("stashwick-test-roots-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        for (f, body) in [("pom.xml", ""), ("svc/pom.xml", ""), ("svc/src/main/A.java", ""), ("web/app.iml", ""), ("web/src/b.ts", ""), ("docs/x.md", ""), ("svc/src/main/resources/static/package.json", ""), ("svc/src/main/resources/static/app.js", "")] {
+            let f = d.join(f);
+            std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+            std::fs::write(f, body).unwrap();
+        }
+        let mut modules = std::collections::HashMap::new();
+        let mut r = |p: &str| content_root(&d, p, &mut modules);
+        assert_eq!(r("svc/src/main/A.java"), "svc");
+        assert_eq!(r("svc/pom.xml"), "svc");
+        assert_eq!(r("svc/src/gone/Deleted.java"), "svc");
+        assert_eq!(r("web/src/b.ts"), "web");
+        assert_eq!(r("docs/x.md"), "");
+        assert_eq!(r("svc/src/main/resources/static/app.js"), "svc");
+        assert_eq!(r("pom.xml"), "");
         let _ = std::fs::remove_dir_all(&d);
     }
 

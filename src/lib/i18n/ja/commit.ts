@@ -35,7 +35,6 @@ export default {
   openInEditor: 'エディターで開く',
   annotateWithBlame: 'Git Blame でアノテーション',
   showHistory: '履歴を表示',
-  copyPath: 'パスをコピー',
   unstageAll: 'すべてステージ解除',
   stageAll: 'すべてステージ',
   rollbackAll: 'すべてロールバック…',

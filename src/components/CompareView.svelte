@@ -2,7 +2,7 @@
   import { untrack } from 'svelte'
   import { api, type ChangedFile, type Commit, type CompareCommits, type CompareFiles, type CompareMode, type FileDiff, noteDiff } from '../lib/api'
   import { app, showMenu, closeTab, toast, viewedKey, loadViewed, saveViewed, type CompareTarget } from '../lib/store.svelte'
-  import { showInLog, showHistory, annotate, reviewWorktree } from '../lib/actions'
+  import { showInLog, showHistory, annotate, reviewWorktree, copyPathMenu } from '../lib/actions'
   import { splitter, copyText, splitRemote, short, fmtDate, revLabel, fileLabel, isTyping } from '../lib/ui'
   import { resizable } from '../lib/resizable.svelte'
   import { counted, t } from '../lib/i18n'
@@ -195,7 +195,7 @@
       { label: files?.b ? t('compare.annotateAt', { rev: revLabel(cmp?.b ?? files.b) }) : t('compare.annotate'), disabled: f.status === 'D', action: () => annotateFile(f) },
       { label: t('compare.showHistory'), disabled: f.status === '?', action: () => showHistory(f.path) },
       '-',
-      { label: t('compare.copyPath'), action: () => copyText(f.path) },
+      copyPathMenu([f.path]),
     ])
   }
 </script>

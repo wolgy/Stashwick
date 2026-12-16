@@ -23,7 +23,6 @@ export default {
   annotateAt: 'Annotieren bei {rev}',
   annotate: 'Annotieren',
   showHistory: 'Historie anzeigen',
-  copyPath: 'Pfad kopieren',
 
   workingTreeOnlyB: 'Das Arbeitsverzeichnis kann nur B sein',
   swap: 'A und B vertauschen',

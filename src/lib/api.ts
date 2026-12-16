@@ -251,6 +251,8 @@ export const api = {
   scanRepos: (dir: string, depth: number) => call<string[]>('scan_repos', { dir, depth }),
   /** the paths that are existing folders */
   existingDirs: (paths: string[]) => call<string[]>('existing_dirs', { paths }),
+  /** each file's content root (folder relative to `root`, '' = the root), see Copy Path/Reference */
+  contentRoots: (root: string, paths: string[]) => call<string[]>('content_roots', { root, paths }),
   cloneDirName: (url: string) => call<string>('clone_dir_name', { url }),
   cloneRepo: (parent: string, url: string, name: string) => call<string>('clone_repo', { parent, url, name }),
   initRepo: (path: string, nested: boolean) => call<string>('init_repo', { path, nested }),

@@ -133,8 +133,11 @@ export function splitPath(p: string) {
 export const normPath = (p: string) => p.replace(/[\\/]+$/, '').replace(/\\/g, '/')
 /** Same path, ignoring trailing separators and separator style. */
 export const samePath = (a: string, b: string) => normPath(a) === normPath(b)
-/** `name` inside `dir`, with the separator `dir` uses. */
-export const joinPath = (dir: string, name: string) => dir.replace(/[\\/]+$/, '') + (dir.includes('\\') && !dir.includes('/') ? '\\' : '/') + name
+/** `name` (a single name, or a path with /) inside `dir`, all with the separator `dir` uses. */
+export const joinPath = (dir: string, name: string) => {
+  const win = dir.includes('\\') && !dir.includes('/')
+  return dir.replace(/[\\/]+$/, '') + (win ? '\\' + name.replace(/\//g, '\\') : '/' + name)
+}
 /** A changed file for display: `old → new` after a rename. */
 export const fileLabel = (f: { path: string; origPath?: string | null }) => (f.origPath ? `${f.origPath} → ${f.path}` : f.path)
 /** The last part of a path (a repository's folder name), with either separator. */
@@ -187,3 +190,30 @@ export const isCopyKey = (e: KeyboardEvent) =>
 /** Keys typed into `el` go into a field (not a checkbox), so list shortcuts should leave them alone. */
 export const isTyping = (el: Element | null) =>
   el instanceof HTMLInputElement ? el.type !== 'checkbox' : el instanceof HTMLElement && (el.isContentEditable || ['TEXTAREA', 'SELECT'].includes(el.tagName))
+
+// ───────── Copy Path/Reference (as in IntelliJ IDEA) ─────────
+/** Folders in `src/<set>/` that IDEA marks as source roots (code) in a Maven/Gradle/Android module… */
+const CODE_DIRS = new Set(['java', 'kotlin', 'scala', 'groovy'])
+/** …and as resource roots */
+const RESOURCE_DIRS = new Set(['resources', 'res', 'assets', 'proto', 'antlr'])
+/**
+ * The source root of a file given by its path from the content root: `src/<set>/<dir>` in the
+ * Maven/Gradle layout (e.g. `src/main/java`, `src/test/resources`); null outside one.
+ */
+export function sourceRoot(fromContentRoot: string): string | null {
+  const [src, set, dir, ...rest] = fromContentRoot.split('/')
+  return src === 'src' && set && (CODE_DIRS.has(dir) || RESOURCE_DIRS.has(dir)) && rest.length ? `src/${set}/${dir}` : null
+}
+/**
+ * IDEA's Copy Reference of a JVM source file in a code source root, from its path from the content
+ * root: the package and class name (`src/main/java/com/acme/Foo.java` → `com.acme.Foo`; a
+ * `package-info.java` gives its package); null for other files.
+ */
+export function jvmReference(fromContentRoot: string): string | null {
+  const root = sourceRoot(fromContentRoot)
+  if (!root || !CODE_DIRS.has(root.split('/')[2])) return null
+  const m = /^(?:(.+)\/)?([^/]+)\.(java|kt|scala|groovy)$/.exec(fromContentRoot.slice(root.length + 1))
+  if (!m) return null
+  const pkg = m[1]?.replaceAll('/', '.') ?? ''
+  return m[2] === 'package-info' ? pkg || null : pkg ? `${pkg}.${m[2]}` : m[2]
+}

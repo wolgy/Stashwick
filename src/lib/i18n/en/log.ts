@@ -58,7 +58,6 @@ export default {
   /** {hash}: a short commit hash */
   annotateAt: 'Annotate at {hash}',
   showHistory: 'Show History',
-  copyPath: 'Copy Path',
   // filters
   filterText: 'Text or hash in message',
   filterUser: 'User',

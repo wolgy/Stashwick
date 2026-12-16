@@ -29,7 +29,6 @@ export default {
   annotateAt: 'Annotate at {rev}',
   annotate: 'Annotate',
   showHistory: 'Show History',
-  copyPath: 'Copy Path',
 
   // header bar (A and B are the two sides of the comparison)
   workingTreeOnlyB: 'The working tree can only be B',

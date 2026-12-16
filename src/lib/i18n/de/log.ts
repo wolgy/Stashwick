@@ -42,7 +42,6 @@ export default {
   showDiff: 'Diff anzeigen',
   annotateAt: 'Annotieren bei {hash}',
   showHistory: 'Historie anzeigen',
-  copyPath: 'Pfad kopieren',
   filterText: 'Text oder Hash in der Nachricht',
   filterUser: 'Benutzer',
   filterPath: 'Pfad',

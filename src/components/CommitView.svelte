@@ -2,8 +2,8 @@
   import { untrack } from 'svelte'
   import { api, noteDiff, INDEX_REV, type FileDiff, type FileStatus } from '../lib/api'
   import { app, op, repo, confirm, toast, showMenu, openInEditor, refreshStatus, toggleGroupByDir, type MenuItem } from '../lib/store.svelte'
-  import { addToGitignore, annotate, showHistory, acceptSide, commitChanges } from '../lib/actions'
-  import { splitter, copyText, splitPath, statusLetter, statusClass, mod, modLabel, fileLabel, maybeChanged } from '../lib/ui'
+  import { addToGitignore, annotate, showHistory, acceptSide, commitChanges, copyPathMenu } from '../lib/actions'
+  import { splitter, splitPath, statusLetter, statusClass, mod, modLabel, fileLabel, maybeChanged } from '../lib/ui'
   import { fileTree, inDir, type TreeRow } from '../lib/filetree'
   import { resizable } from '../lib/resizable.svelte'
   import DiffView from './DiffView.svelte'
@@ -226,7 +226,7 @@
       { label: t('commit.openInEditor'), action: () => openInEditor(ts.map((x) => x.f.path)) },
       { label: t('commit.annotateWithBlame'), disabled: !canAnnotate(e), action: () => annotateEntry(e) },
       { label: t('commit.showHistory'), disabled: e.group === 'untracked', action: () => showHistory(e.f.path) },
-      { label: t('commit.copyPath'), action: () => copyText(ts.map((x) => x.f.path).join('\n')) },
+      copyPathMenu(ts.map((x) => x.f.path)),
     )
     showMenu(ev, items)
   }

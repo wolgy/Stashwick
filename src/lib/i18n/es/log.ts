@@ -46,7 +46,6 @@ export default {
   showDiff: 'Mostrar diff',
   annotateAt: 'Anotar en {hash}',
   showHistory: 'Mostrar historial',
-  copyPath: 'Copiar ruta',
   filterText: 'Texto o hash en el mensaje',
   filterUser: 'Usuario',
   filterPath: 'Ruta',

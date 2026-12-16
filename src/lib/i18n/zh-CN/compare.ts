@@ -23,7 +23,6 @@ export default {
   annotateAt: '注解 {rev} 时的版本',
   annotate: '注解',
   showHistory: '显示历史',
-  copyPath: '复制路径',
 
   workingTreeOnlyB: '工作树只能作为 B',
   swap: '交换 A 和 B',
