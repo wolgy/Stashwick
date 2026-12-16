@@ -11,6 +11,7 @@
   import { fetchAll, pull, pullDialog, pushDialog, sequencer, stashChanges, fetchWorkspace, pullWorkspace, reviewWorktree, finishWorktree } from './lib/actions'
   import { splitter, repoName, mod, isCopyKey, modLabel, revLabel, splitPath, headLabel } from './lib/ui'
   import { resizable } from './lib/resizable.svelte'
+  import Icon from './components/Icon.svelte'
   import Sidebar from './components/Sidebar.svelte'
   import CommitView from './components/CommitView.svelte'
   import LogView from './components/LogView.svelte'
@@ -193,8 +194,8 @@
         <button class="flat" disabled={!!app.busy} onclick={stashChanges} title={t('app.stashTitle')}>{t('app.stash')}</button>
         <button class="flat" onclick={() => (app.stashOpen = true)} title={t('app.stashesTitle')}>{t('app.stashes')}</button>
         <span class="vsep"></span>
-        <button class="flat" onclick={() => refreshAll(true)} title={t('app.refreshTitle')}>⟳</button>
-        <button class="flat" onclick={() => (app.settingsOpen = true)} title={t('app.settings')}>⚙</button>
+        <button class="flat" onclick={() => refreshAll(true)} title={t('app.refreshTitle')}><Icon name="refresh" /></button>
+        <button class="flat" onclick={() => (app.settingsOpen = true)} title={t('app.settings')}><Icon name="settings" /></button>
       </header>
 
       {#if st?.state.kind}

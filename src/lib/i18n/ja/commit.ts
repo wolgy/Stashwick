@@ -38,7 +38,7 @@ export default {
   unstageAll: 'すべてステージ解除',
   stageAll: 'すべてステージ',
   rollbackAll: 'すべてロールバック…',
-  refreshTip: '更新 (F5)',
+  refreshTip: 'ファイル一覧を更新',
   stageAllTip: 'すべてステージ',
   unstageAllTip: 'すべてステージ解除',
   groupedByDirTip: 'ディレクトリ別にグループ化中 — クリックでフラットな一覧',

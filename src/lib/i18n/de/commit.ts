@@ -42,7 +42,7 @@ export default {
   unstageAll: 'Alle unstagen',
   stageAll: 'Alle stagen',
   rollbackAll: 'Alle verwerfen…',
-  refreshTip: 'Aktualisieren (F5)',
+  refreshTip: 'Dateiliste aktualisieren',
   stageAllTip: 'Alle stagen',
   unstageAllTip: 'Alle unstagen',
   groupedByDirTip: 'Nach Verzeichnis gruppiert – klicken für eine flache Liste',

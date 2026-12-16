@@ -50,7 +50,7 @@ export default {
   unstageAll: 'Quitar todo de preparación',
   stageAll: 'Preparar todo',
   rollbackAll: 'Revertir todo…',
-  refreshTip: 'Actualizar (F5)',
+  refreshTip: 'Actualizar la lista de archivos',
   stageAllTip: 'Preparar todo',
   unstageAllTip: 'Quitar todo de preparación',
   groupedByDirTip: 'Agrupado por directorio: clic para una lista plana',

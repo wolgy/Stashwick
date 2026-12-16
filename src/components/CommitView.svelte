@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from './Icon.svelte'
   import { untrack } from 'svelte'
   import { api, noteDiff, INDEX_REV, type FileDiff, type FileStatus } from '../lib/api'
   import { app, op, repo, confirm, toast, showMenu, openInEditor, refreshStatus, toggleGroupByDir, type MenuItem } from '../lib/store.svelte'
@@ -301,7 +302,7 @@
     <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
     <div class="files" tabindex="0" onkeydown={fileKey} role="listbox">
       <div class="toolbar row">
-        <button class="icon" title={t('commit.refreshTip')} onclick={refreshStatus}>⟳</button>
+        <button class="icon" title={t('commit.refreshTip')} onclick={refreshStatus}><Icon name="refresh" /></button>
         <button class="icon" title={t('commit.stageAllTip')} disabled={!groups.changes.length && !groups.untracked.length} onclick={() => stage([...groups.changes, ...groups.untracked])}>＋ {t('commit.stageAll')}</button>
         <button class="icon" title={t('commit.unstageAllTip')} disabled={!groups.staged.length} onclick={() => unstage(groups.staged)}>－ {t('commit.unstageAll')}</button>
         <span class="grow"></span>

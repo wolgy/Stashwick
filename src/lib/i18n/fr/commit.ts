@@ -46,7 +46,7 @@ export default {
   unstageAll: 'Tout désindexer',
   stageAll: 'Tout indexer',
   rollbackAll: 'Tout annuler…',
-  refreshTip: 'Actualiser (F5)',
+  refreshTip: 'Actualiser la liste des fichiers',
   stageAllTip: 'Tout indexer',
   unstageAllTip: 'Tout désindexer',
   groupedByDirTip: 'Groupé par dossier — cliquer pour une liste à plat',

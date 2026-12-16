@@ -1,0 +1,95 @@
+/**
+ * App-wide tooltips: any element with a non-empty `title` shows a styled tooltip ~300 ms after the
+ * pointer rests on it, instead of the WebView's native one, which takes over a second and is easy
+ * to miss.
+ *
+ * While hovered, the element's `title` is blanked to "" (an empty title shows no native tooltip,
+ * and `closest('[title]')` still finds the element from its children). A MutationObserver follows
+ * the app's own changes meanwhile: a new title replaces the text, a removed one hides the tooltip
+ * and stays removed. When the pointer leaves, the latest title is put back.
+ */
+const DELAY = 300
+
+let target: HTMLElement | null = null
+let text: string | null = null // the title to show and put back; null once the app removed it
+let addedDescription = false
+let timer: ReturnType<typeof setTimeout> | undefined
+let watchdog: ReturnType<typeof setInterval> | undefined
+let box: HTMLDivElement | null = null
+
+const observer = new MutationObserver(() => {
+  if (!target) return
+  const t = target.getAttribute('title')
+  if (t === '') return // our own blanking
+  text = t // a new title, or null when removed
+  if (t !== null) target.setAttribute('title', '')
+  if (box) {
+    if (t) box.textContent = t
+    else hideBox()
+  }
+})
+
+function hideBox() {
+  box?.remove()
+  box = null
+  clearInterval(watchdog)
+}
+
+function show() {
+  if (!target?.isConnected || !text) return
+  box = document.createElement('div')
+  box.className = 'tip'
+  box.setAttribute('role', 'tooltip')
+  box.textContent = text
+  document.body.appendChild(box)
+  const r = target.getBoundingClientRect()
+  const b = box.getBoundingClientRect()
+  const below = r.bottom + 6 + b.height <= window.innerHeight
+  const left = Math.max(4, Math.min(r.left + r.width / 2 - b.width / 2, window.innerWidth - b.width - 4))
+  box.style.left = `${left}px`
+  box.style.top = `${below ? r.bottom + 6 : Math.max(4, r.top - 6 - b.height)}px`
+  // a re-render may remove the element under a still pointer, which fires no mouse event
+  watchdog = setInterval(() => target?.isConnected || release(), 250)
+}
+
+function release() {
+  clearTimeout(timer)
+  hideBox()
+  observer.disconnect()
+  if (target) {
+    if (text === null) target.removeAttribute('title')
+    else target.setAttribute('title', text)
+    if (addedDescription) target.removeAttribute('aria-description')
+  }
+  target = null
+  text = null
+  addedDescription = false
+}
+
+function over(e: MouseEvent) {
+  const node = e.target as Element | null
+  if (target && node && target.contains(node)) return
+  release()
+  const el = node?.closest('[title]') as HTMLElement | null
+  const title = el?.getAttribute('title')
+  if (!el || !title) return
+  target = el
+  text = title
+  el.setAttribute('title', '')
+  // the title was the element's accessible description; keep it while blanked (not as its name)
+  if (!el.hasAttribute('aria-description')) {
+    el.setAttribute('aria-description', title)
+    addedDescription = true
+  }
+  observer.observe(el, { attributes: true, attributeFilter: ['title'] })
+  timer = setTimeout(show, DELAY)
+}
+
+export function installTooltips() {
+  document.addEventListener('mouseover', over)
+  document.addEventListener('pointerdown', release, true)
+  document.addEventListener('keydown', release, true)
+  document.addEventListener('wheel', release, { capture: true, passive: true })
+  document.documentElement.addEventListener('mouseleave', release)
+  window.addEventListener('blur', release)
+}

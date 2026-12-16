@@ -30,7 +30,7 @@ export default {
   unstageAll: '全部取消暂存',
   stageAll: '全部暂存',
   rollbackAll: '全部回滚…',
-  refreshTip: '刷新 (F5)',
+  refreshTip: '刷新文件列表',
   stageAllTip: '全部暂存',
   unstageAllTip: '全部取消暂存',
   groupedByDirTip: '已按目录分组 — 点击切换为平铺列表',

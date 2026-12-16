@@ -39,7 +39,7 @@ export default {
   unstageAll: '모두 스테이지 해제',
   stageAll: '모두 스테이지',
   rollbackAll: '모두 롤백…',
-  refreshTip: '새로 고침(F5)',
+  refreshTip: '파일 목록 새로 고침',
   stageAllTip: '모두 스테이지',
   unstageAllTip: '모두 스테이지 해제',
   groupedByDirTip: '디렉터리별로 묶임 — 클릭하면 평면 목록',

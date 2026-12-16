@@ -53,7 +53,7 @@ export default {
   unstageAll: 'Unstage All',
   stageAll: 'Stage All',
   rollbackAll: 'Rollback All…',
-  refreshTip: 'Refresh (F5)',
+  refreshTip: 'Refresh the file list',
   stageAllTip: 'Stage all',
   unstageAllTip: 'Unstage all',
   groupedByDirTip: 'Grouped by directory — click for a flat list',
