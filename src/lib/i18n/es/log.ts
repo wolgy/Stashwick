@@ -33,6 +33,7 @@ export default {
   },
   showInLogOnly: 'Mostrar solo en el Log',
   filterBranches: 'Filtrar ramas',
+  clearBranchFilter: 'Quitar el filtro de rama',
   allBranches: 'Todas las ramas',
   headCurrent: 'HEAD (rama actual)',
   local: 'Locales',

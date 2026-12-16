@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from './Icon.svelte'
   import { api, noteDiff, type BranchInfo, type Commit, type CommitDetail, type FileDiff, type ChangedFile } from '../lib/api'
   import { app, repo, op, showMenu, setCopySource, saveConfig, type MenuItem } from '../lib/store.svelte'
   import { layoutGraph, newGraphState, laneColor, MAIN, type GraphRow, type GraphState } from '../lib/graph'
@@ -552,7 +553,7 @@
       <input type="text" style="width:130px" placeholder={t('log.filterUser')} bind:value={app.logFilter.author} spellcheck="false" />
       <input type="text" style="width:170px" placeholder={t('log.filterPath')} bind:value={app.logFilter.path} spellcheck="false" />
       {#if app.logFilter.branch}
-        <span class="chip">⎇ {app.logFilter.branch} <button class="flat x" onclick={() => setBranch(null)}>×</button></span>
+        <span class="chip">⎇ {app.logFilter.branch} <button class="flat x" onclick={() => setBranch(null)} title={t('log.clearBranchFilter')}><Icon name="close" /></button></span>
       {/if}
       {#if filtered}<button class="flat" onclick={() => Object.assign(app.logFilter, { text: '', author: '', path: '' })}>{t('log.clear')}</button>{/if}
       <select bind:value={app.config.settings.logOrder} onchange={saveConfig} title={t(app.config.settings.logOrder === 'topo' ? 'log.orderTopoTip' : 'log.orderDateTip')} aria-label={t('log.order')}>
@@ -666,9 +667,9 @@
     <div class="modal">
       <div class="modal-head row">
         <span class="grow ellipsis"><b>{diffFile.path}</b> <span class="dim">· {short(detail?.hash ?? '')} {detail?.message.split('\n')[0]}</span></span>
-        <button class="flat" onclick={() => stepFile(-1)} title={t('log.previousFile')}>◀</button>
-        <button class="flat" onclick={() => stepFile(1)} title={t('log.nextFile')}>▶</button>
-        <button class="flat" onclick={() => (diffFile = null)}>✕</button>
+        <button class="flat" onclick={() => stepFile(-1)} title={t('log.previousFile')}><Icon name="previous" /></button>
+        <button class="flat" onclick={() => stepFile(1)} title={t('log.nextFile')}><Icon name="next" /></button>
+        <button class="flat" onclick={() => (diffFile = null)} title={t('common.close')}><Icon name="close" /></button>
       </div>
       <div class="modal-body">
         <DiffView
@@ -788,7 +789,7 @@
     white-space: nowrap;
   }
   .chip .x {
-    padding: 0 6px;
+    --icon-size: 12px;
   }
   .thead {
     font-size: 11.5px;

@@ -29,6 +29,7 @@ export default {
   squashCommitsNoMerges: { other: '{count} 個のコミットをスカッシュ… (マージコミットは不可)' },
   showInLogOnly: 'ログにこれだけを表示',
   filterBranches: 'ブランチを絞り込み',
+  clearBranchFilter: 'ブランチの絞り込みを解除',
   allBranches: 'すべてのブランチ',
   headCurrent: 'HEAD (現在のブランチ)',
   local: 'ローカル',

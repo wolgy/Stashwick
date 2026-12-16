@@ -36,6 +36,8 @@ export default {
   // branch tree
   showInLogOnly: 'Show in Log Only',
   filterBranches: 'Filter branches',
+  /** tooltip of the × on the branch-filter chip above the log */
+  clearBranchFilter: 'Clear the branch filter',
   allBranches: 'All branches',
   headCurrent: 'HEAD (Current Branch)',
   /** Branch tree section: local branches */

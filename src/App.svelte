@@ -169,7 +169,7 @@
             <button class="ann" class:on={app.view === view} onclick={() => (app.view = view)} {title}>
               <span class="ellipsis">{label}</span>
               <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-              <span class="x" title={t('common.close')} onclick={(e) => { e.stopPropagation(); closeTab(view) }}>×</span>
+              <span class="x" title={t('common.close')} onclick={(e) => { e.stopPropagation(); closeTab(view) }}><Icon name="close" /></span>
             </button>
           {/snippet}
           {#if app.annotate}{@render tab('annotate', t('app.annotateTab', { name: splitPath(app.annotate.path).name }), t('app.annotateTabTitle', { path: app.annotate.path }))}{/if}
@@ -322,6 +322,8 @@
     max-width: 260px;
   }
   .tabs .x {
+    display: inline-flex;
+    --icon-size: 12px;
     color: var(--fg3);
     padding: 0 3px;
     border-radius: 3px;

@@ -34,6 +34,7 @@ export default {
   },
   showInLogOnly: 'Afficher seulement dans le Journal',
   filterBranches: 'Filtrer les branches',
+  clearBranchFilter: 'Retirer le filtre de branche',
   allBranches: 'Toutes les branches',
   headCurrent: 'HEAD (branche courante)',
   local: 'Locales',

@@ -326,9 +326,9 @@
             <span class="caret">{collapsed[g] ? '▸' : '▾'}</span>
             <span class="grow">{titles(g)} <span class="dim">{groups[g].length}</span></span>
             {#if g === 'staged'}
-              <button class="icon small" title={t('commit.unstageAllTip')} onclick={(e) => { e.stopPropagation(); unstage(groups.staged) }}>－</button>
+              <button class="icon" title={t('commit.unstageAllTip')} onclick={(e) => { e.stopPropagation(); unstage(groups.staged) }}><Icon name="minus" /></button>
             {:else if g !== 'conflicts'}
-              <button class="icon small" title={t('commit.stageAllTip')} onclick={(e) => { e.stopPropagation(); stage(groups[g]) }}>＋</button>
+              <button class="icon" title={t('commit.stageAllTip')} onclick={(e) => { e.stopPropagation(); stage(groups[g]) }}><Icon name="plus" /></button>
             {/if}
           </div>
           {#if !collapsed[g]}
@@ -343,10 +343,10 @@
                   <span class="dim small grow">{row.count}</span>
                   <span class="acts">
                     {#if g === 'staged'}
-                      <button class="mini" title={t('commit.unstageFolder')} onclick={(ev) => { ev.stopPropagation(); unstage(es()) }}>－</button>
+                      <button class="mini" title={t('commit.unstageFolder')} onclick={(ev) => { ev.stopPropagation(); unstage(es()) }}><Icon name="minus" /></button>
                     {:else if g !== 'conflicts'}
-                      <button class="mini" title={t('commit.rollbackFolder')} onclick={(ev) => { ev.stopPropagation(); rollback(es()) }}>↺</button>
-                      <button class="mini" title={t('commit.stageFolder')} onclick={(ev) => { ev.stopPropagation(); stage(es()) }}>＋</button>
+                      <button class="mini" title={t('commit.rollbackFolder')} onclick={(ev) => { ev.stopPropagation(); rollback(es()) }}><Icon name="rollback" /></button>
+                      <button class="mini" title={t('commit.stageFolder')} onclick={(ev) => { ev.stopPropagation(); stage(es()) }}><Icon name="plus" /></button>
                     {/if}
                   </span>
                 </div>
@@ -374,10 +374,10 @@
                   {#if e.group === 'conflicts'}
                     <button class="mini primary" onclick={(ev) => { ev.stopPropagation(); app.mergeFile = e.f.path }}>{t('commit.resolve')}</button>
                   {:else if e.group === 'staged'}
-                    <button class="mini" title={t('commit.unstage')} onclick={(ev) => { ev.stopPropagation(); unstage(targets(e)) }}>－</button>
+                    <button class="mini" title={t('commit.unstage')} onclick={(ev) => { ev.stopPropagation(); unstage(targets(e)) }}><Icon name="minus" /></button>
                   {:else}
-                    <button class="mini" title={t('commit.rollback')} onclick={(ev) => { ev.stopPropagation(); rollback(targets(e)) }}>↺</button>
-                    <button class="mini" title={t('commit.stage')} onclick={(ev) => { ev.stopPropagation(); stage(targets(e)) }}>＋</button>
+                    <button class="mini" title={t('commit.rollback')} onclick={(ev) => { ev.stopPropagation(); rollback(targets(e)) }}><Icon name="rollback" /></button>
+                    <button class="mini" title={t('commit.stage')} onclick={(ev) => { ev.stopPropagation(); stage(targets(e)) }}><Icon name="plus" /></button>
                   {/if}
                 </span>
               </div>
@@ -488,7 +488,7 @@
     color: var(--fg3);
   }
   .group-head .icon {
-    padding: 0 6px;
+    --icon-size: 14px;
   }
   .file {
     padding: 2px 8px 2px 24px;
@@ -536,9 +536,12 @@
     background: var(--sel);
   }
   .mini {
+    display: inline-flex;
+    align-items: center;
     padding: 0 6px;
     font-size: 11px;
     line-height: 17px;
+    --icon-size: 14px;
   }
   .commitbox {
     display: flex;

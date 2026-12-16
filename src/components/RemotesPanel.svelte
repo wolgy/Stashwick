@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from './Icon.svelte'
   import { api, type Remote } from '../lib/api'
   import { app, repo, showMenu } from '../lib/store.svelte'
   import { addRemote, renameRemote, removeRemote, editRemoteUrls } from '../lib/actions'
@@ -45,7 +46,7 @@
           {#if !rm.urls.length}<div class="small dim">{t('panels.noUrl')}</div>{/if}
         </div>
         <button onclick={() => edited(editRemoteUrls(rm))} title={t('panels.editRemoteTooltip')}>{t('panels.editRemote')}</button>
-        <button class="flat" onclick={(e) => remoteMenu(e, rm)} title={t('panels.more')}>⋯</button>
+        <button class="flat" onclick={(e) => remoteMenu(e, rm)} title={t('panels.more')}><Icon name="more" /></button>
       </div>
     {:else}
       {#if !remoteError}<div class="empty">{remoteList ? t('panels.noRemotes') : t('common.loading')}</div>{/if}

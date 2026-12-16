@@ -29,6 +29,7 @@ export default {
   squashCommitsNoMerges: { other: '压缩 {count} 个提交…（不能含合并提交）' },
   showInLogOnly: '仅在日志中显示',
   filterBranches: '筛选分支',
+  clearBranchFilter: '清除分支筛选',
   allBranches: '所有分支',
   headCurrent: 'HEAD（当前分支）',
   local: '本地',

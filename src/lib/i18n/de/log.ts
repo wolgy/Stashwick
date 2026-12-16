@@ -29,6 +29,7 @@ export default {
   squashCommitsNoMerges: { one: '{count} Commit squashen… (keine Merge-Commits)', other: '{count} Commits squashen… (keine Merge-Commits)' },
   showInLogOnly: 'Nur im Log anzeigen',
   filterBranches: 'Branches filtern',
+  clearBranchFilter: 'Branch-Filter entfernen',
   allBranches: 'Alle Branches',
   headCurrent: 'HEAD (aktueller Branch)',
   local: 'Lokal',

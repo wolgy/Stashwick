@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from './Icon.svelte'
   import { api, type ConflictVersions } from '../lib/api'
   import { app, repo, op, confirm, toast, openInEditor } from '../lib/store.svelte'
   import { t } from '../lib/i18n'
@@ -94,7 +95,7 @@
           <span class="muted small">{t('merge.conflictsSummary', { count: conflicts.length, unresolved })} · {t('merge.autoMerged', { count: autoCount })}</span>
         {/if}
         <button class="flat" onclick={() => openInEditor([app.mergeFile!])} title={t('merge.openInEditorTip')}>{t('merge.openInEditor')}</button>
-        <button class="flat" onclick={close}>✕</button>
+        <button class="flat" onclick={close} title={t('common.close')}><Icon name="close" /></button>
       </div>
 
       {#if error}

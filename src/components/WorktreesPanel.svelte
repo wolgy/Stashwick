@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from './Icon.svelte'
   import { api, type Worktree } from '../lib/api'
   import { app, repo, showMenu, openWorktree, openInEditor } from '../lib/store.svelte'
   import { newWorktree, removeWorktree, lockWorktree, moveWorktree, pruneWorktrees, worktreeMenuItems } from '../lib/actions'
@@ -73,8 +74,8 @@
           <div class="dim small mono ellipsis selectable" title={w.path}>{w.path}</div>
         </div>
         {#if !w.current && !w.bare && w.prunable === null}<button onclick={() => openWt(w)} title={t('panels.openWorktreeTooltip')}>{t('common.open')}</button>{/if}
-        {#if !w.bare && w.prunable === null}<button class="flat" onclick={() => openInEditor([w.path])} title={t('panels.openInEditorTooltip')}>✎</button>{/if}
-        <button class="flat" onclick={(e) => wtMenu(e, w)} title={t('panels.more')}>⋯</button>
+        {#if !w.bare && w.prunable === null}<button class="flat" onclick={() => openInEditor([w.path])} title={t('panels.openInEditorTooltip')}><Icon name="edit" /></button>{/if}
+        <button class="flat" onclick={(e) => wtMenu(e, w)} title={t('panels.more')}><Icon name="more" /></button>
       </div>
     {:else}
       {#if !wtError}<div class="empty">{t('common.loading')}</div>{/if}

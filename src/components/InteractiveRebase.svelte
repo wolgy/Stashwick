@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from './Icon.svelte'
   import { tick, untrack } from 'svelte'
   import type { RebaseAction, RebaseCommit, RebaseStep } from '../lib/api'
   import { app } from '../lib/store.svelte'
@@ -205,7 +206,7 @@
     <div class="panel" role="dialog" aria-modal="true">
       <div class="head row">
         <b class="grow ellipsis">{t('rebase.title', { from: short(task.from) })} <span class="dim">({t('common.commits', { count: task.commits.length })})</span></b>
-        <button class="flat" disabled={running} onclick={close}>✕</button>
+        <button class="flat" disabled={running} onclick={close} title={t('common.close')}><Icon name="close" /></button>
       </div>
       <div class="hint dim small">
         {t('rebase.help')}

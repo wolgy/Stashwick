@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from './Icon.svelte'
   import { app } from '../lib/store.svelte'
   import { formatLocale, t } from '../lib/i18n'
 </script>
@@ -7,7 +8,7 @@
   <div class="head row">
     <b class="grow">{t('panels.consoleTitle')}</b>
     <button class="flat" onclick={() => (app.console = [])}>{t('panels.clearConsole')}</button>
-    <button class="flat" onclick={() => (app.consoleOpen = false)}>✕</button>
+    <button class="flat" onclick={() => (app.consoleOpen = false)} title={t('common.close')}><Icon name="close" /></button>
   </div>
   <div class="cbody mono selectable">
     {#each app.console as c (c.id)}

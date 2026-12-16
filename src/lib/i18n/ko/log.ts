@@ -29,6 +29,7 @@ export default {
   squashCommitsNoMerges: { other: '커밋 {count}개 스쿼시…(병합 커밋 제외)' },
   showInLogOnly: '로그에서 이것만 보기',
   filterBranches: '브랜치 필터',
+  clearBranchFilter: '브랜치 필터 지우기',
   allBranches: '모든 브랜치',
   headCurrent: 'HEAD(현재 브랜치)',
   local: '로컬',

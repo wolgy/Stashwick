@@ -1,7 +1,9 @@
 <script lang="ts">
+  import Icon from './Icon.svelte'
+  import { t } from '../lib/i18n'
   import type { Snippet } from 'svelte'
 
-  /** A modal panel (Stashes, Worktrees, Remotes, Settings): backdrop, title bar with `actions` and ✕, then `children`. */
+  /** A modal panel (Stashes, Worktrees, Remotes, Settings): backdrop, title bar with `actions` and a close button, then `children`. */
   let {
     title,
     size = 'normal',
@@ -17,7 +19,7 @@
     <div class="head row">
       <b class="grow">{title}</b>
       {@render actions?.()}
-      <button class="flat" onclick={onclose}>✕</button>
+      <button class="flat" onclick={onclose} title={t('common.close')}><Icon name="close" /></button>
     </div>
     {@render children()}
   </div>

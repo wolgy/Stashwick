@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from './Icon.svelte'
   import { api, type StashAction, type StashEntry } from '../lib/api'
   import { app, repo, op, confirm } from '../lib/store.svelte'
   import { stashChanges } from '../lib/actions'
@@ -38,7 +39,7 @@
         <span class="dim small">{fmtDate(s.time)}</span>
         <button onclick={() => stashAct('pop', s)} title={t('panels.stashPopTooltip')}>{t('panels.stashPop')}</button>
         <button onclick={() => stashAct('apply', s)} title={t('panels.stashApplyTooltip')}>{t('common.apply')}</button>
-        <button class="flat" onclick={() => stashAct('drop', s)} title={t('panels.stashDeleteTooltip')}>🗑</button>
+        <button class="flat" onclick={() => stashAct('drop', s)} title={t('panels.stashDeleteTooltip')}><Icon name="trash" /></button>
       </div>
     {:else}
       {#if !stashError}<div class="empty">{t('panels.noStashes')}</div>{/if}

@@ -151,8 +151,9 @@ button.flat:hover:not(:disabled) {
   background: var(--hover);
   border-color: transparent;
 }
-/* a button showing only an <Icon>: tighter padding, no line-height gap under the svg */
-button:has(> .icon-svg:only-child) {
+/* a toolbar button showing only an <Icon>: tighter padding, no line-height gap under the svg */
+button.flat:has(> .icon-svg:only-child),
+button.icon:has(> .icon-svg:only-child) {
   padding: 1px 4px;
   line-height: 0;
 }

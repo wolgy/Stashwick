@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from './Icon.svelte'
   import { untrack } from 'svelte'
   import { api, type ChangedFile, type Commit, type CompareCommits, type CompareFiles, type CompareMode, type FileDiff, noteDiff } from '../lib/api'
   import { app, showMenu, closeTab, toast, viewedKey, loadViewed, saveViewed, type CompareTarget } from '../lib/store.svelte'
@@ -206,7 +207,7 @@
   <div class="compare">
     <div class="bar row">
       <RefPicker prefix="A" value={cmp.a} onPick={(v) => v !== null && app.compare && (app.compare.a = v)} />
-      <button class="flat" onclick={swap} disabled={cmp.b === null} title={cmp.b === null ? t('compare.workingTreeOnlyB') : t('compare.swap')}>⇄</button>
+      <button class="flat" onclick={swap} disabled={cmp.b === null} title={cmp.b === null ? t('compare.workingTreeOnlyB') : t('compare.swap')}><Icon name="swap" /></button>
       <RefPicker prefix="B" value={cmp.b} worktree onPick={(v) => app.compare && (app.compare.b = v)} />
       <div class="seg">
         <button class:on={cmp.mode === 'merge-base'} onclick={() => setMode('merge-base')} title={t('compare.mergeBaseModeTitle')}>{t('compare.mergeBaseMode')}</button>
@@ -218,7 +219,7 @@
         <span class="dim small" title={t('compare.mergeBaseTitle', { hash: files.mergeBase })}>{t('compare.mergeBase')} <span class="mono">{short(files.mergeBase)}</span></span>
       {/if}
       <button class="flat" onclick={() => reviewWorktree(cmp.repo)} title={t('compare.reviewTitle')}>{t('compare.review')}</button>
-      <button class="flat" onclick={() => closeTab('compare')} title={t('common.close')}>✕</button>
+      <button class="flat" onclick={() => closeTab('compare')} title={t('common.close')}><Icon name="close" /></button>
     </div>
     {#each notes as n}<div class="note">{n}</div>{/each}
 

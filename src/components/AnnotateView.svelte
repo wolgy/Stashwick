@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from './Icon.svelte'
   import { tick, untrack } from 'svelte'
   import { api, type Blame, type BlameCommit, type CommitDetail } from '../lib/api'
   import { app, repo, showMenu, openInEditor, closeTab, type AnnotateTarget, type MenuItem } from '../lib/store.svelte'
@@ -195,7 +196,7 @@
     {#if target && !target.rev}
       <button class="flat" onclick={() => openInEditor([target.path])} title={t('annotate.openInEditor')}>{t('annotate.openInEditor')}</button>
     {/if}
-    <button class="flat" onclick={() => closeTab('annotate')} title={t('common.close')}>✕</button>
+    <button class="flat" onclick={() => closeTab('annotate')} title={t('common.close')}><Icon name="close" /></button>
   </div>
 
   {#if error}
@@ -261,7 +262,7 @@
         {#if !selCommit.uncommitted}
           <button class="flat" onclick={() => copyText(selCommit!.hash)}>{t('annotate.copyHash')}</button>
         {/if}
-        <button class="flat" onclick={() => (selHash = null)} title={t('annotate.hideDetails')}>✕</button>
+        <button class="flat" onclick={() => (selHash = null)} title={t('annotate.hideDetails')}><Icon name="close" /></button>
       </div>
     </div>
   {/if}
