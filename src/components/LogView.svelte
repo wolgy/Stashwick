@@ -466,6 +466,11 @@
   function setBranch(b: string | null) {
     app.logFilter.branch = b
   }
+  /** ⌘C after clicking a commit copies its message (the one in the details panel when several are marked) */
+  function commitCopy() {
+    const c = commits.find((c) => c.hash === selected)
+    return c && (() => copyCommitMessage(c, detail?.hash === c.hash ? detail.message : undefined))
+  }
   /** ⌘C after clicking in the branch tree copies the selected branch or tag (HEAD: the current branch);
    * not a commit hash that Show in Log filtered on */
   function treeCopyName() {
@@ -579,7 +584,7 @@
       {/each}
     </div>
     <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
-    <div class="scroller" bind:this={scroller} bind:clientHeight={viewH} onscroll={onScroll} tabindex="0" onkeydown={onKey} role="grid">
+    <div class="scroller" bind:this={scroller} bind:clientHeight={viewH} onscroll={onScroll} tabindex="0" onkeydown={onKey} onpointerdown={(e) => setCopySource(commitCopy, e)} role="grid">
       {#if error}
         <div class="empty">{error}</div>
       {:else if !commits.length && !loading}

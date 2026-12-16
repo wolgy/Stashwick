@@ -944,9 +944,10 @@ async function withRepo(f: (r: string) => Promise<unknown>) {
 
 /** Open the commit's page on the remote (GitHub, GitLab, Bitbucket…) in the browser. */
 export const openCommitOnRemote = (c: Commit) => withRepo((r) => api.openCommitOnRemote(r, c.hash))
-export const copyCommitMessage = (c: Commit) =>
+/** `message`: the full message when the caller already has it; else it's loaded (the log row has only the subject) */
+export const copyCommitMessage = (c: Commit, message?: string) =>
   withRepo(async (r) =>
-    copyName((await api.commitDetail(r, c.hash)).message, { copied: t('actions.copiedCommitMessage'), failed: t('actions.copyCommitMessageFailed') }),
+    copyName(message ?? (await api.commitDetail(r, c.hash)).message, { copied: t('actions.copiedCommitMessage'), failed: t('actions.copyCommitMessageFailed') }),
   )
 /** the commit as a patch that `git am` can apply */
 export const copyCommitPatch = (c: Commit) =>

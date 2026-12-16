@@ -637,6 +637,7 @@ pub fn run() {
         // first, so a second launch hands over its arguments and exits before anything else starts
         .plugin(tauri_plugin_single_instance::init(|app, args, cwd| on_launch(app, &args, &cwd, true)))
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
         .setup(|app| {
             let cwd = std::env::current_dir().unwrap_or_default();
             on_launch(app.handle(), &cli::args(), &cwd.to_string_lossy(), false);

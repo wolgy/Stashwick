@@ -1,3 +1,4 @@
+import { writeText } from '@tauri-apps/plugin-clipboard-manager'
 import type { BranchInfo } from './api'
 import { formatLocale, t } from './i18n'
 
@@ -58,19 +59,16 @@ export const sizeStore = (key: string, initial: number) => persisted(`size.${key
 /** Persisted on/off setting ('1' / '0'). */
 export const flagStore = (key: string, initial: boolean) => persisted(key, initial, (s) => (s === '0' || s === '1' ? s === '1' : initial), (b) => (b ? '1' : '0'))
 
-/** Copy to the clipboard; false when it failed. */
+/**
+ * Copy to the clipboard; false when it failed. Rust writes it: WebKit (macOS) lets the page write the
+ * clipboard only during the click, so a copy that first awaits an IPC call (e.g. the commit message) failed.
+ */
 export async function copyText(t: string) {
   try {
-    await navigator.clipboard.writeText(t)
+    await writeText(t)
     return true
   } catch {
-    const ta = document.createElement('textarea')
-    ta.value = t
-    document.body.appendChild(ta)
-    ta.select()
-    const ok = document.execCommand('copy')
-    ta.remove()
-    return ok
+    return false
   }
 }
 

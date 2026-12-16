@@ -27,6 +27,8 @@ notify = "8.2"
 tauri-plugin-single-instance = "2"
 # the OS's preferred languages, for the UI language (the WebView's navigator.languages may only have the app's own)
 sys-locale = "0.3"
+# copying from Rust: WebKit lets the page write the clipboard only during the click, not after an IPC call
+tauri-plugin-clipboard-manager = "2"
 
 [dev-dependencies]
 # TypeScript types for the IPC structs and enums (src/lib/bindings), written by `cargo test`

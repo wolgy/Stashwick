@@ -279,11 +279,12 @@ export function toast(kind: Toast['kind'], text: string, ms = kind === 'error' ?
 
 // ───────── ⌘C on a selected row ─────────
 /**
- * What ⌘C copies when no text is selected: the list the user last clicked (sidebar, branch tree)
- * sets it on pointerdown, a click anywhere else clears it. Handled at the window, not by focus:
- * WebKit doesn't focus a clicked button.
+ * What ⌘C copies when no text is selected: the list the user last clicked (sidebar, branch tree,
+ * commit list) sets it on pointerdown, a click anywhere else clears it. Handled at the window, not by
+ * focus: WebKit doesn't focus a clicked button. Returns the row's name, or a function doing a copy
+ * that needs more (the commit message, with its own toast).
  */
-let copySource: (() => string | null | undefined) | null = null
+let copySource: (() => string | (() => unknown) | null | undefined) | null = null
 /**
  * Set by a primary click in a list; clears the page's text selection, which a click on a button
  * leaves in place, so ⌘C copies the row and not text selected before.
@@ -293,12 +294,13 @@ export function setCopySource(f: typeof copySource, e?: PointerEvent) {
   copySource = f
   if (f) window.getSelection()?.removeAllRanges()
 }
-/** ⌘C: copy the selected row's name. False (let the browser copy) when typing, text is selected or no row is. */
+/** ⌘C: copy the selected row. False (let the browser copy) when typing, text is selected or no row is. */
 export function copySelectedName() {
   if (isTyping(document.activeElement) || window.getSelection()?.isCollapsed === false) return false
-  const name = copySource?.()
-  if (!name) return false
-  copyName(name)
+  const src = copySource?.()
+  if (!src) return false
+  if (typeof src === 'function') src()
+  else copyName(src)
   return true
 }
 /**
