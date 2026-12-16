@@ -1,4 +1,4 @@
-import { api, IpcError, type ErrorCode, type Launch, type WatchFailure, type BranchInfo, type BulkResult, type CompareMode, type RebaseCommit, type RepoStatus, type RepoSummary, type SequencerOp, type Worktree } from './api'
+import { api, IpcError, type ErrorCode, type LogOrder, type Launch, type WatchFailure, type BranchInfo, type BulkResult, type CompareMode, type RebaseCommit, type RepoStatus, type RepoSummary, type SequencerOp, type Worktree } from './api'
 import { singleFlight } from './singleFlight'
 import { setLocale, t, type LocaleSetting } from './i18n'
 import { normPath, samePath, repoName, copyText, isTyping } from './ui'
@@ -13,6 +13,8 @@ export interface Settings {
   editor: string
   pullRebase: boolean
   logPageSize: number
+  /** the Log's commit order: newest first across branches, or each branch's commits together */
+  logOrder: LogOrder
   theme: 'auto' | 'dark' | 'light'
   /** show changed files as a directory tree instead of a flat list */
   groupByDir: boolean
@@ -46,7 +48,7 @@ const defaultConfig = (): Config => ({
   lastRepoByWorkspace: {},
   collapsedRepos: [],
   cloneParent: '',
-  settings: { gitPath: '', editor: 'zed', pullRebase: false, logPageSize: 1000, theme: 'auto', groupByDir: false, hiddenWorktreeDirs: '', watchFiles: true, language: 'auto' },
+  settings: { gitPath: '', editor: 'zed', pullRebase: false, logPageSize: 1000, logOrder: 'date', theme: 'auto', groupByDir: false, hiddenWorktreeDirs: '', watchFiles: true, language: 'auto' },
 })
 
 export interface ConsoleEntry {

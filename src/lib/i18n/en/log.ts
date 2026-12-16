@@ -65,6 +65,13 @@ export default {
   filterPath: 'Path',
   /** Button: clears the filters */
   clear: 'Clear',
+  /** Accessible name of the menu that picks the commit order */
+  order: 'Commit order',
+  /** The two commit orders, each followed by its tooltip */
+  orderDate: 'By Date',
+  orderTopo: 'Topologically',
+  orderDateTip: 'Newest commits first, across all branches',
+  orderTopoTip: "Each branch's commits kept together, however old they are",
   // columns and commit details
   subject: 'Subject',
   author: 'Author',

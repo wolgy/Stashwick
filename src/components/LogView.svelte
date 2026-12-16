@@ -1,6 +1,6 @@
 <script lang="ts">
   import { api, noteDiff, type BranchInfo, type Commit, type CommitDetail, type FileDiff, type ChangedFile } from '../lib/api'
-  import { app, repo, op, showMenu, setCopySource, type MenuItem } from '../lib/store.svelte'
+  import { app, repo, op, showMenu, setCopySource, saveConfig, type MenuItem } from '../lib/store.svelte'
   import { layoutGraph, newGraphState, laneColor, MAIN, type GraphRow, type GraphState } from '../lib/graph'
   import { branchMenuItems, tagMenuItems, annotate, compareWithCurrent, compareWithWorkingTree, compareTwoCommits, checkout, newBranch, newTag, resetTo, mergeInto, rebaseOnto, newWorktree, otherWorktree, squashCommits, rewordCommit, interactiveRebaseFrom, cherryPick, revertCommit, undoCommit, fixupCommit, openCommitOnRemote, copyCommitMessage, copyCommitPatch } from '../lib/actions'
   import { splitter, sizeStore, copyText, splitRemote, fmtDate, short, mod, fileLabel } from '../lib/ui'
@@ -180,6 +180,7 @@
         skip: reset ? 0 : commits.length,
         limit,
         inMain: true,
+        order: app.config.settings.logOrder,
       })
       if (id !== reqId) return
       if (reset) graphState = newGraphState()
@@ -244,7 +245,7 @@
     const refs = app.refsToken
     const r = app.config.activeRepo
     const f = app.logFilter
-    const key = JSON.stringify([r, f.branch, f.path, f.author, f.text])
+    const key = JSON.stringify([r, f.branch, f.path, f.author, f.text, app.config.settings.logOrder])
     if (key !== seenKey) due = 'filters'
     else if (refs !== seenRefs) due ??= 'refs'
     else return // the same filters again (Show in Log, Show History)
@@ -554,6 +555,10 @@
         <span class="chip">⎇ {app.logFilter.branch} <button class="flat x" onclick={() => setBranch(null)}>×</button></span>
       {/if}
       {#if filtered}<button class="flat" onclick={() => Object.assign(app.logFilter, { text: '', author: '', path: '' })}>{t('log.clear')}</button>{/if}
+      <select bind:value={app.config.settings.logOrder} onchange={saveConfig} title={t(app.config.settings.logOrder === 'topo' ? 'log.orderTopoTip' : 'log.orderDateTip')} aria-label={t('log.order')}>
+        <option value="date">{t('log.orderDate')}</option>
+        <option value="topo">{t('log.orderTopo')}</option>
+      </select>
     </div>
     <div class="thead row">
       <span class="th-graph" style="width:{layout.graph}px"></span>

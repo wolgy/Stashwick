@@ -36,7 +36,7 @@ export const MAX_PASS_LANES = 64
 export const MAIN = -1
 
 /**
- * Assign commits (topo-ordered, newest first) to lanes, IDEA/gitk style.
+ * Assign commits (each listed above its parents) to lanes, IDEA/gitk style.
  * Pass the state returned for the previous page to continue where it ended.
  */
 export function layoutGraph(commits: Commit[], state: GraphState = newGraphState()): GraphRow[] {

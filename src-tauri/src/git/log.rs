@@ -7,6 +7,19 @@ str_enum!(
     RefKind { #[default] Head = "head", Local = "local", Remote = "remote", Tag = "tag" }
 );
 
+str_enum!(
+    /// The order of the Log's commits. Both list every commit above its parents.
+    LogOrder {
+        /// newest commit date first across all branches, as IntelliJ IDEA and VS Code's Git Graph
+        /// do by default (`git log --date-order`)
+        #[default]
+        Date = "date",
+        /// each line of history kept together (`git log --topo-order`): a branch's commits are
+        /// listed one after another, however old they are, before the next branch's
+        Topo = "topo",
+    }
+);
+
 #[derive(Serialize, Debug, Clone)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
@@ -51,6 +64,10 @@ pub struct LogQuery {
     #[serde(default)]
     #[cfg_attr(test, ts(as = "Option<bool>", optional))]
     pub in_main: bool,
+    /// default: by date
+    #[serde(default)]
+    #[cfg_attr(test, ts(as = "Option<LogOrder>", optional))]
+    pub order: LogOrder,
 }
 
 fn parse_refs(d: &str) -> Vec<RefLabel> {
@@ -76,7 +93,11 @@ fn parse_refs(d: &str) -> Vec<RefLabel> {
 pub fn log(repo: &Path, q: &LogQuery) -> R<Vec<Commit>> {
     let mut a: Vec<String> = vec![
         "log".into(),
-        "--topo-order".into(),
+        match q.order {
+            LogOrder::Date => "--date-order",
+            LogOrder::Topo => "--topo-order",
+        }
+        .into(),
         "--decorate=full".into(),
         "--format=%H%x1f%P%x1f%an%x1f%at%x1f%D%x1f%s%x1e".into(),
     ];
@@ -152,7 +173,8 @@ pub fn log(repo: &Path, q: &LogQuery) -> R<Vec<Commit>> {
 
 /// A `git log` kept running between pages of the Log: the next page reads on where the previous
 /// one stopped. With `--skip` instead, every page walked all the commits before it again, and
-/// without a commit-graph file `--topo-order` walks the whole history before printing anything.
+/// without a commit-graph file `--date-order` and `--topo-order` walk the whole history before
+/// printing anything.
 struct LogCursor {
     /// repository, arguments and refs (`show-ref --head`): any change starts a new `git log`
     key: u64,
@@ -466,6 +488,34 @@ mod tests {
         assert_eq!(page(2, 2), ["c23", "c22"]);
         // a bad revision still reports git's error
         assert!(log(&d, &LogQuery { branch: Some("nope".into()), limit: 5, ..Default::default() }).is_err());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn log_order_by_date_mixes_branches_topo_keeps_them_together() {
+        let d = tmp_repo("log-order");
+        let at = |msg: &str, time: u32| {
+            let date = format!("{time} +0000");
+            let env = [("GIT_AUTHOR_DATE", date.as_str()), ("GIT_COMMITTER_DATE", date.as_str())];
+            let o = run_full_env(&d, &["commit", "-q", "--allow-empty", "-m", msg], None, &env).unwrap();
+            assert!(o.ok, "{}", err_of(&o));
+        };
+        at("base", 1_000_000_000);
+        sh(&d, &["switch", "-q", "-c", "old"]);
+        at("o1", 1_000_002_000);
+        at("o2", 1_000_004_000);
+        sh(&d, &["switch", "-q", "main"]);
+        at("m1", 1_000_003_000);
+        at("m2", 1_000_005_000);
+        let subjects = |order: LogOrder| {
+            log(&d, &LogQuery { order, ..Default::default() }).unwrap().into_iter().map(|c| c.subject).collect::<Vec<_>>()
+        };
+        assert_eq!(subjects(LogOrder::default()), ["m2", "o2", "m1", "o1", "base"]);
+        let topo = subjects(LogOrder::Topo);
+        let pos = |s: &str| topo.iter().position(|t| t == s).unwrap();
+        assert_eq!(pos("o1"), pos("o2") + 1, "{topo:?}");
+        assert_eq!(pos("m1"), pos("m2") + 1, "{topo:?}");
+        assert_eq!(topo.last().map(String::as_str), Some("base"));
         let _ = fs::remove_dir_all(&d);
     }
 

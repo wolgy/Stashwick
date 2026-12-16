@@ -35,6 +35,7 @@ import type { Hunk } from './bindings/Hunk'
 import type { Launch } from './bindings/Launch'
 import type { LineMode } from './bindings/LineMode'
 import type { LineSel } from './bindings/LineSel'
+import type { LogOrder } from './bindings/LogOrder'
 import type { LogQuery } from './bindings/LogQuery'
 import type { PullGroup } from './bindings/PullGroup'
 import type { RebaseAction } from './bindings/RebaseAction'
@@ -91,6 +92,7 @@ export type {
   Launch,
   LineMode,
   LineSel,
+  LogOrder,
   LogQuery,
   PullGroup,
   RebaseAction,
