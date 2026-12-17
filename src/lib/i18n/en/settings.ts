@@ -7,19 +7,27 @@ export default {
 
   title: 'Settings',
   saved: 'Settings saved',
+  /** section titles of the panel */
+  sectionAppearance: 'Appearance',
+  sectionGit: 'Git',
+  sectionEditor: 'Editor and terminal',
+  sectionRepositories: 'Repositories',
   gitExecutable: 'Git executable',
-  gitExecutableHint: '(empty = “git” from PATH)',
+  gitExecutableHint: 'Leave empty to use “git” from the PATH.',
   editorCommand: 'Editor command',
-  editorCommandHint: '(file paths are appended)',
+  editorCommandHint: 'The file paths are added to the end of this command.',
   editorExamples: 'e.g. <code>zed</code>, <code>code</code>, <code>subl</code>, <code>idea</code>; quote a path with spaces: <code>"C:\\Program Files\\…\\subl.exe"</code>',
   pullStrategy: 'Pull strategy',
   /** pull strategy option: git pull merges */
   pullMerge: 'Merge',
   /** pull strategy option: git pull --rebase */
   pullRebase: 'Rebase',
+  /** below "Pull strategy" */
+  pullStrategyHelp: 'How Pull combines the remote branch’s new commits with yours.',
   logPageSize: 'Log page size',
+  logPageSizeHelp: 'How many commits the Log loads at a time; at least 100.',
   hiddenWorktreeDirs: 'Hide worktrees in these folders',
-  hiddenWorktreeDirsHint: '(one per line)',
+  hiddenWorktreeDirsHint: 'One per line.',
   hiddenWorktreeDirsHelp: 'Hidden from the sidebar only; the Worktrees panel still lists them. A path hides that folder and everything in it; a bare name hides any folder with that name.',
   watchFiles: 'Watch files for changes',
   watchFilesHelp: 'Refresh as soon as files, branches or HEAD change on disk in any repository or worktree of the workspace. Off: check the open repository every 4 seconds while Stashwick is focused and the others every 30 seconds.',

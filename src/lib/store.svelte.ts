@@ -257,6 +257,14 @@ export function toggleGroupByDir() {
   saveConfig()
 }
 
+/** a theme the Settings panel shows before it is saved; applyTheme uses it, also on systemLight's change */
+let themePreview: Settings['theme'] | null = null
+export function previewTheme(t: Settings['theme'] | null) {
+  if (t === themePreview) return
+  themePreview = t
+  applyTheme()
+}
+
 /** The system's light / dark preference, which the 'auto' theme follows (also when it changes). */
 const systemLight = typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: light)') : null
 systemLight?.addEventListener('change', () => applyTheme())
@@ -264,7 +272,7 @@ systemLight?.addEventListener('change', () => applyTheme())
  *  The native window (macOS title bar) follows too, null = the system's; a forced window theme also
  *  sets prefers-color-scheme, so back on 'auto' systemLight's change event re-resolves the page. */
 export function applyTheme() {
-  const t = app.config.settings.theme
+  const t = themePreview ?? app.config.settings.theme
   document.documentElement.dataset.theme = t === 'auto' ? (systemLight?.matches ? 'light' : 'dark') : t
   if (isTauri()) getCurrentWindow().setTheme(t === 'auto' ? null : t).catch(() => {})
 }

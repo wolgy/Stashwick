@@ -1,14 +1,70 @@
 <script lang="ts">
   import { api, type CliInfo } from '../lib/api'
-  import { app, dialog, saveConfig, applyTheme, toast, refreshAll } from '../lib/store.svelte'
+  import { app, dialog, saveConfig, previewTheme, toast, refreshAll, type Settings } from '../lib/store.svelte'
   import { copyText, parentDir, repoName } from '../lib/ui'
   import Panel from './Panel.svelte'
   import { LOCALES, setLocale, t } from '../lib/i18n'
   import Rich from '../lib/i18n/Rich.svelte'
 
+  // ───── the edits: a copy of the settings, written back on Save only ─────
+  /** the settings this panel edits; the others (logOrder, groupByDir) are changed elsewhere */
+  const FIELDS = ['gitPath', 'editor', 'pullRebase', 'logPageSize', 'hiddenWorktreeDirs', 'watchFiles', 'language', 'theme'] as const
+  const draft = $state(Object.fromEntries(FIELDS.map((k) => [k, app.config.settings[k]])) as Pick<Settings, (typeof FIELDS)[number]>)
+  /** what Save writes: the draft with the page size made whole and at least 100 (the field is null while empty) */
+  const edits = $derived({ ...draft, logPageSize: Math.max(100, Math.round(Number(draft.logPageSize)) || 1000) })
+  const dirty = $derived(FIELDS.some((k) => edits[k] !== app.config.settings[k]))
+
+  // theme and language show at once (preview); closing the panel puts back the saved ones, see below
+  function setTheme(theme: Settings['theme']) {
+    draft.theme = theme
+    previewTheme(theme)
+  }
+  const openedLanguage = app.config.settings.language
+  async function restoreLanguage() {
+    const saved = app.config.settings.language
+    if (draft.language !== saved) await setLocale(saved)
+    // the loaded repository data holds translated texts too: read it again once, in the language kept
+    if (saved !== openedLanguage) refreshAll(true)
+  }
+  $effect(() => () => {
+    previewTheme(null)
+    restoreLanguage()
+  })
+
+  const themes = $derived([
+    { name: t('settings.themeAuto'), on: draft.theme === 'auto', pick: () => setTheme('auto') },
+    { name: t('settings.themeDark'), on: draft.theme === 'dark', pick: () => setTheme('dark') },
+    { name: t('settings.themeLight'), on: draft.theme === 'light', pick: () => setTheme('light') },
+  ])
+  const pulls = $derived([
+    { name: t('settings.pullMerge'), on: !draft.pullRebase, pick: () => (draft.pullRebase = false) },
+    { name: t('settings.pullRebase'), on: draft.pullRebase, pick: () => (draft.pullRebase = true) },
+  ])
+
+  const close = () => (app.settingsOpen = false)
+
+  async function save() {
+    const gitChanged = edits.gitPath !== app.config.settings.gitPath
+    Object.assign(app.config.settings, edits)
+    close()
+    saveConfig()
+    toast('success', t('settings.saved'))
+    if (gitChanged) {
+      // a mistyped path shows at once, not on the next git command
+      try {
+        await api.setGitPath(app.config.settings.gitPath)
+        await api.gitVersion()
+      } catch (e) {
+        toast('error', String(e))
+      }
+    }
+  }
+
+  // ───── the git in use ─────
   let gitVersion = $state('')
+  let gitError = $state(false)
   $effect(() => {
-    api.gitVersion().then((v) => (gitVersion = v)).catch((e) => (gitVersion = String(e)))
+    api.gitVersion().then((v) => (gitVersion = v)).catch((e) => ((gitVersion = String(e)), (gitError = true)))
   })
 
   // ───── command line (`stashwick .`, see cli.rs) ─────
@@ -51,106 +107,225 @@
       installing = false
     }
   }
-
-  async function saveSettings() {
-    await api.setGitPath(app.config.settings.gitPath)
-    applyTheme()
-    saveConfig()
-    gitVersion = await api.gitVersion().catch((e) => String(e))
-    toast('success', t('settings.saved'))
-  }
 </script>
 
-<Panel title={t('settings.title')} size="narrow" onclose={() => (app.settingsOpen = false)}>
-  <div class="body form">
-    <label>
-      <span>{t('settings.gitExecutable')} <span class="dim">{t('settings.gitExecutableHint')}</span></span>
-      <input type="text" bind:value={app.config.settings.gitPath} placeholder="git" spellcheck="false" />
-      <span class="dim small">{gitVersion}</span>
-    </label>
-    <label>
-      <span>{t('settings.editorCommand')} <span class="dim">{t('settings.editorCommandHint')}</span></span>
-      <input type="text" bind:value={app.config.settings.editor} placeholder="zed" spellcheck="false" />
-      <span class="dim small"><Rich k="settings.editorExamples" /></span>
-    </label>
-    <label>
-      <span>{t('settings.pullStrategy')}</span>
-      <select bind:value={app.config.settings.pullRebase}>
-        <option value={false}>{t('settings.pullMerge')}</option>
-        <option value={true}>{t('settings.pullRebase')}</option>
-      </select>
-    </label>
-    <label>
-      <span>{t('settings.logPageSize')}</span>
-      <input type="text" bind:value={app.config.settings.logPageSize} />
-    </label>
-    <label>
-      <span>{t('settings.hiddenWorktreeDirs')} <span class="dim">{t('settings.hiddenWorktreeDirsHint')}</span></span>
-      <textarea rows="3" bind:value={app.config.settings.hiddenWorktreeDirs} placeholder="/path/to/folder&#10;folder-name" spellcheck="false"></textarea>
-      <span class="dim small">{t('settings.hiddenWorktreeDirsHelp')}</span>
-    </label>
-    <div class="opt">
-      <label class="check"><input type="checkbox" bind:checked={app.config.settings.watchFiles} /> {t('settings.watchFiles')}</label>
-      <span class="dim small">{t('settings.watchFilesHelp')}</span>
-    </div>
-    <div class="opt">
-      <span>{t('settings.commandLine')}</span>
-      {#if cli?.os === 'macos'}
-        <div class="row"><button disabled={installing} onclick={installCli}>{installing ? t('settings.installingCli') : t('settings.installCli')}</button></div>
-        <span class="dim small"><Rich k="settings.cliMacHint" /></span>
-      {:else if cli?.os === 'linux' && cli.appimage}
-        <span class="dim small"><Rich k="settings.cliAppImageHint" /></span>
-        <code class="selectable">alias stashwick={shQuote(cli.appimage)}</code>
-      {:else if cli?.os === 'linux'}
-        <span class="dim small"><Rich k="settings.cliLinuxHint" p={{ name: cliName }} /></span>
-      {:else if cli}
-        <span class="dim small">{t('settings.cliWindowsRun')}</span>
-        <code class="selectable">& "{cli.exe}" .</code>
-        <span class="dim small selectable-code"><Rich k="settings.cliWindowsAddToPath" p={{ dir: cliDir, name: cliName }} /></span>
-      {/if}
-    </div>
-    <label>
-      <span>{t('settings.language')}</span>
-      <select bind:value={app.config.settings.language} onchange={() => setLocale(app.config.settings.language).then(() => refreshAll(true))}>
-        <option value="auto">{t('settings.languageAuto')}</option>
-        {#each LOCALES as l (l.code)}<option value={l.code}>{l.name}</option>{/each}
-      </select>
-    </label>
-    <label>
-      <span>{t('settings.theme')}</span>
-      <select bind:value={app.config.settings.theme} onchange={applyTheme}>
-        <option value="auto">{t('settings.themeAuto')}</option>
-        <option value="dark">{t('settings.themeDark')}</option>
-        <option value="light">{t('settings.themeLight')}</option>
-      </select>
-    </label>
-    <div class="row" style="justify-content:flex-end">
-      <button class="primary" onclick={() => { app.config.settings.logPageSize = Math.max(100, Number(app.config.settings.logPageSize) || 1000); saveSettings(); app.settingsOpen = false }}>{t('common.save')}</button>
-    </div>
+{#snippet seg(label: string, options: { name: string; on: boolean; pick: () => void }[])}
+  <div class="seg" role="group" aria-label={label}>
+    {#each options as o (o.name)}<button aria-pressed={o.on} class:on={o.on} onclick={o.pick}>{o.name}</button>{/each}
+  </div>
+{/snippet}
+{#snippet text(label: string, help: string)}
+  <span class="text"><span class="label">{label}</span><span class="dim small">{help}</span></span>
+{/snippet}
+
+<Panel title={t('settings.title')} onclose={close} backdropCloses={!dirty}>
+  <div class="body settings">
+    <section>
+      <h3 class="section-title">{t('settings.sectionAppearance')}</h3>
+      <div class="group">
+        <label class="item">
+          <span class="label">{t('settings.language')}</span>
+          <select bind:value={draft.language} onchange={() => setLocale(draft.language)}>
+            <option value="auto">{t('settings.languageAuto')}</option>
+            {#each LOCALES as l (l.code)}<option value={l.code}>{l.name}</option>{/each}
+          </select>
+        </label>
+        <div class="item">
+          <span class="label">{t('settings.theme')}</span>
+          {@render seg(t('settings.theme'), themes)}
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h3 class="section-title">{t('settings.sectionGit')}</h3>
+      <div class="group">
+        <label class="item stack">
+          <span class="label">{t('settings.gitExecutable')}</span>
+          <input type="text" bind:value={draft.gitPath} placeholder="git" spellcheck="false" />
+          <span class="dim small">{t('settings.gitExecutableHint')}</span>
+          {#if gitVersion}<span class="dim small mono selectable" class:err={gitError}>{gitVersion}</span>{/if}
+        </label>
+        <div class="item">
+          {@render text(t('settings.pullStrategy'), t('settings.pullStrategyHelp'))}
+          {@render seg(t('settings.pullStrategy'), pulls)}
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h3 class="section-title">{t('settings.sectionEditor')}</h3>
+      <div class="group">
+        <label class="item stack">
+          <span class="label">{t('settings.editorCommand')}</span>
+          <input type="text" bind:value={draft.editor} placeholder="zed" spellcheck="false" />
+          <span class="dim small">{t('settings.editorCommandHint')}</span>
+          <span class="dim small"><Rich k="settings.editorExamples" /></span>
+        </label>
+        {#if cli?.os === 'macos'}
+          <div class="item">
+            <span class="text">
+              <span class="label">{t('settings.commandLine')}</span>
+              <span class="dim small"><Rich k="settings.cliMacHint" /></span>
+            </span>
+            <button disabled={installing} onclick={installCli}>{installing ? t('settings.installingCli') : t('settings.installCli')}</button>
+          </div>
+        {:else if cli}
+          <div class="item stack">
+            <span class="label">{t('settings.commandLine')}</span>
+            {#if cli.os === 'linux' && cli.appimage}
+              <span class="dim small"><Rich k="settings.cliAppImageHint" /></span>
+              <code class="mono selectable">alias stashwick={shQuote(cli.appimage)}</code>
+            {:else if cli.os === 'linux'}
+              <span class="dim small"><Rich k="settings.cliLinuxHint" p={{ name: cliName }} /></span>
+            {:else}
+              <span class="dim small">{t('settings.cliWindowsRun')}</span>
+              <code class="mono selectable">& "{cli.exe}" .</code>
+              <span class="dim small selectable-code"><Rich k="settings.cliWindowsAddToPath" p={{ dir: cliDir, name: cliName }} /></span>
+            {/if}
+          </div>
+        {/if}
+      </div>
+    </section>
+
+    <section>
+      <h3 class="section-title">{t('settings.sectionRepositories')}</h3>
+      <div class="group">
+        <label class="item">
+          {@render text(t('settings.watchFiles'), t('settings.watchFilesHelp'))}
+          <input type="checkbox" class="switch" role="switch" bind:checked={draft.watchFiles} />
+        </label>
+        <label class="item">
+          {@render text(t('settings.logPageSize'), t('settings.logPageSizeHelp'))}
+          <input type="number" class="num" min="100" step="100" bind:value={draft.logPageSize} />
+        </label>
+        <label class="item stack">
+          <span class="label">{t('settings.hiddenWorktreeDirs')}</span>
+          <textarea rows="3" bind:value={draft.hiddenWorktreeDirs} placeholder="/path/to/folder&#10;folder-name" spellcheck="false"></textarea>
+          <span class="dim small">{t('settings.hiddenWorktreeDirsHint')}</span>
+          <span class="dim small">{t('settings.hiddenWorktreeDirsHelp')}</span>
+        </label>
+      </div>
+    </section>
+  </div>
+  <div class="foot row">
+    <button onclick={close}>{t('common.cancel')}</button>
+    <button class="primary" disabled={!dirty} onclick={save}>{t('common.save')}</button>
   </div>
 </Panel>
 
 <style>
-  .form {
-    padding: 12px 16px;
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
+  div.body.settings {
+    padding: 4px 16px 16px;
   }
-  .form label {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
+  .settings section + section {
+    margin-top: 6px;
   }
-  .form .opt {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
+  .settings .section-title {
+    margin: 0;
+    padding: 12px 2px 6px;
   }
-  .form label.check {
-    flex-direction: row;
+  /* the settings of a section, one per row */
+  .group {
+    border: 1px solid var(--border2);
+    border-radius: 6px;
+  }
+  .item {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
-    gap: 6px;
+    gap: 4px 20px;
+    padding: 10px 12px;
+  }
+  .item + .item {
+    border-top: 1px solid var(--border2);
+  }
+  /* a text field and its help below the label, full width */
+  .item.stack {
+    grid-template-columns: minmax(0, 1fr);
+    align-items: stretch;
+  }
+  .text {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .label {
+    font-weight: 500;
+  }
+  .item .small {
+    line-height: 1.45;
+  }
+  .item.stack input,
+  .item.stack textarea {
+    margin: 2px 0;
+  }
+  .item code {
+    overflow-wrap: anywhere;
+  }
+  .num {
+    width: 90px;
+    text-align: right;
+  }
+  .seg {
+    display: flex;
+  }
+  .seg button {
+    border-radius: 0;
+  }
+  .seg button + button {
+    border-left: none;
+  }
+  .seg button:first-child {
+    border-radius: 4px 0 0 4px;
+  }
+  .seg button:last-child {
+    border-radius: 0 4px 4px 0;
+  }
+  .seg button.on {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--accent-fg);
+  }
+  /* a checkbox drawn as an on/off switch */
+  .switch {
+    appearance: none;
+    -webkit-appearance: none;
+    position: relative;
+    width: 30px;
+    height: 18px;
+    margin: 0;
+    border-radius: 9px;
+    background: var(--border2);
+    cursor: pointer;
+    transition: background 0.15s;
+  }
+  .switch::before {
+    content: '';
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+    transition: transform 0.15s;
+  }
+  .switch:checked {
+    background: var(--accent);
+  }
+  .switch:checked::before {
+    transform: translateX(12px);
+  }
+  .switch:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .foot {
+    justify-content: flex-end;
+    padding: 10px 16px;
+    border-top: 1px solid var(--border);
   }
   /* the folder in a translated hint, to copy it */
   .selectable-code :global(code) {
