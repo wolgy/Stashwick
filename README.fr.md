@@ -100,10 +100,6 @@ Un dépôt qui ne figure dans aucun espace de travail est ajouté à l'espace ac
 - **La surveillance des fichiers sous Linux** repose sur inotify, qui limite le nombre de dossiers surveillables (`fs.inotify.max_user_watches`). Un dépôt qui atteint la limite est vérifié toutes les quelques secondes à la place, avec une note dans la Console ; augmentez la limite et redémarrez Stashwick pour le surveiller de nouveau.
 - **Les paramètres et les espaces de travail** sont stockés dans `config.json`, dans le dossier de configuration du système (`~/Library/Application Support/dev.stashwick.app/`, `%APPDATA%\dev.stashwick.app\`, `~/.config/dev.stashwick.app/`).
 
-## Feuille de route
-
-Voir [ROADMAP.md](ROADMAP.md). Prochaines étapes : essayer l'application sous Windows et Linux, des captures d'écran, et une meilleure gestion des remises (mettre en remise des fichiers choisis, voir le diff d'une remise, en appliquer un seul fichier).
-
 ## Licence
 
 GPL-3.0-only. Voir [LICENSE](LICENSE).

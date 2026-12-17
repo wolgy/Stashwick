@@ -100,10 +100,6 @@ A repository that isn't in any workspace is added to the active one; one in anot
 - **File watching on Linux** uses inotify, which limits how many folders can be watched (`fs.inotify.max_user_watches`). A repository that hits the limit is checked every few seconds instead, with a note in the Console; raise the limit and restart Stashwick to watch it again.
 - **Settings and workspaces** are stored in `config.json` in the OS config directory (`~/Library/Application Support/dev.stashwick.app/`, `%APPDATA%\dev.stashwick.app\`, `~/.config/dev.stashwick.app/`).
 
-## Roadmap
-
-See [ROADMAP.md](ROADMAP.md). Next up: trying the app on Windows and Linux, screenshots, and a better stash (stash selected files, view a stash's diff, apply one file).
-
 ## License
 
 GPL-3.0-only. See [LICENSE](LICENSE).

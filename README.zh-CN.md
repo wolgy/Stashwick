@@ -100,10 +100,6 @@ stashwick                 # same as `stashwick .`
 - **Linux 上的文件监视** 使用 inotify，它限制了可监视的文件夹数量（`fs.inotify.max_user_watches`）。触及上限的仓库会改为每隔几秒检查一次，并在控制台中给出提示；提高上限并重启 Stashwick 后即可恢复监视。
 - **设置和工作区** 保存在操作系统配置目录下的 `config.json` 中（`~/Library/Application Support/dev.stashwick.app/`、`%APPDATA%\dev.stashwick.app\`、`~/.config/dev.stashwick.app/`）。
 
-## 路线图
-
-参见 [ROADMAP.md](ROADMAP.md)。接下来：在 Windows 和 Linux 上试用应用、截图，以及更好的储藏功能（储藏选定的文件、查看储藏的差异、只应用其中一个文件）。
-
 ## 许可证
 
 GPL-3.0-only。参见 [LICENSE](LICENSE)。

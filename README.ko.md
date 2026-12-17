@@ -100,10 +100,6 @@ stashwick                 # same as `stashwick .`
 - **Linux의 파일 감시**는 inotify를 사용하며, 감시할 수 있는 폴더 수에 제한이 있습니다(`fs.inotify.max_user_watches`). 제한에 걸린 저장소는 대신 몇 초마다 확인하고 콘솔에 안내를 남깁니다. 제한을 올리고 Stashwick을 다시 시작하면 다시 감시합니다.
 - **설정과 워크스페이스**는 OS 설정 디렉터리의 `config.json`에 저장됩니다(`~/Library/Application Support/dev.stashwick.app/`, `%APPDATA%\dev.stashwick.app\`, `~/.config/dev.stashwick.app/`).
 
-## 로드맵
-
-[ROADMAP.md](ROADMAP.md)를 참고하세요. 다음 계획은 Windows와 Linux에서의 동작 확인, 스크린샷, 개선된 스태시(선택한 파일만 스태시, 스태시의 diff 보기, 파일 하나만 적용)입니다.
-
 ## 라이선스
 
 GPL-3.0-only. [LICENSE](LICENSE)를 참고하세요.

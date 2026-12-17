@@ -100,10 +100,6 @@ stashwick                 # same as `stashwick .`
 - **Linux でのファイル監視** は inotify を使うため、監視できるフォルダ数に上限があります (`fs.inotify.max_user_watches`)。上限に達したリポジトリは、代わりに数秒ごとに確認され、コンソールにその旨が出力されます。上限を引き上げて Stashwick を再起動すると、再び監視されます。
 - **設定とワークスペース** は、OS の設定ディレクトリにある `config.json` に保存されます (`~/Library/Application Support/dev.stashwick.app/`、`%APPDATA%\dev.stashwick.app\`、`~/.config/dev.stashwick.app/`)。
 
-## ロードマップ
-
-[ROADMAP.md](ROADMAP.md) を参照してください。次の予定は、Windows と Linux での動作確認、スクリーンショット、スタッシュの改善 (選択したファイルのスタッシュ、スタッシュの差分表示、1 ファイルだけの適用) です。
-
 ## ライセンス
 
 GPL-3.0-only。[LICENSE](LICENSE) を参照してください。

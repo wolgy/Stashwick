@@ -100,10 +100,6 @@ Un repositorio que no está en ningún espacio de trabajo se añade al activo; u
 - **La vigilancia de archivos en Linux** usa inotify, que limita cuántas carpetas se pueden vigilar (`fs.inotify.max_user_watches`). Un repositorio que alcanza el límite se comprueba en su lugar cada pocos segundos, con una nota en la Consola; sube el límite y reinicia Stashwick para volver a vigilarlo.
 - **Los ajustes y espacios de trabajo** se guardan en `config.json` en el directorio de configuración del sistema operativo (`~/Library/Application Support/dev.stashwick.app/`, `%APPDATA%\dev.stashwick.app\`, `~/.config/dev.stashwick.app/`).
 
-## Hoja de ruta
-
-Consulta [ROADMAP.md](ROADMAP.md). Lo siguiente: probar la app en Windows y Linux, capturas de pantalla y un stash mejor (hacer stash de archivos seleccionados, ver el diff de un stash, aplicar un solo archivo).
-
 ## Licencia
 
 GPL-3.0-only. Consulta [LICENSE](LICENSE).

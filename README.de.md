@@ -100,10 +100,6 @@ Ein Repository, das in keinem Workspace liegt, wird dem aktiven hinzugefügt; ei
 - **Dateiüberwachung unter Linux** nutzt inotify, das begrenzt, wie viele Ordner überwacht werden können (`fs.inotify.max_user_watches`). Ein Repository, das an die Grenze stößt, wird stattdessen alle paar Sekunden geprüft, mit einem Hinweis in der Konsole; erhöhe das Limit und starte Stashwick neu, um es wieder zu überwachen.
 - **Einstellungen und Workspaces** werden in `config.json` im Konfigurationsverzeichnis des Betriebssystems gespeichert (`~/Library/Application Support/dev.stashwick.app/`, `%APPDATA%\dev.stashwick.app\`, `~/.config/dev.stashwick.app/`).
 
-## Roadmap
-
-Siehe [ROADMAP.md](ROADMAP.md). Als Nächstes: die App unter Windows und Linux ausprobieren, Screenshots und ein besserer Stash (ausgewählte Dateien stashen, den Diff eines Stashs ansehen, eine einzelne Datei anwenden).
-
 ## Lizenz
 
 GPL-3.0-only. Siehe [LICENSE](LICENSE).
