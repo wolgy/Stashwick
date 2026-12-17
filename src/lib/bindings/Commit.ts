@@ -11,4 +11,10 @@ inMain: boolean,
  * On a protected branch (a remote's main, master or default branch, see protect.rs): its
  * history can't be changed. Filled with `in_main`, else false.
  */
-protected: boolean, };
+protected: boolean, 
+/**
+ * On a local main branch only, not on a protected branch yet (not pushed). False in a
+ * repository without protected branches, where there is nothing to push it to. Filled with
+ * `in_main`, else false.
+ */
+mainUnpushed: boolean, };

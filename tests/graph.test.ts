@@ -1,9 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { layoutGraph, newGraphState, MAIN, MAX_PASS_LANES, type GraphRow } from '../src/lib/graph.ts'
+import { layoutGraph, newGraphState, MAIN, LOCAL_MAIN, MAX_PASS_LANES, type GraphRow } from '../src/lib/graph.ts'
 import type { Commit } from '../src/lib/api.ts'
 
-const commit = (hash: string, parents: string[], inMain = false): Commit => ({ hash, parents, author: '', time: 0, refs: [], subject: hash, inMain, protected: false })
+const commit = (hash: string, parents: string[], inMain = false): Commit => ({ hash, parents, author: '', time: 0, refs: [], subject: hash, inMain, protected: false, mainUnpushed: false })
 
 /** Lanes leaving each row's bottom are the lanes entering the next row's top. */
 function assertConnected(rows: GraphRow[]) {
@@ -36,6 +36,15 @@ test('commits in main and everything below them are MAIN coloured', () => {
   assert.equal(rows[1].color, MAIN)
 })
 
+test('commits on a local main branch only have their own color, above the pushed ones', () => {
+  // f: a feature commit; l: on local main only (not pushed); p: on the remote's main
+  const local = { ...commit('l', ['p'], true), mainUnpushed: true }
+  const rows = layoutGraph([commit('f', ['l']), local, { ...commit('p', [], true), protected: true }])
+  assert.equal(rows[1].color, LOCAL_MAIN)
+  assert.equal(rows[1].outgoing[0].color, LOCAL_MAIN, 'the line down to the pushed commit')
+  assert.equal(rows[2].color, MAIN)
+})
+
 test('random histories: lanes connect, and two pages lay out like one', () => {
   let seed = 7
   const rnd = (n: number) => ((seed = (seed * 1103515245 + 12345) % 2 ** 31) % n)
@@ -47,9 +56,33 @@ test('random histories: lanes connect, and two pages lay out like one', () => {
       const parents = i === 0 ? [] : [...new Set(Array.from({ length: 1 + (rnd(4) === 0 ? 1 + rnd(2) : 0) }, () => `c${rnd(i)}`))]
       made.push(commit(`c${i}`, parents))
     }
+    // main is a commit and its ancestors; the remote's (protected) main an ancestor of it and its
+    // ancestors, or none (a repository without protected branches): what's between is unpushed
+    const byHash = new Map(made.map((c) => [c.hash, c]))
+    const ancestors = (h: string, seen = new Set<string>()): Set<string> => {
+      if (!seen.has(h)) {
+        seen.add(h)
+        for (const p of byHash.get(h)!.parents) ancestors(p, seen)
+      }
+      return seen
+    }
+    const main = ancestors(`c${rnd(n)}`)
+    const pushedTip = rnd(3) ? [...main][rnd(main.size)] : null
+    const pushed = pushedTip ? ancestors(pushedTip) : new Set<string>()
+    for (const c of made) {
+      c.inMain = main.has(c.hash)
+      c.protected = pushed.has(c.hash)
+      c.mainUnpushed = !!pushedTip && c.inMain && !c.protected
+    }
     const commits = made.reverse()
     const whole = layoutGraph(commits)
     assertConnected(whole)
+    whole.forEach((row, i) => {
+      const c = commits[i]
+      if (c.inMain) assert.equal(row.color, c.mainUnpushed ? LOCAL_MAIN : MAIN, `round ${round}, ${c.hash}`)
+      // below a pushed commit everything is pushed: no unpushed line leaves it
+      if (row.color === MAIN) assert.ok(row.outgoing.every((o) => o.color === MAIN), `round ${round}, ${c.hash}`)
+    })
     const cut = 1 + rnd(commits.length - 1)
     const state = newGraphState()
     const paged = [...layoutGraph(commits.slice(0, cut), state), ...layoutGraph(commits.slice(cut), state)]

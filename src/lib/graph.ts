@@ -32,8 +32,17 @@ export const newGraphState = (): GraphState => ({ lanes: [], colors: [], nextCol
  */
 export const MAX_PASS_LANES = 64
 
-/** Color index for commits (and the lines below them) that are already in a main branch (main/master, a remote's default branch). */
+/**
+ * Color index for commits (and the lines below them) that are already in a main branch: on a
+ * protected one (a remote's main, master or default branch), or on a local main branch in a
+ * repository without protected branches.
+ */
 export const MAIN = -1
+/** Color index for commits on a local main branch only, not pushed to a protected branch yet. */
+export const LOCAL_MAIN = -2
+
+/** The color a commit has for being in a main branch (see MAIN, LOCAL_MAIN); null: not in one. */
+export const mainColor = (c: Commit) => (c.mainUnpushed ? LOCAL_MAIN : c.inMain ? MAIN : null)
 
 /**
  * Assign commits (each listed above its parents) to lanes, IDEA/gitk style.
@@ -48,16 +57,17 @@ export function layoutGraph(commits: Commit[], state: GraphState = newGraphState
   }
 
   for (const c of commits) {
+    const main = mainColor(c)
     const top = lanes.slice()
     const topColors = colors.slice()
     let col = lanes.indexOf(c.hash)
     if (col === -1) {
       col = firstFree()
       lanes[col] = c.hash
-      colors[col] = c.inMain ? MAIN : state.nextColor++
+      colors[col] = main ?? state.nextColor++
     }
-    // ancestors of a main commit are in main too, so everything below it is MAIN
-    const color = c.inMain ? MAIN : colors[col]
+    // ancestors of a main commit are in main too, so the lines below it have its main color
+    const color = main ?? colors[col]
     const incoming: GraphRow['incoming'] = []
     top.forEach((h, i) => {
       if (h === c.hash) incoming.push({ from: i, color: topColors[i] })
@@ -78,11 +88,11 @@ export function layoutGraph(commits: Commit[], state: GraphState = newGraphState
           colors[idx] = color
         } else {
           idx = firstFree()
-          colors[idx] = c.inMain ? MAIN : state.nextColor++
+          colors[idx] = main ?? state.nextColor++
         }
         lanes[idx] = p
       }
-      outgoing.push({ to: idx, color: c.inMain ? MAIN : colors[idx] })
+      outgoing.push({ to: idx, color: main ?? colors[idx] })
     })
     while (lanes.length && lanes[lanes.length - 1] === null) {
       lanes.pop()
@@ -108,5 +118,7 @@ export function layoutGraph(commits: Commit[], state: GraphState = newGraphState
 const LANE_COLORS = [
   '#4c9aff', '#f5a623', '#36b37e', '#e5556f', '#a77bf3', '#00b8d9', '#ff8b3d', '#8bc34a', '#f06292', '#ffd54f',
 ]
+/** grey: settled; tan: on main, but only here (a tone none of the lanes has) */
 const MAIN_COLOR = '#8a8f98'
-export const laneColor = (i: number) => (i === MAIN ? MAIN_COLOR : LANE_COLORS[i % LANE_COLORS.length])
+const LOCAL_MAIN_COLOR = '#b08a5a'
+export const laneColor = (i: number) => (i === MAIN ? MAIN_COLOR : i === LOCAL_MAIN ? LOCAL_MAIN_COLOR : LANE_COLORS[i % LANE_COLORS.length])

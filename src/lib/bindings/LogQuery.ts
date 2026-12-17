@@ -7,7 +7,7 @@ export type LogQuery = { branch?: string | null, author?: string | null, text?: 
  */
 limit: number, 
 /**
- * fill `Commit::in_main` and `Commit::protected` (costs a cheap git call, and a walk of all the
+ * fill `Commit::in_main`, `Commit::protected` and `Commit::main_unpushed` (costs a cheap git call, and a walk of all the
  * branches when a ref moved since the last query; only the Log asks for it)
  */
 inMain?: boolean, 

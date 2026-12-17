@@ -46,6 +46,10 @@ pub struct Commit {
     /// On a protected branch (a remote's main, master or default branch, see protect.rs): its
     /// history can't be changed. Filled with `in_main`, else false.
     pub protected: bool,
+    /// On a local main branch only, not on a protected branch yet (not pushed). False in a
+    /// repository without protected branches, where there is nothing to push it to. Filled with
+    /// `in_main`, else false.
+    pub main_unpushed: bool,
 }
 
 #[derive(Deserialize, Debug, Default)]
@@ -63,7 +67,7 @@ pub struct LogQuery {
     pub skip: usize,
     /// at most this many commits; 0 = all of them
     pub limit: usize,
-    /// fill `Commit::in_main` and `Commit::protected` (costs a cheap git call, and a walk of all the
+    /// fill `Commit::in_main`, `Commit::protected` and `Commit::main_unpushed` (costs a cheap git call, and a walk of all the
     /// branches when a ref moved since the last query; only the Log asks for it)
     #[serde(default)]
     #[cfg_attr(test, ts(as = "Option<bool>", optional))]
@@ -170,6 +174,7 @@ pub fn log(repo: &Path, q: &LogQuery) -> R<Vec<Commit>> {
             subject: f[5].into(),
             in_main: marks.in_main(f[0]),
             protected: marks.protected(f[0]),
+            main_unpushed: marks.main_unpushed(f[0]),
         });
     }
     Ok(out)
@@ -293,6 +298,10 @@ impl MainMarks {
     }
     fn protected(&self, h: &str) -> bool {
         self.not_protected.as_ref().is_some_and(|np| !np.contains(h))
+    }
+    /// `unpushed` is only filled when there are protected branches
+    fn main_unpushed(&self, h: &str) -> bool {
+        self.unpushed.contains(h)
     }
 }
 
@@ -578,15 +587,16 @@ mod tests {
         // f1 reached main on a remote only
         sh(&r, &["remote", "add", "origin", "https://example.invalid/repo.git"]);
         sh(&r, &["update-ref", "refs/remotes/origin/main", "HEAD~1"]);
-        let in_main = |r: &Path| {
-            log(r, &LogQuery { in_main: true, ..Default::default() }).unwrap().into_iter().map(|c| (c.subject, c.in_main)).collect::<Vec<_>>()
+        // each commit's subject and one of its marks, from the Log's query
+        let marks = |r: &Path, mark: fn(&Commit) -> bool| {
+            log(r, &LogQuery { in_main: true, ..Default::default() }).unwrap().iter().map(|c| (c.subject.clone(), mark(c))).collect::<Vec<_>>()
         };
+        let in_main = |r: &Path| marks(r, |c| c.in_main);
+        let protected = |r: &Path| marks(r, |c| c.protected);
+        let unpushed = |r: &Path| marks(r, |c| c.main_unpushed);
         let pairs = |v: &[(&str, bool)]| v.iter().map(|(s, b)| (s.to_string(), *b)).collect::<Vec<_>>();
         assert_eq!(in_main(&r), pairs(&[("f2", false), ("f1", true), ("m2", true), ("m1", true)]));
         // protected: on the remote's main (f1 and its ancestors)
-        let protected = |r: &Path| {
-            log(r, &LogQuery { in_main: true, ..Default::default() }).unwrap().into_iter().map(|c| (c.subject, c.protected)).collect::<Vec<_>>()
-        };
         assert_eq!(protected(&r), pairs(&[("f2", false), ("f1", true), ("m2", true), ("m1", true)]));
         // a filtered query still gets the flag
         let q = LogQuery { branch: Some("feat".into()), skip: 1, limit: 1, in_main: true, ..Default::default() };
@@ -596,7 +606,10 @@ mod tests {
         // a ref moved: computed again, not taken from the previous query
         sh(&r, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
         assert_eq!(in_main(&r), pairs(&[("f2", true), ("f1", true), ("m2", true), ("m1", true)]));
+        // on a local main branch only (m1, m2), but no protected branch to push them to: not unpushed
         sh(&r, &["update-ref", "-d", "refs/remotes/origin/main"]);
+        assert_eq!(in_main(&r), pairs(&[("f2", false), ("f1", false), ("m2", true), ("m1", true)]));
+        assert_eq!(unpushed(&r), pairs(&[("f2", false), ("f1", false), ("m2", false), ("m1", false)]));
         sh(&r, &["branch", "-q", "-D", "main"]);
         assert_eq!(in_main(&r), pairs(&[("f2", false), ("f1", false), ("m2", false), ("m1", false)]));
         assert!(is_main_ref("refs/heads/master"));
@@ -616,8 +629,20 @@ mod tests {
         assert_eq!(in_main(&t), pairs(&[("t3", false), ("t2", true), ("t1", true)]));
         // t2 is on the local trunk only (not pushed): on main, but not protected
         assert_eq!(protected(&t), pairs(&[("t3", false), ("t2", false), ("t1", true)]));
+        assert_eq!(unpushed(&t), pairs(&[("t3", false), ("t2", true), ("t1", false)]));
+        // master counts as main, locally and on the remote: m2 is on the local master only
+        let m = tmp_repo("inmain-master");
+        sh(&m, &["checkout", "-q", "-b", "master"]);
+        c(&m, "m1");
+        sh(&m, &["remote", "add", "origin", "https://example.invalid/repo.git"]);
+        sh(&m, &["update-ref", "refs/remotes/origin/master", "HEAD"]);
+        c(&m, "m2");
+        assert_eq!(in_main(&m), pairs(&[("m2", true), ("m1", true)]));
+        assert_eq!(protected(&m), pairs(&[("m2", false), ("m1", true)]));
+        assert_eq!(unpushed(&m), pairs(&[("m2", true), ("m1", false)]));
         fs::remove_dir_all(&r).ok();
         fs::remove_dir_all(&t).ok();
+        fs::remove_dir_all(&m).ok();
     }
 
     #[test]

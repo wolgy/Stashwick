@@ -81,8 +81,11 @@ export default {
   colGrip: 'Drag to resize · double-click to fit content',
   colGripAuto: 'Drag to resize · double-click to fit content (auto)',
   noCommits: 'No commits',
-  inMain: 'Already in main',
-  notInMain: 'Not in main yet',
+  inMain: 'Already on a main branch',
+  notInMain: 'Not on a main branch yet',
+  /** tooltip of a commit's dot in the graph: on a local main branch (main, master or the remote's default
+   * branch's name), not yet on the remote's (protected) one */
+  inLocalMainOnly: 'On a local main branch, not yet on the remote’s main branch',
   /** Tooltip of a ref label: HEAD */
   refHead: 'head',
   /** Tooltip of a ref label: a local branch */

@@ -2,7 +2,7 @@
   import Icon from './Icon.svelte'
   import { api, noteDiff, type BranchInfo, type Commit, type CommitDetail, type FileDiff, type ChangedFile } from '../lib/api'
   import { app, repo, op, showMenu, setCopySource, saveConfig, type MenuItem } from '../lib/store.svelte'
-  import { layoutGraph, newGraphState, laneColor, MAIN, type GraphRow, type GraphState } from '../lib/graph'
+  import { layoutGraph, newGraphState, laneColor, mainColor, MAIN, LOCAL_MAIN, type GraphRow, type GraphState } from '../lib/graph'
   import { branchMenuItems, tagMenuItems, annotate, compareWithCurrent, compareWithWorkingTree, compareTwoCommits, checkout, newBranch, newTag, resetTo, mergeInto, rebaseOnto, newWorktree, otherWorktree, squashCommits, rewordCommit, interactiveRebaseFrom, cherryPick, revertCommit, undoCommit, fixupCommit, openCommitOnRemote, copyCommitMessage, copyCommitPatch, copyPathMenu, openInEditorItem } from '../lib/actions'
   import { splitter, sizeStore, copyText, splitRemote, fmtDate, short, mod, fileLabel } from '../lib/ui'
   import { resizable } from '../lib/resizable.svelte'
@@ -17,6 +17,11 @@
 
   const ROW = 24
   const LANE = 14
+  /** a commit's dot tooltip, by its main color (see mainColor) */
+  const mainTip = (c: Commit) => {
+    const m = mainColor(c)
+    return t(m === LOCAL_MAIN ? 'log.inLocalMainOnly' : m === MAIN ? 'log.inMain' : 'log.notInMain')
+  }
 
   const tree = resizable('log.tree', 220, 140, 500)
   // the splitter is on the details panel's left edge: dragging left grows it
@@ -618,9 +623,10 @@
                 {#each shownEdges(g.passes, (p) => Math.min(p.from, p.to)) as p}<path d={curve(x(p.from), 0, x(p.to), ROW)} stroke={laneColor(p.color)} />{/each}
                 {#each shownEdges(g.incoming, (p) => Math.min(p.from, g.col)) as p}<path d={curve(x(p.from), 0, x(g.col), ROW / 2)} stroke={laneColor(p.color)} />{/each}
                 {#each shownEdges(g.outgoing, (p) => Math.min(p.to, g.col)) as p}<path d={curve(x(g.col), ROW / 2, x(p.to), ROW)} stroke={laneColor(p.color)} />{/each}
-                <circle cx={x(g.col)} cy={ROW / 2} r={c.parents.length > 1 ? 3 : 4} fill={laneColor(g.color)} stroke="var(--bg2)" stroke-width="1.5"><title>{t(c.inMain ? 'log.inMain' : 'log.notInMain')}</title></circle>
+                <circle cx={x(g.col)} cy={ROW / 2} r={c.parents.length > 1 ? 3 : 4} fill={laneColor(g.color)} stroke="var(--bg2)" stroke-width="1.5"><title>{mainTip(c)}</title></circle>
               {:else}
-                <circle cx="9" cy={ROW / 2} r="3.5" fill={c.inMain ? laneColor(MAIN) : 'var(--accent)'}><title>{t(c.inMain ? 'log.inMain' : 'log.notInMain')}</title></circle>
+                {@const m = mainColor(c)}
+                <circle cx="9" cy={ROW / 2} r="3.5" fill={m === null ? 'var(--accent)' : laneColor(m)}><title>{mainTip(c)}</title></circle>
               {/if}
             </svg>
             <span class="subject ellipsis" class:dim={c.parents.length > 1}>{c.subject}</span>
