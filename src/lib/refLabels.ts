@@ -18,6 +18,13 @@ export interface RowLabel {
 /** what a label reads: its name, or `origin & main` for a local branch and its upstream */
 export const labelText = (l: RowLabel) => (l.remote ? `${l.remote} & ${l.name}` : l.name)
 
+/**
+ * Every branch and tag a label stands for, in the order it shows them: its own name, the upstream
+ * folded into it (`origin & main` → `main`, `origin/main`), then (compact) the other labels of its group.
+ */
+export const labelRefs = (l: RowLabel): { name: string; kind: RefKind }[] =>
+  [l, ...l.more].flatMap((x) => [{ name: x.name, kind: x.kind }, ...(x.remote ? [{ name: `${x.remote}/${x.name}`, kind: 'remote' as const }] : [])])
+
 const GROUPS: LabelGroup[] = ['local', 'remote', 'tag']
 const groupOf = (kind: RefKind): LabelGroup => (kind === 'head' ? 'local' : kind)
 

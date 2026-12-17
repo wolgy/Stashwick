@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { rowLabels, labelText } from '../src/lib/refLabels.ts'
+import { rowLabels, labelText, labelRefs } from '../src/lib/refLabels.ts'
 import type { RefLabel } from '../src/lib/api.ts'
 
 const local = (name: string, current = false): RefLabel => ({ name, kind: 'local', current })
@@ -46,4 +46,19 @@ test('compact: one label per kind, the first standing for the others', () => {
   assert.equal(first.name, 'main')
   assert.equal(first.remote, 'origin')
   assert.deepEqual(first.more.map(labelText), ['qqq'])
+})
+
+test('a label stands for its name, its folded upstream and (compact) the rest of its group', () => {
+  const upstream = new Map([['main', 'origin']])
+  const refs = [remote('origin/main'), local('main', true), local('qqq'), tag('v1')]
+  const [loc, v1] = rowLabels(refs, { upstream, tags: true, compact: true })
+  assert.deepEqual(labelRefs(loc), [
+    { name: 'main', kind: 'local' },
+    { name: 'origin/main', kind: 'remote' },
+    { name: 'qqq', kind: 'local' },
+  ])
+  assert.deepEqual(labelRefs(v1), [{ name: 'v1', kind: 'tag' }])
+  // not compact: a plain label stands for itself only
+  const [x] = rowLabels([remote('fork/x')], { upstream, tags: true, compact: false })
+  assert.deepEqual(labelRefs(x), [{ name: 'fork/x', kind: 'remote' }])
 })

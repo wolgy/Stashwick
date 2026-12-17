@@ -3,13 +3,13 @@
   import { api, noteDiff, type BranchInfo, type Commit, type CommitDetail, type FileDiff, type ChangedFile } from '../lib/api'
   import { app, repo, op, showMenu, setCopySource, saveConfig, type MenuItem } from '../lib/store.svelte'
   import { layoutGraph, newGraphState, laneColor, mainColor, MAIN, LOCAL_MAIN, type GraphRow, type GraphState } from '../lib/graph'
-  import { branchMenuItems, tagMenuItems, annotate, compareWithCurrent, compareWithWorkingTree, compareTwoCommits, checkout, newBranch, newTag, resetTo, rebaseOnto, newWorktree, otherWorktree, squashCommits, rewordCommit, interactiveRebaseFrom, cherryPick, revertCommit, undoCommit, fixupCommit, openCommitOnRemote, copyCommitMessage, copyCommitPatch, copyPathMenu, openInEditorItem } from '../lib/actions'
+  import { branchMenuItems, tagMenuItems, annotate, compareWithCurrent, compareWithWorkingTree, compareTwoCommits, checkout, checkoutTag, newBranch, newTag, resetTo, rebaseOnto, newWorktree, otherWorktree, squashCommits, rewordCommit, interactiveRebaseFrom, cherryPick, revertCommit, undoCommit, fixupCommit, openCommitOnRemote, copyCommitMessage, copyCommitPatch, copyPathMenu, openInEditorItem } from '../lib/actions'
   import { commitMenuRefs, nestIfMore } from '../lib/commitMenu'
   import { splitter, sizeStore, copyText, splitRemote, fmtDate, short, mod, isModKey, fileLabel } from '../lib/ui'
   import { resizable } from '../lib/resizable.svelte'
   import { untrack } from 'svelte'
   import { t } from '../lib/i18n'
-  import { rowLabels, labelText, type RowLabel } from '../lib/refLabels'
+  import { rowLabels, labelText, labelRefs, type RowLabel } from '../lib/refLabels'
   import type { RefKind } from '../lib/bindings/RefKind'
   import DiffView from './DiffView.svelte'
   import ChangedFiles from './ChangedFiles.svelte'
@@ -467,6 +467,15 @@
     showMenu(e, items)
   }
 
+  /** a listed branch or tag, or a tag by its name and commit (all its menu needs) */
+  type MenuRef = BranchInfo | { name: string; kind: 'tag'; hash: string }
+  const refMenu = (b: MenuRef) => (b.kind === 'tag' ? tagMenuItems(b) : branchMenuItems(b))
+  /** "Branch 'x' ▸" / "Tag 'v1' ▸": a branch's or tag's menu as a submenu (commit menu, labels standing for several names) */
+  const refSubmenu = (b: MenuRef): MenuItem => ({
+    label: b.kind === 'tag' ? t('log.tagMenu', { tag: b.name }) : t('log.branchMenu', { branch: b.name }),
+    submenu: async () => refMenu(b),
+  })
+
   /**
    * The commit menu's "Branch 'x' ▸" and "Tag 'v1' ▸" submenus, each opening the branch tree's menu for
    * that ref (so a branch has Merge, Rebase and Push… there); more than 2 branches go into one
@@ -477,9 +486,9 @@
     const { branches, tags } = commitMenuRefs(c.refs)
     // the labels can lag behind the branch list for a moment (a reload pending): skip what it lacks
     const infos = branches.flatMap((r) => app.branches.filter((b) => b.kind === r.kind && b.name === r.name))
-    const branchItems = infos.map((b): MenuItem => ({ label: t('log.branchMenu', { branch: b.name }), submenu: async () => branchMenuItems(b) }))
+    const branchItems = infos.map(refSubmenu)
     // the tag menu needs only the name and the commit, which the row has (the branch list gives a tag its commit's hash too)
-    const tagItems = tags.map((r): MenuItem => ({ label: t('log.tagMenu', { tag: r.name }), submenu: async () => tagMenuItems({ name: r.name, hash: c.hash }) }))
+    const tagItems = tags.map((r) => refSubmenu({ name: r.name, kind: 'tag', hash: c.hash }))
     return [
       ...(branches.length
         ? nestIfMore(branchItems, 2, (all) => ({ label: t('log.branchesMenu'), submenu: async () => all }))
@@ -522,6 +531,28 @@
   /** compact: every label of the row, one line per kind */
   const groupsTip = (labels: RowLabel[]) =>
     labels.map((g) => t(groupTip[g.group], { names: [g, ...g.more].map(labelText).join(', ') })).join('\n')
+
+  // labels act like the branch tree: double-click checks out, right-click opens the branch's (tag's) menu
+  type Ref = { name: string; kind: RefKind }
+  /** the listed branch or tag behind a label (none for a detached HEAD) */
+  const refInfo = (r: Ref) => app.branches.find((b) => b.kind === r.kind && b.name === r.name)
+  /** check out the name a label shows (`origin & main`: the local `main`), as the branch tree does: a remote
+   * branch checks out its local branch or creates a tracking one. A tag (on the commit `hash`) asks first, as
+   * its menu's Checkout… and the Branches popup do. Not the current branch. */
+  function labelCheckout(l: Ref & { current: boolean }, hash: string) {
+    if (l.current || l.kind === 'head') return
+    if (l.kind === 'tag') checkoutTag({ name: l.name, hash })
+    else checkout(refInfo(l) ?? { name: l.name, kind: l.kind })
+  }
+  /** the menu of the branch or tag a label stands for; a label standing for several (an upstream folded in,
+   * compact labels) lists them as "Branch 'x' ▸" / "Tag 'v1' ▸" submenus. `c`: the label's row, selected as a
+   * right-click on the row does (a multi-selection holding it stays). */
+  function labelMenu(refs: Ref[], e: MouseEvent, c?: Commit) {
+    const list = refs.map(refInfo).filter((b): b is BranchInfo => !!b)
+    if (!list.length) return c && commitMenu(c, e) // a detached HEAD has no menu of its own
+    if (c && !markedSet.has(c.hash)) select(c.hash)
+    showMenu(e, list.length === 1 ? refMenu(list[0]) : list.map(refSubmenu))
+  }
 
   // ───── branch tree ─────
   const tf = $derived(treeFilter.toLowerCase())
@@ -693,7 +724,13 @@
             <span class="subject ellipsis" class:dim={c.parents.length > 1}>{c.subject}</span>
             <span class="refs" title={labelOpts.compact ? groupsTip(ls) : undefined}>
               {#each ls as l}
-                <span class="ref {l.kind}" class:current={l.current} title={labelOpts.compact ? undefined : l.remote ? t('log.refLocalRemote') : refKind(l.kind)}
+                <!-- svelte-ignore a11y_no_static_element_interactions -->
+                <span
+                  class="ref {l.kind}"
+                  class:current={l.current}
+                  title={labelOpts.compact ? undefined : l.remote ? t('log.refLocalRemote') : refKind(l.kind)}
+                  ondblclick={() => labelCheckout(l, c.hash)}
+                  oncontextmenu={(e) => labelMenu(labelRefs(l), e, c)}
                   >{l.kind === 'tag' ? '🏷 ' : ''}{labelText(l)}{#if l.more.length}<span class="more">+{l.more.length}</span>{/if}</span
                 >
               {/each}
@@ -727,7 +764,8 @@
             <span class="dim">{t('log.refs')}</span>
             <span class="detail-refs">
               {#each detailRefs as r}
-                <span class="ref {r.kind}" class:current={r.current} title={refKind(r.kind)}>{r.kind === 'tag' ? '🏷 ' : ''}{r.name}</span>
+                <!-- svelte-ignore a11y_no_static_element_interactions -->
+                <span class="ref {r.kind}" class:current={r.current} title={refKind(r.kind)} ondblclick={() => labelCheckout(r, detail!.hash)} oncontextmenu={(e) => labelMenu([r], e)}>{r.kind === 'tag' ? '🏷 ' : ''}{r.name}</span>
               {/each}
             </span>
           {/if}
