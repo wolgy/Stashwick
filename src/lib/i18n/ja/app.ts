@@ -4,7 +4,7 @@ import type { Translation } from '../types'
 export default {
   welcome: '左のボタンからリポジトリを追加、クローン、または初期化して始めましょう。',
   welcomeWorkspaces: 'ワークスペースは関連するリポジトリをまとめます。左上のセレクターで切り替えます。',
-  shortcutsHint: '{mod}K コミット · {mod}Shift+K プッシュ · {mod}T プル · {mod}Shift+F / {mod}Shift+T すべてフェッチ / すべてプル · {mod}B ブランチ · {mod}L ログ · {mod}1–9 リポジトリ切り替え · F5 更新',
+  shortcutsHint: '{mod}K コミット · {mod}Shift+K プッシュ · {mod}T プル · {mod}Shift+F / {mod}Shift+T すべてフェッチ / すべてプル · {mod}B ブランチ · {mod}L ログ · {mod}F ログを検索 · {mod}1–9 リポジトリ切り替え · F5 更新',
 
   worktreesTitle: 'ワークツリー: 一覧、追加、オープン、削除',
   branchesTitle: 'ブランチ ({shortcut})',

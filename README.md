@@ -58,6 +58,7 @@ The app watches the selected repository or worktree and refreshes as soon as its
 | `Ctrl/⌘+Shift+T` | Pull All (fast-forward only, every repository and worktree in the workspace) |
 | `Ctrl/⌘+B` | Branches popup |
 | `Ctrl/⌘+L` | Log |
+| `Ctrl/⌘+F` | Log: search commit messages (focuses the text filter) |
 | `Ctrl/⌘+1…9` | Switch repository |
 | `F5` / `Ctrl/⌘+R` | Refresh |
 | File list: `↑ ↓` · `Space` (stage/unstage) · `Enter` (open / resolve) | |

@@ -58,6 +58,7 @@ Die App überwacht das ausgewählte Repository bzw. den ausgewählten Worktree u
 | `Ctrl/⌘+Shift+T` | Alle pullen (nur Fast-Forward, jedes Repository und jeder Worktree im Workspace) |
 | `Ctrl/⌘+B` | Branches-Popup |
 | `Ctrl/⌘+L` | Log |
+| `Ctrl/⌘+F` | Log: Commit-Nachrichten durchsuchen (Fokus auf den Textfilter) |
 | `Ctrl/⌘+1…9` | Repository wechseln |
 | `F5` / `Ctrl/⌘+R` | Aktualisieren |
 | Dateiliste: `↑ ↓` · `Space` (stagen/unstagen) · `Enter` (öffnen / auflösen) | |

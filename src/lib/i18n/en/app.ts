@@ -6,7 +6,7 @@ export default {
   welcome: 'Add, clone or init a repository with the buttons on the left to get started.',
   welcomeWorkspaces: 'Workspaces group related repositories; switch with the selector at the top-left.',
   /** keyboard shortcuts; `{mod}` is ⌘ on macOS, "Ctrl+" elsewhere */
-  shortcutsHint: '{mod}K commit · {mod}Shift+K push · {mod}T pull · {mod}Shift+F / {mod}Shift+T fetch / pull all · {mod}B branches · {mod}L log · {mod}1–9 switch repo · F5 refresh',
+  shortcutsHint: '{mod}K commit · {mod}Shift+K push · {mod}T pull · {mod}Shift+F / {mod}Shift+T fetch / pull all · {mod}B branches · {mod}L log · {mod}F search log · {mod}1–9 switch repo · F5 refresh',
 
   // toolbar
   worktreesTitle: 'Worktrees: list, add, open and remove',

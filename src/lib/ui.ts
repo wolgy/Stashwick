@@ -185,9 +185,11 @@ export const stateLabel = (k: string) =>
 export const isMac = (globalThis.navigator?.platform ?? '').toLowerCase().includes('mac')
 export const mod = (e: KeyboardEvent | MouseEvent) => (isMac ? e.metaKey : e.ctrlKey)
 export const modLabel = isMac ? '⌘' : 'Ctrl+'
-/** ⌘C / Ctrl+C without Shift or Alt; the physical C key when the layout's letter isn't Latin (e.g. Russian). */
-export const isCopyKey = (e: KeyboardEvent) =>
-  mod(e) && !e.shiftKey && !e.altKey && (e.key.toLowerCase() === 'c' || (!/^[a-z]$/i.test(e.key) && e.code === 'KeyC'))
+/** ⌘<letter> / Ctrl+<letter> without Shift or Alt; the physical key when the layout's letter isn't Latin (e.g. Russian). */
+export const isModKey = (e: KeyboardEvent, letter: string) =>
+  mod(e) && !e.shiftKey && !e.altKey && (e.key.toLowerCase() === letter || (!/^[a-z]$/i.test(e.key) && e.code === `Key${letter.toUpperCase()}`))
+/** ⌘C / Ctrl+C */
+export const isCopyKey = (e: KeyboardEvent) => isModKey(e, 'c')
 /** Keys typed into `el` go into a field (not a checkbox), so list shortcuts should leave them alone. */
 export const isTyping = (el: Element | null) =>
   el instanceof HTMLInputElement ? el.type !== 'checkbox' : el instanceof HTMLElement && (el.isContentEditable || ['TEXTAREA', 'SELECT'].includes(el.tagName))

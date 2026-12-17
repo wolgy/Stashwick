@@ -4,7 +4,7 @@ import type { Translation } from '../types'
 export default {
   welcome: '왼쪽의 버튼으로 저장소를 추가, 복제 또는 초기화해 시작하세요.',
   welcomeWorkspaces: '워크스페이스는 관련된 저장소를 묶습니다. 왼쪽 위의 선택기로 전환하세요.',
-  shortcutsHint: '{mod}K 커밋 · {mod}Shift+K 푸시 · {mod}T 풀 · {mod}Shift+F / {mod}Shift+T 모두 페치 / 모두 풀 · {mod}B 브랜치 · {mod}L 로그 · {mod}1–9 저장소 전환 · F5 새로 고침',
+  shortcutsHint: '{mod}K 커밋 · {mod}Shift+K 푸시 · {mod}T 풀 · {mod}Shift+F / {mod}Shift+T 모두 페치 / 모두 풀 · {mod}B 브랜치 · {mod}L 로그 · {mod}F 로그 검색 · {mod}1–9 저장소 전환 · F5 새로 고침',
 
   worktreesTitle: '워크트리: 목록, 추가, 열기, 제거',
   branchesTitle: '브랜치({shortcut})',

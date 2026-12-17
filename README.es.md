@@ -58,6 +58,7 @@ La app vigila el repositorio o árbol de trabajo seleccionado y se actualiza en 
 | `Ctrl/⌘+Shift+T` | Pull All (solo fast-forward, todos los repositorios y árboles de trabajo del espacio de trabajo) |
 | `Ctrl/⌘+B` | Ventana de Ramas |
 | `Ctrl/⌘+L` | Log |
+| `Ctrl/⌘+F` | Log: buscar en los mensajes de commit (enfoca el filtro de texto) |
 | `Ctrl/⌘+1…9` | Cambiar de repositorio |
 | `F5` / `Ctrl/⌘+R` | Actualizar |
 | Lista de archivos: `↑ ↓` · `Space` (preparar/quitar de preparación) · `Enter` (abrir / resolver) | |

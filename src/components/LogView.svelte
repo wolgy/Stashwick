@@ -4,7 +4,7 @@
   import { app, repo, op, showMenu, setCopySource, saveConfig, type MenuItem } from '../lib/store.svelte'
   import { layoutGraph, newGraphState, laneColor, mainColor, MAIN, LOCAL_MAIN, type GraphRow, type GraphState } from '../lib/graph'
   import { branchMenuItems, tagMenuItems, annotate, compareWithCurrent, compareWithWorkingTree, compareTwoCommits, checkout, newBranch, newTag, resetTo, mergeInto, rebaseOnto, newWorktree, otherWorktree, squashCommits, rewordCommit, interactiveRebaseFrom, cherryPick, revertCommit, undoCommit, fixupCommit, openCommitOnRemote, copyCommitMessage, copyCommitPatch, copyPathMenu, openInEditorItem } from '../lib/actions'
-  import { splitter, sizeStore, copyText, splitRemote, fmtDate, short, mod, fileLabel } from '../lib/ui'
+  import { splitter, sizeStore, copyText, splitRemote, fmtDate, short, mod, isModKey, fileLabel } from '../lib/ui'
   import { resizable } from '../lib/resizable.svelte'
   import { untrack } from 'svelte'
   import { t } from '../lib/i18n'
@@ -57,6 +57,24 @@
   let viewH = $state(600)
 
   let diffFile = $state<ChangedFile | null>(null)
+  let textFilter = $state<HTMLInputElement>()
+
+  /** Escape closes the diff. ⌘F / Ctrl+F goes to the text filter instead of the webview's find,
+   * which only sees the rows drawn on screen (the list is virtual) and not the whole history. */
+  function onWindowKey(e: KeyboardEvent) {
+    if (!active) return
+    if (diffFile) {
+      if (e.key === 'Escape') diffFile = null
+      return
+    }
+    // not from under a dialog, popup, panel or menu: typing would go to the filter behind it
+    const covered = app.dialog || app.mergeFile || app.rebase || app.menu || app.branchesOpen
+      || app.settingsOpen || app.stashOpen || app.worktreesOpen || app.remotesOpen || app.consoleOpen
+    if (covered || !isModKey(e, 'f')) return
+    e.preventDefault()
+    textFilter?.focus()
+    textFilter?.select()
+  }
   let fileList = $state<ChangedFiles>()
   let fileDiff = $state.raw<FileDiff | null>(null) // only replaced; large diffs would be proxied line by line
 
@@ -569,7 +587,7 @@
   <!-- commit table -->
   <div class="center" style={colStyle} bind:clientWidth={centerW}>
     <div class="filters row">
-      <input type="text" class="grow" placeholder={t('log.filterText')} bind:value={app.logFilter.text} spellcheck="false" />
+      <input type="text" class="grow" placeholder={t('log.filterText')} bind:this={textFilter} bind:value={app.logFilter.text} spellcheck="false" />
       <input type="text" style="width:130px" placeholder={t('log.filterUser')} bind:value={app.logFilter.author} spellcheck="false" />
       <input type="text" style="width:170px" placeholder={t('log.filterPath')} bind:value={app.logFilter.path} spellcheck="false" />
       {#if app.logFilter.branch}
@@ -710,7 +728,7 @@
   </div>
 {/if}
 
-<svelte:window onkeydown={(e) => active && diffFile && e.key === 'Escape' && (diffFile = null)} />
+<svelte:window onkeydown={onWindowKey} />
 
 <style>
   .wt {

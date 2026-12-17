@@ -6,7 +6,7 @@ export default {
   welcomeWorkspaces:
     'Les espaces de travail regroupent des dépôts liés ; changez-en avec le sélecteur en haut à gauche.',
   shortcutsHint:
-    '{mod}K commit · {mod}Shift+K push · {mod}T pull · {mod}Shift+F / {mod}Shift+T tout récupérer / tout tirer · {mod}B branches · {mod}L journal · {mod}1–9 changer de dépôt · F5 actualiser',
+    '{mod}K commit · {mod}Shift+K push · {mod}T pull · {mod}Shift+F / {mod}Shift+T tout récupérer / tout tirer · {mod}B branches · {mod}L journal · {mod}F chercher dans le journal · {mod}1–9 changer de dépôt · F5 actualiser',
 
   worktreesTitle: 'Arbres de travail : lister, ajouter, ouvrir et supprimer',
   branchesTitle: 'Branches ({shortcut})',

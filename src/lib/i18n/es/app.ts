@@ -6,7 +6,7 @@ export default {
   welcomeWorkspaces:
     'Los espacios de trabajo agrupan repositorios relacionados; cambia de uno a otro con el selector de arriba a la izquierda.',
   shortcutsHint:
-    '{mod}K commit · {mod}Shift+K push · {mod}T pull · {mod}Shift+F / {mod}Shift+T obtener / traer todo · {mod}B ramas · {mod}L log · {mod}1–9 cambiar de repo · F5 actualizar',
+    '{mod}K commit · {mod}Shift+K push · {mod}T pull · {mod}Shift+F / {mod}Shift+T obtener / traer todo · {mod}B ramas · {mod}L log · {mod}F buscar en el log · {mod}1–9 cambiar de repo · F5 actualizar',
 
   worktreesTitle: 'Árboles de trabajo: listar, añadir, abrir y eliminar',
   branchesTitle: 'Ramas ({shortcut})',

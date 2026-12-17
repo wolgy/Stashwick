@@ -4,7 +4,7 @@ import type { Translation } from '../types'
 export default {
   welcome: 'Füge über die Buttons links ein Repository hinzu, klone oder initialisiere eines, um loszulegen.',
   welcomeWorkspaces: 'Workspaces gruppieren zusammengehörige Repositories; du wechselst sie mit der Auswahl oben links.',
-  shortcutsHint: '{mod}K Commit · {mod}Shift+K Push · {mod}T Pull · {mod}Shift+F / {mod}Shift+T alle abrufen / pullen · {mod}B Branches · {mod}L Log · {mod}1–9 Repo wechseln · F5 aktualisieren',
+  shortcutsHint: '{mod}K Commit · {mod}Shift+K Push · {mod}T Pull · {mod}Shift+F / {mod}Shift+T alle abrufen / pullen · {mod}B Branches · {mod}L Log · {mod}F Log durchsuchen · {mod}1–9 Repo wechseln · F5 aktualisieren',
 
   worktreesTitle: 'Worktrees: auflisten, hinzufügen, öffnen und entfernen',
   branchesTitle: 'Branches ({shortcut})',
