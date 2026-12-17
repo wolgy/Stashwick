@@ -47,6 +47,15 @@ export default {
   hiddenWorktreeDirsHelp: 'Hidden from the sidebar only; the Worktrees panel still lists them. A path hides that folder and everything in it; a bare name hides any folder with that name.',
   watchFiles: 'Watch files for changes',
   watchFilesHelp: 'Refresh as soon as files, branches or HEAD change on disk in any repository or worktree of the workspace. Off: check the open repository every 4 seconds while Stashwick is focused and the others every 30 seconds.',
+  /** section of the Log's options */
+  sectionLog: 'Log',
+  logLabelsFirst: 'Show branch labels before the commit message',
+  logLabelsFirstHelp: 'Off: the labels follow the message, so the messages line up.',
+  logCompactLabels: 'Show only the first label of each kind',
+  /** “main +2”: keep the example as it is */
+  logCompactLabelsHelp: 'Local branches, remote branches and tags get one label each, with a count of the others (main +2). Hover a label to see them all.',
+  logTagLabels: 'Show tag names in the Log rows',
+  logTagLabelsHelp: 'Off: tags show in the commit details and the branch tree only.',
   theme: 'Theme',
   themeAuto: 'Follow system',
   themeDark: 'Dark',

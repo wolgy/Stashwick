@@ -94,6 +94,12 @@ export default {
   refRemote: 'remote',
   /** Tooltip of a ref label: a tag */
   refTag: 'tag',
+  /** Tooltip of a label standing for a local branch and its remote branch, e.g. `origin & main` */
+  refLocalRemote: 'local and remote',
+  /** Tooltip lines of a commit's labels when only the first label of each kind shows; {names}: the names, comma-separated */
+  refGroupLocal: 'Local branches: {names}',
+  refGroupRemote: 'Remote branches: {names}',
+  refGroupTag: 'Tags: {names}',
   /** Label in the commit details (noun) */
   commit: 'Commit',
   /** Button: copies the commit hash */

@@ -39,6 +39,13 @@ export default {
   watchFiles: 'Surveiller les modifications des fichiers',
   watchFilesHelp:
     'Actualiser dès que des fichiers, des branches ou HEAD changent sur le disque dans un dépôt ou un arbre de travail de l’espace de travail. Désactivé : le dépôt ouvert est vérifié toutes les 4 secondes tant que Stashwick a le focus, et les autres toutes les 30 secondes.',
+  sectionLog: 'Journal',
+  logLabelsFirst: 'Afficher les étiquettes de branche avant le message du commit',
+  logLabelsFirstHelp: 'Désactivé : les étiquettes suivent le message, et les messages restent alignés.',
+  logCompactLabels: 'N’afficher que la première étiquette de chaque type',
+  logCompactLabelsHelp: 'Les branches locales, les branches distantes et les tags ont chacun une étiquette, avec le nombre des autres (main +2). Survolez une étiquette pour toutes les voir.',
+  logTagLabels: 'Afficher les noms des tags dans les lignes du journal',
+  logTagLabelsHelp: 'Désactivé : les tags n’apparaissent que dans les détails du commit et l’arbre des branches.',
   theme: 'Thème',
   themeAuto: 'Thème du système',
   themeDark: 'Sombre',
