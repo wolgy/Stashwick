@@ -189,8 +189,9 @@
     </span>
     <span class="grow"></span>
     {#if app.bulk}<span class="dim small">{app.bulk.title}… {app.bulk.done}/{app.bulk.total}</span>{:else if loading}<span class="dim small">{t('common.loading')}</span>{/if}
-    <button class="flat" disabled={!!app.bulk || !shownRepos.length} onclick={() => fetchWorkspace(app.overviewSection)} title={t('overview.fetchAllTitle')}>⇣ {t('overview.fetchAll')}</button>
-    <button class="flat" disabled={!!app.bulk || !shownRepos.length} onclick={() => pullWorkspace(app.overviewSection)} title={t('overview.pullAllTitle')}>⤓ {t('overview.pullAll')}</button>
+    <!-- the whole workspace, also in a section's Overview (the section's header menu fetches or pulls just that section) -->
+    <button class="flat" disabled={!!app.bulk || !ws.repos.length} onclick={() => fetchWorkspace()} title={t('overview.fetchAllTitle')}>⇣ {t('overview.fetchAll')}</button>
+    <button class="flat" disabled={!!app.bulk || !ws.repos.length} onclick={() => pullWorkspace()} title={t('overview.pullAllTitle')}>⤓ {t('overview.pullAll')}</button>
     <button class="flat" onclick={reload} title={t('common.refresh')}><Icon name="refresh" /></button>
     <button class="flat" onclick={() => closeTab('overview')} title={t('common.close')}><Icon name="close" /></button>
   </div>
