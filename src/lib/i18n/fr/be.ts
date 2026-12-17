@@ -198,6 +198,8 @@ export default {
   'diff.directory': 'Dossier (dépôt imbriqué ou sous-module)',
   'diff.tooLarge': 'Le diff est trop volumineux pour indexer ou annuler des lignes.',
   'diff.changed': 'Le fichier a changé depuis l’affichage du diff. Actualisé — sélectionnez de nouveau.',
+  'diff.wholeFileOnly':
+    'Les lignes de ce fichier ne peuvent pas être indexées ou annulées une à une (lien symbolique, ou fichier que git lit comme binaire ou à travers un filtre). Indexez ou annulez le fichier entier.',
   'diff.nothingSelected': 'Aucune sélection',
   'diff.conflicts': 'Le fichier contient des conflits de fusion — utilisez le résolveur de conflits.',
   'watch.notWorkingTree': '{path} : n’est pas un arbre de travail',

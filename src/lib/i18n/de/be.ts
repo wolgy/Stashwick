@@ -174,6 +174,8 @@ export default {
   'diff.directory': 'Verzeichnis (verschachteltes Repository oder Submodul)',
   'diff.tooLarge': 'Der Diff ist zu groß, um Zeilen zu stagen oder zu verwerfen.',
   'diff.changed': 'Die Datei hat sich geändert, seit der Diff angezeigt wurde. Aktualisiert – bitte wähle erneut aus.',
+  'diff.wholeFileOnly':
+    'Die Zeilen dieser Datei lassen sich nicht einzeln stagen oder verwerfen (ein symbolischer Link oder eine Datei, die git als binär oder über einen Filter liest). Stage oder verwirf die ganze Datei.',
   'diff.nothingSelected': 'Nichts ausgewählt',
   'diff.conflicts': 'Die Datei hat Merge-Konflikte – nutze den Konfliktlöser.',
   'watch.notWorkingTree': '{path}: kein Arbeitsverzeichnis',

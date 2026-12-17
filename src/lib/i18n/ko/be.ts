@@ -166,6 +166,8 @@ export default {
   'diff.directory': '디렉터리(중첩된 저장소 또는 서브모듈)',
   'diff.tooLarge': 'diff가 너무 커서 줄 단위로 스테이지하거나 롤백할 수 없습니다.',
   'diff.changed': 'diff를 표시한 뒤 파일이 바뀌었습니다. 새로 고쳤으니 다시 선택하세요.',
+  'diff.wholeFileOnly':
+    '이 파일은 줄 단위로 스테이지하거나 롤백할 수 없습니다(심볼릭 링크이거나, git이 바이너리로 또는 필터를 거쳐 읽는 파일). 파일 전체를 스테이지하거나 롤백하세요.',
   'diff.nothingSelected': '선택된 항목이 없습니다',
   'diff.conflicts': '파일에 병합 충돌이 있습니다 — 충돌 해결 도구를 사용하세요.',
   'watch.notWorkingTree': '{path}: 워킹 트리가 아닙니다',

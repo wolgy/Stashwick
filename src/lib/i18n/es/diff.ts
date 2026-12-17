@@ -32,7 +32,6 @@ export default {
   modeChanged: 'Modo del archivo cambiado',
   renamedNoChanges: 'Renombrado sin cambios de contenido',
   noContentChanges: 'Sin cambios de contenido',
-  untrackedInfo: 'Archivo nuevo sin seguimiento: prepáralo entero desde la lista de archivos.',
   stageHunk: 'Preparar hunk',
   rollbackHunk: 'Revertir hunk',
   unstageHunk: 'Quitar hunk de preparación',
@@ -43,5 +42,5 @@ export default {
   },
   showAll: 'Mostrar todo',
   selectTip:
-    'Consejo: haz clic en los números de línea para seleccionar líneas (Shift-clic para un rango) y luego prepara o revierte solo esas líneas.',
+    'Consejo: haz clic en los números de línea o arrastra sobre ellos para seleccionar líneas (Shift-clic para un rango) y luego prepara o revierte solo esas líneas.',
 } satisfies Translation<typeof en>

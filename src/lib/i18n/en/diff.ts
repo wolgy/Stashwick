@@ -37,12 +37,12 @@ export default {
   modeChanged: 'File mode changed',
   renamedNoChanges: 'Renamed without content changes',
   noContentChanges: 'No content changes',
-  untrackedInfo: 'New untracked file — stage it as a whole from the file list.',
   stageHunk: 'Stage Hunk',
   rollbackHunk: 'Rollback Hunk',
   unstageHunk: 'Unstage Hunk',
   /** {n}: the number of lines, formatted */
   moreLinesHidden: { one: '{n} more line not shown.', other: '{n} more lines not shown.' },
   showAll: 'Show all',
-  selectTip: 'Tip: click line numbers to select lines (Shift-click for a range), then stage or roll back just those lines.',
+  selectTip:
+    'Tip: click or drag over line numbers to select lines (Shift-click for a range), then stage or roll back just those lines.',
 } satisfies Area

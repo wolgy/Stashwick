@@ -195,6 +195,8 @@ export default {
   'diff.directory': 'Directorio (repositorio anidado o submódulo)',
   'diff.tooLarge': 'El diff es demasiado grande para preparar o revertir líneas.',
   'diff.changed': 'El archivo cambió desde que se mostró el diff. Se ha actualizado: vuelve a seleccionar.',
+  'diff.wholeFileOnly':
+    'Las líneas de este archivo no se pueden preparar ni revertir una a una (es un enlace simbólico, o un archivo que git lee como binario o a través de un filtro). Prepara o revierte el archivo completo.',
   'diff.nothingSelected': 'No hay nada seleccionado',
   'diff.conflicts': 'El archivo tiene conflictos de merge: usa el resolutor de conflictos.',
   'watch.notWorkingTree': '{path}: no es un árbol de trabajo',

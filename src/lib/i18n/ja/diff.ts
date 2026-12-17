@@ -32,11 +32,11 @@ export default {
   modeChanged: 'ファイルモードが変更されました',
   renamedNoChanges: '名前のみ変更 (内容の変更なし)',
   noContentChanges: '内容の変更はありません',
-  untrackedInfo: '新しい未追跡ファイルです。ファイル一覧からファイル全体をステージしてください。',
   stageHunk: 'ハンクをステージ',
   rollbackHunk: 'ハンクをロールバック',
   unstageHunk: 'ハンクをステージ解除',
   moreLinesHidden: { other: 'さらに {n} 行が表示されていません。' },
   showAll: 'すべて表示',
-  selectTip: 'ヒント: 行番号をクリックして行を選択 (範囲は Shift クリック) すると、その行だけをステージまたはロールバックできます。',
+  selectTip:
+    'ヒント: 行番号をクリックまたはドラッグして行を選択 (範囲は Shift クリック) すると、その行だけをステージまたはロールバックできます。',
 } satisfies Translation<typeof en>

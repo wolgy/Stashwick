@@ -32,7 +32,6 @@ export default {
   modeChanged: 'Mode du fichier modifié',
   renamedNoChanges: 'Renommé sans modification du contenu',
   noContentChanges: 'Aucune modification du contenu',
-  untrackedInfo: 'Nouveau fichier non suivi — indexez-le en entier depuis la liste des fichiers.',
   stageHunk: 'Indexer le hunk',
   rollbackHunk: 'Annuler le hunk',
   unstageHunk: 'Désindexer le hunk',
@@ -43,5 +42,5 @@ export default {
   },
   showAll: 'Tout afficher',
   selectTip:
-    'Astuce : cliquez sur les numéros de ligne pour sélectionner des lignes (Shift-clic pour une plage), puis indexez ou annulez uniquement ces lignes.',
+    'Astuce : cliquez sur les numéros de ligne ou faites glisser dessus pour sélectionner des lignes (Shift-clic pour une plage), puis indexez ou annulez uniquement ces lignes.',
 } satisfies Translation<typeof en>

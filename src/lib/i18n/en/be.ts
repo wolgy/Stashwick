@@ -188,6 +188,8 @@ export default {
   'diff.directory': 'Directory (nested repository or submodule)',
   'diff.tooLarge': 'The diff is too large to stage or roll back lines.',
   'diff.changed': 'The file changed since the diff was shown. Refreshed — please select again.',
+  'diff.wholeFileOnly':
+    'Lines of this file cannot be staged or rolled back one by one (a symbolic link, or a file that git reads as binary or through a filter). Stage or roll back the whole file.',
   'diff.nothingSelected': 'Nothing selected',
   'diff.conflicts': 'File has merge conflicts — use the conflict resolver.',
   // watch (watch.rs)

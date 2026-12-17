@@ -32,11 +32,11 @@ export default {
   modeChanged: '파일 모드가 변경됨',
   renamedNoChanges: '내용 변경 없이 이름만 변경됨',
   noContentChanges: '내용 변경 없음',
-  untrackedInfo: '추적되지 않는 새 파일입니다. 파일 목록에서 파일 전체를 스테이지하세요.',
   stageHunk: '헝크 스테이지',
   rollbackHunk: '헝크 롤백',
   unstageHunk: '헝크 스테이지 해제',
   moreLinesHidden: { other: '{n}줄이 더 있지만 표시되지 않았습니다.' },
   showAll: '모두 보기',
-  selectTip: '팁: 줄 번호를 클릭해 줄을 선택(범위는 Shift-클릭)한 뒤, 그 줄만 스테이지하거나 롤백할 수 있습니다.',
+  selectTip:
+    '팁: 줄 번호를 클릭하거나 드래그해 줄을 선택(범위는 Shift-클릭)한 뒤, 그 줄만 스테이지하거나 롤백할 수 있습니다.',
 } satisfies Translation<typeof en>

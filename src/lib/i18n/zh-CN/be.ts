@@ -156,6 +156,8 @@ export default {
   'diff.directory': '目录（嵌套仓库或子模块）',
   'diff.tooLarge': '差异过大，无法按行暂存或回滚。',
   'diff.changed': '显示差异后文件已更改。已刷新 — 请重新选择。',
+  'diff.wholeFileOnly':
+    '此文件无法按行暂存或回滚（符号链接，或 git 视为二进制或经过滤器读取的文件）。请暂存或回滚整个文件。',
   'diff.nothingSelected': '未选择任何内容',
   'diff.conflicts': '文件有合并冲突 — 请使用冲突解决器。',
   'watch.notWorkingTree': '{path}：不是工作树',

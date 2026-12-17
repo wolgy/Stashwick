@@ -507,9 +507,29 @@ pub fn untracked_view(content: &[u8]) -> FileDiff {
     fd
 }
 
+/// An untracked file's content without the lines at `drop` (indices as in untracked_view). Each
+/// line goes with its own newline, so a kept unterminated last line stays unterminated.
+pub fn without_lines(content: &[u8], drop: &HashSet<usize>) -> Vec<u8> {
+    content
+        .split_inclusive(|b| *b == b'\n')
+        .enumerate()
+        .filter(|(i, _)| !drop.contains(i))
+        .flat_map(|(_, l)| l.iter().copied())
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn without_lines_keeps_the_rest() {
+        let drop = |c: &str, d: &[usize]| String::from_utf8(without_lines(c.as_bytes(), &d.iter().copied().collect())).unwrap();
+        assert_eq!(drop("a\nb\nc\n", &[1]), "a\nc\n");
+        assert_eq!(drop("a\r\nb\r\nc", &[2]), "a\r\nb\r\n");
+        assert_eq!(drop("a\nb\nc", &[0]), "b\nc");
+        assert_eq!(drop("a\nb\n", &[0, 1]), "");
+    }
 
     const D: &str = "diff --git a/f.txt b/f.txt\nindex 1..2 100644\n--- a/f.txt\n+++ b/f.txt\n@@ -1,4 +1,4 @@ ctx\n a\n-b\n+B\n c\n-d\n+D\n";
 

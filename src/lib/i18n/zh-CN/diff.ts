@@ -32,11 +32,11 @@ export default {
   modeChanged: '文件模式已更改',
   renamedNoChanges: '已重命名，内容无更改',
   noContentChanges: '内容无更改',
-  untrackedInfo: '新的未跟踪文件 — 请在文件列表中整体暂存。',
   stageHunk: '暂存代码块',
   rollbackHunk: '回滚代码块',
   unstageHunk: '取消暂存代码块',
   moreLinesHidden: { other: '还有 {n} 行未显示。' },
   showAll: '全部显示',
-  selectTip: '提示：点击行号选择行（Shift 点击选择范围），然后只暂存或回滚这些行。',
+  selectTip:
+    '提示：点击或拖过行号选择行（Shift 点击选择范围），然后只暂存或回滚这些行。',
 } satisfies Translation<typeof en>

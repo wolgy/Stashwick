@@ -144,6 +144,7 @@
     identity
     selected = new Set()
     lastClicked = null
+    drag = null
     showAll = false
     opened = new Set()
   })
@@ -195,7 +196,8 @@
   const changeKeys = $derived(
     (diff?.hunks ?? []).flatMap((h, hi) => h.lines.flatMap((l, li) => (isChange(l) ? [key(hi, li)] : []))),
   )
-  const selectable = $derived(mode !== 'readonly' && !!onApply && !diff?.untracked)
+  // an untracked file's lines too: staging them marks the file intent-to-add first (backend)
+  const selectable = $derived(mode !== 'readonly' && !!onApply)
   const stats = $derived.by(() => {
     let a = 0
     let d = 0
@@ -219,6 +221,34 @@
     lastClicked = k
     selected = next
   }
+
+  /** a drag over line numbers: the line it started on, whether it selects or deselects, and the
+   * selection before it (so dragging back shrinks the range again) */
+  let drag: { anchor: string; on: boolean; base: Set<string> } | null = null
+  /** A press on a changed line's number toggles it as a click did, and starts a drag from it. */
+  function press(h: number, l: number, e: MouseEvent) {
+    if (!selectable || e.button !== 0) return
+    e.preventDefault() // no text selection while dragging
+    toggle(h, l, e)
+    const k = key(h, l)
+    drag = e.shiftKey ? null : { anchor: k, on: selected.has(k), base: new Set(selected) }
+  }
+  /** Dragging onto a changed line's number sets every changed line from the anchor to it. */
+  function dragTo(h: number, l: number, e: MouseEvent) {
+    if (!drag) return
+    if (!(e.buttons & 1)) return void (drag = null) // released outside the window
+    const a = changeKeys.indexOf(drag.anchor)
+    const b = changeKeys.indexOf(key(h, l))
+    if (a < 0 || b < 0) return
+    const [from, to] = a < b ? [a, b] : [b, a]
+    const next = new Set(drag.base)
+    for (const kk of changeKeys.slice(from, to + 1)) drag.on ? next.add(kk) : next.delete(kk)
+    selected = next
+  }
+
+  /** The handlers of a line-number cell; none when its line can't be selected. */
+  const gutHandlers = (at: [number, number] | null, ch: boolean) =>
+    ch && at ? { onmousedown: (e: MouseEvent) => press(...at, e), onmouseenter: (e: MouseEvent) => dragTo(...at, e) } : {}
 
   function selectHunk(hi: number) {
     return diff!.hunks[hi].lines.flatMap((l, li) => (isChange(l) ? [{ hunk: hi, line: li }] : []))
@@ -273,8 +303,9 @@
   {@const sel = !!at && selected.has(key(...at))}
   {@const ch = !!at && selectable && isChange(l)}
   <tr class={l.kind === '\\' ? 'noeol' : lineClass(d)} class:selrow={sel}>
-    <td class="gut" class:sel class:clickable={ch} onclick={(e) => ch && toggle(...at!, e)}>{l.oldNo ?? ''}</td>
-    <td class="gut" class:sel class:clickable={ch} onclick={(e) => ch && toggle(...at!, e)}>{l.newNo ?? ''}</td>
+    <!-- the checkbox mark goes in the first of the two number cells only -->
+    <td class="gut" class:sel class:clickable={ch} class:mark={ch} {...gutHandlers(at, ch)}>{l.oldNo ?? ''}</td>
+    <td class="gut" class:sel class:clickable={ch} {...gutHandlers(at, ch)}>{l.newNo ?? ''}</td>
     {@render annCell(l.kind === '-' ? 'old' : 'new', l.kind === '-' ? l.oldNo : l.newNo)}
     <td class="sign">{l.kind === '\\' ? '' : l.kind}</td>
     <td class="code">{@render code(l.text, d)}</td>
@@ -286,7 +317,7 @@
     {@const no = side === 0 ? c.line.oldNo : c.line.newNo}
     {@const sel = !!c.at && selected.has(key(...c.at))}
     {@const ch = !!c.at && selectable && isChange(c.line)}
-    <td class="gut" class:r={side === 1} class:sel class:clickable={ch} onclick={(e) => ch && toggle(...c.at!, e)}>{no ?? ''}</td>
+    <td class="gut" class:r={side === 1} class:sel class:clickable={ch} class:mark={ch} {...gutHandlers(c.at, ch)}>{no ?? ''}</td>
     {@render annCell(side === 0 ? 'old' : 'new', no)}
     <td class="code {lineClass(c.d)}" class:selrow={sel}>{@render code(c.line.text, c.d)}</td>
   {:else}
@@ -361,7 +392,8 @@
     </div>
   </div>
 
-  <div class="body mono">
+  <!-- `pick`: changed lines' numbers show a checkbox mark on hover, so they look clickable -->
+  <div class="body mono" class:pick={selectable}>
     {#if !diff}
       <div class="empty">{t('diff.selectFile')}</div>
     {:else if diff.note}
@@ -373,8 +405,11 @@
     {:else if !diff.hunks.length}
       <div class="empty">{diff.header.some((h) => h.startsWith('old mode')) ? t('diff.modeChanged') : diff.header.some((h) => h.startsWith('rename from')) ? t('diff.renamedNoChanges') : t('diff.noContentChanges')}</div>
     {:else}
-      {#if diff.untracked && mode === 'unstaged'}
-        <div class="info">{t('diff.untrackedInfo')}</div>
+      <!-- at the top, where it is seen before scrolling. Once lines are selected it is hidden (the
+           bar then holds the buttons it speaks of) but keeps its place: if the lines moved up under
+           the mouse on the press that selects the first one, a drag would start on the next line -->
+      {#if selectable}
+        <div class="tip dim" class:off={selected.size > 0}>{t('diff.selectTip')}</div>
       {/if}
       {#each diff.hunks as h, hi}
         {@const gap = drawn.gaps[hi]}
@@ -406,12 +441,11 @@
           <button class="flat small" onclick={() => (showAll = true)}>{t('diff.showAll')}</button>
         </div>
       {/if}
-      {#if selectable}
-        <div class="tip dim">{t('diff.selectTip')}</div>
-      {/if}
     {/if}
   </div>
 </div>
+
+<svelte:window onmouseup={() => (drag = null)} />
 
 <style>
   .diffview {
@@ -530,11 +564,14 @@
   table.sbs {
     table-layout: fixed;
   }
+  .sbs {
+    --gut: 52px;
+  }
   .sbs .gut {
-    width: 52px;
+    width: var(--gut);
   }
   .sbs td.code {
-    width: calc(50% - 52px);
+    width: calc(50% - var(--gut));
     overflow: hidden;
     text-overflow: clip;
   }
@@ -559,7 +596,7 @@
     color: var(--fg3);
   }
   .sbs.annotated td.code {
-    width: calc(50% - 52px - 150px);
+    width: calc(50% - var(--gut) - 150px);
   }
   .ann-note {
     max-width: 260px;
@@ -590,6 +627,45 @@
   .gut.sel.clickable:hover {
     background: var(--accent);
     color: #fff;
+  }
+  /* a checkbox at the left of a changed line's number: empty while the mouse is over the diff,
+     checked (always) when the line is selected. Its cell keeps the 16px it stands in free of
+     digits, and the columns that hold it are wide enough for 5 digits beside it. */
+  .gut.mark {
+    padding-left: 16px;
+  }
+  .pick .uni .gut:first-child {
+    min-width: 58px;
+  }
+  .pick .sbs {
+    --gut: 64px;
+  }
+  .pick:hover .gut.mark::before,
+  .gut.mark.sel::before {
+    content: '';
+    position: absolute;
+    left: 3px;
+    top: 5px;
+    width: 8px;
+    height: 8px;
+    border: 1px solid currentColor;
+    border-radius: 2px;
+    opacity: 0.7;
+  }
+  .gut.mark.sel::before {
+    opacity: 1;
+  }
+  .gut.mark.sel::after {
+    content: '';
+    position: absolute;
+    left: 6px;
+    top: 6px;
+    width: 2px;
+    height: 5px;
+    box-sizing: content-box;
+    border: solid currentColor;
+    border-width: 0 1.5px 1.5px 0;
+    transform: rotate(45deg);
   }
   .sign {
     width: 16px;
@@ -655,7 +731,12 @@
   .tip {
     font-family: var(--ui);
     font-size: 11.5px;
-    padding: 10px;
+    padding: 4px 10px;
+    position: sticky;
+    left: 0;
     user-select: none;
+  }
+  .tip.off {
+    visibility: hidden;
   }
 </style>

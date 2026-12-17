@@ -32,11 +32,11 @@ export default {
   modeChanged: 'Dateimodus geändert',
   renamedNoChanges: 'Umbenannt ohne inhaltliche Änderungen',
   noContentChanges: 'Keine inhaltlichen Änderungen',
-  untrackedInfo: 'Neue untracked Datei – stage sie als Ganzes in der Dateiliste.',
   stageHunk: 'Hunk stagen',
   rollbackHunk: 'Hunk verwerfen',
   unstageHunk: 'Hunk unstagen',
   moreLinesHidden: { one: '{n} weitere Zeile nicht angezeigt.', other: '{n} weitere Zeilen nicht angezeigt.' },
   showAll: 'Alle anzeigen',
-  selectTip: 'Tipp: Klicke auf Zeilennummern, um Zeilen auszuwählen (Shift-Klick für einen Bereich), und stage oder verwirf dann nur diese Zeilen.',
+  selectTip:
+    'Tipp: Klicke auf Zeilennummern oder ziehe darüber, um Zeilen auszuwählen (Shift-Klick für einen Bereich), und stage oder verwirf dann nur diese Zeilen.',
 } satisfies Translation<typeof en>

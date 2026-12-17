@@ -85,15 +85,83 @@ pub struct LineSel {
 /// mode: "stage" (worktree diff → index), "unstage" (cached diff, reversed),
 /// "discard" (worktree diff, reversed into worktree)
 pub fn apply_lines(repo: &Path, path: &str, orig: Option<&str>, mode: LineMode, fingerprint: &str, sel: Vec<LineSel>) -> R<String> {
+    let set: HashSet<(usize, usize)> = sel.into_iter().map(|s| (s.hunk, s.line)).collect();
+    // an untracked file's diff is made from its content (patch::untracked_view), not by git
+    if mode != LineMode::Unstage && !in_index(repo, path)? {
+        return apply_untracked_lines(repo, path, mode, fingerprint, &set);
+    }
     let staged = mode == LineMode::Unstage;
     let bytes = worktree_raw_diff(repo, path, orig, staged)?.ok_or_else(|| msg!("diff.tooLarge"))?;
     let raw = patch::parse(&bytes);
     if raw.fingerprint != fingerprint {
         return Err(msg!("diff.changed"));
     }
-    let set: HashSet<(usize, usize)> = sel.into_iter().map(|s| (s.hunk, s.line)).collect();
+    apply_partial(repo, &raw, &set, mode)
+}
+
+/// Whether the index has an entry for `path`.
+fn in_index(repo: &Path, path: &str) -> R<bool> {
+    Ok(!run(repo, &["ls-files", "-z", "--", &lit(path)])?.is_empty())
+}
+
+/// Apply the selected lines of an untracked file. Staging marks the file as intent-to-add first
+/// (`git add -N`), so that git diffs it like a tracked file, and then stages just those lines: the
+/// rest stays an unstaged change, and a file whose lines are never staged stays untracked. A
+/// rollback has no index to restore from, so it removes the lines from the file.
+fn apply_untracked_lines(repo: &Path, path: &str, mode: LineMode, fingerprint: &str, set: &HashSet<(usize, usize)>) -> R<String> {
+    let full = in_repo(repo, path)?;
+    // the view of a symbolic link shows its target's content: git would stage the link instead, and
+    // a rollback would edit the target, which can be a file outside the repository
+    let meta = std::fs::symlink_metadata(&full).map_err(|e| e.to_string())?;
+    if !meta.is_file() {
+        return Err(msg!("diff.wholeFileOnly"));
+    }
+    if meta.len() as usize > MAX_DIFF_BYTES {
+        return Err(msg!("diff.tooLarge"));
+    }
+    let read = || std::fs::read(&full).map_err(|e| e.to_string());
+    let content = read()?;
+    if patch::fingerprint(&content) != fingerprint {
+        return Err(msg!("diff.changed"));
+    }
+    // untracked_view has a single hunk
+    let lines: HashSet<usize> = set.iter().filter(|(h, _)| *h == 0).map(|(_, l)| *l).collect();
+    let count = patch::untracked_view(&content).hunks.first().map_or(0, |h| h.lines.len());
+    if !lines.iter().any(|l| *l < count) {
+        return Err(msg!("diff.nothingSelected"));
+    }
+    if mode == LineMode::Discard {
+        std::fs::write(&full, patch::without_lines(&content, &lines)).map_err(|e| e.to_string())?;
+        return Ok(String::new());
+    }
+    let spec = lit(path);
+    run_op(repo, &["add", "-N", "--", &spec])?;
+    let staged = (|| {
+        let bytes = worktree_raw_diff(repo, path, None, false)?.ok_or_else(|| msg!("diff.tooLarge"))?;
+        let raw = patch::parse(&bytes);
+        // git read the file itself: the lines it saw must be the ones the view showed
+        if read()? != content {
+            return Err(msg!("diff.changed"));
+        }
+        // and it must number them as the view did (one hunk, all added): not so when an attribute
+        // makes the file binary for git, or a filter changes its lines
+        let added = raw.hunks.iter().flat_map(|h| &h.lines).filter(|l| l[0] == b'+').count();
+        if raw.hunks.len() != 1 || added != count {
+            return Err(msg!("diff.wholeFileOnly"));
+        }
+        apply_partial(repo, &raw, set, LineMode::Stage)
+    })();
+    if staged.is_err() {
+        // leave the file untracked again, as the user found it
+        let _ = run(repo, &["rm", "--cached", "-q", "--", &spec]);
+    }
+    staged
+}
+
+/// Apply the selected lines of `raw` (the file's worktree or cached diff) as `mode` says.
+fn apply_partial(repo: &Path, raw: &patch::RawDiff, set: &HashSet<(usize, usize)>, mode: LineMode) -> R<String> {
     let reverse = mode != LineMode::Stage;
-    let p = raw.build_partial(&set, reverse).ok_or_else(|| msg!("diff.nothingSelected"))?;
+    let p = raw.build_partial(set, reverse).ok_or_else(|| msg!("diff.nothingSelected"))?;
     let mut args = vec!["apply", "--whitespace=nowarn", "--recount"];
     if mode != LineMode::Discard {
         args.push("--cached");
@@ -283,6 +351,73 @@ mod tests {
 
     fn sel_where(d: &FileDiff, pred: impl Fn(&patch::DiffLine) -> bool) -> Vec<LineSel> {
         d.hunks.iter().enumerate().flat_map(|(hi, h)| h.lines.iter().enumerate().filter(|(_, l)| pred(l)).map(move |(li, _)| LineSel { hunk: hi, line: li })).collect()
+    }
+
+    #[test]
+    fn untracked_file_line_staging() {
+        let r = tmp_repo("untracked");
+        fs::write(r.join("base"), "b\n").unwrap();
+        stage(&r, &["base".into()]).unwrap();
+        commit(&r, "init", false, false).unwrap();
+        let view = |p: &str| file_diff(&r, p, None, false, true).unwrap();
+        let lines = |ls: &[usize]| ls.iter().map(|&line| LineSel { hunk: 0, line }).collect::<Vec<_>>();
+        let state = |p: &str| status(&r).unwrap().files.into_iter().find(|f| f.path == p).map(|f| (f.untracked, f.index, f.worktree));
+
+        // stage two of four lines (the last one unterminated): only they go to the index
+        fs::write(r.join("n.txt"), "l1\nl2\nl3\nl4").unwrap();
+        fs::write(r.join("other.txt"), "o\n").unwrap();
+        let d = view("n.txt");
+        apply_lines(&r, "n.txt", None, LineMode::Stage, &d.fingerprint, lines(&[1, 3])).unwrap();
+        assert_eq!(run_s(&r, &["show", ":n.txt"]).unwrap(), "l2\nl4");
+        assert_eq!(fs::read_to_string(r.join("n.txt")).unwrap(), "l1\nl2\nl3\nl4");
+        assert_eq!(state("n.txt"), Some((false, 'A', 'M')));
+        // the rest is an ordinary unstaged change; a file not staged stays untracked
+        let rest = file_diff(&r, "n.txt", None, false, false).unwrap();
+        assert_eq!(rest.hunks.iter().flat_map(|h| &h.lines).filter(|l| l.kind == '+').count(), 2);
+        assert_eq!(state("other.txt").map(|s| s.0), Some(true));
+
+        // a stale view is refused before anything is marked intent-to-add
+        let d = view("other.txt");
+        fs::write(r.join("other.txt"), "o\np\n").unwrap();
+        assert!(apply_lines(&r, "other.txt", None, LineMode::Stage, &d.fingerprint, lines(&[0])).is_err());
+        assert_eq!(state("other.txt").map(|s| s.0), Some(true));
+
+        // every line (Stage Hunk): the whole file
+        let d = view("other.txt");
+        apply_lines(&r, "other.txt", None, LineMode::Stage, &d.fingerprint, lines(&[0, 1])).unwrap();
+        assert_eq!(run_s(&r, &["show", ":other.txt"]).unwrap(), "o\np\n");
+        assert_eq!(state("other.txt"), Some((false, 'A', ' ')));
+
+        // rollback removes the lines from the file, which stays untracked
+        fs::write(r.join("u.txt"), "u1\r\nu2\r\nu3\r\n").unwrap();
+        let d = view("u.txt");
+        apply_lines(&r, "u.txt", None, LineMode::Discard, &d.fingerprint, lines(&[0, 2])).unwrap();
+        assert_eq!(fs::read_to_string(r.join("u.txt")).unwrap(), "u2\r\n");
+        assert_eq!(state("u.txt").map(|s| s.0), Some(true));
+        assert!(apply_lines(&r, "u.txt", None, LineMode::Discard, &view("u.txt").fingerprint, lines(&[5])).is_err());
+
+        // a file git takes as binary (by attribute) is refused, and left untracked
+        fs::create_dir_all(r.join(".git/info")).unwrap();
+        fs::write(r.join(".git/info/attributes"), "*.dat -diff\n").unwrap();
+        fs::write(r.join("t.dat"), "d1\nd2\n").unwrap();
+        let e = apply_lines(&r, "t.dat", None, LineMode::Stage, &view("t.dat").fingerprint, lines(&[0])).unwrap_err();
+        assert!(crate::i18n::has_msg(&e, "diff.wholeFileOnly"), "{e}");
+        assert_eq!(state("t.dat").map(|s| s.0), Some(true));
+
+        // a symbolic link shows its target's lines: neither staged nor rolled back through the link
+        #[cfg(unix)]
+        {
+            let target = r.join("u.txt");
+            std::os::unix::fs::symlink(&target, r.join("link")).unwrap();
+            let d = view("link");
+            for mode in [LineMode::Stage, LineMode::Discard] {
+                let e = apply_lines(&r, "link", None, mode, &d.fingerprint, lines(&[0])).unwrap_err();
+                assert!(crate::i18n::has_msg(&e, "diff.wholeFileOnly"), "{e}");
+            }
+            assert_eq!(fs::read_to_string(&target).unwrap(), "u2\r\n");
+            assert_eq!(state("link").map(|s| s.0), Some(true));
+        }
+        fs::remove_dir_all(&r).ok();
     }
 
     #[test]
