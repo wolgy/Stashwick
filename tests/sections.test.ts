@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  groupRepos, numberedRepos, reposIn, sectionIdOf, placeRepo, moveInSection, addSection, deleteSection, renameInSections, type SectionedWorkspace,
+  groupRepos, numberedRepos, reposIn, sectionIdOf, placeRepo, setSection, moveInSection, moveSection, addSection, deleteSection, mapRepos, type SectionedWorkspace,
 } from '../src/lib/sections.ts'
 
 /** a, b, c, d, e: b and d in section s1 ("One"), e in s2 ("Two") */
@@ -80,12 +80,32 @@ test('deleteSection keeps its repositories, in no section; the last one removes 
   assert.deepEqual(ws, { repos: ['a', 'b', 'c', 'd', 'e'] })
 })
 
-test('renameInSections follows a repository that moved or left', () => {
+test('setSection leaves a repository already in that section where it is', () => {
   const ws = sample()
-  renameInSections(ws, 'b', 'b2')
-  assert.equal(ws.sectionOf!.b2, 's1')
-  renameInSections(ws, 'd', null)
-  assert.equal(ws.sectionOf!.d, undefined)
-  renameInSections(ws, 'a', 'x')
-  assert.equal(ws.sectionOf!.x, undefined)
+  assert.equal(setSection(ws, 'b', 's1'), false)
+  assert.deepEqual(reposIn(ws, 's1'), ['b', 'd'])
+  assert.equal(setSection(ws, 'b', 's2'), true)
+  assert.deepEqual(shape(ws), ['-: a c', 'One: d', 'Two: e b'])
+})
+
+test('moveSection reorders the sections (clamped)', () => {
+  const ws = sample()
+  moveSection(ws, 's2', -5)
+  assert.deepEqual(shape(ws), ['-: a c', 'Two: e', 'One: b d'])
+  moveSection(ws, 's2', 0)
+  assert.deepEqual(ws.sections!.map((s) => s.id), ['s2', 's1'])
+})
+
+test('mapRepos renames, drops and merges paths; sections follow and stale entries go', () => {
+  const ws = sample()
+  ws.sectionOf!.gone = 's1'
+  assert.equal(mapRepos(ws, (p) => (p === 'a' ? null : p === 'b' ? 'b2' : p === 'c' ? 'd' : p)), true)
+  // c became d: the first entry for a path wins with its section (c's: none), the later d is dropped
+  assert.deepEqual(ws.repos, ['b2', 'd', 'e'])
+  assert.deepEqual(ws.sectionOf, { b2: 's1', e: 's2' })
+  assert.equal(mapRepos(ws, (p) => p), false)
+  // a workspace without sections gets no sectionOf
+  const plain: SectionedWorkspace = { repos: ['x', 'y'] }
+  mapRepos(plain, (p) => (p === 'x' ? null : p))
+  assert.deepEqual(plain, { repos: ['y'] })
 })

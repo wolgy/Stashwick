@@ -9,7 +9,7 @@
   import { samePath, repoName, summaryBranch, fmtDate, stateLabel } from '../lib/ui'
   import { t } from '../lib/i18n'
   import { singleFlight } from '../lib/singleFlight'
-  import { reposIn } from '../lib/sections'
+  import { reposIn, sectionById } from '../lib/sections'
 
   // The Overview tab: every repository of the workspace and each linked worktree the sidebar shows.
   // Built from the sidebar summaries; last commit time and base branch come from api.repoDetails,
@@ -35,7 +35,7 @@
 
   const ws = $derived(workspace())
   /** opened from a section's header: only its repositories (see sections.ts) */
-  const section = $derived(app.overviewSection ? ws.sections?.find((x) => x.id === app.overviewSection) : undefined)
+  const section = $derived(sectionById(ws, app.overviewSection))
   const shownRepos = $derived(section ? reposIn(ws, section.id) : ws.repos)
   const inProgress = (k: string) =>
     ({ merging: t('overview.mergeInProgress'), rebasing: t('overview.rebaseInProgress'), 'cherry-picking': t('overview.cherryPickInProgress'), reverting: t('overview.revertInProgress') })[k] ?? k
@@ -189,8 +189,8 @@
     </span>
     <span class="grow"></span>
     {#if app.bulk}<span class="dim small">{app.bulk.title}… {app.bulk.done}/{app.bulk.total}</span>{:else if loading}<span class="dim small">{t('common.loading')}</span>{/if}
-    <button class="flat" disabled={!!app.bulk || !shownRepos.length} onclick={() => fetchWorkspace(section?.id ?? null)} title={t('overview.fetchAllTitle')}>⇣ {t('overview.fetchAll')}</button>
-    <button class="flat" disabled={!!app.bulk || !shownRepos.length} onclick={() => pullWorkspace(section?.id ?? null)} title={t('overview.pullAllTitle')}>⤓ {t('overview.pullAll')}</button>
+    <button class="flat" disabled={!!app.bulk || !shownRepos.length} onclick={() => fetchWorkspace(app.overviewSection)} title={t('overview.fetchAllTitle')}>⇣ {t('overview.fetchAll')}</button>
+    <button class="flat" disabled={!!app.bulk || !shownRepos.length} onclick={() => pullWorkspace(app.overviewSection)} title={t('overview.pullAllTitle')}>⤓ {t('overview.pullAll')}</button>
     <button class="flat" onclick={reload} title={t('common.refresh')}><Icon name="refresh" /></button>
     <button class="flat" onclick={() => closeTab('overview')} title={t('common.close')}><Icon name="close" /></button>
   </div>

@@ -7,7 +7,7 @@
   import { samePath, repoName, summaryBranch, modLabel, headLabel, changesLabel, stateLabel } from '../lib/ui'
   import { formatLocale, t } from '../lib/i18n'
   import { removeWorktree, lockWorktree, cloneRepository, initRepository, fetchWorkspace, pullWorkspace, worktreeMenuItems, copyItems } from '../lib/actions'
-  import { groupRepos, numberedRepos, reposIn, sectionIdOf, placeRepo, moveInSection, addSection, deleteSection, type Section } from '../lib/sections'
+  import { groupRepos, numberedRepos, reposIn, sectionIdOf, placeRepo, setSection, moveInSection, moveSection, addSection, deleteSection, type Section } from '../lib/sections'
 
   let filter = $state('')
   const ws = $derived(workspace())
@@ -21,10 +21,11 @@
   const activeEntry = $derived(listedRepo(active))
 
   // ───── sections (see sections.ts): a workspace without any shows just its repositories ─────
+  /** sectionId: the section it heads or is in (null: none) */
   type Row =
-    | { kind: 'section'; section: Section; count: number; attention: number }
-    /** section: the section it is in (null: none) */
-    | { kind: 'repo'; path: string; section: string | null }
+    /** attention: counted for a folded section only (its header shows it) */
+    | { kind: 'section'; sectionId: string; section: Section; count: number; folded: boolean; attention: number }
+    | { kind: 'repo'; sectionId: string | null; path: string }
   /** what needs a look (as the Overview's dot, behind or worse): shown on a folded section's header */
   const needsAttention = (p: string) => {
     const s = app.summaries[p]
@@ -35,22 +36,22 @@
     const out: Row[] = []
     for (const g of groupRepos(ws)) {
       const hits = g.repos.filter(shown)
-      const id = g.section?.id ?? null
+      const sectionId = g.section?.id ?? null
+      // filtering: only the sections with a match, unfolded
+      const folded = !!g.section?.collapsed && !filter
       if (g.section) {
-        // filtering: only the sections with a match, unfolded
         if (filter && !hits.length) continue
-        const checkouts = g.repos.flatMap((r) => [r, ...visibleWorktrees(r).map((w) => w.path)])
-        out.push({ kind: 'section', section: g.section, count: g.repos.length, attention: checkouts.filter(needsAttention).length })
+        const attention = folded ? g.repos.flatMap((r) => [r, ...visibleWorktrees(r).map((w) => w.path)]).filter(needsAttention).length : 0
+        out.push({ kind: 'section', sectionId: g.section.id, section: g.section, count: g.repos.length, folded, attention })
       }
       // folded away, the active repository (if any) stays visible
-      const folded = !!g.section?.collapsed && !filter
-      for (const r of hits) if (!folded || r === activeEntry) out.push({ kind: 'repo', path: r, section: id })
+      for (const r of hits) if (!folded || r === activeEntry) out.push({ kind: 'repo', sectionId, path: r })
     }
     return out
   })
   const hasRepos = $derived(rows.some((r) => r.kind === 'repo'))
   /** the repositories Ctrl/⌘+1…9 switch to (as App.svelte numbers them) */
-  const numbered = $derived(numberedRepos(ws))
+  const numbered = $derived(numberedRepos(ws).slice(0, 9))
 
   function toggleSection(sec: Section) {
     sec.collapsed = !sec.collapsed
@@ -86,21 +87,18 @@
       })
       if (!res) return
       const name = String(res.name ?? '').trim()
-      id = name ? addSection(ws, name) : String(res.section) || null
+      // a name already in use picks that section rather than adding a second one
+      id = name ? (ws.sections.find((x) => x.name === name)?.id ?? addSection(ws, name)) : String(res.section) || null
     }
-    placeRepo(ws, path, id, null)
-    saveConfig()
+    if (setSection(ws, path, id)) saveConfig()
   }
 
   function sectionMenu(e: MouseEvent, sec: Section) {
     const list = ws.sections ?? []
     const i = list.indexOf(sec)
     const n = reposIn(ws, sec.id).length
-    const moveSection = (d: number) => {
-      const next = [...list]
-      next.splice(i, 1)
-      next.splice(i + d, 0, sec)
-      ws.sections = next
+    const move = (d: number) => {
+      moveSection(ws, sec.id, d)
       saveConfig()
     }
     showMenu(e, [
@@ -118,15 +116,14 @@
           }
         },
       },
-      { label: t('sidebar.moveSectionUp'), disabled: i <= 0, action: () => moveSection(-1) },
-      { label: t('sidebar.moveSectionDown'), disabled: i >= list.length - 1, action: () => moveSection(1) },
+      { label: t('sidebar.moveSectionUp'), disabled: i <= 0, action: () => move(-1) },
+      { label: t('sidebar.moveSectionDown'), disabled: i >= list.length - 1, action: () => move(1) },
       '-',
       {
         label: t('sidebar.deleteSection'),
         danger: true,
         action: () => {
           deleteSection(ws, sec.id)
-          if (app.overviewSection === sec.id) app.overviewSection = null
           saveConfig()
         },
       },
@@ -205,14 +202,15 @@
     setTimeout(() => (suppressClick = false))
     // the rows around the gap, without the dragged repository itself
     const from = rows.findIndex((r) => r.kind === 'repo' && r.path === path)
-    if (from < 0) return
+    // dropped back next to itself: nothing to move (else a folded section's hidden order could change)
+    if (from < 0 || to === from || to === from + 1) return
     const others = rows.filter((_, i) => i !== from)
     const at = to > from ? to - 1 : to
     const prev = others[at - 1]
     const next = others[at]
     // it goes into the section of the row above (a header: that section; nothing: no section)
-    const id = !prev ? null : prev.kind === 'section' ? prev.section.id : prev.section
-    const before = next?.kind === 'repo' && next.section === id ? next.path : null
+    const id = prev?.sectionId ?? null
+    const before = next?.kind === 'repo' && next.sectionId === id ? next.path : null
     if (placeRepo(ws, path, id, before)) saveConfig()
   }
 
@@ -362,7 +360,7 @@
     {#each rows as row, i (row.kind === 'repo' ? row.path : `§${row.section.id}`)}
       {#if row.kind === 'section'}
       {@const sec = row.section}
-      {@const folded = !!sec.collapsed && !filter}
+      {@const folded = row.folded}
       <div
         class="section row"
         data-row
@@ -371,7 +369,11 @@
         role="button"
         tabindex="0"
         onclick={() => !filter && toggleSection(sec)}
-        onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && !filter && toggleSection(sec)}
+        onkeydown={(e) => {
+          if (e.key !== 'Enter' && e.key !== ' ') return
+          e.preventDefault()
+          if (!filter) toggleSection(sec)
+        }}
         oncontextmenu={(e) => sectionMenu(e, sec)}
         title={folded ? t('sidebar.showSection', { count: row.count }) : t('sidebar.hideSection')}
       >
@@ -389,7 +391,7 @@
       {@const folded = app.config.collapsedRepos.includes(path)}
       <div
         class="entry"
-        class:in-section={row.section !== null}
+        class:in-section={row.sectionId !== null}
         data-row
         class:drop-before={drag?.active && drag.to === i}
         class:drop-after={drag?.active && drag.to === rows.length && i === rows.length - 1}

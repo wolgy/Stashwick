@@ -3,6 +3,8 @@
 // Pull All, the Overview and the file watcher read it); `sectionOf` puts a repository under a
 // section, and the sidebar shows each section's repositories in their `ws.repos` order.
 
+import { newId, samePath } from './ui'
+
 export interface Section {
   id: string
   name: string
@@ -18,10 +20,12 @@ export interface SectionedWorkspace {
   sectionOf?: Record<string, string>
 }
 
+/** Section `id` of the workspace; undefined when it has none of that id (deleted, another workspace's, null). */
+export const sectionById = (ws: SectionedWorkspace, id: string | null | undefined) => (id ? ws.sections?.find((s) => s.id === id) : undefined)
+
 /** The section `path` is in, or null. */
 export function sectionIdOf(ws: SectionedWorkspace, path: string): string | null {
-  const id = ws.sectionOf?.[path]
-  return id && ws.sections?.some((s) => s.id === id) ? id : null
+  return sectionById(ws, ws.sectionOf?.[path])?.id ?? null
 }
 
 export interface RepoGroup {
@@ -32,12 +36,10 @@ export interface RepoGroup {
 
 /** The workspace's repositories by section, in sidebar order: those in none first, then each section (also empty ones). */
 export function groupRepos(ws: SectionedWorkspace): RepoGroup[] {
-  const groups: RepoGroup[] = [{ section: null, repos: [] }, ...(ws.sections ?? []).map((s) => ({ section: s, repos: [] as string[] }))]
-  for (const r of ws.repos) {
-    const id = sectionIdOf(ws, r)
-    ;(groups.find((g) => (g.section?.id ?? null) === id) ?? groups[0]).repos.push(r)
-  }
-  return groups
+  const none: RepoGroup = { section: null, repos: [] }
+  const byId = new Map((ws.sections ?? []).map((s) => [s.id, { section: s, repos: [] as string[] }]))
+  for (const r of ws.repos) (byId.get(ws.sectionOf?.[r] ?? '') ?? none).repos.push(r)
+  return [none, ...byId.values()]
 }
 
 /** The repositories `Ctrl/⌘+1…9` switch to, in order: as the sidebar shows them, folded sections left out. */
@@ -77,6 +79,11 @@ export function placeRepo(ws: SectionedWorkspace, path: string, id: string | nul
   return moved || oldId !== id
 }
 
+/** Put `path` at the end of section `id` (null: none), unless it is in that section already. */
+export function setSection(ws: SectionedWorkspace, path: string, id: string | null): boolean {
+  return sectionIdOf(ws, path) !== id && placeRepo(ws, path, id, null)
+}
+
 /** Move `path` by `d` places among the repositories of its own section (clamped). Returns whether it moved. */
 export function moveInSection(ws: SectionedWorkspace, path: string, d: number): boolean {
   const id = sectionIdOf(ws, path)
@@ -89,11 +96,19 @@ export function moveInSection(ws: SectionedWorkspace, path: string, d: number): 
 
 /** Add a section named `name` at the end and return its id. */
 export function addSection(ws: SectionedWorkspace, name: string): string {
-  let id: string
-  do id = Math.random().toString(36).slice(2, 10)
-  while (ws.sections?.some((s) => s.id === id))
+  const id = newId()
   ws.sections = [...(ws.sections ?? []), { id, name }]
   return id
+}
+
+/** Move section `id` by `d` places (clamped). */
+export function moveSection(ws: SectionedWorkspace, id: string, d: number) {
+  const list = [...(ws.sections ?? [])]
+  const i = list.findIndex((s) => s.id === id)
+  const j = Math.max(0, Math.min(list.length - 1, i + d))
+  if (i < 0 || j === i) return
+  list.splice(j, 0, ...list.splice(i, 1))
+  ws.sections = list
 }
 
 /** Delete section `id`: its repositories stay in the workspace, in no section. */
@@ -106,12 +121,23 @@ export function deleteSection(ws: SectionedWorkspace, id: string) {
   }
 }
 
-/** Forget the section of a repository that left the workspace (`to` null) or moved to path `to`. */
-export function renameInSections(ws: SectionedWorkspace, from: string, to: string | null) {
-  const id = ws.sectionOf?.[from]
-  if (id === undefined) return
-  const map = { ...ws.sectionOf }
-  delete map[from]
-  if (to !== null) map[to] = id
-  ws.sectionOf = map
+/**
+ * Rewrite the workspace's repository paths: `f` gives each one's new path, or null to drop it; a path
+ * already listed (samePath) is dropped too. Each repository keeps its section under its new path.
+ * Returns whether anything changed.
+ */
+export function mapRepos(ws: SectionedWorkspace, f: (path: string) => string | null): boolean {
+  const repos: string[] = []
+  const map: Record<string, string> = {}
+  for (const r of ws.repos) {
+    const to = f(r)
+    if (to === null || repos.some((x) => samePath(x, to))) continue
+    repos.push(to)
+    const id = ws.sectionOf?.[r]
+    if (id !== undefined) map[to] = id
+  }
+  const changed = repos.length !== ws.repos.length || repos.some((r, i) => r !== ws.repos[i])
+  if (changed) ws.repos = repos
+  if (ws.sectionOf) ws.sectionOf = map
+  return changed
 }

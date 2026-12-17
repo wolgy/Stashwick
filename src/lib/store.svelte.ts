@@ -3,8 +3,8 @@ import { getCurrentWindow } from '@tauri-apps/api/window'
 import { api, IpcError, type ErrorCode, type LogOrder, type Launch, type WatchFailure, type BranchInfo, type BulkResult, type CompareMode, type RebaseCommit, type RepoStatus, type RepoSummary, type SequencerOp, type Worktree } from './api'
 import { singleFlight } from './singleFlight'
 import { setLocale, t, type LocaleSetting } from './i18n'
-import { normPath, samePath, repoName, copyText, isTyping } from './ui'
-import { renameInSections, type SectionedWorkspace } from './sections'
+import { normPath, samePath, repoName, copyText, isTyping, newId } from './ui'
+import { mapRepos, type SectionedWorkspace } from './sections'
 
 /** A named list of repositories (main checkouts), optionally put into sections (see sections.ts). */
 export interface Workspace extends SectionedWorkspace {
@@ -243,16 +243,7 @@ export async function initApp() {
 
 /** The workspace lists main checkouts only: replace linked worktrees added by older versions. */
 function listMainCheckouts() {
-  const ws = workspace()
-  const fixed: string[] = []
-  for (const r of ws.repos) {
-    const main = app.summaries[r]?.main ?? r
-    if (!fixed.some((f) => samePath(f, main))) fixed.push(main)
-  }
-  if (fixed.length !== ws.repos.length || fixed.some((f, i) => f !== ws.repos[i])) {
-    ws.repos = fixed
-    saveConfig()
-  }
+  if (mapRepos(workspace(), (r) => app.summaries[r]?.main ?? r)) saveConfig()
 }
 
 export function toggleGroupByDir() {
@@ -794,6 +785,8 @@ async function pruneViewed(gone?: string) {
 
 export function selectWorkspace(id: string) {
   app.config.activeWorkspace = id
+  // a section Overview belongs to the workspace it was opened in
+  app.overviewSection = null
   const ws = workspace()
   const last = app.config.lastRepoByWorkspace[id]
   const main = last && app.summaries[last]?.main
@@ -831,8 +824,7 @@ export async function addRepoPaths(paths: string[], quiet = false) {
 export function removeRepo(path: string) {
   const ws = workspace()
   const wasActive = listedRepo(app.config.activeRepo) === path
-  ws.repos = ws.repos.filter((r) => r !== path)
-  renameInSections(ws, path, null)
+  mapRepos(ws, (r) => (r === path ? null : r))
   if (wasActive) setActiveRepo(ws.repos[0] ?? null)
   saveConfig()
 }
@@ -924,7 +916,7 @@ export function listedRepo(path: string | null) {
 /** Drop a path from every workspace (used after a worktree was deleted on disk). */
 export function forgetRepoPath(path: string, fallback: string | null) {
   pruneViewed(path)
-  for (const w of app.config.workspaces) w.repos = w.repos.filter((r) => !samePath(r, path))
+  for (const w of app.config.workspaces) mapRepos(w, (r) => (samePath(r, path) ? null : r))
   if (app.config.activeRepo && samePath(app.config.activeRepo, path)) {
     const ws = workspace()
     setActiveRepo((fallback && ws.repos.find((r) => samePath(r, fallback))) || ws.repos[0] || null)
@@ -933,7 +925,7 @@ export function forgetRepoPath(path: string, fallback: string | null) {
 }
 
 export function newWorkspace(name: string) {
-  const id = Math.random().toString(36).slice(2, 10)
+  const id = newId()
   app.config.workspaces.push({ id, name, repos: [] })
   selectWorkspace(id)
 }

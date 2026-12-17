@@ -2,6 +2,9 @@ import { writeText } from '@tauri-apps/plugin-clipboard-manager'
 import type { BranchInfo } from './api'
 import { formatLocale, t } from './i18n'
 
+/** A short random id (workspaces, sections). */
+export const newId = () => Math.random().toString(36).slice(2, 10)
+
 /** Svelte action: drag a splitter. Calls onDelta with pixel movement since drag start. */
 export function splitter(node: HTMLElement, params: { onStart: () => void; onDelta: (dx: number, dy: number) => void }) {
   let p = params
