@@ -182,7 +182,16 @@
           </button>
           <button class:on={app.view === 'log'} onclick={() => (app.view = 'log')} title="{modLabel}L">{t('app.logTab')}</button>
           {#snippet tab(view: 'annotate' | 'compare' | 'overview', label: string, title: string)}
-            <button class="ann" class:on={app.view === view} onclick={() => (app.view = view)} {title}>
+            <!-- Middle click closes the tab, as in most tabbed apps. It arrives as `auxclick`, or as
+                 `click` in WebKit before Safari 18.2 (macOS 14 and older), which has no `auxclick`.
+                 The press's default is prevented so Linux doesn't paste the primary selection or
+                 start autoscroll. -->
+            {@const clicked = (e: MouseEvent) => {
+              if (e.button === 1) closeTab(view)
+              else if (e.button === 0) app.view = view
+            }}
+            <button class="ann" class:on={app.view === view} onclick={clicked} onauxclick={clicked} {title}
+              onmousedown={(e) => { if (e.button === 1) e.preventDefault() }}>
               <span class="ellipsis">{label}</span>
               <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
               <span class="x" title={t('common.close')} onclick={(e) => { e.stopPropagation(); closeTab(view) }}><Icon name="close" /></span>
