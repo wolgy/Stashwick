@@ -20,6 +20,12 @@ export interface Settings {
   logPageSize: number
   /** the Log's commit order: newest first across branches, or each branch's commits together */
   logOrder: LogOrder
+  /** the Log's branch and tag labels go before the commit message instead of after it */
+  logLabelsFirst: boolean
+  /** one label per kind (local branches, remote branches, tags) with a count of the others */
+  logCompactLabels: boolean
+  /** show tags in the Log's rows (the commit details always list them) */
+  logTagLabels: boolean
   theme: 'auto' | 'dark' | 'light'
   /** show changed files as a directory tree instead of a flat list */
   groupByDir: boolean
@@ -53,7 +59,7 @@ const defaultConfig = (): Config => ({
   lastRepoByWorkspace: {},
   collapsedRepos: [],
   cloneParent: '',
-  settings: { gitPath: '', editor: 'zed', findEditors: true, pullRebase: false, logPageSize: 1000, logOrder: 'date', theme: 'auto', groupByDir: false, hiddenWorktreeDirs: '', watchFiles: true, language: 'auto' },
+  settings: { gitPath: '', editor: 'zed', findEditors: true, pullRebase: false, logPageSize: 1000, logOrder: 'date', logLabelsFirst: false, logCompactLabels: true, logTagLabels: false, theme: 'auto', groupByDir: false, hiddenWorktreeDirs: '', watchFiles: true, language: 'auto' },
 })
 
 export interface ConsoleEntry {

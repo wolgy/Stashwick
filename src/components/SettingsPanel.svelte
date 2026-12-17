@@ -9,7 +9,7 @@
 
   // ───── the edits: a copy of the settings, written back on Save only ─────
   /** the settings this panel edits; the others (logOrder, groupByDir) are changed elsewhere */
-  const FIELDS = ['gitPath', 'editor', 'findEditors', 'pullRebase', 'logPageSize', 'hiddenWorktreeDirs', 'watchFiles', 'language', 'theme'] as const
+  const FIELDS = ['gitPath', 'editor', 'findEditors', 'pullRebase', 'logPageSize', 'logLabelsFirst', 'logCompactLabels', 'logTagLabels', 'hiddenWorktreeDirs', 'watchFiles', 'language', 'theme'] as const
   const draft = $state(Object.fromEntries(FIELDS.map((k) => [k, app.config.settings[k]])) as Pick<Settings, (typeof FIELDS)[number]>)
   /** what Save writes: the draft with the page size made whole and at least 100 (the field is null while empty) */
   const edits = $derived({ ...draft, logPageSize: Math.max(100, Math.round(Number(draft.logPageSize)) || 1000) })
@@ -228,6 +228,24 @@
             {/if}
           </div>
         {/if}
+      </div>
+    </section>
+
+    <section>
+      <h3 class="section-title">{t('settings.sectionLog')}</h3>
+      <div class="group">
+        <label class="item">
+          {@render text(t('settings.logLabelsFirst'), t('settings.logLabelsFirstHelp'))}
+          <input type="checkbox" class="switch" role="switch" bind:checked={draft.logLabelsFirst} />
+        </label>
+        <label class="item">
+          {@render text(t('settings.logCompactLabels'), t('settings.logCompactLabelsHelp'))}
+          <input type="checkbox" class="switch" role="switch" bind:checked={draft.logCompactLabels} />
+        </label>
+        <label class="item">
+          {@render text(t('settings.logTagLabels'), t('settings.logTagLabelsHelp'))}
+          <input type="checkbox" class="switch" role="switch" bind:checked={draft.logTagLabels} />
+        </label>
       </div>
     </section>
 

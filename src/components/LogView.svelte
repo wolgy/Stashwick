@@ -8,6 +8,7 @@
   import { resizable } from '../lib/resizable.svelte'
   import { untrack } from 'svelte'
   import { t } from '../lib/i18n'
+  import { rowLabels, labelText, type RowLabel } from '../lib/refLabels'
   import type { RefKind } from '../lib/bindings/RefKind'
   import DiffView from './DiffView.svelte'
   import ChangedFiles from './ChangedFiles.svelte'
@@ -481,6 +482,24 @@
 
   const refKind = (k: RefKind) => t(({ head: 'log.refHead', local: 'log.refLocal', remote: 'log.refRemote', tag: 'log.refTag' } as const)[k])
 
+  // ───── a row's labels (see refLabels.ts, and the Log settings) ─────
+  /** local branch → the remote of its upstream of the same name (`main` → `origin` for `origin/main`) */
+  const upstreams = $derived.by(() => {
+    const remotes = new Map(app.branches.filter((b) => b.kind === 'remote').map((b) => [b.name, b]))
+    const m = new Map<string, string>()
+    for (const b of app.branches) {
+      const up = b.kind === 'local' && b.upstream ? remotes.get(b.upstream) : undefined
+      const s = up && splitRemote(up)
+      if (s && s.branch === b.name) m.set(b.name, s.remote)
+    }
+    return m
+  })
+  const labelOpts = $derived({ upstream: upstreams, tags: app.config.settings.logTagLabels, compact: app.config.settings.logCompactLabels })
+  const groupTip = { local: 'log.refGroupLocal', remote: 'log.refGroupRemote', tag: 'log.refGroupTag' } as const
+  /** compact: every label of the row, one line per kind */
+  const groupsTip = (labels: RowLabel[]) =>
+    labels.map((g) => t(groupTip[g.group], { names: [g, ...g.more].map(labelText).join(', ') })).join('\n')
+
   // ───── branch tree ─────
   const tf = $derived(treeFilter.toLowerCase())
   const locals = $derived(app.branches.filter((b) => b.kind === 'local' && b.name.toLowerCase().includes(tf)))
@@ -585,7 +604,7 @@
   <div class="splitter" use:splitter={tree.drag}></div>
 
   <!-- commit table -->
-  <div class="center" style={colStyle} bind:clientWidth={centerW}>
+  <div class="center" class:labels-first={app.config.settings.logLabelsFirst} style={colStyle} bind:clientWidth={centerW}>
     <div class="filters row">
       <input type="text" class="grow" placeholder={t('log.filterText')} bind:this={textFilter} bind:value={app.logFilter.text} spellcheck="false" />
       <input type="text" style="width:130px" placeholder={t('log.filterUser')} bind:value={app.logFilter.author} spellcheck="false" />
@@ -627,6 +646,7 @@
         {#each commits.slice(start, end) as c, i (c.hash)}
           {@const idx = start + i}
           {@const g = graph[idx]}
+          {@const ls = rowLabels(c.refs, labelOpts)}
           <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
           <div
             class="crow row"
@@ -648,9 +668,11 @@
               {/if}
             </svg>
             <span class="subject ellipsis" class:dim={c.parents.length > 1}>{c.subject}</span>
-            <span class="refs">
-              {#each c.refs as r}
-                <span class="ref {r.kind}" class:current={r.current} title={refKind(r.kind)}>{r.kind === 'tag' ? '🏷 ' : ''}{r.name}</span>
+            <span class="refs" title={labelOpts.compact ? groupsTip(ls) : undefined}>
+              {#each ls as l}
+                <span class="ref {l.kind}" class:current={l.current} title={labelOpts.compact ? undefined : l.remote ? t('log.refLocalRemote') : refKind(l.kind)}
+                  >{l.kind === 'tag' ? '🏷 ' : ''}{labelText(l)}{#if l.more.length}<span class="more">+{l.more.length}</span>{/if}</span
+                >
               {/each}
             </span>
             <span class="c-author ellipsis muted">{c.author}</span>
@@ -884,6 +906,17 @@
   }
   .refs .ref {
     flex: none;
+  }
+  /* labels before the message: only the graph stays in front of them */
+  .labels-first :is(.graph, .th-graph) {
+    order: -2;
+  }
+  .labels-first .refs {
+    order: -1;
+  }
+  .ref .more {
+    margin-left: 4px;
+    opacity: 0.75;
   }
   .c-author {
     width: var(--w-author, 130px);

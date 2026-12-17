@@ -39,6 +39,13 @@ export default {
   watchFiles: 'Vigilar cambios en los archivos',
   watchFilesHelp:
     'Actualizar en cuanto cambien en disco los archivos, las ramas o HEAD de cualquier repositorio o árbol de trabajo del espacio de trabajo. Desactivado: comprobar el repositorio abierto cada 4 segundos mientras Stashwick tiene el foco y los demás cada 30 segundos.',
+  sectionLog: 'Registro',
+  logLabelsFirst: 'Mostrar las etiquetas de rama antes del mensaje del commit',
+  logLabelsFirstHelp: 'Desactivado: las etiquetas van después del mensaje, así los mensajes quedan alineados.',
+  logCompactLabels: 'Mostrar solo la primera etiqueta de cada tipo',
+  logCompactLabelsHelp: 'Las ramas locales, las ramas remotas y las etiquetas tienen una etiqueta cada una, con el número de las demás (main +2). Pasa el puntero sobre una etiqueta para verlas todas.',
+  logTagLabels: 'Mostrar los nombres de las etiquetas en las filas del registro',
+  logTagLabelsHelp: 'Desactivado: las etiquetas solo aparecen en los detalles del commit y en el árbol de ramas.',
   theme: 'Tema',
   themeAuto: 'Según el sistema',
   themeDark: 'Oscuro',
