@@ -23,6 +23,8 @@ export default {
 
   fetchAllTitle: 'Alle abrufen',
   pullAllTitle: 'Alle pullen',
+  fetchSectionTitle: '„{section}“ abrufen',
+  pullSectionTitle: '„{section}“ pullen',
   fetchRepo: '{repo} abrufen',
   pullRepo: '{repo} pullen',
   bulkStillRunning: '{title} läuft noch',

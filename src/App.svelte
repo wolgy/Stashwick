@@ -8,6 +8,7 @@
     watching, syncWatch, watchFailed, onRepoChanged, refreshActive,
     refreshPolled, polled, openLaunches, refreshStaleSummaries, setCopySource, copySelectedName,
   } from './lib/store.svelte'
+  import { numberedRepos } from './lib/sections'
   import { fetchAll, pull, pullDialog, pushDialog, sequencer, stashChanges, fetchWorkspace, pullWorkspace, reviewWorktree, finishWorktree } from './lib/actions'
   import { splitter, repoName, mod, isCopyKey, modLabel, revLabel, splitPath, headLabel } from './lib/ui'
   import { resizable } from './lib/resizable.svelte'
@@ -118,7 +119,8 @@
       e.preventDefault()
       app.view = 'log'
     } else if (mod(e) && /^[1-9]$/.test(e.key)) {
-      const r = workspace().repos[Number(e.key) - 1]
+      // as numbered in the sidebar: folded sections are left out
+      const r = numberedRepos(workspace())[Number(e.key) - 1]
       if (r) {
         e.preventDefault()
         setActiveRepo(r)

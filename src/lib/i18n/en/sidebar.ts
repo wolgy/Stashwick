@@ -75,4 +75,35 @@ export default {
   moveDown: 'Move Down',
   moveToBottom: 'Move to Bottom',
   removeFromWorkspace: 'Remove from Workspace',
+  /** Puts the repository under a section: a foldable heading in the workspace's list */
+  moveToSection: 'Move to Section…',
+  /** {repo}: a repository's folder name */
+  moveToSectionTitle: 'Move {repo} to Section',
+  /** field label: the section to move the repository to */
+  section: 'Section',
+  /** option: the repository is listed above the sections, in none of them */
+  noSection: '(No section)',
+  /** field label: a new section's name, used instead of the one picked above when filled in */
+  orNewSection: 'Or a new section',
+  /** button */
+  move: 'Move',
+
+  // sections: foldable headings in the workspace's list (their header's right-click menu)
+  newSection: 'New Section…',
+  newSectionTitle: 'New Section',
+  /** field label: the section's name */
+  sectionName: 'Name',
+  showSection: { one: 'Show {count} repository', other: 'Show {count} repositories' },
+  hideSection: 'Hide the repositories',
+  /** on a folded section's header: repositories or worktrees in it that are behind, diverged, in conflict, mid-merge or whose last fetch failed */
+  sectionAttention: { one: '{count} needs attention', other: '{count} need attention' },
+  sectionOverview: 'Section Overview',
+  fetchSection: 'Fetch All in Section',
+  pullSection: 'Pull All in Section (Fast-Forward Only)',
+  renameSection: 'Rename Section…',
+  renameSectionTitle: 'Rename Section',
+  moveSectionUp: 'Move Section Up',
+  moveSectionDown: 'Move Section Down',
+  /** its repositories stay in the workspace, in no section */
+  deleteSection: 'Delete Section (Keep Repositories)',
 } satisfies Area

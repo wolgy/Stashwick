@@ -33,6 +33,9 @@ export default {
   // ───────── Fetch All / Pull All ─────────
   fetchAllTitle: 'Fetch All',
   pullAllTitle: 'Pull All',
+  /** Fetch All / Pull All of one sidebar section; {section}: its name */
+  fetchSectionTitle: 'Fetch "{section}"',
+  pullSectionTitle: 'Pull "{section}"',
   /** {repo}: a repository's folder name */
   fetchRepo: 'Fetch {repo}',
   pullRepo: 'Pull {repo}',

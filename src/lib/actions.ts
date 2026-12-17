@@ -5,6 +5,7 @@ import {
   app, op, dialog, confirm, promptText, repo, toast, openWorktree, forgetRepoPath, saveConfig, addRepoPaths, workspace, openCompare, logConsole, refreshAll, visibleWorktrees, stateOp, openInEditor, logFilter, copyName, listedRepo, type MenuItem, type Field,
 } from './store.svelte'
 import { t } from './i18n'
+import { reposIn, renameInSections } from './sections'
 import { samePath, joinPath, parentDir, splitRemote, short, repoName, splitPath, sourceRoot, jvmReference } from './ui'
 
 export async function fetchAll() {
@@ -129,22 +130,35 @@ function report(title: string, res: BulkResult[]) {
   toast(failed ? 'error' : 'success', text)
 }
 
-/** Fetch All: every repository of the workspace (once per repo; its worktrees share the refs). */
-export async function fetchWorkspace() {
+/**
+ * The repositories Fetch All / Pull All work on, and the title of the run: the whole workspace, or
+ * only section `section` (its header's menu, or the Overview of that section).
+ */
+function bulkScope(section: string | null, kind: 'fetch' | 'pull') {
   const ws = workspace()
-  if (!ws.repos.length) return
-  await runBulk(t('actions.fetchAllTitle'), ws.repos, (run) => api.fetchRepos(run, ws.repos))
+  const sec = section ? ws.sections?.find((s) => s.id === section) : undefined
+  if (!sec) return { repos: ws.repos, title: kind === 'fetch' ? t('actions.fetchAllTitle') : t('actions.pullAllTitle') }
+  const title = kind === 'fetch' ? t('actions.fetchSectionTitle', { section: sec.name }) : t('actions.pullSectionTitle', { section: sec.name })
+  return { repos: reposIn(ws, sec.id), title }
+}
+
+/** Fetch All: every repository of the workspace or of one section (once per repo; its worktrees share the refs). */
+export async function fetchWorkspace(section: string | null = null) {
+  const { repos, title } = bulkScope(section, 'fetch')
+  if (!repos.length) return
+  await runBulk(title, repos, (run) => api.fetchRepos(run, repos))
 }
 
 /**
- * Pull All: fetch each repository once, then fast-forward it and each linked worktree the sidebar
- * shows (each has its own branch). Skipped: detached, no upstream, merge/rebase in progress, diverged.
+ * Pull All: fetch each repository (of the workspace or of one section) once, then fast-forward it and
+ * each linked worktree the sidebar shows (each has its own branch). Skipped: detached, no upstream,
+ * merge/rebase in progress, diverged.
  */
-export async function pullWorkspace() {
-  const ws = workspace()
-  if (!ws.repos.length) return
-  const groups: PullGroup[] = ws.repos.map((r) => ({ repo: r, worktrees: visibleWorktrees(r).map((w) => w.path) }))
-  await runBulk(t('actions.pullAllTitle'), groups.flatMap((g) => [g.repo, ...g.worktrees]), (run) => api.pullRepos(run, groups))
+export async function pullWorkspace(section: string | null = null) {
+  const { repos, title } = bulkScope(section, 'pull')
+  if (!repos.length) return
+  const groups: PullGroup[] = repos.map((r) => ({ repo: r, worktrees: visibleWorktrees(r).map((w) => w.path) }))
+  await runBulk(title, groups.flatMap((g) => [g.repo, ...g.worktrees]), (run) => api.pullRepos(run, groups))
 }
 
 /** Fetch one repository or worktree (Overview row). */
@@ -1240,7 +1254,10 @@ export async function moveWorktree(w: Worktree) {
   const ok = await op(t('actions.opMoveWorktree', { worktree: repoName(w.path) }), () => api.worktreeAction(main, 'move', w.path, to))
   if (ok === undefined) return
   const dest = await api.openRepo(to).catch(() => to)
-  for (const ws of app.config.workspaces) ws.repos = ws.repos.map((p) => (samePath(p, w.path) ? dest : p))
+  for (const ws of app.config.workspaces) {
+    for (const p of ws.repos) if (samePath(p, w.path)) renameInSections(ws, p, dest)
+    ws.repos = ws.repos.map((p) => (samePath(p, w.path) ? dest : p))
+  }
   if (wasActive) await openWorktree(dest)
   else saveConfig()
 }

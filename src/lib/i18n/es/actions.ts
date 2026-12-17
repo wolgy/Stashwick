@@ -23,6 +23,8 @@ export default {
 
   fetchAllTitle: 'Obtener todo',
   pullAllTitle: 'Traer todo',
+  fetchSectionTitle: 'Obtener «{section}»',
+  pullSectionTitle: 'Traer «{section}»',
   fetchRepo: 'Obtener {repo}',
   pullRepo: 'Traer {repo}',
   bulkStillRunning: '{title} todavía está en curso',

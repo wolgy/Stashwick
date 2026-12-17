@@ -4,11 +4,12 @@ import { api, IpcError, type ErrorCode, type LogOrder, type Launch, type WatchFa
 import { singleFlight } from './singleFlight'
 import { setLocale, t, type LocaleSetting } from './i18n'
 import { normPath, samePath, repoName, copyText, isTyping } from './ui'
+import { renameInSections, type SectionedWorkspace } from './sections'
 
-export interface Workspace {
+/** A named list of repositories (main checkouts), optionally put into sections (see sections.ts). */
+export interface Workspace extends SectionedWorkspace {
   id: string
   name: string
-  repos: string[]
 }
 export interface Settings {
   gitPath: string
@@ -203,6 +204,8 @@ export const app = $state({
   rebase: null as RebaseTarget | null,
   /** the workspace Overview tab is open */
   overview: false,
+  /** the Overview shows only this section of the workspace (see sections.ts); null: all of it */
+  overviewSection: null as string | null,
   bulk: null as BulkRun | null,
   /** last Fetch All / Pull All result per path that was skipped or failed (flagged on the repo row) */
   bulkNotes: {} as Record<string, BulkResult>,
@@ -829,6 +832,7 @@ export function removeRepo(path: string) {
   const ws = workspace()
   const wasActive = listedRepo(app.config.activeRepo) === path
   ws.repos = ws.repos.filter((r) => r !== path)
+  renameInSections(ws, path, null)
   if (wasActive) setActiveRepo(ws.repos[0] ?? null)
   saveConfig()
 }

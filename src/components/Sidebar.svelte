@@ -7,6 +7,7 @@
   import { samePath, repoName, summaryBranch, modLabel, headLabel, changesLabel, stateLabel } from '../lib/ui'
   import { formatLocale, t } from '../lib/i18n'
   import { removeWorktree, lockWorktree, cloneRepository, initRepository, fetchWorkspace, pullWorkspace, worktreeMenuItems, copyItems } from '../lib/actions'
+  import { groupRepos, numberedRepos, reposIn, sectionIdOf, placeRepo, moveInSection, addSection, deleteSection, type Section } from '../lib/sections'
 
   let filter = $state('')
   const ws = $derived(workspace())
@@ -14,10 +15,123 @@
   /** last Fetch All / Pull All failed here */
   const bulkError = (p: string) => (app.bulkNotes[p]?.outcome === 'error' ? app.bulkNotes[p].message : null)
   // a repo matches the filter by its own name or one of its worktrees'
-  const repos = $derived(ws.repos.filter((r) => !filter || matches(r) || visibleWorktrees(r).some((w) => matches(w.path))))
+  const shown = (r: string) => !filter || matches(r) || visibleWorktrees(r).some((w) => matches(w.path))
   const active = $derived(app.config.activeRepo)
   /** list entry that is active: the active repo itself, or the main checkout of the active linked worktree */
   const activeEntry = $derived(listedRepo(active))
+
+  // ───── sections (see sections.ts): a workspace without any shows just its repositories ─────
+  type Row =
+    | { kind: 'section'; section: Section; count: number; attention: number }
+    /** section: the section it is in (null: none) */
+    | { kind: 'repo'; path: string; section: string | null }
+  /** what needs a look (as the Overview's dot, behind or worse): shown on a folded section's header */
+  const needsAttention = (p: string) => {
+    const s = app.summaries[p]
+    return !!(s?.error || s?.conflicts || s?.state || s?.behind || bulkError(p))
+  }
+  /** The list's rows in order: the repositories in no section, then each section's header and repositories. */
+  const rows = $derived.by(() => {
+    const out: Row[] = []
+    for (const g of groupRepos(ws)) {
+      const hits = g.repos.filter(shown)
+      const id = g.section?.id ?? null
+      if (g.section) {
+        // filtering: only the sections with a match, unfolded
+        if (filter && !hits.length) continue
+        const checkouts = g.repos.flatMap((r) => [r, ...visibleWorktrees(r).map((w) => w.path)])
+        out.push({ kind: 'section', section: g.section, count: g.repos.length, attention: checkouts.filter(needsAttention).length })
+      }
+      // folded away, the active repository (if any) stays visible
+      const folded = !!g.section?.collapsed && !filter
+      for (const r of hits) if (!folded || r === activeEntry) out.push({ kind: 'repo', path: r, section: id })
+    }
+    return out
+  })
+  const hasRepos = $derived(rows.some((r) => r.kind === 'repo'))
+  /** the repositories Ctrl/⌘+1…9 switch to (as App.svelte numbers them) */
+  const numbered = $derived(numberedRepos(ws))
+
+  function toggleSection(sec: Section) {
+    sec.collapsed = !sec.collapsed
+    saveConfig()
+  }
+
+  /** Ask for a new section's name and add it (null: cancelled). */
+  async function newSection() {
+    const n = await promptText(t('sidebar.newSectionTitle'), t('sidebar.sectionName'))
+    return n ? addSection(ws, n) : null
+  }
+
+  /** The repository menu's Move to Section…: a new section's name when there is none yet, else pick one or name a new one. */
+  async function moveToSection(path: string) {
+    let id: string | null
+    if (!ws.sections?.length) {
+      id = await newSection()
+      if (!id) return
+    } else {
+      const res = await dialog({
+        title: t('sidebar.moveToSectionTitle', { repo: repoName(path) }),
+        fields: [
+          {
+            key: 'section',
+            label: t('sidebar.section'),
+            type: 'select',
+            value: sectionIdOf(ws, path) ?? '',
+            options: [{ value: '', label: t('sidebar.noSection') }, ...ws.sections.map((x) => ({ value: x.id, label: x.name }))],
+          },
+          { key: 'name', label: t('sidebar.orNewSection'), type: 'text', value: '' },
+        ],
+        ok: t('sidebar.move'),
+      })
+      if (!res) return
+      const name = String(res.name ?? '').trim()
+      id = name ? addSection(ws, name) : String(res.section) || null
+    }
+    placeRepo(ws, path, id, null)
+    saveConfig()
+  }
+
+  function sectionMenu(e: MouseEvent, sec: Section) {
+    const list = ws.sections ?? []
+    const i = list.indexOf(sec)
+    const n = reposIn(ws, sec.id).length
+    const moveSection = (d: number) => {
+      const next = [...list]
+      next.splice(i, 1)
+      next.splice(i + d, 0, sec)
+      ws.sections = next
+      saveConfig()
+    }
+    showMenu(e, [
+      { label: t('sidebar.sectionOverview'), disabled: !n, action: () => { app.overviewSection = sec.id; app.overview = true; app.view = 'overview' } },
+      { label: t('sidebar.fetchSection'), disabled: !n || !!app.bulk, action: () => fetchWorkspace(sec.id) },
+      { label: t('sidebar.pullSection'), disabled: !n || !!app.bulk, action: () => pullWorkspace(sec.id) },
+      '-',
+      {
+        label: t('sidebar.renameSection'),
+        action: async () => {
+          const name = await promptText(t('sidebar.renameSectionTitle'), t('sidebar.sectionName'), sec.name)
+          if (name) {
+            sec.name = name
+            saveConfig()
+          }
+        },
+      },
+      { label: t('sidebar.moveSectionUp'), disabled: i <= 0, action: () => moveSection(-1) },
+      { label: t('sidebar.moveSectionDown'), disabled: i >= list.length - 1, action: () => moveSection(1) },
+      '-',
+      {
+        label: t('sidebar.deleteSection'),
+        danger: true,
+        action: () => {
+          deleteSection(ws, sec.id)
+          if (app.overviewSection === sec.id) app.overviewSection = null
+          saveConfig()
+        },
+      },
+    ])
+  }
   const isActive = (p: string) => !!active && samePath(active, p)
   // rows other than the active one aren't watched: say when their counts were read
   const changesTitle = (p: string) => {
@@ -55,11 +169,12 @@
 
   // ───── drag to reorder (pointer events: HTML5 drag & drop is unreliable in the webview) ─────
   let listEl = $state<HTMLDivElement>()
+  /** to: the gap among the rows it would land in (0 = before the first row) */
   let drag = $state<{ path: string; startY: number; active: boolean; to: number } | null>(null)
   let suppressClick = false
   function dragStart(e: PointerEvent, path: string) {
     if (e.button !== 0 || filter) return
-    drag = { path, startY: e.clientY, active: false, to: ws.repos.indexOf(path) }
+    drag = { path, startY: e.clientY, active: false, to: rows.findIndex((r) => r.kind === 'repo' && r.path === path) }
     ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
   }
   function dragMove(e: PointerEvent) {
@@ -67,7 +182,7 @@
     if (!drag.active && Math.abs(e.clientY - drag.startY) < 5) return
     drag.active = true
     // insertion index: before the first item whose middle is below the pointer
-    const items = [...listEl.querySelectorAll<HTMLElement>('.entry')]
+    const items = [...listEl.querySelectorAll<HTMLElement>('[data-row]')]
     let to = items.length
     for (let i = 0; i < items.length; i++) {
       const r = items[i].getBoundingClientRect()
@@ -88,15 +203,17 @@
     if (!active) return
     suppressClick = true
     setTimeout(() => (suppressClick = false))
-    const from = ws.repos.indexOf(path)
+    // the rows around the gap, without the dragged repository itself
+    const from = rows.findIndex((r) => r.kind === 'repo' && r.path === path)
     if (from < 0) return
-    const list = [...ws.repos]
-    list.splice(from, 1)
-    list.splice(to > from ? to - 1 : to, 0, path)
-    if (list.some((p, i) => p !== ws.repos[i])) {
-      ws.repos = list
-      saveConfig()
-    }
+    const others = rows.filter((_, i) => i !== from)
+    const at = to > from ? to - 1 : to
+    const prev = others[at - 1]
+    const next = others[at]
+    // it goes into the section of the row above (a header: that section; nothing: no section)
+    const id = !prev ? null : prev.kind === 'section' ? prev.section.id : prev.section
+    const before = next?.kind === 'repo' && next.section === id ? next.path : null
+    if (placeRepo(ws, path, id, before)) saveConfig()
   }
 
   async function sortRepos(by: 'name' | 'path' | 'activity') {
@@ -143,9 +260,9 @@
         action: () => selectWorkspace(w.id),
       })),
       '-',
-      { label: t('sidebar.workspaceOverview'), disabled: !ws.repos.length, action: () => { app.overview = true; app.view = 'overview' } },
-      { label: t('sidebar.fetchAll'), shortcut: `${modLabel}Shift+F`, disabled: !ws.repos.length || !!app.bulk, action: fetchWorkspace },
-      { label: t('sidebar.pullAll'), shortcut: `${modLabel}Shift+T`, disabled: !ws.repos.length || !!app.bulk, action: pullWorkspace },
+      { label: t('sidebar.workspaceOverview'), disabled: !ws.repos.length, action: () => { app.overviewSection = null; app.overview = true; app.view = 'overview' } },
+      { label: t('sidebar.fetchAll'), shortcut: `${modLabel}Shift+F`, disabled: !ws.repos.length || !!app.bulk, action: () => fetchWorkspace() },
+      { label: t('sidebar.pullAll'), shortcut: `${modLabel}Shift+T`, disabled: !ws.repos.length || !!app.bulk, action: () => pullWorkspace() },
       '-',
       {
         label: t('sidebar.newWorkspace'),
@@ -154,6 +271,7 @@
           if (n) newWorkspace(n)
         },
       },
+      ...(ws.sections?.length ? [{ label: t('sidebar.newSection'), action: () => newSection().then((id) => id && saveConfig()) }] : []),
       { label: t('sidebar.sortByName'), disabled: ws.repos.length < 2, action: () => sortRepos('name') },
       { label: t('sidebar.sortByPath'), disabled: ws.repos.length < 2, action: () => sortRepos('path') },
       { label: t('sidebar.sortByLastModified'), disabled: ws.repos.length < 2, action: () => sortRepos('activity') },
@@ -183,6 +301,9 @@
 
   function repoMenu(e: MouseEvent, path: string) {
     const others = app.config.workspaces.filter((w) => w.id !== ws.id)
+    const sibs = reposIn(ws, sectionIdOf(ws, path))
+    const first = sibs.indexOf(path) === 0
+    const last = sibs.indexOf(path) === sibs.length - 1
     showMenu(e, [
       { label: t('sidebar.openInEditor'), action: () => { setActiveRepo(path); openInEditor([path]) } },
       ...copyItems(path, summaryBranch(app.summaries[path]?.branch)),
@@ -205,24 +326,19 @@
         },
       })),
       ...(others.length ? ['-' as const] : []),
-      { label: t('sidebar.moveToTop'), disabled: ws.repos.indexOf(path) === 0, action: () => move(path, -ws.repos.length) },
-      { label: t('sidebar.moveUp'), disabled: ws.repos.indexOf(path) === 0, action: () => move(path, -1) },
-      { label: t('sidebar.moveDown'), disabled: ws.repos.indexOf(path) === ws.repos.length - 1, action: () => move(path, 1) },
-      { label: t('sidebar.moveToBottom'), disabled: ws.repos.indexOf(path) === ws.repos.length - 1, action: () => move(path, ws.repos.length) },
+      { label: t('sidebar.moveToSection'), action: () => moveToSection(path) },
+      // within its section
+      { label: t('sidebar.moveToTop'), disabled: first, action: () => move(path, -ws.repos.length) },
+      { label: t('sidebar.moveUp'), disabled: first, action: () => move(path, -1) },
+      { label: t('sidebar.moveDown'), disabled: last, action: () => move(path, 1) },
+      { label: t('sidebar.moveToBottom'), disabled: last, action: () => move(path, ws.repos.length) },
       '-',
       { label: t('sidebar.removeFromWorkspace'), danger: true, action: () => removeRepo(path) },
     ])
   }
 
   function move(path: string, d: number) {
-    const i = ws.repos.indexOf(path)
-    const j = Math.max(0, Math.min(ws.repos.length - 1, i + d))
-    if (i < 0 || j === i) return
-    const list = [...ws.repos]
-    list.splice(i, 1)
-    list.splice(j, 0, path)
-    ws.repos = list
-    saveConfig()
+    if (moveInSection(ws, path, d)) saveConfig()
   }
 </script>
 
@@ -243,15 +359,40 @@
 
   <!-- ⌘C copies the active repository / worktree name (capture: the fold arrow stops pointerdown) -->
   <div class="list" bind:this={listEl} class:dragging={drag?.active} role="presentation" onpointerdowncapture={(e) => setCopySource(() => active && repoName(active), e)}>
-    {#each repos as path, i (path)}
+    {#each rows as row, i (row.kind === 'repo' ? row.path : `§${row.section.id}`)}
+      {#if row.kind === 'section'}
+      {@const sec = row.section}
+      {@const folded = !!sec.collapsed && !filter}
+      <div
+        class="section row"
+        data-row
+        class:drop-before={drag?.active && drag.to === i}
+        class:drop-after={drag?.active && drag.to === rows.length && i === rows.length - 1}
+        role="button"
+        tabindex="0"
+        onclick={() => !filter && toggleSection(sec)}
+        onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && !filter && toggleSection(sec)}
+        oncontextmenu={(e) => sectionMenu(e, sec)}
+        title={folded ? t('sidebar.showSection', { count: row.count }) : t('sidebar.hideSection')}
+      >
+        <span class="fold">{folded ? '▸' : '▾'}</span>
+        <span class="grow ellipsis">{sec.name}</span>
+        {#if folded && row.attention}<span class="dot" title={t('sidebar.sectionAttention', { count: row.attention })}>●</span>{/if}
+        <span class="dim">{row.count}</span>
+      </div>
+      {:else}
+      {@const path = row.path}
+      {@const num = numbered.indexOf(path)}
       {@const s = app.summaries[path]}
       {@const wts = shownWorktrees(path)}
       {@const nWt = visibleWorktrees(path).length}
       {@const folded = app.config.collapsedRepos.includes(path)}
       <div
         class="entry"
+        class:in-section={row.section !== null}
+        data-row
         class:drop-before={drag?.active && drag.to === i}
-        class:drop-after={drag?.active && drag.to === repos.length && i === repos.length - 1}
+        class:drop-after={drag?.active && drag.to === rows.length && i === rows.length - 1}
         class:dragged={drag?.active && drag.path === path}
       >
       <button
@@ -264,7 +405,7 @@
         onpointerup={dragEnd}
         onpointercancel={() => (drag = null)}
         oncontextmenu={(e) => repoMenu(e, path)}
-        title={path + (i < 9 ? `\n${modLabel}${i + 1}` : '') + (filter ? '' : `\n${t('sidebar.dragToReorder')}`)}
+        title={path + (num >= 0 && num < 9 ? `\n${modLabel}${num + 1}` : '') + (filter ? '' : `\n${t('sidebar.dragToReorder')}`)}
       >
         <div class="row">
           {#if nWt}
@@ -324,11 +465,13 @@
         </button>
       {/each}
       </div>
-    {:else}
+      {/if}
+    {/each}
+    {#if !hasRepos && (filter || !ws.sections?.length)}
       <div class="hint dim">
         {#if filter}{t('sidebar.noMatch')}{:else}{t('sidebar.noRepos')}{/if}
       </div>
-    {/each}
+    {/if}
   </div>
 
   <div class="actions">
@@ -401,9 +544,30 @@
   .entry {
     margin-bottom: 2px;
   }
+  .section {
+    gap: 4px;
+    padding: 8px 8px 3px;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--fg2);
+    cursor: pointer;
+    border-radius: 6px;
+  }
+  .section:hover {
+    background: var(--hover);
+  }
+  .section .dot {
+    color: var(--warn);
+    font-size: 9px;
+  }
+  .entry.in-section {
+    margin-left: 6px;
+  }
+  .section.drop-before,
   .entry.drop-before {
     box-shadow: inset 0 2px 0 var(--accent);
   }
+  .section.drop-after,
   .entry.drop-after {
     box-shadow: inset 0 -2px 0 var(--accent);
   }

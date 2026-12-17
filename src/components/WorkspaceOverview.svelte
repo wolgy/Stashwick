@@ -9,6 +9,7 @@
   import { samePath, repoName, summaryBranch, fmtDate, stateLabel } from '../lib/ui'
   import { t } from '../lib/i18n'
   import { singleFlight } from '../lib/singleFlight'
+  import { reposIn } from '../lib/sections'
 
   // The Overview tab: every repository of the workspace and each linked worktree the sidebar shows.
   // Built from the sidebar summaries; last commit time and base branch come from api.repoDetails,
@@ -33,6 +34,9 @@
   }
 
   const ws = $derived(workspace())
+  /** opened from a section's header: only its repositories (see sections.ts) */
+  const section = $derived(app.overviewSection ? ws.sections?.find((x) => x.id === app.overviewSection) : undefined)
+  const shownRepos = $derived(section ? reposIn(ws, section.id) : ws.repos)
   const inProgress = (k: string) =>
     ({ merging: t('overview.mergeInProgress'), rebasing: t('overview.rebaseInProgress'), 'cherry-picking': t('overview.cherryPickInProgress'), reverting: t('overview.revertInProgress') })[k] ?? k
   let details = $state.raw<Record<string, { key: string; d: RepoDetails }>>({})
@@ -60,7 +64,7 @@
 
   const rows = $derived.by(() => {
     const out: Row[] = []
-    for (const r of ws.repos) {
+    for (const r of shownRepos) {
       out.push(makeRow(r, r, false, out.length, null))
       for (const w of visibleWorktrees(r)) out.push(makeRow(w.path, r, true, out.length, w.branch))
     }
@@ -178,15 +182,15 @@
 
 <div class="overview">
   <div class="bar row">
-    <b class="ellipsis">{ws.name}</b>
+    <b class="ellipsis">{ws.name}{#if section}{` › ${section.name}`}{/if}</b>
     <span class="dim small">
       {t('overview.repositories', { count: counts.repos })}{#if counts.worktrees} · {t('overview.worktrees', { count: counts.worktrees })}{/if}
       {#if counts.attention} · <span class="warn">{t('overview.needAttention', { count: counts.attention })}</span>{/if}
     </span>
     <span class="grow"></span>
     {#if app.bulk}<span class="dim small">{app.bulk.title}… {app.bulk.done}/{app.bulk.total}</span>{:else if loading}<span class="dim small">{t('common.loading')}</span>{/if}
-    <button class="flat" disabled={!!app.bulk || !ws.repos.length} onclick={fetchWorkspace} title={t('overview.fetchAllTitle')}>⇣ {t('overview.fetchAll')}</button>
-    <button class="flat" disabled={!!app.bulk || !ws.repos.length} onclick={pullWorkspace} title={t('overview.pullAllTitle')}>⤓ {t('overview.pullAll')}</button>
+    <button class="flat" disabled={!!app.bulk || !shownRepos.length} onclick={() => fetchWorkspace(section?.id ?? null)} title={t('overview.fetchAllTitle')}>⇣ {t('overview.fetchAll')}</button>
+    <button class="flat" disabled={!!app.bulk || !shownRepos.length} onclick={() => pullWorkspace(section?.id ?? null)} title={t('overview.pullAllTitle')}>⤓ {t('overview.pullAll')}</button>
     <button class="flat" onclick={reload} title={t('common.refresh')}><Icon name="refresh" /></button>
     <button class="flat" onclick={() => closeTab('overview')} title={t('common.close')}><Icon name="close" /></button>
   </div>

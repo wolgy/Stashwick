@@ -23,6 +23,8 @@ export default {
 
   fetchAllTitle: '모두 페치',
   pullAllTitle: '모두 풀',
+  fetchSectionTitle: '“{section}” 페치',
+  pullSectionTitle: '“{section}” 풀',
   fetchRepo: '{repo} 페치',
   pullRepo: '{repo} 풀',
   bulkStillRunning: '{title}이(가) 아직 실행 중입니다',

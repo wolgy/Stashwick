@@ -23,6 +23,8 @@ export default {
 
   fetchAllTitle: 'すべてフェッチ',
   pullAllTitle: 'すべてプル',
+  fetchSectionTitle: '「{section}」をフェッチ',
+  pullSectionTitle: '「{section}」をプル',
   fetchRepo: '{repo} をフェッチ',
   pullRepo: '{repo} をプル',
   bulkStillRunning: '{title} はまだ実行中です',

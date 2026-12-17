@@ -23,6 +23,8 @@ export default {
 
   fetchAllTitle: '全部获取',
   pullAllTitle: '全部拉取',
+  fetchSectionTitle: '获取“{section}”',
+  pullSectionTitle: '拉取“{section}”',
   fetchRepo: '获取 {repo}',
   pullRepo: '拉取 {repo}',
   bulkStillRunning: '{title}仍在运行',
