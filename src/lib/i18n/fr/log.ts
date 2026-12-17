@@ -40,6 +40,8 @@ export default {
   jumpHidden: 'Le filtre de texte, d’utilisateur ou de chemin masque la tête de {branch}.',
   filterBranches: 'Filtrer les branches',
   clearBranchFilter: 'Retirer le filtre de branche',
+  eyeShow: 'Afficher dans le Journal, avec les autres branches qui ont un œil',
+  eyeHide: 'Ne plus afficher dans le Journal',
   allBranches: 'Toutes les branches',
   headCurrent: 'HEAD (branche courante)',
   local: 'Locales',

@@ -35,6 +35,8 @@ export default {
   jumpHidden: '텍스트, 사용자 또는 경로 필터가 {branch}의 헤드 커밋을 숨기고 있습니다.',
   filterBranches: '브랜치 필터',
   clearBranchFilter: '브랜치 필터 지우기',
+  eyeShow: '눈 아이콘이 있는 다른 브랜치와 함께 로그에 표시',
+  eyeHide: '로그에 더 이상 표시하지 않기',
   allBranches: '모든 브랜치',
   headCurrent: 'HEAD(현재 브랜치)',
   local: '로컬',

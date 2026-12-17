@@ -381,7 +381,7 @@ mod tests {
             stage(&r, &[format!("f{i}.txt")]).unwrap();
             commit(&r, &format!("c{i}"), false, false).unwrap();
         }
-        let subjects = |r: &Path| log(r, &LogQuery { branch: Some("HEAD".into()), ..Default::default() }).unwrap().into_iter().map(|c| c.subject).collect::<Vec<_>>();
+        let subjects = |r: &Path| log(r, &LogQuery { branches: vec!["HEAD".into()], ..Default::default() }).unwrap().into_iter().map(|c| c.subject).collect::<Vec<_>>();
         let tree = run_s(&r, &["rev-parse", "HEAD^{tree}"]).unwrap();
         // HEAD: amended in place, staged changes stay staged and out of the commit
         fs::write(r.join("f1.txt"), "staged\n").unwrap();
@@ -413,7 +413,7 @@ mod tests {
             ids.push(run_s(&r, &["rev-parse", "HEAD"]).unwrap().trim().to_string());
         }
         let tree = |r: &Path| run_s(r, &["rev-parse", "HEAD^{tree}"]).unwrap();
-        let subjects = |r: &Path| log(r, &LogQuery { branch: Some("HEAD".into()), ..Default::default() }).unwrap().into_iter().map(|c| c.subject).collect::<Vec<_>>();
+        let subjects = |r: &Path| log(r, &LogQuery { branches: vec!["HEAD".into()], ..Default::default() }).unwrap().into_iter().map(|c| c.subject).collect::<Vec<_>>();
         let before = tree(&r);
         // uncommitted changes survive (autostash)
         fs::write(r.join("f1.txt"), "dirty\n").unwrap();

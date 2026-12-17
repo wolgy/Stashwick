@@ -77,7 +77,7 @@ fn range_commits(repo: &Path, from: &str, to: &str) -> R<(Vec<Commit>, bool)> {
     if from == to {
         return Ok((vec![], false));
     }
-    let q = LogQuery { branch: Some(format!("{from}..{to}")), limit: MAX_COMPARE_COMMITS + 1, ..Default::default() };
+    let q = LogQuery { branches: vec![format!("{from}..{to}")], limit: MAX_COMPARE_COMMITS + 1, ..Default::default() };
     let mut v = log(repo, &q)?;
     let more = v.len() > MAX_COMPARE_COMMITS;
     v.truncate(MAX_COMPARE_COMMITS);

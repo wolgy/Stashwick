@@ -2,6 +2,7 @@ import { isTauri } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { api, IpcError, type ErrorCode, type LogOrder, type Launch, type WatchFailure, type BranchInfo, type BulkResult, type CompareMode, type RebaseCommit, type RepoStatus, type RepoSummary, type SequencerOp, type Worktree } from './api'
 import { singleFlight } from './singleFlight'
+import { existingRefs } from './branchSet'
 import { setLocale, t, type LocaleSetting } from './i18n'
 import { normPath, samePath, repoName, copyText, isTyping, newId } from './ui'
 import { mapRepos, type SectionedWorkspace } from './sections'
@@ -161,9 +162,9 @@ export interface MenuItem {
   submenu?: () => Promise<(MenuItem | '-')[]>
 }
 
-/** the Log's filters: a branch (null = all), a path, an author and message text ('' = any) */
+/** the Log's filters: the branches it shows ([] = all; also `HEAD` or a commit), a path, an author and message text ('' = any) */
 export function logFilter(path = '') {
-  return { branch: null as string | null, path, author: '', text: '' }
+  return { branches: [] as string[], path, author: '', text: '' }
 }
 
 /**
@@ -433,6 +434,9 @@ const loadBranches = singleFlight(async (r: string) => {
     if (repo() !== r) return
     stash = b.find((x) => x.kind === 'stash')?.hash ?? ''
     app.branches = b.filter((x) => x.kind !== 'stash')
+    // a branch deleted meanwhile leaves the Log's set of branches: git log fails on a name it doesn't know
+    const shown = existingRefs(app.logFilter.branches, app.branches)
+    if (shown.length !== app.logFilter.branches.length) app.logFilter.branches = shown
   } catch (e) {
     console.error('branches:', e)
     if (repo() === r) app.branches = []

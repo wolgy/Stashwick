@@ -184,7 +184,7 @@ export async function pushDialog(branch: string | null = null, presetForce = fal
   if (info?.upstream && !info.gone) {
     try {
       const shown = 200
-      const commits: Commit[] = await api.log(r, { branch: `${info.upstream}..${br}`, skip: 0, limit: shown + 1 })
+      const commits: Commit[] = await api.log(r, { branches: [`${info.upstream}..${br}`], skip: 0, limit: shown + 1 })
       if (!commits.length) message = t('actions.pushNothing', { branch: br, upstream: info.upstream })
       else {
         const p = { branch: br, upstream: info.upstream }
@@ -734,7 +734,7 @@ export function tagMenuItems(tag: TagRef, extra: (MenuItem | '-')[] = []): (Menu
   if (cur) items.push({ label: t('actions.mergeRefInto', { ref: tag.name, current: cur }), action: () => mergeInto(tag.name) })
   items.push(
     '-',
-    { label: t('actions.showInLog'), action: () => showInLog(tag.hash, tag.name) },
+    { label: t('actions.showInLog'), action: () => showInLog(tag.hash, `refs/tags/${tag.name}`) },
     { label: t('actions.compareWithCurrent'), action: () => compareWithCurrent(tag.name) },
     { label: t('actions.copyName'), action: () => copyName(tag.name) },
     { label: t('actions.pushTagEllipsis'), action: () => pushTag(tag) },
@@ -871,7 +871,7 @@ export async function resetTo(hash: string) {
 async function pushedOf(r: string, hashes: string[]) {
   const upstream = app.status?.upstream
   if (!upstream) return null
-  const unpushed = await api.log(r, { branch: `${upstream}..HEAD`, skip: 0, limit: 0 }).catch(() => null)
+  const unpushed = await api.log(r, { branches: [`${upstream}..HEAD`], skip: 0, limit: 0 }).catch(() => null)
   if (!unpushed) return null
   const set = new Set(unpushed.map((c) => c.hash))
   return { upstream, pushed: hashes.filter((h) => !set.has(h)) }

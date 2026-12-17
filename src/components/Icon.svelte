@@ -33,6 +33,8 @@
     trash: ['M4 7h16', 'M9 7V4h6v3', 'M6 7l1 13h10l1-13', 'M10 11v5', 'M14 11v5'],
     // a window with a left panel: hide / show the sidebar
     sidebar: ['M3 5h18v14H3Z', 'M9 5v14'],
+    // an eye (an almond around a pupil, r 3): shown in the Log
+    eye: ['M2 12c2.5-4.7 6-7 10-7s7.5 2.3 10 7c-2.5 4.7-6 7-10 7s-7.5-2.3-10-7Z', 'M15 12a3 3 0 1 1-6 0a3 3 0 1 1 6 0Z'],
   }
   export type IconName = keyof typeof paths
 </script>

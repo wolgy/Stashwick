@@ -47,6 +47,10 @@ export default {
   filterBranches: 'Filter branches',
   /** tooltip of the × on the branch-filter chip above the log */
   clearBranchFilter: 'Clear the branch filter',
+  /** tooltip of the eye icon on a branch or tag in the branch tree; the Log then shows only the branches that have an eye */
+  eyeShow: 'Show in the Log, with the other branches that have an eye',
+  /** tooltip of the eye icon on a branch or tag the Log shows; when no eye is left, the Log shows all branches */
+  eyeHide: 'Stop showing in the Log',
   allBranches: 'All branches',
   headCurrent: 'HEAD (Current Branch)',
   /** Branch tree section: local branches */

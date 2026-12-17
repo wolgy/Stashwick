@@ -35,6 +35,8 @@ export default {
   jumpHidden: 'Der Text-, Benutzer- oder Pfadfilter blendet die Spitze von {branch} aus.',
   filterBranches: 'Branches filtern',
   clearBranchFilter: 'Branch-Filter entfernen',
+  eyeShow: 'Im Log anzeigen, zusammen mit den anderen Branches mit einem Auge',
+  eyeHide: 'Nicht mehr im Log anzeigen',
   allBranches: 'Alle Branches',
   headCurrent: 'HEAD (aktueller Branch)',
   local: 'Lokal',

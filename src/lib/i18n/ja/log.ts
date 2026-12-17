@@ -35,6 +35,8 @@ export default {
   jumpHidden: 'テキスト、ユーザー、またはパスのフィルターで {branch} の先頭コミットが非表示になっています。',
   filterBranches: 'ブランチを絞り込み',
   clearBranchFilter: 'ブランチの絞り込みを解除',
+  eyeShow: '目のアイコンが付いた他のブランチと一緒にログに表示',
+  eyeHide: 'ログに表示しない',
   allBranches: 'すべてのブランチ',
   headCurrent: 'HEAD (現在のブランチ)',
   local: 'ローカル',

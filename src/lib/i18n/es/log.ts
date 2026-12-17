@@ -39,6 +39,8 @@ export default {
   jumpHidden: 'El filtro de texto, usuario o ruta oculta la punta de {branch}.',
   filterBranches: 'Filtrar ramas',
   clearBranchFilter: 'Quitar el filtro de rama',
+  eyeShow: 'Mostrar en el Log, con las demás ramas que tienen un ojo',
+  eyeHide: 'Dejar de mostrar en el Log',
   allBranches: 'Todas las ramas',
   headCurrent: 'HEAD (rama actual)',
   local: 'Locales',

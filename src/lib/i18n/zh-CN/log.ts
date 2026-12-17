@@ -35,6 +35,8 @@ export default {
   jumpHidden: '文本、用户或路径过滤隐藏了 {branch} 的头提交。',
   filterBranches: '筛选分支',
   clearBranchFilter: '清除分支筛选',
+  eyeShow: '在日志中显示，与其他带眼睛图标的分支一起',
+  eyeHide: '不再在日志中显示',
   allBranches: '所有分支',
   headCurrent: 'HEAD（当前分支）',
   local: '本地',

@@ -58,8 +58,11 @@ pub struct Commit {
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct LogQuery {
-    #[cfg_attr(test, ts(optional = nullable))]
-    pub branch: Option<String>,
+    /// the revisions to list: branches, tags, `HEAD`, a commit or a range such as `origin/x..x`.
+    /// Empty: every branch, tag and HEAD. The Log's branch filter is the set of branches it shows.
+    #[serde(default)]
+    #[cfg_attr(test, ts(as = "Option<Vec<String>>", optional))]
+    pub branches: Vec<String>,
     #[cfg_attr(test, ts(optional = nullable))]
     pub author: Option<String>,
     #[cfg_attr(test, ts(optional = nullable))]
@@ -139,20 +142,20 @@ fn log_args(repo: &Path, q: &LogQuery, format: &str) -> R<Option<LogArgs>> {
     // every ref and HEAD with its commit (show-ref exits 1 when there are none): whether HEAD and
     // any branch exist, the key of a kept `git log` (log_page) and of the in-main set
     let refs = run_s(repo, &["show-ref", "--head"]).unwrap_or_default();
-    let revs: Vec<String> = match q.branch.as_ref().filter(|s| !s.is_empty()) {
+    let chosen: Vec<&str> = q.branches.iter().map(String::as_str).filter(|s| !s.is_empty()).collect();
+    let revs: Vec<String> = if !chosen.is_empty() {
         // a ref name from the repository (`--output=…` is a valid tag name) must not become an option
-        Some(b) => vec![not_option("revision", b)?.to_string()],
-        None => {
-            let head = refs.lines().any(|l| l.ends_with(" HEAD"));
-            if !head && !refs.lines().any(|l| l.contains(" refs/heads/") || l.contains(" refs/remotes/")) {
-                return Ok(None);
-            }
-            let mut v: Vec<String> = ["--branches", "--remotes", "--tags"].map(String::from).into();
-            if head {
-                v.push("HEAD".into());
-            }
-            v
+        chosen.into_iter().map(|b| not_option("revision", b).map(String::from)).collect::<R<_>>()?
+    } else {
+        let head = refs.lines().any(|l| l.ends_with(" HEAD"));
+        if !head && !refs.lines().any(|l| l.contains(" refs/heads/") || l.contains(" refs/remotes/")) {
+            return Ok(None);
         }
+        let mut v: Vec<String> = ["--branches", "--remotes", "--tags"].map(String::from).into();
+        if head {
+            v.push("HEAD".into());
+        }
+        v
     };
     a.extend(revs.iter().cloned());
     a.push("--".into());
@@ -559,7 +562,11 @@ mod tests {
         let tag = "--output=clobbered".to_string();
         // a valid ref name: `git clone` brings it along
         sh(&d, &["update-ref", &format!("refs/tags/{tag}"), "HEAD"]);
-        assert!(log(&d, &LogQuery { branch: Some(tag), ..Default::default() }).is_err());
+        assert!(log(&d, &LogQuery { branches: vec![tag.clone()], ..Default::default() }).is_err());
+        // also when it is one of several
+        assert!(log(&d, &LogQuery { branches: vec!["HEAD".into(), tag.clone()], ..Default::default() }).is_err());
+        // by its full name, as the Log's branch tree passes it, it is a revision
+        assert_eq!(log(&d, &LogQuery { branches: vec![format!("refs/tags/{tag}")], ..Default::default() }).unwrap().len(), 1);
         assert!(!target.exists(), "git log wrote the file named by the ref");
         assert!(commit_detail(&d, "--output=x").is_err());
         let _ = fs::remove_dir_all(&d);
@@ -602,7 +609,7 @@ mod tests {
         assert_eq!(page(0, 2), ["new", "c24"]);
         assert_eq!(page(2, 2), ["c23", "c22"]);
         // a bad revision still reports git's error
-        assert!(log(&d, &LogQuery { branch: Some("nope".into()), limit: 5, ..Default::default() }).is_err());
+        assert!(log(&d, &LogQuery { branches: vec!["nope".into()], limit: 5, ..Default::default() }).is_err());
         let _ = fs::remove_dir_all(&d);
     }
 
@@ -623,8 +630,13 @@ mod tests {
         assert!(at.is_some());
         assert_eq!(log_row(&d, &all, &tip), Ok(at));
         // a branch filter or a text filter that hides it: not listed
-        let head_only = LogQuery { branch: Some("HEAD".into()), ..Default::default() };
+        let head_only = LogQuery { branches: vec!["HEAD".into()], ..Default::default() };
         assert_eq!(log_row(&d, &head_only, &tip), Ok(None));
+        // a set of branches that has it: the row in that set's log, as its pages list it
+        let set = LogQuery { branches: vec!["HEAD".into(), "side".into()], ..Default::default() };
+        let rows: Vec<String> = log(&d, &set).unwrap().into_iter().map(|c| c.hash).collect();
+        assert_eq!(rows.len(), 7);
+        assert_eq!(log_row(&d, &set, &tip), Ok(rows.iter().position(|h| *h == tip)));
         let by_text = LogQuery { text: Some("main".into()), ..Default::default() };
         assert_eq!(log_row(&d, &by_text, &tip), Ok(None));
         assert_eq!(log_row(&d, &LogQuery { text: Some("side".into()), ..Default::default() }, &tip), Ok(Some(0)));
@@ -687,7 +699,7 @@ mod tests {
         // protected: on the remote's main (f1 and its ancestors)
         assert_eq!(protected(&r), pairs(&[("f2", false), ("f1", true), ("m2", true), ("m1", true)]));
         // a filtered query still gets the flag
-        let q = LogQuery { branch: Some("feat".into()), skip: 1, limit: 1, in_main: true, ..Default::default() };
+        let q = LogQuery { branches: vec!["feat".into()], skip: 1, limit: 1, in_main: true, ..Default::default() };
         assert!(log(&r, &q).unwrap()[0].in_main);
         // only when asked for
         assert!(log(&r, &LogQuery::default()).unwrap().iter().all(|c| !c.in_main));

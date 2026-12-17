@@ -7,6 +7,7 @@
   import { commitMenuRefs, nestIfMore } from '../lib/commitMenu'
   import { splitter, sizeStore, copyText, splitRemote, fmtDate, short, mod, isModKey, fileLabel } from '../lib/ui'
   import { resizable } from '../lib/resizable.svelte'
+  import { toggleRef, existingRefs, clickSelection, jumpKeepsSet, type TreeSelection } from '../lib/branchSet'
   import { untrack } from 'svelte'
   import { t } from '../lib/i18n'
   import { rowLabels, labelText, labelRefs, type RowLabel } from '../lib/refLabels'
@@ -184,7 +185,7 @@
   /** the Log's query for the current filters, from row `skip` on, at most `limit` rows (0: all) */
   function query(skip = 0, limit = 0): LogQuery {
     return {
-      branch: app.logFilter.branch,
+      branches: [...app.logFilter.branches],
       author: app.logFilter.author || null,
       text: app.logFilter.text || null,
       path: app.logFilter.path || null,
@@ -255,7 +256,7 @@
     if (i >= 0) {
       app.logReveal = null
       reveal(want.hash, i)
-    } else if (app.logFilter.branch !== want.ref && !error) app.logFilter.branch = want.ref
+    } else if (onlyShown !== want.ref && !error) app.logFilter.branches = [want.ref]
     else app.logReveal = null
   })
   /** select the commit of row `i` and scroll it to the middle of the view */
@@ -294,10 +295,10 @@
       const row = await api.logRow(r, q, want.hash)
       if (!still()) return
       if (row !== null && row >= commits.length && !exhausted) return void load(false, row)
-      if (row === null && q.branch) {
-        const all = await api.logRow(r, { ...q, branch: null }, want.hash)
+      if (row === null && q.branches?.length) {
+        const all = await api.logRow(r, { ...q, branches: [] }, want.hash)
         if (!still()) return
-        if (all !== null) return void (app.logFilter.branch = null)
+        if (all !== null) return void (app.logFilter.branches = [])
       }
       done(-1)
       if (row === null) toast('info', t('log.jumpHidden', { branch: want.name }))
@@ -310,6 +311,12 @@
   /** a jump asked for after Show in Log replaces it, as Show in Log replaces a jump */
   function jumpTo(b: BranchInfo) {
     app.logReveal = null
+    // a branch outside the set of branches shown: all branches. Not settled until they are loaded,
+    // so the jump doesn't look for the head in the rows of the set.
+    if (!jumpKeepsSet(app.logFilter.branches, b.full, b.current)) {
+      app.logFilter.branches = []
+      settled = false
+    }
     jump = { hash: b.hash, name: b.name }
   }
 
@@ -331,7 +338,7 @@
     const refs = app.refsToken
     const r = app.config.activeRepo
     const f = app.logFilter
-    const key = JSON.stringify([r, f.branch, f.path, f.author, f.text, app.config.settings.logOrder])
+    const key = JSON.stringify([r, f.branches, f.path, f.author, f.text, app.config.settings.logOrder])
     if (key !== seenKey) due = 'filters'
     else if (refs !== seenRefs) due ??= 'refs'
     else return // the same filters again (Show in Log, Show History)
@@ -362,6 +369,7 @@
     jumpReq++
     jump = null
     picked = null
+    treeSel = { refs: [], anchor: null }
     commits = []
     graph = []
     exhausted = false
@@ -631,19 +639,40 @@
   })
   const tags = $derived(app.branches.filter((b) => b.kind === 'tag' && b.name.toLowerCase().includes(tf)))
 
-  function setBranch(b: string | null) {
+  // the branches and tags the tree shows, top to bottom (Shift-click selects a range of them)
+  const treeOrder = $derived([
+    ...(collapsed.local ? [] : locals),
+    ...(collapsed.remote ? [] : Object.entries(remotesByName).flatMap(([r, list]) => (remoteFolded(r, list.length) ? [] : list))),
+    ...(collapsed.tags ? [] : tags),
+  ].map((b) => b.full))
+
+  /** the set of branches the Log shows (see branchSet.ts) */
+  function setBranches(refs: string[]) {
     jump = null
     picked = null
-    app.logFilter.branch = b
+    app.logFilter.branches = refs
   }
-  /** the branch or tag last clicked in the tree: a click may jump instead of filtering, and ⌘C copies it */
+  const shownSet = $derived(new Set(app.logFilter.branches))
+  /** the one revision the Log shows, when it is one (Show in Log's ref, a branch for ⌘C) */
+  const onlyShown = $derived(app.logFilter.branches.length === 1 ? app.logFilter.branches[0] : null)
+  /** the branch filter as names, for its chip: the branches' short names, else as given (HEAD, a commit) */
+  const shownNames = $derived(app.logFilter.branches.map((r) => app.branches.find((b) => b.full === r)?.name ?? r))
+  /** the branches and tags selected in the tree (row highlight; the eyes show the set instead) */
+  let treeSel = $state<TreeSelection>({ refs: [], anchor: null })
+  const treeSelSet = $derived(new Set(treeSel.refs))
+  /** the branch or tag (full name) last clicked in the tree: a click may jump instead of filtering, and ⌘C copies it */
   let picked: string | null = null
-  /** a single click on a branch or tag: as set in Settings (double-click checks out either way) */
-  function clickTree(b: BranchInfo) {
-    const mode = app.config.settings.treeClick
-    if (mode === 'filter') setBranch(b.name)
-    else if (mode === 'jump') jumpTo(b)
-    picked = b.name
+  /** a single click on a branch or tag selects it and does as set in Settings (double-click checks out
+   * either way); ⌘/Ctrl-click and Shift-click only select, for "Show in Log Only" */
+  function clickTree(b: BranchInfo, e: MouseEvent) {
+    const how = mod(e) ? 'toggle' : e.shiftKey ? 'range' : 'plain'
+    treeSel = clickSelection(treeSel, b.full, treeOrder, how)
+    if (how === 'plain') {
+      const mode = app.config.settings.treeClick
+      if (mode === 'filter') setBranches([b.full])
+      else if (mode === 'jump') jumpTo(b)
+    }
+    picked = b.full
   }
   /** ⌘C after clicking a commit copies its message (the one in the details panel when several are marked) */
   function commitCopy() {
@@ -653,13 +682,21 @@
   /** ⌘C after clicking in the branch tree copies the branch or tag clicked, else the one filtered on
    * (HEAD: the current branch); not a commit hash that Show in Log filtered on */
   function treeCopyName() {
-    const f = picked ?? app.logFilter.branch
-    return f === 'HEAD' ? app.status?.branch : app.branches.find((b) => b.name === f)?.name
+    const f = picked ?? onlyShown
+    return f === 'HEAD' ? app.status?.branch : app.branches.find((b) => b.full === f)?.name
   }
+  /** right-click on a branch of a multi-selection: "Show in Log Only" for all of them; on another
+   * branch: it alone is selected, with its full menu */
   function treeMenu(b: BranchInfo, e: MouseEvent) {
+    if (treeSel.refs.length > 1 && treeSelSet.has(b.full)) {
+      // without the ones deleted since they were selected
+      const refs = existingRefs(treeSel.refs, app.branches)
+      return showMenu(e, [{ label: t('log.showInLogOnly'), action: () => setBranches(refs) }])
+    }
+    treeSel = { refs: [b.full], anchor: b.full }
     const log: MenuItem[] = [
       { label: t('log.jumpToBranchHead'), action: () => jumpTo(b) },
-      { label: t('log.showInLogOnly'), action: () => setBranch(b.name) },
+      { label: t('log.showInLogOnly'), action: () => setBranches([b.full]) },
     ]
     showMenu(e, b.kind === 'tag' ? tagMenuItems(b, log) : branchMenuItems(b, ['-', ...log]))
   }
@@ -689,28 +726,39 @@
   <div class="tree" style="width:{tree.size}px">
     <div class="tree-search"><input type="text" placeholder={t('log.filterBranches')} bind:value={treeFilter} spellcheck="false" /></div>
     <div class="tree-body" role="presentation" onpointerdown={(e) => setCopySource(treeCopyName, e)}>
-      <button class="node top" class:on={app.logFilter.branch === null} onclick={() => setBranch(null)}>{t('log.allBranches')}</button>
-      <button class="node top" class:on={app.logFilter.branch === 'HEAD'} onclick={() => setBranch('HEAD')}>{t('log.headCurrent')}</button>
+      <!-- filter choices, not selectable: their highlight is the filter. HEAD (current) replaces the set of
+           branches, and stays highlighted while eyes add branches to it -->
+      <button class="node top" class:on={!app.logFilter.branches.length} onclick={() => setBranches([])}>{t('log.allBranches')}</button>
+      <button class="node top" class:on={shownSet.has('HEAD')} onclick={() => setBranches(['HEAD'])}>{t('log.headCurrent')}</button>
+
+      <!-- a branch's eye adds it to the set of branches the Log shows, or takes it out; shown on hover, and always on the branches in the set -->
+      {#snippet eye(b: BranchInfo)}
+        {@const shown = shownSet.has(b.full)}
+        <button class="flat eye" class:shown aria-pressed={shown} onclick={() => setBranches(toggleRef(app.logFilter.branches, b.full))} title={t(shown ? 'log.eyeHide' : 'log.eyeShow')}><Icon name="eye" /></button>
+      {/snippet}
 
       <button class="node head" onclick={() => (collapsed.local = !collapsed.local)}>{collapsed.local ? '▸' : '▾'} {t('log.local')} <span class="dim">{locals.length}</span></button>
       {#if !collapsed.local}
         {#each locals as b (b.full)}
-          <button
-            class="node leaf"
-            class:on={app.logFilter.branch === b.name}
-            class:current={b.current}
-            onclick={() => clickTree(b)}
-            ondblclick={() => !b.current && checkout(b)}
-            oncontextmenu={(e) => treeMenu(b, e)}
-            title={(b.upstream ? t('log.tracks', { upstream: b.upstream }) : t('log.noUpstream')) + (otherWorktree(b) ? '\n' + t('log.checkedOutInWorktreeLine', { worktree: b.worktree ?? '' }) : '')}
-          >
-            <span class="ellipsis grow">{b.current ? '◆ ' : ''}{b.name}</span>
-            {#if b.base}{@render baseMark(b)}{/if}
-            {#if otherWorktree(b)}<span class="wt" title={t('log.checkedOutInWorktree', { worktree: b.worktree ?? '' })}>⧉</span>{/if}
-            {#if b.ahead}<span class="ab">↑{b.ahead}</span>{/if}
-            {#if b.behind}<span class="ab">↓{b.behind}</span>{/if}
-            {#if b.gone}<span class="dim small">{t('log.gone')}</span>{/if}
-          </button>
+          <div class="leafrow">
+            <button
+              class="node leaf"
+              class:on={treeSelSet.has(b.full)}
+              class:current={b.current}
+              onclick={(e) => clickTree(b, e)}
+              ondblclick={() => !b.current && checkout(b)}
+              oncontextmenu={(e) => treeMenu(b, e)}
+              title={(b.upstream ? t('log.tracks', { upstream: b.upstream }) : t('log.noUpstream')) + (otherWorktree(b) ? '\n' + t('log.checkedOutInWorktreeLine', { worktree: b.worktree ?? '' }) : '')}
+            >
+              <span class="ellipsis grow">{b.current ? '◆ ' : ''}{b.name}</span>
+              {#if b.base}{@render baseMark(b)}{/if}
+              {#if otherWorktree(b)}<span class="wt" title={t('log.checkedOutInWorktree', { worktree: b.worktree ?? '' })}>⧉</span>{/if}
+              {#if b.ahead}<span class="ab">↑{b.ahead}</span>{/if}
+              {#if b.behind}<span class="ab">↓{b.behind}</span>{/if}
+              {#if b.gone}<span class="dim small">{t('log.gone')}</span>{/if}
+            </button>
+            {@render eye(b)}
+          </div>
         {/each}
       {/if}
 
@@ -721,10 +769,13 @@
           <button class="node sub" onclick={() => (collapsed['r:' + rname] = !folded)}>{folded ? '▸' : '▾'} {rname} <span class="dim">{list.length}</span></button>
           {#if !folded}
             {#each list as b (b.full)}
-              <button class="node leaf deep" class:on={app.logFilter.branch === b.name} onclick={() => clickTree(b)} ondblclick={() => checkout(b)} oncontextmenu={(e) => treeMenu(b, e)}>
-                <span class="ellipsis">{b.name.slice(rname.length + 1)}</span>
-                {#if b.base}{@render baseMark(b)}{/if}
-              </button>
+              <div class="leafrow">
+                <button class="node leaf deep" class:on={treeSelSet.has(b.full)} onclick={(e) => clickTree(b, e)} ondblclick={() => checkout(b)} oncontextmenu={(e) => treeMenu(b, e)}>
+                  <span class="ellipsis">{b.name.slice(rname.length + 1)}</span>
+                  {#if b.base}{@render baseMark(b)}{/if}
+                </button>
+                {@render eye(b)}
+              </div>
             {/each}
           {/if}
         {/each}
@@ -733,9 +784,12 @@
       <button class="node head" onclick={() => (collapsed.tags = !collapsed.tags)}>{collapsed.tags ? '▸' : '▾'} {t('log.tags')} <span class="dim">{tags.length}</span></button>
       {#if !collapsed.tags}
         {#each tags as b (b.full)}
-          <button class="node leaf" class:on={app.logFilter.branch === b.name} onclick={() => clickTree(b)} oncontextmenu={(e) => treeMenu(b, e)}>
-            <span class="ellipsis">{b.name}</span>
-          </button>
+          <div class="leafrow">
+            <button class="node leaf" class:on={treeSelSet.has(b.full)} onclick={(e) => clickTree(b, e)} oncontextmenu={(e) => treeMenu(b, e)}>
+              <span class="ellipsis">{b.name}</span>
+            </button>
+            {@render eye(b)}
+          </div>
         {/each}
       {/if}
     </div>
@@ -748,8 +802,8 @@
       <input type="text" class="grow" placeholder={t('log.filterText')} bind:this={textFilter} bind:value={app.logFilter.text} spellcheck="false" />
       <input type="text" style="width:130px" placeholder={t('log.filterUser')} bind:value={app.logFilter.author} spellcheck="false" />
       <input type="text" style="width:170px" placeholder={t('log.filterPath')} bind:value={app.logFilter.path} spellcheck="false" />
-      {#if app.logFilter.branch}
-        <span class="chip">⎇ {app.logFilter.branch} <button class="flat x" onclick={() => setBranch(null)} title={t('log.clearBranchFilter')}><Icon name="close" /></button></span>
+      {#if shownNames.length}
+        <span class="chip" title={shownNames.join('\n')}><span class="ellipsis">⎇ {shownNames.join(', ')}</span> <button class="flat x" onclick={() => setBranches([])} title={t('log.clearBranchFilter')}><Icon name="close" /></button></span>
       {/if}
       {#if filtered}<button class="flat" onclick={() => Object.assign(app.logFilter, { text: '', author: '', path: '' })}>{t('log.clear')}</button>{/if}
       <select bind:value={app.config.settings.logOrder} onchange={saveConfig} title={t(app.config.settings.logOrder === 'topo' ? 'log.orderTopoTip' : 'log.orderDateTip')} aria-label={t('log.order')}>
@@ -963,6 +1017,36 @@
   .node.deep {
     padding-left: 34px;
   }
+  /* a branch row: the branch, and its eye over the right end */
+  .leafrow {
+    position: relative;
+  }
+  .leafrow .node {
+    padding-right: 24px;
+  }
+  .eye {
+    position: absolute;
+    right: 2px;
+    top: 2px;
+    height: 18px;
+    width: 20px;
+    padding: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--fg3);
+    /* not visibility: a hidden button can't take the keyboard focus that shows it */
+    opacity: 0;
+    --icon-size: 14px;
+  }
+  .leafrow:hover .eye,
+  .eye:focus-visible,
+  .eye.shown {
+    opacity: 1;
+  }
+  .eye.shown {
+    color: var(--accent);
+  }
   .node.current {
     color: var(--warn);
     font-weight: 600;
@@ -1006,8 +1090,11 @@
     padding: 0 0 0 8px;
     font-size: 12px;
     white-space: nowrap;
+    max-width: 260px;
+    min-width: 0;
   }
   .chip .x {
+    flex: none;
     --icon-size: 12px;
   }
   .thead {
