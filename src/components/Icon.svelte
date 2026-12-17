@@ -31,6 +31,8 @@
     check: ['M5 12.5l4.5 4.5L19 7'],
     // a bin with a lid
     trash: ['M4 7h16', 'M9 7V4h6v3', 'M6 7l1 13h10l1-13', 'M10 11v5', 'M14 11v5'],
+    // a window with a left panel: hide / show the sidebar
+    sidebar: ['M3 5h18v14H3Z', 'M9 5v14'],
   }
   export type IconName = keyof typeof paths
 </script>

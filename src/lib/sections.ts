@@ -122,6 +122,31 @@ export function deleteSection(ws: SectionedWorkspace, id: string) {
 }
 
 /**
+ * What Collapse All / Expand All would change in the sidebar: whether a section or a repository's
+ * worktree rows are still open (`canFold`) or folded (`canUnfold`). `collapsed` is the config's
+ * `collapsedRepos`; `hasWorktrees` says which repositories have worktree rows to fold at all.
+ */
+export function foldState(ws: SectionedWorkspace, collapsed: string[], hasWorktrees: (path: string) => boolean) {
+  const secs = ws.sections ?? []
+  const repos = ws.repos.filter(hasWorktrees)
+  return {
+    canFold: secs.some((s) => !s.collapsed) || repos.some((r) => !collapsed.includes(r)),
+    canUnfold: secs.some((s) => s.collapsed) || repos.some((r) => collapsed.includes(r)),
+  }
+}
+
+/**
+ * Collapse All (`fold`) / Expand All: fold or unfold every section of the workspace and every one of
+ * its repositories' worktree rows. Returns the new `collapsedRepos`; other workspaces' entries stay.
+ * Every repository is folded, also those without worktrees yet, so one added later starts folded too.
+ */
+export function setAllFolded(ws: SectionedWorkspace, collapsed: string[], fold: boolean): string[] {
+  for (const s of ws.sections ?? []) s.collapsed = fold
+  const rest = collapsed.filter((r) => !ws.repos.includes(r))
+  return fold ? [...rest, ...ws.repos] : rest
+}
+
+/**
  * Rewrite the workspace's repository paths: `f` gives each one's new path, or null to drop it; a path
  * already listed (samePath) is dropped too. Each repository keeps its section under its new path.
  * Returns whether anything changed.

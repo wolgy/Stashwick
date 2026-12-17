@@ -8,6 +8,7 @@ export default {
 
   worktreesTitle: '工作树：列出、添加、打开和移除',
   branchesTitle: '分支 ({shortcut})',
+  showSidebar: '显示侧边栏 ({shortcut})',
   commitTab: '提交',
   logTab: '日志',
   annotateTab: '注解：{name}',

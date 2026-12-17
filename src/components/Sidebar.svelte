@@ -1,13 +1,14 @@
 <script lang="ts">
   import { open } from '@tauri-apps/plugin-dialog'
   import {
-    app, workspace, setActiveRepo, selectWorkspace, addRepoPaths, removeRepo, newWorkspace, saveConfig, showMenu, promptText, confirm, toast, openInEditor, dialog, listedRepo, visibleWorktrees, refreshSummaries, setCopySource,
+    app, workspace, setActiveRepo, selectWorkspace, addRepoPaths, removeRepo, newWorkspace, saveConfig, showMenu, promptText, confirm, toast, openInEditor, dialog, listedRepo, visibleWorktrees, refreshSummaries, setCopySource, toggleSidebar,
 } from '../lib/store.svelte'
+  import Icon from './Icon.svelte'
   import { api, type Worktree } from '../lib/api'
   import { samePath, repoName, summaryBranch, modLabel, headLabel, changesLabel, stateLabel } from '../lib/ui'
   import { formatLocale, t } from '../lib/i18n'
   import { removeWorktree, lockWorktree, cloneRepository, initRepository, fetchWorkspace, pullWorkspace, worktreeMenuItems, copyItems } from '../lib/actions'
-  import { groupRepos, numberedRepos, reposIn, sectionIdOf, placeRepo, setSection, moveInSection, moveSection, addSection, deleteSection, type Section } from '../lib/sections'
+  import { groupRepos, numberedRepos, reposIn, sectionIdOf, placeRepo, setSection, moveInSection, moveSection, addSection, deleteSection, foldState, setAllFolded, type Section } from '../lib/sections'
 
   let filter = $state('')
   const ws = $derived(workspace())
@@ -251,7 +252,14 @@
     return res ? found.filter((_, i) => res[String(i)]) : null
   }
 
+  /** Collapse All / Expand All: every section and every repository's worktree rows of this workspace */
+  function foldAll(fold: boolean) {
+    app.config.collapsedRepos = setAllFolded(ws, app.config.collapsedRepos, fold)
+    saveConfig()
+  }
+
   function wsMenu(e: MouseEvent) {
+    const fs = foldState(ws, app.config.collapsedRepos, (r) => visibleWorktrees(r).length > 0)
     showMenu(e, [
       ...app.config.workspaces.map((w) => ({
         label: (w.id === ws.id ? '✓ ' : '   ') + `${w.name}  (${w.repos.length})`,
@@ -273,6 +281,9 @@
       { label: t('sidebar.sortByName'), disabled: ws.repos.length < 2, action: () => sortRepos('name') },
       { label: t('sidebar.sortByPath'), disabled: ws.repos.length < 2, action: () => sortRepos('path') },
       { label: t('sidebar.sortByLastModified'), disabled: ws.repos.length < 2, action: () => sortRepos('activity') },
+      '-',
+      { label: t('sidebar.collapseAll'), disabled: !fs.canFold, action: () => foldAll(true) },
+      { label: t('sidebar.expandAll'), disabled: !fs.canUnfold, action: () => foldAll(false) },
       '-',
       {
         label: t('sidebar.renameWorkspace'),
@@ -341,10 +352,13 @@
 </script>
 
 <aside class="sidebar">
-  <button class="ws flat" onclick={wsMenu} title={t('sidebar.switchWorkspace')}>
-    <span class="ws-label dim">{t('sidebar.workspaceCaption')}</span>
-    <span class="row"><span class="grow ellipsis ws-name">{ws.name}</span><span class="dim">▾</span></span>
-  </button>
+  <div class="top row">
+    <button class="ws flat" onclick={wsMenu} title={t('sidebar.switchWorkspace')}>
+      <span class="ws-label dim">{t('sidebar.workspaceCaption')}</span>
+      <span class="row"><span class="grow ellipsis ws-name">{ws.name}</span><span class="dim">▾</span></span>
+    </button>
+    <button class="flat hide" onclick={toggleSidebar} title={t('sidebar.hideSidebar', { shortcut: `${modLabel}\\` })}><Icon name="sidebar" /></button>
+  </div>
   {#if app.bulk}
     <div class="bulk row dim" title={t('sidebar.bulkProgress', { title: app.bulk.title, done: app.bulk.done, total: app.bulk.total })}>
       <span class="ellipsis grow">{app.bulk.title}…</span><span>{app.bulk.done}/{app.bulk.total}</span>
@@ -492,7 +506,19 @@
     background: var(--panel);
     min-width: 0;
   }
+  .top {
+    align-items: flex-start;
+  }
+  .hide {
+    flex: none;
+    margin: 6px 6px 0 0;
+    padding: 4px;
+    color: var(--fg2);
+    --icon-size: 16px;
+  }
   .ws {
+    flex: 1;
+    min-width: 0;
     display: flex;
     flex-direction: column;
     align-items: stretch;

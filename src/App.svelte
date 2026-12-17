@@ -6,7 +6,7 @@
   import {
     app, initApp, refreshAll, refreshStatus, refreshSummaries, workspace, setActiveRepo, closeTab,
     watching, syncWatch, watchFailed, onRepoChanged, refreshActive,
-    refreshPolled, polled, openLaunches, refreshStaleSummaries, setCopySource, copySelectedName,
+    refreshPolled, polled, openLaunches, refreshStaleSummaries, setCopySource, copySelectedName, toggleSidebar,
   } from './lib/store.svelte'
   import { numberedRepos } from './lib/sections'
   import { fetchAll, pull, pullDialog, pushDialog, sequencer, stashChanges, fetchWorkspace, pullWorkspace, reviewWorktree, finishWorktree } from './lib/actions'
@@ -115,6 +115,12 @@
     } else if (mod(e) && k === 'b') {
       e.preventDefault()
       app.branchesOpen = !app.branchesOpen
+    } else if (mod(e) && !e.altKey && (e.key === '\\' || e.code === 'Backslash')) {
+      // Not with Alt: on Windows AltGr counts as Ctrl+Alt, and layouts such as German type \ with it
+      // (AltGr+ß), so typing a backslash would toggle the sidebar. Those layouts get the physical key
+      // at the US \ position instead (# on a German keyboard).
+      e.preventDefault()
+      toggleSidebar()
     } else if (mod(e) && k === 'l') {
       e.preventDefault()
       app.view = 'log'
@@ -132,10 +138,18 @@
 <svelte:window onkeydown={onKey} onpointerdowncapture={(e) => setCopySource(null, e)} />
 
 <div class="app">
-  <div class="sidebar-wrap" style="width:{side.size}px">
+  <!-- hidden, the sidebar stays mounted: its filter text and scroll position are there when it comes back -->
+  <div class="sidebar-wrap" style="width:{side.size}px" style:display={app.config.sidebarHidden ? 'none' : null}>
     <Sidebar />
   </div>
-  <div class="splitter" use:splitter={side.drag}></div>
+  {#if app.config.sidebarHidden}
+    <!-- a thin strip keeps a way back besides the shortcut -->
+    <div class="sidebar-strip">
+      <button class="flat" onclick={toggleSidebar} title={t('app.showSidebar', { shortcut: `${modLabel}\\` })}><Icon name="sidebar" /></button>
+    </div>
+  {:else}
+    <div class="splitter" use:splitter={side.drag}></div>
+  {/if}
 
   <div class="main">
     {#if !app.config.activeRepo}
@@ -258,6 +272,21 @@
   .sidebar-wrap {
     flex: none;
     min-width: 0;
+  }
+  .sidebar-strip {
+    flex: none;
+    width: 28px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding-top: 8px;
+    background: var(--panel);
+    border-right: 1px solid var(--border);
+  }
+  .sidebar-strip button {
+    padding: 4px;
+    color: var(--fg2);
+    --icon-size: 16px;
   }
   .main {
     flex: 1;

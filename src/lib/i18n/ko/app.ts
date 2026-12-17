@@ -8,6 +8,7 @@ export default {
 
   worktreesTitle: '워크트리: 목록, 추가, 열기, 제거',
   branchesTitle: '브랜치({shortcut})',
+  showSidebar: '사이드바 표시({shortcut})',
   commitTab: '커밋',
   logTab: '로그',
   annotateTab: '어노테이트: {name}',

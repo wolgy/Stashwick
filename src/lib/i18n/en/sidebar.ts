@@ -59,6 +59,12 @@ export default {
   sortByName: 'Sort Repositories by Name',
   sortByPath: 'Sort Repositories by Path',
   sortByLastModified: 'Sort Repositories by Last Modified',
+  /** workspace menu: folds every section and every repository's worktrees in the list */
+  collapseAll: 'Collapse All',
+  /** workspace menu: unfolds every section and every repository's worktrees in the list */
+  expandAll: 'Expand All',
+  /** tooltip of the button that hides the whole sidebar; `{shortcut}` is e.g. ⌘\ */
+  hideSidebar: 'Hide sidebar ({shortcut})',
   renameWorkspace: 'Rename Workspace…',
   renameWorkspaceTitle: 'Rename Workspace',
   deleteWorkspace: 'Delete Workspace',

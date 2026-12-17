@@ -57,6 +57,7 @@ L'application surveille le dépôt ou l'arbre de travail sélectionné et s'actu
 | `Ctrl/⌘+Shift+F` | Fetch All (tous les dépôts de l'espace de travail) |
 | `Ctrl/⌘+Shift+T` | Pull All (avance rapide uniquement, tous les dépôts et arbres de travail de l'espace de travail) |
 | `Ctrl/⌘+B` | Fenêtre Branches |
+| `Ctrl/⌘+\` | Masquer / afficher la barre latérale |
 | `Ctrl/⌘+L` | Journal |
 | `Ctrl/⌘+F` | Journal : chercher dans les messages de commit (place le curseur dans le filtre de texte) |
 | `Ctrl/⌘+1…9` | Changer de dépôt |

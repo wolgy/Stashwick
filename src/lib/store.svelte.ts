@@ -47,6 +47,8 @@ export interface Config {
   lastRepoByWorkspace: Record<string, string>
   /** repos whose worktree rows are folded away in the sidebar */
   collapsedRepos: string[]
+  /** the whole sidebar is hidden (⌘\ / Ctrl+\), for more room for the Log or Commit view */
+  sidebarHidden: boolean
   /** parent folder of the last clone, offered again next time */
   cloneParent: string
   settings: Settings
@@ -58,6 +60,7 @@ const defaultConfig = (): Config => ({
   activeRepo: null,
   lastRepoByWorkspace: {},
   collapsedRepos: [],
+  sidebarHidden: false,
   cloneParent: '',
   settings: { gitPath: '', editor: 'zed', findEditors: true, pullRebase: false, logPageSize: 1000, logOrder: 'date', logLabelsFirst: false, logCompactLabels: true, logTagLabels: false, theme: 'auto', groupByDir: false, hiddenWorktreeDirs: '', watchFiles: true, language: 'auto' },
 })
@@ -240,6 +243,9 @@ export async function initApp() {
       const d = defaultConfig()
       app.config = { ...d, ...c, settings: { ...d.settings, ...(c.settings ?? {}) } }
       if (!app.config.workspaces.length) app.config.workspaces = d.workspaces
+      // drop fold marks of repositories no workspace lists any more (removed, or moved to another path)
+      const listed = new Set(app.config.workspaces.flatMap((w) => w.repos))
+      app.config.collapsedRepos = app.config.collapsedRepos.filter((r) => listed.has(r))
     }
   } catch (e) {
     toast('error', t('store.loadConfigFailed', { error: String(e) }))
@@ -256,6 +262,11 @@ export async function initApp() {
 /** The workspace lists main checkouts only: replace linked worktrees added by older versions. */
 function listMainCheckouts() {
   if (mapRepos(workspace(), (r) => app.summaries[r]?.main ?? r)) saveConfig()
+}
+
+export function toggleSidebar() {
+  app.config.sidebarHidden = !app.config.sidebarHidden
+  saveConfig()
 }
 
 export function toggleGroupByDir() {

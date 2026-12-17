@@ -10,6 +10,7 @@ export default {
 
   worktreesTitle: 'Arbres de travail : lister, ajouter, ouvrir et supprimer',
   branchesTitle: 'Branches ({shortcut})',
+  showSidebar: 'Afficher la barre latérale ({shortcut})',
   commitTab: 'Commit',
   logTab: 'Journal',
   annotateTab: 'Annoter : {name}',

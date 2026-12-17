@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  groupRepos, numberedRepos, reposIn, sectionIdOf, placeRepo, setSection, moveInSection, moveSection, addSection, deleteSection, mapRepos, type SectionedWorkspace,
+  groupRepos, numberedRepos, reposIn, sectionIdOf, placeRepo, setSection, moveInSection, moveSection, addSection, deleteSection, mapRepos, foldState, setAllFolded, type SectionedWorkspace,
 } from '../src/lib/sections.ts'
 
 /** a, b, c, d, e: b and d in section s1 ("One"), e in s2 ("Two") */
@@ -108,4 +108,29 @@ test('mapRepos renames, drops and merges paths; sections follow and stale entrie
   const plain: SectionedWorkspace = { repos: ['x', 'y'] }
   mapRepos(plain, (p) => (p === 'x' ? null : p))
   assert.deepEqual(plain, { repos: ['y'] })
+})
+
+test('setAllFolded folds / unfolds every section and repository of the workspace only', () => {
+  const ws = sample()
+  // 'x' is another workspace's repository: left alone both ways
+  let collapsed = setAllFolded(ws, ['x', 'b'], true)
+  assert.deepEqual(collapsed, ['x', 'a', 'b', 'c', 'd', 'e'])
+  assert.deepEqual(ws.sections!.map((s) => s.collapsed), [true, true])
+  assert.deepEqual(numberedRepos(ws), ['a', 'c'])
+  collapsed = setAllFolded(ws, collapsed, false)
+  assert.deepEqual(collapsed, ['x'])
+  assert.deepEqual(ws.sections!.map((s) => s.collapsed), [false, false])
+})
+
+test('foldState: what Collapse All / Expand All would change', () => {
+  const ws = sample()
+  const wt = (r: string) => r === 'a'
+  assert.deepEqual(foldState(ws, [], wt), { canFold: true, canUnfold: false })
+  setAllFolded(ws, [], true)
+  assert.deepEqual(foldState(ws, ['a'], wt), { canFold: false, canUnfold: true })
+  // a folded repository without worktrees has nothing to unfold
+  ws.sections!.forEach((s) => (s.collapsed = false))
+  assert.deepEqual(foldState(ws, ['c'], wt), { canFold: true, canUnfold: false })
+  // no sections, no worktrees: nothing to do either way
+  assert.deepEqual(foldState({ repos: ['c'] }, [], wt), { canFold: false, canUnfold: false })
 })

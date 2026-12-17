@@ -8,6 +8,7 @@ export default {
 
   worktreesTitle: 'ワークツリー: 一覧、追加、オープン、削除',
   branchesTitle: 'ブランチ ({shortcut})',
+  showSidebar: 'サイドバーを表示 ({shortcut})',
   commitTab: 'コミット',
   logTab: 'ログ',
   annotateTab: 'アノテーション: {name}',

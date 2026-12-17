@@ -12,6 +12,8 @@ export default {
   worktreesTitle: 'Worktrees: list, add, open and remove',
   /** `{shortcut}` is a key combination */
   branchesTitle: 'Branches ({shortcut})',
+  /** tooltip of the button on the thin strip shown while the sidebar is hidden; `{shortcut}` is e.g. ⌘\ */
+  showSidebar: 'Show sidebar ({shortcut})',
   /** tab name */
   commitTab: 'Commit',
   logTab: 'Log',

@@ -8,6 +8,7 @@ export default {
 
   worktreesTitle: 'Worktrees: auflisten, hinzufügen, öffnen und entfernen',
   branchesTitle: 'Branches ({shortcut})',
+  showSidebar: 'Seitenleiste einblenden ({shortcut})',
   commitTab: 'Commit',
   logTab: 'Log',
   annotateTab: 'Annotieren: {name}',
