@@ -60,6 +60,7 @@ export default {
   deleteWorkspaceConfirm: 'Workspace „{name}“ löschen? Die Repositories auf dem Datenträger bleiben unberührt.',
 
   openInEditor: 'Im Editor öffnen',
+  openInTerminal: 'Im Terminal öffnen',
   remotes: 'Remotes…',
   moveToWorkspace: 'Nach „{workspace}“ verschieben',
   alsoAddToWorkspace: 'Auch zu „{workspace}“ hinzufügen',

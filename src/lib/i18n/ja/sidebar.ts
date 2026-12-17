@@ -60,6 +60,7 @@ export default {
   deleteWorkspaceConfirm: 'ワークスペース「{name}」を削除しますか? ディスク上のリポジトリには影響しません。',
 
   openInEditor: 'エディターで開く',
+  openInTerminal: 'ターミナルで開く',
   remotes: 'リモート…',
   moveToWorkspace: '「{workspace}」に移動',
   alsoAddToWorkspace: '「{workspace}」にも追加',

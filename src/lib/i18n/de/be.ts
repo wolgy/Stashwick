@@ -5,6 +5,8 @@ export default {
   'app.browserFailed': 'Der Browser konnte nicht geöffnet werden: {error}',
   'app.noEditor': 'Kein Editor-Befehl konfiguriert',
   'app.editorFailed': '„{prog}“ konnte nicht gestartet werden: {error}. Lege den Editor-Befehl in den Einstellungen fest.',
+  'app.noTerminal': 'Keine Terminal-App gefunden. Wähle eine unter Einstellungen › Editor und Terminal.',
+  'app.terminalFailed': 'Das Terminal „{prog}“ konnte nicht geöffnet werden: {error}. Wähle das Terminal in den Einstellungen.',
   'app.configMovedAside': '{error}. Die Datei wurde nach {path} verschoben; es wird mit den Standardeinstellungen gestartet.',
   'app.configBackupFailed': '{error} (Sicherung fehlgeschlagen: {reason})',
   'git.spawnFailed': 'git ({exe}) konnte nicht ausgeführt werden: {error}. Ist git installiert bzw. ist der Pfad in den Einstellungen richtig?',

@@ -5,6 +5,8 @@ export default {
   'app.browserFailed': 'Impossible d’ouvrir le navigateur : {error}',
   'app.noEditor': 'Aucune commande d’éditeur configurée',
   'app.editorFailed': 'Impossible de lancer « {prog} » : {error}. Définissez la commande de l’éditeur dans les Paramètres.',
+  'app.noTerminal': 'Aucune application de terminal trouvée. Choisissez-en une dans Paramètres › Éditeur et terminal.',
+  'app.terminalFailed': 'Impossible d’ouvrir le terminal « {prog} » : {error}. Choisissez le terminal dans les Paramètres.',
   'app.configMovedAside': '{error}. Le fichier a été déplacé vers {path} ; démarrage avec les paramètres par défaut.',
   'app.configBackupFailed': '{error} (impossible d’en faire une sauvegarde : {reason})',
   'git.spawnFailed':

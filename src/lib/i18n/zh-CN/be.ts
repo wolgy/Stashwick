@@ -5,6 +5,8 @@ export default {
   'app.browserFailed': '无法打开浏览器：{error}',
   'app.noEditor': '未配置编辑器命令',
   'app.editorFailed': "无法启动 '{prog}'：{error}。请在设置中配置编辑器命令。",
+  'app.noTerminal': '未找到终端应用。请在 设置 › 编辑器与终端 中选择一个。',
+  'app.terminalFailed': "无法打开终端 '{prog}'：{error}。请在设置中选择终端。",
   'app.configMovedAside': '{error}。该文件已移至 {path}；将使用默认设置启动。',
   'app.configBackupFailed': '{error}（无法备份：{reason}）',
   'git.spawnFailed': '无法运行 git ({exe})：{error}。是否已安装 git，或设置中的路径是否正确？',

@@ -223,6 +223,7 @@ export default {
   deleteEllipsis: '削除…',
   deleteOnRemoteEllipsis: 'リモートで削除…',
   openInEditor: 'エディターで開く',
+  openInTerminal: 'ターミナルで開く',
   reviewChanges: '変更をレビュー',
   finishWorktreeEllipsis: 'ワークツリーを完了…',
   openWorktreeNamed: "ワークツリー '{worktree}' を開く",

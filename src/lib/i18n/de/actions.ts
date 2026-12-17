@@ -227,6 +227,7 @@ export default {
   deleteEllipsis: 'Löschen…',
   deleteOnRemoteEllipsis: 'Auf Remote löschen…',
   openInEditor: 'Im Editor öffnen',
+  openInTerminal: 'Im Terminal öffnen',
   reviewChanges: 'Änderungen prüfen',
   finishWorktreeEllipsis: 'Worktree abschließen…',
   openWorktreeNamed: 'Worktree „{worktree}“ öffnen',

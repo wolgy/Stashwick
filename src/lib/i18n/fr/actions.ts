@@ -247,6 +247,7 @@ export default {
   deleteEllipsis: 'Supprimer…',
   deleteOnRemoteEllipsis: 'Supprimer sur le dépôt distant…',
   openInEditor: 'Ouvrir dans l’éditeur',
+  openInTerminal: 'Ouvrir dans le terminal',
   reviewChanges: 'Réviser les changements',
   finishWorktreeEllipsis: 'Terminer l’arbre de travail…',
   openWorktreeNamed: 'Ouvrir l’arbre de travail « {worktree} »',

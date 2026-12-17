@@ -206,6 +206,7 @@ export default {
   deleteEllipsis: '删除…',
   deleteOnRemoteEllipsis: '在远程删除…',
   openInEditor: '在编辑器中打开',
+  openInTerminal: '在终端中打开',
   reviewChanges: '审查更改',
   finishWorktreeEllipsis: '完成工作树…',
   openWorktreeNamed: "打开工作树 '{worktree}'",

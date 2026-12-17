@@ -223,6 +223,7 @@ export default {
   deleteEllipsis: '삭제…',
   deleteOnRemoteEllipsis: '원격에서 삭제…',
   openInEditor: '편집기에서 열기',
+  openInTerminal: '터미널에서 열기',
   reviewChanges: '변경 사항 리뷰',
   finishWorktreeEllipsis: '워크트리 마무리…',
   openWorktreeNamed: "워크트리 '{worktree}' 열기",

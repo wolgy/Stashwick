@@ -16,6 +16,7 @@ import type { ChangedFile } from './bindings/ChangedFile'
 import type { CheckoutKind } from './bindings/CheckoutKind'
 import type { CliInfo } from './bindings/CliInfo'
 import type { FoundEditor } from './bindings/FoundEditor'
+import type { TerminalChoices } from './bindings/TerminalChoices'
 import type { CliInstalled } from './bindings/CliInstalled'
 import type { Commit } from './bindings/Commit'
 import type { CommitDetail } from './bindings/CommitDetail'
@@ -74,6 +75,7 @@ export type {
   CheckoutKind,
   CliInfo,
   FoundEditor,
+  TerminalChoices,
   CliInstalled,
   Commit,
   CommitDetail,
@@ -269,6 +271,10 @@ export const api = {
   /** the editor command for a program picked with Browse… (an app on macOS) */
   editorCommandFor: (path: string) => call<string>('editor_command_for', { path }),
   openInEditor: (command: string, args: string[], cwd: string) => call<void>('open_in_editor', { command, args, cwd }),
+  /** the terminals for Settings: the system's and the others installed (and `chosen`, the setting's value, even if not) */
+  terminalChoices: (chosen: string) => call<TerminalChoices>('terminal_choices', { chosen }),
+  /** `terminal`, `command`: the settings (see terminals.rs) */
+  openInTerminal: (terminal: string, command: string, dir: string) => call<void>('open_in_terminal', { terminal, command, dir }),
   loadConfig: () => call<unknown>('load_config'),
   saveConfig: (config: unknown) => call<void>('save_config', { config }),
   /** repositories asked for on the command line since the last call (also announced by `cli-open`) */

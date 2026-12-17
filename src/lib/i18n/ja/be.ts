@@ -5,6 +5,8 @@ export default {
   'app.browserFailed': 'ブラウザーを開けませんでした: {error}',
   'app.noEditor': 'エディターコマンドが設定されていません',
   'app.editorFailed': "'{prog}' を起動できませんでした: {error}。設定でエディターコマンドを指定してください。",
+  'app.noTerminal': 'ターミナルアプリが見つかりません。設定 › エディターとターミナル で選択してください。',
+  'app.terminalFailed': "ターミナル '{prog}' を開けませんでした: {error}。設定でターミナルを選択してください。",
   'app.configMovedAside': '{error}。ファイルを {path} に移動し、デフォルト設定で起動します。',
   'app.configBackupFailed': '{error} (バックアップできませんでした: {reason})',
   'git.spawnFailed': 'git ({exe}) を実行できませんでした: {error}。git がインストールされているか、設定のパスが正しいか確認してください。',

@@ -276,6 +276,7 @@ export default {
   deleteEllipsis: 'Delete…',
   deleteOnRemoteEllipsis: 'Delete on Remote…',
   openInEditor: 'Open in Editor',
+  openInTerminal: 'Open in Terminal',
   reviewChanges: 'Review Changes',
   finishWorktreeEllipsis: 'Finish Worktree…',
   /** {worktree}: the worktree's folder name */

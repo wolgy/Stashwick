@@ -6,6 +6,8 @@ export default {
   'app.browserFailed': 'Could not open the browser: {error}',
   'app.noEditor': 'No editor command configured',
   'app.editorFailed': "Could not launch '{prog}': {error}. Set the editor command in Settings.",
+  'app.noTerminal': 'No terminal app found. Choose one in Settings › Editor and terminal.',
+  'app.terminalFailed': "Could not open the terminal '{prog}': {error}. Choose the terminal in Settings.",
   'app.configMovedAside': '{error}. The file was moved to {path}; starting with default settings.',
   'app.configBackupFailed': '{error} (could not back it up: {reason})',
   // git (git/mod.rs)

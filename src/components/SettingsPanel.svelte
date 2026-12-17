@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { api, type CliInfo, type FoundEditor } from '../lib/api'
+  import { api, type CliInfo, type FoundEditor, type TerminalChoices } from '../lib/api'
   import { app, dialog, saveConfig, previewTheme, toast, refreshAll, type Settings } from '../lib/store.svelte'
   import { copyText, isMac, parentDir, repoName } from '../lib/ui'
   import { open } from '@tauri-apps/plugin-dialog'
@@ -9,7 +9,7 @@
 
   // ───── the edits: a copy of the settings, written back on Save only ─────
   /** the settings this panel edits; the others (logOrder, groupByDir) are changed elsewhere */
-  const FIELDS = ['gitPath', 'editor', 'findEditors', 'pullRebase', 'logPageSize', 'logLabelsFirst', 'logCompactLabels', 'logTagLabels', 'hiddenWorktreeDirs', 'watchFiles', 'language', 'theme'] as const
+  const FIELDS = ['gitPath', 'editor', 'findEditors', 'terminal', 'terminalCommand', 'pullRebase', 'logPageSize', 'logLabelsFirst', 'logCompactLabels', 'logTagLabels', 'hiddenWorktreeDirs', 'watchFiles', 'language', 'theme'] as const
   const draft = $state(Object.fromEntries(FIELDS.map((k) => [k, app.config.settings[k]])) as Pick<Settings, (typeof FIELDS)[number]>)
   /** what Save writes: the draft with the page size made whole and at least 100 (the field is null while empty) */
   const edits = $derived({ ...draft, logPageSize: Math.max(100, Math.round(Number(draft.logPageSize)) || 1000) })
@@ -88,6 +88,13 @@
     const path = await open({ title: t('settings.chooseEditor'), defaultPath: isMac ? '/Applications' : undefined })
     if (typeof path === 'string') draft.editor = await api.editorCommandFor(path)
   }
+
+  // ───── Open in Terminal's terminal (see terminals.rs) ─────
+  /** the system's terminal and the others installed (and the one set, even if not); the list shows once they are here */
+  let terminals = $state<TerminalChoices | null>(null)
+  $effect(() => {
+    api.terminalChoices(app.config.settings.terminal).then((c) => (terminals = c)).catch(() => {})
+  })
 
   // ───── command line (`stashwick .`, see cli.rs) ─────
   let cli = $state<CliInfo | null>(null)
@@ -205,6 +212,21 @@
             <span class="dim small">{t('settings.editorsFoundNote')}</span>
           {/if}
         </div>
+        {#if terminals}
+          <div class="item stack">
+            <label class="label" for="terminal">{t('settings.terminal')}</label>
+            <select id="terminal" bind:value={draft.terminal}>
+              <option value="">{terminals.defaultName ? t('settings.terminalSystem', { name: terminals.defaultName }) : t('settings.terminalSystemNone')}</option>
+              {#each terminals.terminals as c (c.id)}<option value={c.id}>{c.name}</option>{/each}
+              <option value="custom">{t('settings.terminalCustom')}</option>
+            </select>
+            {#if draft.terminal === 'custom'}
+              <input type="text" bind:value={draft.terminalCommand} placeholder="wezterm start --cwd" spellcheck="false" aria-label={t('settings.terminalCustom')} />
+              <span class="dim small"><Rich k="settings.terminalCommandHint" p={{ dir: '{dir}' }} /></span>
+            {/if}
+            <span class="dim small">{t('settings.terminalHelp')}</span>
+          </div>
+        {/if}
         {#if cli?.os === 'macos'}
           <div class="item">
             <span class="text">
@@ -318,6 +340,7 @@
     line-height: 1.45;
   }
   .item.stack input,
+  .item.stack select,
   .item.stack textarea {
     margin: 2px 0;
   }

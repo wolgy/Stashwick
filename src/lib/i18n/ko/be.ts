@@ -5,6 +5,8 @@ export default {
   'app.browserFailed': '브라우저를 열 수 없습니다: {error}',
   'app.noEditor': '편집기 명령이 설정되지 않았습니다',
   'app.editorFailed': "'{prog}'을(를) 실행할 수 없습니다: {error}. 설정에서 편집기 명령을 지정하세요.",
+  'app.noTerminal': '터미널 앱을 찾을 수 없습니다. 설정 › 편집기 및 터미널에서 선택하세요.',
+  'app.terminalFailed': "터미널 '{prog}'을(를) 열 수 없습니다: {error}. 설정에서 터미널을 선택하세요.",
   'app.configMovedAside': '{error}. 파일을 {path}(으)로 옮기고 기본 설정으로 시작합니다.',
   'app.configBackupFailed': '{error}(백업할 수 없음: {reason})',
   'git.spawnFailed': 'git({exe})을 실행할 수 없습니다: {error}. git이 설치되어 있는지, 설정의 경로가 올바른지 확인하세요.',

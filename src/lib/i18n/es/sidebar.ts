@@ -72,6 +72,7 @@ export default {
   deleteWorkspaceConfirm: '¿Eliminar el espacio de trabajo «{name}»? Los repositorios en disco no se tocan.',
 
   openInEditor: 'Abrir en el editor',
+  openInTerminal: 'Abrir en la terminal',
   remotes: 'Remotos…',
   moveToWorkspace: 'Mover a «{workspace}»',
   alsoAddToWorkspace: 'Añadir también a «{workspace}»',

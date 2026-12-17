@@ -72,6 +72,7 @@ export default {
 
   // repository menu
   openInEditor: 'Open in Editor',
+  openInTerminal: 'Open in Terminal',
   remotes: 'Remotes…',
   /** `{workspace}` is another workspace's name */
   moveToWorkspace: 'Move to "{workspace}"',

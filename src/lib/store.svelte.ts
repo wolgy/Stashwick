@@ -16,6 +16,10 @@ export interface Settings {
   editor: string
   /** look for the editors installed, for quick picks under Settings → Editor command (see editors.rs) */
   findEditors: boolean
+  /** Open in Terminal's terminal: '' = the system's, a known terminal's id, or 'custom' for `terminalCommand` (see terminals.rs) */
+  terminal: string
+  /** the user's terminal command; the folder goes where {dir} is, else at the end */
+  terminalCommand: string
   pullRebase: boolean
   logPageSize: number
   /** the Log's commit order: newest first across branches, or each branch's commits together */
@@ -62,7 +66,7 @@ const defaultConfig = (): Config => ({
   collapsedRepos: [],
   sidebarHidden: false,
   cloneParent: '',
-  settings: { gitPath: '', editor: 'zed', findEditors: true, pullRebase: false, logPageSize: 1000, logOrder: 'date', logLabelsFirst: false, logCompactLabels: true, logTagLabels: false, theme: 'auto', groupByDir: false, hiddenWorktreeDirs: '', watchFiles: true, language: 'auto' },
+  settings: { gitPath: '', editor: 'zed', findEditors: true, terminal: '', terminalCommand: '', pullRebase: false, logPageSize: 1000, logOrder: 'date', logLabelsFirst: false, logCompactLabels: true, logTagLabels: false, theme: 'auto', groupByDir: false, hiddenWorktreeDirs: '', watchFiles: true, language: 'auto' },
 })
 
 export interface ConsoleEntry {
@@ -968,6 +972,16 @@ export function newWorkspace(name: string) {
   const id = newId()
   app.config.workspaces.push({ id, name, repos: [] })
   selectWorkspace(id)
+}
+
+/** Open in Terminal: the terminal set in Settings, in folder `dir` */
+export async function openInTerminal(dir: string) {
+  const { terminal, terminalCommand } = app.config.settings
+  try {
+    await api.openInTerminal(terminal, terminalCommand, dir)
+  } catch (e) {
+    toast('error', String(e))
+  }
 }
 
 /** `paths` are relative to `root` (the repository) */

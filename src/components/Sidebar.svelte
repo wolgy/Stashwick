@@ -1,7 +1,7 @@
 <script lang="ts">
   import { open } from '@tauri-apps/plugin-dialog'
   import {
-    app, workspace, setActiveRepo, selectWorkspace, addRepoPaths, removeRepo, newWorkspace, saveConfig, showMenu, promptText, confirm, toast, openInEditor, dialog, listedRepo, visibleWorktrees, refreshSummaries, setCopySource, toggleSidebar,
+    app, workspace, setActiveRepo, selectWorkspace, addRepoPaths, removeRepo, newWorkspace, saveConfig, showMenu, promptText, confirm, toast, openInEditor, openInTerminal, dialog, listedRepo, visibleWorktrees, refreshSummaries, setCopySource, toggleSidebar,
 } from '../lib/store.svelte'
   import Icon from './Icon.svelte'
   import { api, type Worktree } from '../lib/api'
@@ -315,6 +315,7 @@
     const last = sibs.indexOf(path) === sibs.length - 1
     showMenu(e, [
       { label: t('sidebar.openInEditor'), action: () => { setActiveRepo(path); openInEditor([path]) } },
+      { label: t('sidebar.openInTerminal'), action: () => openInTerminal(path) },
       ...copyItems(path, summaryBranch(app.summaries[path]?.branch)),
       '-',
       { label: t('sidebar.worktrees'), action: () => { setActiveRepo(path); app.worktreesOpen = true } },

@@ -2,7 +2,7 @@ import { open } from '@tauri-apps/plugin-dialog'
 import { listen } from '@tauri-apps/api/event'
 import { api, type BranchScope, type BulkProgress, type BulkResult, type PullGroup, type BlameCommit, type BranchInfo, type Commit, type CompareMode, type FinishMethod, type FinishPlan, type FinishResult, type RebaseStep, type Remote, type ResetMode, type SequencerAction, type Worktree, type WorktreeMode } from './api'
 import {
-  app, op, dialog, confirm, promptText, repo, toast, openWorktree, forgetRepoPath, saveConfig, addRepoPaths, workspace, openCompare, logConsole, refreshAll, visibleWorktrees, stateOp, openInEditor, logFilter, copyName, listedRepo, type MenuItem, type Field,
+  app, op, dialog, confirm, promptText, repo, toast, openWorktree, forgetRepoPath, saveConfig, addRepoPaths, workspace, openCompare, logConsole, refreshAll, visibleWorktrees, stateOp, openInEditor, openInTerminal, logFilter, copyName, listedRepo, type MenuItem, type Field,
 } from './store.svelte'
 import { t } from './i18n'
 import { reposIn, mapRepos, sectionById } from './sections'
@@ -777,17 +777,18 @@ export function copyItems(path: string, branch?: string | null): MenuItem[] {
 
 /**
  * Context-menu items for a worktree or checkout at `path` (Worktrees panel, sidebar, Overview):
- * `open`, Open in Editor, Copy Name / Branch Name / Path, then `extra`, Review Changes, Finish Worktree… and `tail`.
+ * `open`, Open in Editor, Open in Terminal, Copy Name / Branch Name / Path, then `extra`, Review Changes, Finish Worktree… and `tail`.
  * `branch` is the checked-out branch, for Copy Branch Name.
- * The `no…` flags disable an item; `beforeFinish` runs before Finish Worktree.
+ * The `no…` flags disable an item (`noFolder`, the folder is gone: Open in Editor and Open in Terminal); `beforeFinish` runs before Finish Worktree.
  */
 export function worktreeMenuItems(
   path: string,
-  o: { open: MenuItem; branch?: string | null; noEditor?: boolean; noReview?: boolean; noFinish?: boolean; beforeFinish?: () => void; extra?: (MenuItem | '-')[]; tail?: (MenuItem | '-')[] },
+  o: { open: MenuItem; branch?: string | null; noFolder?: boolean; noReview?: boolean; noFinish?: boolean; beforeFinish?: () => void; extra?: (MenuItem | '-')[]; tail?: (MenuItem | '-')[] },
 ): (MenuItem | '-')[] {
   return [
     o.open,
-    { label: t('actions.openInEditor'), disabled: o.noEditor, action: () => openInEditor([path]) },
+    { label: t('actions.openInEditor'), disabled: o.noFolder, action: () => openInEditor([path]) },
+    { label: t('actions.openInTerminal'), disabled: o.noFolder, action: () => openInTerminal(path) },
     ...copyItems(path, o.branch),
     '-',
     ...(o.extra ?? []),

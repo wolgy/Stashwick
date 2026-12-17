@@ -60,6 +60,7 @@ export default {
   deleteWorkspaceConfirm: '워크스페이스 "{name}"을(를) 삭제할까요? 디스크의 저장소는 건드리지 않습니다.',
 
   openInEditor: '편집기에서 열기',
+  openInTerminal: '터미널에서 열기',
   remotes: '원격…',
   moveToWorkspace: '"{workspace}"(으)로 이동',
   alsoAddToWorkspace: '"{workspace}"에도 추가',

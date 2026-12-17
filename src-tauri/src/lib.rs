@@ -46,6 +46,7 @@ mod cli;
 mod editors;
 mod git;
 mod patch;
+mod terminals;
 mod watch;
 
 use git::{FileStatus, LineSel, LogQuery, R};
@@ -506,6 +507,20 @@ fn launch_editor(command: &str, args: &[String], cwd: &str) -> R<()> {
     spawn_detached(&mut c).map_err(|e| msg!("app.editorFailed", prog = prog, error = e.to_string()))
 }
 
+/// The terminal setting's choices: the system's terminal and the others installed here (and
+/// `chosen`, the setting's value, also when that one is not).
+#[tauri::command]
+async fn terminal_choices(chosen: String) -> Ipc<terminals::TerminalChoices> {
+    bg(move || Ok(terminals::this_computer(&chosen))).await
+}
+
+/// Open in Terminal: a terminal in folder `dir`; `terminal` and `command` are the settings (see
+/// terminals::command).
+#[tauri::command]
+async fn open_in_terminal(terminal: String, command: String, dir: String) -> Ipc<()> {
+    bg(move || terminals::open(&terminal, &command, &dir)).await
+}
+
 /// The editor command's words: split at spaces, except inside "double" or 'single' quotes, so a
 /// program in `C:\Program Files\…` or an argument with spaces can be given. No other shell syntax.
 pub(crate) fn split_command(command: &str) -> Vec<String> {
@@ -686,7 +701,7 @@ pub fn run() {
             sequencer, cherry_pick, revert, reset, squash, reword, undo_commit, fixup_commit, commit_patch, open_commit_on_remote, rebase_plan, interactive_rebase, create_tag, push_tag, delete_remote_tag, fetch, pull, pull_branch, push, stash_list, stash_push, stash_action,
             conflict_versions, resolve_conflict, accept_side, worktree_list, worktree_add, worktree_action, finish_plan, finish_worktree, finish_delete_branch, open_repo, summaries, save_index, watch_repos, repo_details, fetch_repos, pull_repos, scan_repos, existing_dirs, path_exists, content_roots, clone_dir_name, clone_repo,
             init_repo, set_git_path,
-            git_version, find_editors, editor_command_for, open_in_editor, load_config, save_config, take_launches, cli_info, install_cli
+            git_version, find_editors, editor_command_for, open_in_editor, terminal_choices, open_in_terminal, load_config, save_config, take_launches, cli_info, install_cli
         ])
         .run(tauri::generate_context!())
         .expect("error while running Stashwick");

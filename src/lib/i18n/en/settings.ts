@@ -33,6 +33,17 @@ export default {
   browseEditorTip: 'Pick the editor’s program (on macOS its app)',
   /** title of the file dialog that Browse… opens */
   chooseEditor: 'Choose the editor',
+  /** the terminal setting: a list of terminal apps; Open in Terminal opens the chosen one */
+  terminal: 'Terminal',
+  /** list entry; {name}: the system's terminal app (Terminal, Windows Terminal, GNOME Terminal…) */
+  terminalSystem: 'System default ({name})',
+  /** list entry when no terminal app was found on this computer */
+  terminalSystemNone: 'System default (none found)',
+  /** list entry: a command typed in below the list */
+  terminalCustom: 'Custom command',
+  terminalHelp: 'The terminal app that Open in Terminal (on a repository or worktree in the sidebar) opens in that folder.',
+  /** below the custom terminal command; {dir} is shown as it is: the user types it into the command */
+  terminalCommandHint: 'The folder is added to the end of this command, or goes where <code>{dir}</code> is: e.g. <code>wezterm start --cwd</code>, <code>foot --working-directory={dir}</code>. On macOS <code>open -na AppName --args …</code> finds an app wherever it is installed.',
   pullStrategy: 'Pull strategy',
   /** pull strategy option: git pull merges */
   pullMerge: 'Merge',

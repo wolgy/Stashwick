@@ -34,7 +34,7 @@
     showMenu(e, worktreeMenuItems(w.path, {
       open: { label: t('panels.openInStashwick'), disabled: w.current || gone, action: () => openWt(w) },
       branch: w.branch,
-      noEditor: gone,
+      noFolder: gone,
       noReview: gone,
       noFinish: w.main || gone,
       beforeFinish: close,

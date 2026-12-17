@@ -60,6 +60,7 @@ export default {
   deleteWorkspaceConfirm: '删除工作区“{name}”？磁盘上的仓库不受影响。',
 
   openInEditor: '在编辑器中打开',
+  openInTerminal: '在终端中打开',
   remotes: '远程…',
   moveToWorkspace: '移动到“{workspace}”',
   alsoAddToWorkspace: '同时添加到“{workspace}”',

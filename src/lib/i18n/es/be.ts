@@ -5,6 +5,8 @@ export default {
   'app.browserFailed': 'No se pudo abrir el navegador: {error}',
   'app.noEditor': 'No hay ningún comando de editor configurado',
   'app.editorFailed': "No se pudo ejecutar '{prog}': {error}. Define el comando del editor en Ajustes.",
+  'app.noTerminal': 'No se encontró ninguna aplicación de terminal. Elige una en Ajustes › Editor y terminal.',
+  'app.terminalFailed': "No se pudo abrir la terminal '{prog}': {error}. Elige la terminal en Ajustes.",
   'app.configMovedAside': '{error}. El archivo se movió a {path}; se inicia con los ajustes predeterminados.',
   'app.configBackupFailed': '{error} (no se pudo hacer una copia de seguridad: {reason})',
   'git.spawnFailed':
