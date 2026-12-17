@@ -4,26 +4,31 @@ import type { Area } from '../types'
 export default {
   // commit context menu
   copyRevisionNumber: 'Copy Revision Number',
-  copySubject: 'Copy Subject',
-  copyMessage: 'Copy Message',
-  copyPatch: 'Copy Changes (Patch)',
+  copy: 'Copy',
+  copySubject: 'Subject',
+  copyMessage: 'Message',
+  copyPatch: 'Patch',
   undoCommit: 'Undo Commit',
   editCommitMessage: 'Edit Commit Message…',
   fixupCommit: 'Fixup Commit…',
   rebaseFromHere: 'Interactively Rebase from Here…',
   checkoutRevision: 'Checkout Revision',
-  /** {branch}: a local branch name */
-  checkoutBranch: "Checkout '{branch}'",
+  /** a submenu with a branch's menu; {branch}: a local or remote branch name */
+  branchMenu: "Branch '{branch}'",
+  /** a submenu listing the branch submenus when a commit has more than 2 branches */
+  branchesMenu: 'Branches',
+  /** a submenu with a tag's menu; {tag}: a tag name */
+  tagMenu: "Tag '{tag}'",
+  /** a submenu listing the tag submenus when a commit has more than 1 tag */
+  tagsMenu: 'Tags',
+  /** Shown instead of the branch submenus on a commit without a branch (besides the current one) */
+  rebaseOntoCommit: 'Rebase onto This Commit',
   newBranch: 'New Branch…',
   newWorktreeHere: 'New Worktree at This Revision…',
   newTag: 'New Tag…',
   cherryPick: 'Cherry-Pick',
   revertCommit: 'Revert Commit',
   resetHere: 'Reset Current Branch to Here…',
-  /** {ref}: a branch name or short commit hash */
-  mergeInto: "Merge '{ref}' into Current",
-  /** {ref}: a branch name or short commit hash */
-  rebaseOnto: "Rebase Current onto '{ref}'",
   compareWithCurrent: 'Compare with Current',
   compareWithWorkingTree: 'Compare with Working Tree',
   openOnRemote: 'Open Commit on Remote',

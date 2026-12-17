@@ -3,7 +3,8 @@
   import { api, noteDiff, type BranchInfo, type Commit, type CommitDetail, type FileDiff, type ChangedFile } from '../lib/api'
   import { app, repo, op, showMenu, setCopySource, saveConfig, type MenuItem } from '../lib/store.svelte'
   import { layoutGraph, newGraphState, laneColor, mainColor, MAIN, LOCAL_MAIN, type GraphRow, type GraphState } from '../lib/graph'
-  import { branchMenuItems, tagMenuItems, annotate, compareWithCurrent, compareWithWorkingTree, compareTwoCommits, checkout, newBranch, newTag, resetTo, mergeInto, rebaseOnto, newWorktree, otherWorktree, squashCommits, rewordCommit, interactiveRebaseFrom, cherryPick, revertCommit, undoCommit, fixupCommit, openCommitOnRemote, copyCommitMessage, copyCommitPatch, copyPathMenu, openInEditorItem } from '../lib/actions'
+  import { branchMenuItems, tagMenuItems, annotate, compareWithCurrent, compareWithWorkingTree, compareTwoCommits, checkout, newBranch, newTag, resetTo, rebaseOnto, newWorktree, otherWorktree, squashCommits, rewordCommit, interactiveRebaseFrom, cherryPick, revertCommit, undoCommit, fixupCommit, openCommitOnRemote, copyCommitMessage, copyCommitPatch, copyPathMenu, openInEditorItem } from '../lib/actions'
+  import { commitMenuRefs, nestIfMore } from '../lib/commitMenu'
   import { splitter, sizeStore, copyText, splitRemote, fmtDate, short, mod, isModKey, fileLabel } from '../lib/ui'
   import { resizable } from '../lib/resizable.svelte'
   import { untrack } from 'svelte'
@@ -423,47 +424,69 @@
   function commitMenu(c: Commit, e: MouseEvent) {
     if (marked.length > 1 && markedSet.has(c.hash)) return multiMenu(e)
     select(c.hash)
-    const local = c.refs.find((r) => r.kind === 'local' && !r.current)
-    const target = local?.name ?? c.hash
-    const label = local?.name ?? short(c.hash)
     const merge = c.parents.length > 1
     const busy = !!app.status?.state.kind // a merge / rebase / cherry-pick in progress
     // on a protected branch (a remote's main, master or default branch): its history can't be changed
     const rewrite: (MenuItem | '-')[] = c.protected
       ? []
       : [
-          '-',
           { label: t('log.undoCommit'), disabled: busy || app.status?.head !== c.hash || c.parents.length !== 1, action: () => undoCommit(c) },
+          '-',
           { label: t('log.editCommitMessage'), shortcut: 'F2', action: () => rewordCommit(c) },
           { label: t('log.fixupCommit'), disabled: merge || busy, action: () => fixupCommit(c) },
           { label: t('log.rebaseFromHere'), disabled: merge || busy, action: () => interactiveRebaseFrom(c) },
         ]
+    // IntelliJ IDEA's order (see GitHub issue #5)
     const items: (MenuItem | '-')[] = [
       { label: t('log.copyRevisionNumber'), action: () => copyText(c.hash) },
-      { label: t('log.copySubject'), action: () => copyText(c.subject) },
-      { label: t('log.copyMessage'), action: () => copyCommitMessage(c) },
-      { label: t('log.copyPatch'), disabled: merge, action: () => copyCommitPatch(c) },
-      ...rewrite,
+      {
+        label: t('log.copy'),
+        submenu: async () => [
+          { label: t('log.copySubject'), action: () => copyText(c.subject) },
+          { label: t('log.copyMessage'), action: () => copyCommitMessage(c) },
+          { label: t('log.copyPatch'), disabled: merge, action: () => copyCommitPatch(c) },
+        ],
+      },
+      { label: t('log.cherryPick'), action: () => cherryPick(c) },
       '-',
       { label: t('log.checkoutRevision'), action: () => checkout({ name: c.hash, kind: 'commit' }) },
-      ...(local ? [{ label: t('log.checkoutBranch', { branch: local.name }), action: () => checkout(app.branches.find((b) => b.kind === 'local' && b.name === local.name) ?? { name: local.name, kind: 'local' }) }] : []),
+      { label: t('log.compareWithCurrent'), action: () => compareWithCurrent(c.hash, 'direct') },
+      { label: t('log.compareWithWorkingTree'), action: () => compareWithWorkingTree(c.hash) },
+      '-',
+      { label: t('log.resetHere'), danger: true, action: () => resetTo(c.hash) },
+      { label: t('log.revertCommit'), action: () => revertCommit(c) },
+      ...rewrite,
+      '-',
+      ...refItems(c),
       { label: t('log.newBranch'), action: () => newBranch(c.hash, short(c.hash)) },
       { label: t('log.newWorktreeHere'), action: () => newWorktree({ name: c.hash, kind: 'commit' }) },
       { label: t('log.newTag'), action: () => newTag(c.hash, short(c.hash)) },
       '-',
-      { label: t('log.cherryPick'), action: () => cherryPick(c) },
-      { label: t('log.revertCommit'), action: () => revertCommit(c) },
-      { label: t('log.resetHere'), danger: true, action: () => resetTo(c.hash) },
-      '-',
-      { label: t('log.mergeInto', { ref: label }), action: () => mergeInto(target) },
-      { label: t('log.rebaseOnto', { ref: label }), action: () => rebaseOnto(target) },
-      '-',
-      { label: t('log.compareWithCurrent'), action: () => compareWithCurrent(c.hash, 'direct') },
-      { label: t('log.compareWithWorkingTree'), action: () => compareWithWorkingTree(c.hash) },
-      '-',
       { label: t('log.openOnRemote'), action: () => openCommitOnRemote(c) },
     ]
     showMenu(e, items)
+  }
+
+  /**
+   * The commit menu's "Branch 'x' ▸" and "Tag 'v1' ▸" submenus, each opening the branch tree's menu for
+   * that ref (so a branch has Merge, Rebase and Push… there); more than 2 branches go into one
+   * "Branches ▸", more than 1 tag into one "Tags ▸". A commit without such a branch gets
+   * "Rebase onto This Commit" instead, as in IntelliJ IDEA.
+   */
+  function refItems(c: Commit): MenuItem[] {
+    const { branches, tags } = commitMenuRefs(c.refs)
+    // the labels can lag behind the branch list for a moment (a reload pending): skip what it lacks
+    const infos = branches.flatMap((r) => app.branches.filter((b) => b.kind === r.kind && b.name === r.name))
+    const branchItems = infos.map((b): MenuItem => ({ label: t('log.branchMenu', { branch: b.name }), submenu: async () => branchMenuItems(b) }))
+    // the tag menu needs only the name and the commit, which the row has (the branch list gives a tag its commit's hash too)
+    const tagItems = tags.map((r): MenuItem => ({ label: t('log.tagMenu', { tag: r.name }), submenu: async () => tagMenuItems({ name: r.name, hash: c.hash }) }))
+    return [
+      ...(branches.length
+        ? nestIfMore(branchItems, 2, (all) => ({ label: t('log.branchesMenu'), submenu: async () => all }))
+        : // rebasing onto HEAD does nothing
+          [{ label: t('log.rebaseOntoCommit'), disabled: app.status?.head === c.hash, action: () => rebaseOnto(c.hash) }]),
+      ...nestIfMore(tagItems, 1, (all) => ({ label: t('log.tagsMenu'), submenu: async () => all })),
+    ]
   }
 
   function multiMenu(e: MouseEvent) {
