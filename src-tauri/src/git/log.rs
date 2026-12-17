@@ -100,7 +100,19 @@ fn parse_refs(d: &str) -> Vec<RefLabel> {
     out
 }
 
-pub fn log(repo: &Path, q: &LogQuery) -> R<Vec<Commit>> {
+/// The `git log` of the Log for a query (see log_args).
+struct LogArgs {
+    /// `git log` with the query's order, filters, revisions and path; no skip or limit
+    args: Vec<String>,
+    /// the revisions it lists: the branch filter's, or every branch, tag and HEAD
+    revs: Vec<String>,
+    /// `git show-ref --head`
+    refs: String,
+}
+
+/// The `git log` of the Log for `q`, printing `format` per commit; None when the repository has no
+/// commit yet. The pages (log) and a commit's row (log_row) use the same one, so they agree.
+fn log_args(repo: &Path, q: &LogQuery, format: &str) -> R<Option<LogArgs>> {
     let mut a: Vec<String> = vec![
         "log".into(),
         match q.order {
@@ -109,7 +121,7 @@ pub fn log(repo: &Path, q: &LogQuery) -> R<Vec<Commit>> {
         }
         .into(),
         "--decorate=full".into(),
-        "--format=%H%x1f%P%x1f%an%x1f%at%x1f%D%x1f%s%x1e".into(),
+        format!("--format={format}"),
     ];
     let author = q.author.as_ref().map(|s| s.trim()).filter(|s| !s.is_empty());
     let text = q.text.as_ref().map(|s| s.trim()).filter(|s| !s.is_empty());
@@ -133,7 +145,7 @@ pub fn log(repo: &Path, q: &LogQuery) -> R<Vec<Commit>> {
         None => {
             let head = refs.lines().any(|l| l.ends_with(" HEAD"));
             if !head && !refs.lines().any(|l| l.contains(" refs/heads/") || l.contains(" refs/remotes/")) {
-                return Ok(vec![]);
+                return Ok(None);
             }
             let mut v: Vec<String> = ["--branches", "--remotes", "--tags"].map(String::from).into();
             if head {
@@ -147,6 +159,13 @@ pub fn log(repo: &Path, q: &LogQuery) -> R<Vec<Commit>> {
     if let Some(p) = q.path.as_ref().filter(|s| !s.trim().is_empty()) {
         a.push(p.trim().into());
     }
+    Ok(Some(LogArgs { args: a, revs, refs }))
+}
+
+pub fn log(repo: &Path, q: &LogQuery) -> R<Vec<Commit>> {
+    let Some(LogArgs { args: a, revs, refs }) = log_args(repo, q, "%H%x1f%P%x1f%an%x1f%at%x1f%D%x1f%s%x1e")? else {
+        return Ok(vec![]);
+    };
     // the in-main check runs alongside the log
     let (raw, marks) = std::thread::scope(|s| -> R<_> {
         let check = q.in_main.then(|| s.spawn(|| main_marks(repo, &revs, &refs)));
@@ -180,6 +199,39 @@ pub fn log(repo: &Path, q: &LogQuery) -> R<Vec<Commit>> {
         });
     }
     Ok(out)
+}
+
+/// The row of commit `hash` in the Log for `q` (its skip and limit aside), counted from 0; None
+/// when the query doesn't list it (another branch, or the author / text / path filters hide it).
+/// The Log jumps to a branch's head with it, loading the pages up to that row first. Reads the
+/// hashes only, and stops at the match.
+pub fn log_row(repo: &Path, q: &LogQuery, hash: &str) -> R<Option<usize>> {
+    use std::io::BufRead;
+    let Some(l) = log_args(repo, q, "%H")? else { return Ok(None) };
+    let a: Vec<&str> = l.args.iter().map(String::as_str).collect();
+    let mut child = git_command(repo, &a, false, &[]).spawn().map_err(spawn_error)?;
+    let out = std::io::BufReader::new(child.stdout.take().unwrap());
+    let found = out.split(b'\n').map_while(Result::ok).filter(|l| !l.is_empty()).position(|l| l == hash.as_bytes());
+    if found.is_some() {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Ok(found);
+    }
+    log_ended(&mut child)?;
+    Ok(None)
+}
+
+/// Wait for a `git log` whose output was read to the end: its error message when it failed.
+fn log_ended(child: &mut std::process::Child) -> R<()> {
+    use std::io::Read;
+    if child.wait().map_err(|e| e.to_string())?.success() {
+        return Ok(());
+    }
+    let mut err = String::new();
+    if let Some(mut e) = child.stderr.take() {
+        let _ = e.read_to_string(&mut err);
+    }
+    Err(if err.trim().is_empty() { msg!("log.failed") } else { err.trim().to_string() })
 }
 
 /// A `git log` kept running between pages of the Log: the next page reads on where the previous
@@ -223,7 +275,7 @@ const LOG_CURSOR_IDLE: std::time::Duration = std::time::Duration::from_secs(30);
 /// `git log` when the previous page of the same query and refs ended at `skip`.
 fn log_page(repo: &Path, args: &[String], refs: &str, skip: usize, limit: usize) -> R<String> {
     use std::hash::{Hash, Hasher};
-    use std::io::{BufRead, Read};
+    use std::io::BufRead;
     let mut h = std::collections::hash_map::DefaultHasher::new();
     (repo, args, refs).hash(&mut h);
     let key = h.finish();
@@ -259,14 +311,7 @@ fn log_page(repo: &Path, args: &[String], refs: &str, skip: usize, limit: usize)
     c.next += n;
     c.used = std::time::Instant::now();
     if ended {
-        let status = c.child.wait().map_err(|e| e.to_string())?;
-        if !status.success() {
-            let mut err = String::new();
-            if let Some(mut e) = c.child.stderr.take() {
-                let _ = e.read_to_string(&mut err);
-            }
-            return Err(if err.trim().is_empty() { msg!("log.failed") } else { err.trim().to_string() });
-        }
+        log_ended(&mut c.child)?;
     } else {
         let mut kept = lock(&LOG_CURSORS);
         if kept.len() >= LOG_CURSORS_KEPT {
@@ -558,6 +603,31 @@ mod tests {
         assert_eq!(page(2, 2), ["c23", "c22"]);
         // a bad revision still reports git's error
         assert!(log(&d, &LogQuery { branch: Some("nope".into()), limit: 5, ..Default::default() }).is_err());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn log_row_finds_a_commit_where_the_pages_list_it() {
+        let d = tmp_repo("log-row");
+        sh(&d, &["commit", "-q", "--allow-empty", "-m", "base"]);
+        sh(&d, &["checkout", "-q", "-b", "side"]);
+        sh(&d, &["commit", "-q", "--allow-empty", "-m", "side tip"]);
+        sh(&d, &["checkout", "-q", "-"]);
+        for i in 0..5 {
+            sh(&d, &["commit", "-q", "--allow-empty", "-m", &format!("main {i}")]);
+        }
+        let tip = run_s(&d, &["rev-parse", "side"]).unwrap().trim().to_string();
+        let all = LogQuery::default();
+        let rows: Vec<String> = log(&d, &all).unwrap().into_iter().map(|c| c.hash).collect();
+        let at = rows.iter().position(|h| *h == tip);
+        assert!(at.is_some());
+        assert_eq!(log_row(&d, &all, &tip), Ok(at));
+        // a branch filter or a text filter that hides it: not listed
+        let head_only = LogQuery { branch: Some("HEAD".into()), ..Default::default() };
+        assert_eq!(log_row(&d, &head_only, &tip), Ok(None));
+        let by_text = LogQuery { text: Some("main".into()), ..Default::default() };
+        assert_eq!(log_row(&d, &by_text, &tip), Ok(None));
+        assert_eq!(log_row(&d, &LogQuery { text: Some("side".into()), ..Default::default() }, &tip), Ok(Some(0)));
         let _ = fs::remove_dir_all(&d);
     }
 

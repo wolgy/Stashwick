@@ -170,6 +170,8 @@ export const api = {
   ignorePatterns: (paths: string[], kind: 'file' | 'dir' | 'ext') => call<string[]>('ignore_patterns', { paths, kind }),
   addToIgnore: (repo: string, patterns: string[], local: boolean) => call<string>('add_to_ignore', { repo, patterns, local }),
   log: (repo: string, query: LogQuery) => call<Commit[]>('log', { repo, query }),
+  /** the row of commit `hash` in the Log for `query` (skip and limit aside), from 0; null: the query doesn't list it */
+  logRow: (repo: string, query: LogQuery, hash: string) => call<number | null>('log_row', { repo, query, hash }),
   commitDetail: (repo: string, hash: string) => call<CommitDetail>('commit_detail', { repo, hash }),
   /** parents: the commit's parents when known (empty for a root commit), saves looking them up */
   commitFileDiff: (repo: string, hash: string, parents: string[] | null, path: string, origPath: string | null) =>

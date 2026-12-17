@@ -38,6 +38,11 @@ export default {
   pullStrategyHelp: 'Comment Tirer combine les nouveaux commits de la branche distante avec les vôtres.',
   logPageSize: 'Taille de page du Journal',
   logPageSizeHelp: 'Nombre de commits que le Journal charge à la fois ; au moins 100.',
+  treeClick: 'Sur un simple clic dans l’arbre des branches',
+  treeClickHelp: 'Le double-clic extrait toujours la branche ; le clic droit propose à la fois Aller à la tête de la branche et Afficher seulement dans le Journal.',
+  treeClickJump: 'Aller à la tête de la branche',
+  treeClickFilter: 'Filtrer le Journal',
+  treeClickNone: 'Ne rien faire',
   hiddenWorktreeDirs: 'Masquer les arbres de travail de ces dossiers',
   hiddenWorktreeDirsHint: 'Un par ligne.',
   hiddenWorktreeDirsHelp:

@@ -31,6 +31,8 @@ export default {
   squashCommits: { one: '{count} Commit squashen…', other: '{count} Commits squashen…' },
   squashCommitsNoMerges: { one: '{count} Commit squashen… (keine Merge-Commits)', other: '{count} Commits squashen… (keine Merge-Commits)' },
   showInLogOnly: 'Nur im Log anzeigen',
+  jumpToBranchHead: 'Zur Branch-Spitze springen',
+  jumpHidden: 'Der Text-, Benutzer- oder Pfadfilter blendet die Spitze von {branch} aus.',
   filterBranches: 'Branches filtern',
   clearBranchFilter: 'Branch-Filter entfernen',
   allBranches: 'Alle Branches',

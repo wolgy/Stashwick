@@ -30,6 +30,9 @@ export interface Settings {
   logCompactLabels: boolean
   /** show tags in the Log's rows (the commit details always list them) */
   logTagLabels: boolean
+  /** a single click on a branch or tag in the Log's branch tree: scroll the full Log to its head,
+   * filter the Log on it, or nothing (double-click checks out either way) */
+  treeClick: 'jump' | 'filter' | 'none'
   theme: 'auto' | 'dark' | 'light'
   /** show changed files as a directory tree instead of a flat list */
   groupByDir: boolean
@@ -70,7 +73,7 @@ const defaultConfig = (): Config => ({
   sidebarHidden: false,
   cloneParent: '',
   baseBranches: {},
-  settings: { gitPath: '', editor: 'zed', findEditors: true, terminal: '', terminalCommand: '', pullRebase: false, logPageSize: 1000, logOrder: 'date', logLabelsFirst: false, logCompactLabels: true, logTagLabels: false, theme: 'auto', groupByDir: false, hiddenWorktreeDirs: '', watchFiles: true, language: 'auto' },
+  settings: { gitPath: '', editor: 'zed', findEditors: true, terminal: '', terminalCommand: '', pullRebase: false, logPageSize: 1000, logOrder: 'date', logLabelsFirst: false, logCompactLabels: true, logTagLabels: false, treeClick: 'jump', theme: 'auto', groupByDir: false, hiddenWorktreeDirs: '', watchFiles: true, language: 'auto' },
 })
 
 export interface ConsoleEntry {

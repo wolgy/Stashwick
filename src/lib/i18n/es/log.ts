@@ -35,6 +35,8 @@ export default {
     other: 'Squash de {count} commits… (sin commits de merge)',
   },
   showInLogOnly: 'Mostrar solo en el Log',
+  jumpToBranchHead: 'Ir a la punta de la rama',
+  jumpHidden: 'El filtro de texto, usuario o ruta oculta la punta de {branch}.',
   filterBranches: 'Filtrar ramas',
   clearBranchFilter: 'Quitar el filtro de rama',
   allBranches: 'Todas las ramas',

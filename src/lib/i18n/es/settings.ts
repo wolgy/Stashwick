@@ -38,6 +38,11 @@ export default {
   pullStrategyHelp: 'Cómo combina Traer los commits nuevos de la rama remota con los tuyos.',
   logPageSize: 'Tamaño de página del Log',
   logPageSizeHelp: 'Cuántos commits carga el Log de una vez; como mínimo 100.',
+  treeClick: 'Al hacer un solo clic en el árbol de ramas',
+  treeClickHelp: 'El doble clic siempre hace checkout de la rama; el menú contextual tiene tanto Ir a la punta de la rama como Mostrar solo en el Log.',
+  treeClickJump: 'Ir a la punta de la rama',
+  treeClickFilter: 'Filtrar el Log',
+  treeClickNone: 'No hacer nada',
   hiddenWorktreeDirs: 'Ocultar árboles de trabajo en estas carpetas',
   hiddenWorktreeDirsHint: 'Una por línea.',
   hiddenWorktreeDirsHelp:

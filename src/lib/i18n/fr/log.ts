@@ -36,6 +36,8 @@ export default {
     other: 'Squasher {count} commits… (sans commit de fusion)',
   },
   showInLogOnly: 'Afficher seulement dans le Journal',
+  jumpToBranchHead: 'Aller à la tête de la branche',
+  jumpHidden: 'Le filtre de texte, d’utilisateur ou de chemin masque la tête de {branch}.',
   filterBranches: 'Filtrer les branches',
   clearBranchFilter: 'Retirer le filtre de branche',
   allBranches: 'Toutes les branches',

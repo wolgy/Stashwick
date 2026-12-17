@@ -1,7 +1,7 @@
 <script lang="ts">
   import Icon from './Icon.svelte'
-  import { api, noteDiff, type BranchInfo, type Commit, type CommitDetail, type FileDiff, type ChangedFile } from '../lib/api'
-  import { app, repo, op, showMenu, setCopySource, saveConfig, type MenuItem } from '../lib/store.svelte'
+  import { api, noteDiff, type BranchInfo, type Commit, type CommitDetail, type FileDiff, type ChangedFile, type LogQuery } from '../lib/api'
+  import { app, repo, op, showMenu, setCopySource, saveConfig, toast, type MenuItem } from '../lib/store.svelte'
   import { layoutGraph, newGraphState, laneColor, mainColor, MAIN, LOCAL_MAIN, type GraphRow, type GraphState } from '../lib/graph'
   import { branchMenuItems, tagMenuItems, chosenBase, annotate, compareWithCurrent, compareWithWorkingTree, compareTwoCommits, checkout, checkoutTag, newBranch, newTag, resetTo, rebaseOnto, newWorktree, otherWorktree, squashCommits, rewordCommit, interactiveRebaseFrom, cherryPick, revertCommit, undoCommit, fixupCommit, openCommitOnRemote, copyCommitMessage, copyCommitPatch, copyPathMenu, openInEditorItem } from '../lib/actions'
   import { commitMenuRefs, nestIfMore } from '../lib/commitMenu'
@@ -181,12 +181,27 @@
   const KEEP_PAGES = 2
   let reqId = 0
   let keepLoaded = false
-  async function load(reset: boolean) {
+  /** the Log's query for the current filters, from row `skip` on, at most `limit` rows (0: all) */
+  function query(skip = 0, limit = 0): LogQuery {
+    return {
+      branch: app.logFilter.branch,
+      author: app.logFilter.author || null,
+      text: app.logFilter.text || null,
+      path: app.logFilter.path || null,
+      skip,
+      limit,
+      inMain: true,
+      order: app.config.settings.logOrder,
+    }
+  }
+  /** `upTo` (with reset false): load the next pages up to that row (a jump to a branch head) */
+  async function load(reset: boolean, upTo?: number) {
     const r = repo()
     if (!r) return
     const id = ++reqId
     const pageSize = app.config.settings.logPageSize
     let limit = pageSize
+    if (!reset && upTo !== undefined) limit = Math.max(1, Math.ceil((upTo + 1 - commits.length) / pageSize)) * pageSize
     let toTop = false
     if (reset && keepLoaded) {
       const sel = commits.findIndex((c) => c.hash === selected) + 1
@@ -198,16 +213,7 @@
     loading = true
     error = null
     try {
-      const page = await api.log(r, {
-        branch: app.logFilter.branch,
-        author: app.logFilter.author || null,
-        text: app.logFilter.text || null,
-        path: app.logFilter.path || null,
-        skip: reset ? 0 : commits.length,
-        limit,
-        inMain: true,
-        order: app.config.settings.logOrder,
-      })
+      const page = await api.log(r, query(reset ? 0 : commits.length, limit))
       if (id !== reqId) return
       if (reset) graphState = newGraphState()
       const rows = layoutGraph(page, graphState)
@@ -244,14 +250,68 @@
   $effect(() => {
     const want = app.logReveal
     if (!want || !active || !settled || loading) return
+    jump = null // Show in Log came after a jump still under way
     const i = commits.findIndex((c) => c.hash === want.hash)
     if (i >= 0) {
       app.logReveal = null
-      select(want.hash)
-      if (scroller) scroller.scrollTop = Math.max(0, i * ROW - scroller.clientHeight / 2)
+      reveal(want.hash, i)
     } else if (app.logFilter.branch !== want.ref && !error) app.logFilter.branch = want.ref
     else app.logReveal = null
   })
+  /** select the commit of row `i` and scroll it to the middle of the view */
+  function reveal(hash: string, i: number) {
+    select(hash)
+    if (scroller) scroller.scrollTop = Math.max(0, i * ROW - scroller.clientHeight / 2)
+  }
+
+  // Jump to a branch's head (a click in the branch tree). Unlike Show in Log it never filters: when the
+  // head isn't among the loaded pages, the backend finds its row and the Log loads the pages up to it.
+  // A branch filter that hides the head gives way to all branches; the author / text / path filters
+  // stay, and when they hide it a message says so and the view stays where it is.
+  let jump = $state.raw<{ hash: string; name: string } | null>(null)
+  let jumpReq = 0
+  /** the list for the current filters is loaded and shown: a jump can take its next step */
+  const idle = () => active && settled && !loading
+  $effect(() => {
+    const want = jump
+    if (want && idle()) untrack(() => jumpStep(want))
+  })
+  /** one step of a jump; the effect above runs the next one once the pages or filters it asked for are loaded */
+  async function jumpStep(want: { hash: string; name: string }) {
+    const done = (i: number) => {
+      jump = null
+      if (i >= 0) reveal(want.hash, i)
+    }
+    const i = commits.findIndex((c) => c.hash === want.hash)
+    const r = repo()
+    if (i >= 0 || !r || error) return done(i)
+    const id = ++jumpReq
+    // a reload or another page that started meanwhile (filters, refs, scrolling) made the answer stale:
+    // the effect runs the step again after it
+    const still = () => id === jumpReq && jump === want && idle()
+    const q = query()
+    try {
+      const row = await api.logRow(r, q, want.hash)
+      if (!still()) return
+      if (row !== null && row >= commits.length && !exhausted) return void load(false, row)
+      if (row === null && q.branch) {
+        const all = await api.logRow(r, { ...q, branch: null }, want.hash)
+        if (!still()) return
+        if (all !== null) return void (app.logFilter.branch = null)
+      }
+      done(-1)
+      if (row === null) toast('info', t('log.jumpHidden', { branch: want.name }))
+    } catch (e) {
+      if (!still()) return
+      done(-1)
+      toast('error', String(e))
+    }
+  }
+  /** a jump asked for after Show in Log replaces it, as Show in Log replaces a jump */
+  function jumpTo(b: BranchInfo) {
+    app.logReveal = null
+    jump = { hash: b.hash, name: b.name }
+  }
 
   // Another repository or other filters: start from the top; only the refs moved (commit, fetch…):
   // reload in place (see load). Hidden, the Log only notes that a reload is due and runs it when shown.
@@ -299,6 +359,9 @@
     reqId++
     detailReq++
     fileReq++
+    jumpReq++
+    jump = null
+    picked = null
     commits = []
     graph = []
     exhausted = false
@@ -569,22 +632,36 @@
   const tags = $derived(app.branches.filter((b) => b.kind === 'tag' && b.name.toLowerCase().includes(tf)))
 
   function setBranch(b: string | null) {
+    jump = null
+    picked = null
     app.logFilter.branch = b
+  }
+  /** the branch or tag last clicked in the tree: a click may jump instead of filtering, and ⌘C copies it */
+  let picked: string | null = null
+  /** a single click on a branch or tag: as set in Settings (double-click checks out either way) */
+  function clickTree(b: BranchInfo) {
+    const mode = app.config.settings.treeClick
+    if (mode === 'filter') setBranch(b.name)
+    else if (mode === 'jump') jumpTo(b)
+    picked = b.name
   }
   /** ⌘C after clicking a commit copies its message (the one in the details panel when several are marked) */
   function commitCopy() {
     const c = commits.find((c) => c.hash === selected)
     return c && (() => copyCommitMessage(c, detail?.hash === c.hash ? detail.message : undefined))
   }
-  /** ⌘C after clicking in the branch tree copies the selected branch or tag (HEAD: the current branch);
-   * not a commit hash that Show in Log filtered on */
+  /** ⌘C after clicking in the branch tree copies the branch or tag clicked, else the one filtered on
+   * (HEAD: the current branch); not a commit hash that Show in Log filtered on */
   function treeCopyName() {
-    const f = app.logFilter.branch
+    const f = picked ?? app.logFilter.branch
     return f === 'HEAD' ? app.status?.branch : app.branches.find((b) => b.name === f)?.name
   }
   function treeMenu(b: BranchInfo, e: MouseEvent) {
-    const only: MenuItem = { label: t('log.showInLogOnly'), action: () => setBranch(b.name) }
-    showMenu(e, b.kind === 'tag' ? tagMenuItems(b, [only]) : branchMenuItems(b, ['-', only]))
+    const log: MenuItem[] = [
+      { label: t('log.jumpToBranchHead'), action: () => jumpTo(b) },
+      { label: t('log.showInLogOnly'), action: () => setBranch(b.name) },
+    ]
+    showMenu(e, b.kind === 'tag' ? tagMenuItems(b, log) : branchMenuItems(b, ['-', ...log]))
   }
 
   function fileMenu(f: ChangedFile, e: MouseEvent) {
@@ -622,7 +699,7 @@
             class="node leaf"
             class:on={app.logFilter.branch === b.name}
             class:current={b.current}
-            onclick={() => setBranch(b.name)}
+            onclick={() => clickTree(b)}
             ondblclick={() => !b.current && checkout(b)}
             oncontextmenu={(e) => treeMenu(b, e)}
             title={(b.upstream ? t('log.tracks', { upstream: b.upstream }) : t('log.noUpstream')) + (otherWorktree(b) ? '\n' + t('log.checkedOutInWorktreeLine', { worktree: b.worktree ?? '' }) : '')}
@@ -644,7 +721,7 @@
           <button class="node sub" onclick={() => (collapsed['r:' + rname] = !folded)}>{folded ? '▸' : '▾'} {rname} <span class="dim">{list.length}</span></button>
           {#if !folded}
             {#each list as b (b.full)}
-              <button class="node leaf deep" class:on={app.logFilter.branch === b.name} onclick={() => setBranch(b.name)} ondblclick={() => checkout(b)} oncontextmenu={(e) => treeMenu(b, e)}>
+              <button class="node leaf deep" class:on={app.logFilter.branch === b.name} onclick={() => clickTree(b)} ondblclick={() => checkout(b)} oncontextmenu={(e) => treeMenu(b, e)}>
                 <span class="ellipsis">{b.name.slice(rname.length + 1)}</span>
                 {#if b.base}{@render baseMark(b)}{/if}
               </button>
@@ -656,7 +733,7 @@
       <button class="node head" onclick={() => (collapsed.tags = !collapsed.tags)}>{collapsed.tags ? '▸' : '▾'} {t('log.tags')} <span class="dim">{tags.length}</span></button>
       {#if !collapsed.tags}
         {#each tags as b (b.full)}
-          <button class="node leaf" class:on={app.logFilter.branch === b.name} onclick={() => setBranch(b.name)} oncontextmenu={(e) => treeMenu(b, e)}>
+          <button class="node leaf" class:on={app.logFilter.branch === b.name} onclick={() => clickTree(b)} oncontextmenu={(e) => treeMenu(b, e)}>
             <span class="ellipsis">{b.name}</span>
           </button>
         {/each}

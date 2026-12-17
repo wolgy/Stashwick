@@ -31,6 +31,8 @@ export default {
   squashCommits: { other: '커밋 {count}개 스쿼시…' },
   squashCommitsNoMerges: { other: '커밋 {count}개 스쿼시…(병합 커밋 제외)' },
   showInLogOnly: '로그에서 이것만 보기',
+  jumpToBranchHead: '브랜치 헤드로 이동',
+  jumpHidden: '텍스트, 사용자 또는 경로 필터가 {branch}의 헤드 커밋을 숨기고 있습니다.',
   filterBranches: '브랜치 필터',
   clearBranchFilter: '브랜치 필터 지우기',
   allBranches: '모든 브랜치',

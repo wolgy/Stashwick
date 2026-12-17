@@ -31,6 +31,8 @@ export default {
   squashCommits: { other: '压缩 {count} 个提交…' },
   squashCommitsNoMerges: { other: '压缩 {count} 个提交…（不能含合并提交）' },
   showInLogOnly: '仅在日志中显示',
+  jumpToBranchHead: '跳转到分支头',
+  jumpHidden: '文本、用户或路径过滤隐藏了 {branch} 的头提交。',
   filterBranches: '筛选分支',
   clearBranchFilter: '清除分支筛选',
   allBranches: '所有分支',

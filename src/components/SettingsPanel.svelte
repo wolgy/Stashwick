@@ -9,7 +9,7 @@
 
   // ───── the edits: a copy of the settings, written back on Save only ─────
   /** the settings this panel edits; the others (logOrder, groupByDir) are changed elsewhere */
-  const FIELDS = ['gitPath', 'editor', 'findEditors', 'terminal', 'terminalCommand', 'pullRebase', 'logPageSize', 'logLabelsFirst', 'logCompactLabels', 'logTagLabels', 'hiddenWorktreeDirs', 'watchFiles', 'language', 'theme'] as const
+  const FIELDS = ['gitPath', 'editor', 'findEditors', 'terminal', 'terminalCommand', 'pullRebase', 'logPageSize', 'logLabelsFirst', 'logCompactLabels', 'logTagLabels', 'treeClick', 'hiddenWorktreeDirs', 'watchFiles', 'language', 'theme'] as const
   const draft = $state(Object.fromEntries(FIELDS.map((k) => [k, app.config.settings[k]])) as Pick<Settings, (typeof FIELDS)[number]>)
   /** what Save writes: the draft with the page size made whole and at least 100 (the field is null while empty) */
   const edits = $derived({ ...draft, logPageSize: Math.max(100, Math.round(Number(draft.logPageSize)) || 1000) })
@@ -40,6 +40,11 @@
   const pulls = $derived([
     { name: t('settings.pullMerge'), on: !draft.pullRebase, pick: () => (draft.pullRebase = false) },
     { name: t('settings.pullRebase'), on: draft.pullRebase, pick: () => (draft.pullRebase = true) },
+  ])
+  const treeClicks = $derived([
+    { name: t('settings.treeClickJump'), on: draft.treeClick === 'jump', pick: () => (draft.treeClick = 'jump') },
+    { name: t('settings.treeClickFilter'), on: draft.treeClick === 'filter', pick: () => (draft.treeClick = 'filter') },
+    { name: t('settings.treeClickNone'), on: draft.treeClick === 'none', pick: () => (draft.treeClick = 'none') },
   ])
 
   const close = () => (app.settingsOpen = false)
@@ -282,6 +287,10 @@
           {@render text(t('settings.logPageSize'), t('settings.logPageSizeHelp'))}
           <input type="number" class="num" min="100" step="100" bind:value={draft.logPageSize} />
         </label>
+        <div class="item stack">
+          {@render text(t('settings.treeClick'), t('settings.treeClickHelp'))}
+          {@render seg(t('settings.treeClick'), treeClicks)}
+        </div>
         <label class="item stack">
           <span class="label">{t('settings.hiddenWorktreeDirs')}</span>
           <textarea rows="3" bind:value={draft.hiddenWorktreeDirs} placeholder="/path/to/folder&#10;folder-name" spellcheck="false"></textarea>

@@ -31,6 +31,8 @@ export default {
   squashCommits: { other: '{count} 個のコミットをスカッシュ…' },
   squashCommitsNoMerges: { other: '{count} 個のコミットをスカッシュ… (マージコミットは不可)' },
   showInLogOnly: 'ログにこれだけを表示',
+  jumpToBranchHead: 'ブランチの先頭へ移動',
+  jumpHidden: 'テキスト、ユーザー、またはパスのフィルターで {branch} の先頭コミットが非表示になっています。',
   filterBranches: 'ブランチを絞り込み',
   clearBranchFilter: 'ブランチの絞り込みを解除',
   allBranches: 'すべてのブランチ',

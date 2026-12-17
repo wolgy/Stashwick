@@ -40,6 +40,10 @@ export default {
   squashCommitsNoMerges: { one: 'Squash {count} Commit… (no merge commits)', other: 'Squash {count} Commits… (no merge commits)' },
   // branch tree
   showInLogOnly: 'Show in Log Only',
+  /** branch tree menu: scroll the full Log to the commit the branch or tag points to, without filtering */
+  jumpToBranchHead: 'Jump to Branch Head',
+  /** the Log's text, user or path filter leaves out the commit a branch or tag points to, so the Log can't scroll to it */
+  jumpHidden: 'The text, user or path filter hides the head of {branch}.',
   filterBranches: 'Filter branches',
   /** tooltip of the × on the branch-filter chip above the log */
   clearBranchFilter: 'Clear the branch filter',

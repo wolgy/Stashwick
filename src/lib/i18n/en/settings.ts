@@ -53,6 +53,13 @@ export default {
   pullStrategyHelp: 'How Pull combines the remote branch’s new commits with yours.',
   logPageSize: 'Log page size',
   logPageSizeHelp: 'How many commits the Log loads at a time; at least 100.',
+  /** what a single click on a branch or tag in the Log's branch tree does */
+  treeClick: 'On single click in the branch tree',
+  treeClickHelp: 'Double-click checks the branch out either way; right-click has both Jump to Branch Head and Show in Log Only.',
+  /** scroll the full Log to the commit the branch points to and select it */
+  treeClickJump: 'Jump to the branch head',
+  treeClickFilter: 'Filter the Log',
+  treeClickNone: 'Do nothing',
   hiddenWorktreeDirs: 'Hide worktrees in these folders',
   hiddenWorktreeDirsHint: 'One per line.',
   hiddenWorktreeDirsHelp: 'Hidden from the sidebar only; the Worktrees panel still lists them. A path hides that folder and everything in it; a bare name hides any folder with that name.',
