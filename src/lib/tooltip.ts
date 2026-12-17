@@ -21,8 +21,9 @@ let watchdog: ReturnType<typeof setInterval> | undefined
 let box: HTMLDivElement | null = null
 
 const observer = new MutationObserver((records) => {
-  // the app's changes start from our blank title; our own re-blanking below starts from its value
-  if (!target || !records.some((r) => r.oldValue === '')) return
+  // the app's changes start from our blank title, or from none after it removed the title; our own
+  // re-blanking below starts from the app's value
+  if (!target || !records.some((r) => !r.oldValue)) return
   const t = target.getAttribute('title')
   text = t
   if (t) target.setAttribute('title', '')
@@ -35,7 +36,6 @@ const observer = new MutationObserver((records) => {
 function hideBox() {
   box?.remove()
   box = null
-  clearInterval(watchdog)
 }
 
 function show() {
@@ -51,9 +51,6 @@ function show() {
   const left = Math.max(4, Math.min(r.left + r.width / 2 - b.width / 2, window.innerWidth - b.width - 4))
   box.style.left = `${left}px`
   box.style.top = `${below ? r.bottom + 6 : Math.max(4, r.top - 6 - b.height)}px`
-  // fires no mouse event: a re-render removing the element under a still pointer, or the pointer
-  // moving onto a disabled button (WebKit sends it none); `:hover` still follows the pointer
-  watchdog = setInterval(() => (target?.isConnected && target.matches(':hover')) || release(), 250)
 }
 
 /** Hide the tooltip (and the pending one), keeping the title blank while the pointer stays. */
@@ -64,6 +61,7 @@ function dismiss() {
 
 function release() {
   clearTimeout(timer)
+  clearInterval(watchdog)
   hideBox()
   observer.disconnect()
   if (target) {
@@ -93,6 +91,11 @@ function over(e: MouseEvent) {
   }
   observer.observe(el, { attributes: true, attributeFilter: ['title'], attributeOldValue: true })
   timer = setTimeout(show, DELAY)
+  // fires no mouse event: a re-render removing the element under a still pointer, or the pointer
+  // moving onto a disabled button (WebKit sends it none); `:hover` still follows the pointer. From
+  // the start of the hover, not of the tooltip: else an element left that way before its tooltip
+  // showed, or after a click hid it, kept its blank title and showed no tooltip on coming back.
+  watchdog = setInterval(() => (target?.isConnected && target.matches(':hover')) || release(), 250)
 }
 
 export function installTooltips() {
