@@ -4,6 +4,7 @@ use super::*;
 use super::compare::resolve_commit;
 use super::finish::is_ancestor;
 use super::log::commit_parents;
+use super::protect::ensure_not_protected;
 
 str_enum!(
     /// A row of the interactive rebase's todo list.
@@ -66,6 +67,7 @@ pub fn reword(repo: &Path, hash: &str, message: &str) -> R<String> {
     ensure_idle(repo)?;
     let full = commit_on_head(repo, hash)?;
     if resolve_commit(repo, "HEAD").is_ok_and(|head| head == full) {
+        ensure_not_protected(repo, &full)?;
         // --only with no paths: amend just the message, leave the index alone
         return run_op_in(
             repo,
@@ -79,8 +81,11 @@ pub fn reword(repo: &Path, hash: &str, message: &str) -> R<String> {
 /// The commits a rebase starting at `from` (inclusive) rewrites, oldest first, and
 /// the base it replays them onto (None: `from` is a root commit, use `--root`).
 /// `what` the rewrite does, for the errors ("merge commits can't be squashed").
+/// Refused when `from` is on a protected branch (see protect.rs); the commits after it can't be
+/// on one when it isn't.
 fn rebase_range(repo: &Path, from: &str, what: Rewrite) -> R<(Option<String>, Vec<String>)> {
     let full = commit_on_head(repo, from)?;
+    ensure_not_protected(repo, &full)?;
     let base = commit_parents(repo, &full)?;
     if base.len() > 1 {
         let commit = short(&full);
@@ -326,6 +331,7 @@ pub fn undo_commit(repo: &Path, hash: &str) -> R<String> {
     if resolve_commit(repo, "HEAD")? != full {
         return Err(msg!("rebase.notHead", commit = short(&full)));
     }
+    ensure_not_protected(repo, &full)?;
     match commit_parents(repo, &full)?.as_slice() {
         [] => Err(msg!("rebase.undoRoot")),
         [p] => reset(repo, p, ResetMode::Soft),

@@ -150,6 +150,12 @@ export default {
   'rebase.undoRoot': "The first commit of the repository can't be undone.",
   'rebase.undoMerge': '{commit} is a merge commit; use Reset Current Branch to Here… instead.',
   'rebase.nothingStaged': 'Nothing is staged. Stage the changes to fold into the commit first.',
+  // protect (git/protect.rs): history on a remote's main, master or default branch
+  'protect.commit': "{commit} is already on {branch}, a protected branch: its history can't be changed.",
+  'protect.amend': "The last commit is already on {branch}, a protected branch: it can't be amended.",
+  'protect.rebase': 'Rebasing onto {onto} would rewrite commits that are already on {branch}, a protected branch.',
+  'protect.forcePush': "{branch} is a protected branch: it can't be force-pushed.",
+  'protect.delete': "{branch} is a protected branch: it can't be deleted.",
   // compare (git/compare.rs)
   'compare.noRevision': 'No revision given',
   'compare.unknownRevision': 'Unknown revision "{rev}"',

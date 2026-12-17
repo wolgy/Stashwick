@@ -387,6 +387,8 @@ export default {
   removeWorktreeConfirmBranch:
     'Supprimer le dossier de l’arbre de travail\n{path}\n\nSi la branche n’est pas fusionnée, une confirmation vous est demandée avant de la supprimer.',
   alsoDeleteBranch: 'Supprimer aussi la branche « {branch} »',
+  alsoDeleteRemoteBranch: 'Supprimer aussi la branche distante « {branch} »',
+  protectedCommit: '{hash} est déjà sur une branche protégée (main, master ou la branche par défaut d’un dépôt distant) : son historique ne peut pas être modifié.',
   removedWorktreeAndBranch: 'Arbre de travail {worktree} et branche {branch} supprimés',
   removedWorktree: 'Arbre de travail {worktree} supprimé',
   notInLinkedWorktree: '« {branch} » n’est plus extraite dans un arbre de travail lié.',

@@ -2,6 +2,7 @@
 
 use super::*;
 use super::finish::current_branch;
+use super::protect::{ensure_rebase_keeps_protected, is_protected};
 
 pub fn fetch(repo: &Path) -> R<String> {
     run_op(repo, &["fetch", "--all", "--prune", "--progress"])
@@ -12,7 +13,12 @@ fn pull_args(rebase: bool) -> &'static [&'static str] {
     if rebase { &["pull", "--rebase"] } else { &["pull", "--no-rebase", "--no-edit"] }
 }
 
+/// A pull with rebase replays HEAD's commits onto the upstream: refused when that rewrites commits of
+/// a protected branch (checked against the upstream as last fetched).
 pub fn pull(repo: &Path, rebase: bool) -> R<String> {
+    if rebase && let Ok(up) = run_s(repo, &["rev-parse", "--abbrev-ref", "@{upstream}"]) {
+        ensure_rebase_keeps_protected(repo, up.trim())?;
+    }
     run_op(repo, pull_args(rebase))
 }
 
@@ -56,6 +62,9 @@ pub fn pull_branch(repo: &Path, name: &str, kind: BranchScope, rebase: bool) -> 
             let (remote, branch) = split_remote_ref(repo, name)?;
             // `origin/--upload-pack=<cmd>` passes the check above, its branch half would run <cmd>
             not_option("branch", &branch)?;
+            if rebase {
+                ensure_rebase_keeps_protected(repo, name)?;
+            }
             let mut a = pull_args(rebase).to_vec();
             a.extend([remote.as_str(), &branch]);
             run_op(repo, &a)
@@ -87,12 +96,12 @@ pub fn push(repo: &Path, branch: Option<&str>, force: bool, tags: bool) -> R<Str
     if tags {
         a.push("--follow-tags".into());
     }
-    match (up_remote, up_merge) {
+    // the remote and the branch there that is updated
+    let (remote, dest) = match (up_remote, up_merge) {
         // Remote names may contain '/', so read the config instead of splitting `@{upstream}`.
         (Some(remote), Some(merge)) if remote != "." => {
             not_option("remote", &remote)?;
-            a.push(remote);
-            a.push(format!("refs/heads/{br}:{merge}"));
+            (remote, merge)
         }
         (local_upstream, _) => {
             let rs = remote_names(repo)?;
@@ -101,10 +110,17 @@ pub fn push(repo: &Path, branch: Option<&str>, force: bool, tags: bool) -> R<Str
             if local_upstream.is_none() {
                 a.push("-u".into());
             }
-            a.push(remote);
-            a.push(format!("refs/heads/{br}:refs/heads/{br}"));
+            (remote, format!("refs/heads/{br}"))
         }
+    };
+    if force
+        && let Some(b) = dest.strip_prefix("refs/heads/")
+        && is_protected(repo, &format!("refs/remotes/{remote}/{b}"))?
+    {
+        return Err(msg!("protect.forcePush", branch = format!("{remote}/{b}")));
     }
+    a.push(remote);
+    a.push(format!("refs/heads/{br}:{dest}"));
     let args: Vec<&str> = a.iter().map(|s| s.as_str()).collect();
     run_op(repo, &args)
 }

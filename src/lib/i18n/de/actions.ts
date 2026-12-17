@@ -339,6 +339,8 @@ export default {
   removeWorktreeConfirm: 'Den Worktree-Ordner löschen?\n{path}',
   removeWorktreeConfirmBranch: 'Den Worktree-Ordner löschen?\n{path}\n\nIst der Branch nicht gemergt, wirst du vor dem Löschen gefragt.',
   alsoDeleteBranch: 'Auch Branch „{branch}“ löschen',
+  alsoDeleteRemoteBranch: 'Auch Remote-Branch „{branch}“ löschen',
+  protectedCommit: '{hash} ist bereits auf einem geschützten Branch (main, master oder Standard-Branch eines Remotes): seine Historie kann nicht geändert werden.',
   removedWorktreeAndBranch: 'Worktree {worktree} und Branch {branch} entfernt',
   removedWorktree: 'Worktree {worktree} entfernt',
   notInLinkedWorktree: '„{branch}“ ist in keinem verknüpften Worktree mehr ausgecheckt.',

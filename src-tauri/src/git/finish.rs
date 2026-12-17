@@ -2,6 +2,7 @@
 
 use super::*;
 use super::compare::resolve_commit;
+use super::protect::ensure_rebase_keeps_protected;
 use super::remote::left_right;
 use super::workspace::local_base;
 
@@ -327,12 +328,16 @@ fn finish_steps(s: &mut Steps, wt: &Path, target: &str, method: FinishMethod, no
     if method == FinishMethod::Rebase {
         if plan.behind == 0 {
             s.note(&msg!("finish.noRebaseNeeded", branch = b, target = t));
-        } else if s.run(wt, &["rebase", &t], None).is_err() {
-            if repo_state(wt)?.kind == StateKind::Rebasing {
-                res.stopped = Some(wt.to_string_lossy().into_owned());
-                return Ok(res);
+        } else {
+            // nothing done yet: refused before the rebase, the worktree and target stay as they are
+            ensure_rebase_keeps_protected(wt, &t)?;
+            if s.run(wt, &["rebase", &t], None).is_err() {
+                if repo_state(wt)?.kind == StateKind::Rebasing {
+                    res.stopped = Some(wt.to_string_lossy().into_owned());
+                    return Ok(res);
+                }
+                return Err(s.fail());
             }
-            return Err(s.fail());
         }
     }
     let fast_forward = finish_fast_forward(&plan, method, no_ff);

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { layoutGraph, newGraphState, MAIN, MAX_PASS_LANES, type GraphRow } from '../src/lib/graph.ts'
 import type { Commit } from '../src/lib/api.ts'
 
-const commit = (hash: string, parents: string[], inMain = false): Commit => ({ hash, parents, author: '', time: 0, refs: [], subject: hash, inMain })
+const commit = (hash: string, parents: string[], inMain = false): Commit => ({ hash, parents, author: '', time: 0, refs: [], subject: hash, inMain, protected: false })
 
 /** Lanes leaving each row's bottom are the lanes entering the next row's top. */
 function assertConnected(rows: GraphRow[]) {

@@ -335,6 +335,8 @@ export default {
   removeWorktreeConfirm: 'ワークツリーのフォルダを削除します\n{path}',
   removeWorktreeConfirmBranch: 'ワークツリーのフォルダを削除します\n{path}\n\nブランチがマージされていない場合は、削除する前に確認します。',
   alsoDeleteBranch: 'ブランチ「{branch}」も削除',
+  alsoDeleteRemoteBranch: 'リモートブランチ「{branch}」も削除',
+  protectedCommit: '{hash} はすでに保護ブランチ（リモートの main、master、またはデフォルトブランチ）にあるため、その履歴は変更できません。',
   removedWorktreeAndBranch: 'ワークツリー {worktree} とブランチ {branch} を削除しました',
   removedWorktree: 'ワークツリー {worktree} を削除しました',
   notInLinkedWorktree: '「{branch}」はもうリンクされたワークツリーでチェックアウトされていません。',

@@ -29,6 +29,7 @@ mod stash;
 mod conflicts;
 mod worktrees;
 mod finish;
+mod protect;
 mod clone;
 #[cfg(test)]
 mod test_util;
@@ -50,6 +51,7 @@ pub use stash::*;
 pub use conflicts::*;
 pub use worktrees::*;
 pub use finish::*;
+pub use protect::*;
 pub use clone::*;
 
 static GIT_EXE: RwLock<String> = RwLock::new(String::new());

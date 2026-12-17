@@ -404,16 +404,22 @@
     const label = local?.name ?? short(c.hash)
     const merge = c.parents.length > 1
     const busy = !!app.status?.state.kind // a merge / rebase / cherry-pick in progress
+    // on a protected branch (a remote's main, master or default branch): its history can't be changed
+    const rewrite: (MenuItem | '-')[] = c.protected
+      ? []
+      : [
+          '-',
+          { label: t('log.undoCommit'), disabled: busy || app.status?.head !== c.hash || c.parents.length !== 1, action: () => undoCommit(c) },
+          { label: t('log.editCommitMessage'), shortcut: 'F2', action: () => rewordCommit(c) },
+          { label: t('log.fixupCommit'), disabled: merge || busy, action: () => fixupCommit(c) },
+          { label: t('log.rebaseFromHere'), disabled: merge || busy, action: () => interactiveRebaseFrom(c) },
+        ]
     const items: (MenuItem | '-')[] = [
       { label: t('log.copyRevisionNumber'), action: () => copyText(c.hash) },
       { label: t('log.copySubject'), action: () => copyText(c.subject) },
       { label: t('log.copyMessage'), action: () => copyCommitMessage(c) },
       { label: t('log.copyPatch'), disabled: merge, action: () => copyCommitPatch(c) },
-      '-',
-      { label: t('log.undoCommit'), disabled: busy || app.status?.head !== c.hash || c.parents.length !== 1, action: () => undoCommit(c) },
-      { label: t('log.editCommitMessage'), shortcut: 'F2', action: () => rewordCommit(c) },
-      { label: t('log.fixupCommit'), disabled: merge || busy, action: () => fixupCommit(c) },
-      { label: t('log.rebaseFromHere'), disabled: merge || busy, action: () => interactiveRebaseFrom(c) },
+      ...rewrite,
       '-',
       { label: t('log.checkoutRevision'), action: () => checkout({ name: c.hash, kind: 'commit' }) },
       ...(local ? [{ label: t('log.checkoutBranch', { branch: local.name }), action: () => checkout(app.branches.find((b) => b.kind === 'local' && b.name === local.name) ?? { name: local.name, kind: 'local' }) }] : []),
@@ -439,11 +445,14 @@
   function multiMenu(e: MouseEvent) {
     const list = commits.filter((c) => markedSet.has(c.hash)) // newest first
     const merges = list.some((c) => c.parents.length > 1)
+    // no Squash when one of them is on a protected branch (its history can't be changed)
+    const squash: (MenuItem | '-')[] = list.some((c) => c.protected)
+      ? []
+      : ['-', { label: t(merges ? 'log.squashCommitsNoMerges' : 'log.squashCommits', { count: list.length }), disabled: merges, action: () => squashCommits(list) }]
     showMenu(e, [
       { label: t('log.copyRevisionNumbers'), action: () => copyText(list.map((c) => c.hash).join('\n')) },
       ...(list.length === 2 ? ['-' as const, { label: t('log.compareTwo'), action: () => compareTwoCommits(list[1].hash, list[0].hash) }] : []),
-      '-',
-      { label: t(merges ? 'log.squashCommitsNoMerges' : 'log.squashCommits', { count: list.length }), disabled: merges, action: () => squashCommits(list) },
+      ...squash,
     ])
   }
 

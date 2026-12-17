@@ -165,6 +165,9 @@ export async function pushDialog(branch: string | null = null, presetForce = fal
   const br = branch ?? st?.branch
   if (!br) return toast('error', t('actions.pushDetached'))
   const info = app.branches.find((b) => b.kind === 'local' && b.name === br)
+  // where it goes: the upstream, else the same name on the default remote (as the backend pushes);
+  // a protected branch is never force-pushed (the backend refuses it too)
+  let dest = info?.upstream ?? null
   let detail = ''
   let message = ''
   if (info?.upstream && !info.gone) {
@@ -186,13 +189,16 @@ export async function pushDialog(branch: string | null = null, presetForce = fal
     const remotes = await loadRemotes(t('actions.pushNoRemote'))
     if (!remotes) return
     message = t('actions.pushNewBranch', { branch: br, remote: remotes.def })
+    dest ??= `${remotes.def}/${br}`
   }
+  const noForce = isProtectedBranch(dest)
+  if (noForce) message += '\n' + t('be.protect.forcePush', { branch: dest! })
   const res = await dialog({
     title: t('actions.pushTitle', { branch: br }),
     message,
     detail: detail || undefined,
     fields: [
-      { key: 'force', label: t('actions.pushForce'), type: 'checkbox', value: presetForce },
+      ...(noForce ? [] : [{ key: 'force', label: t('actions.pushForce'), type: 'checkbox' as const, value: presetForce }]),
       { key: 'tags', label: t('actions.pushTags'), type: 'checkbox', value: false },
     ],
     ok: t('actions.push'),
@@ -244,13 +250,36 @@ export async function checkoutRevision() {
 }
 
 export async function deleteBranch(b: BranchInfo) {
-  const kind = b.kind === 'remote' ? 'remote' : 'local'
-  const remote = b.kind === 'remote'
-  const title = remote ? t('actions.deleteRemoteBranchTitle') : t('actions.deleteBranchTitle')
-  const msg = remote ? t('actions.deleteRemoteBranchConfirm', { branch: b.name }) : t('actions.deleteBranchConfirm', { branch: b.name })
-  if (!(await confirm(title, msg, t('common.delete'), true))) return
-  await deleteBranchNamed(b.name, kind)
+  if (b.kind === 'remote') {
+    const msg = t('actions.deleteRemoteBranchConfirm', { branch: b.name })
+    if (await confirm(t('actions.deleteRemoteBranchTitle'), msg, t('common.delete'), true)) await deleteBranchNamed(b.name, 'remote')
+    return
+  }
+  const up = deletableUpstream(b.name)
+  const res = await dialog({
+    title: t('actions.deleteBranchTitle'),
+    message: t('actions.deleteBranchConfirm', { branch: b.name }),
+    fields: up ? [{ key: 'remote', label: t('actions.alsoDeleteRemoteBranch', { branch: up }), type: 'checkbox', value: false }] : [],
+    ok: t('common.delete'),
+    danger: true,
+  })
+  if (!res) return
+  if ((await deleteBranchNamed(b.name, 'local')) && up && res.remote) await deleteBranchNamed(up, 'remote')
 }
+
+/**
+ * The remote branch that local branch `name` tracks, when it can be deleted along with it (the Delete
+ * dialogs offer it): it exists and isn't protected (a remote's main, master or default branch).
+ * `branches`: the repository's branch list.
+ */
+function deletableUpstream(name: string, branches = app.branches) {
+  const upstream = branches.find((x) => x.kind === 'local' && x.name === name)?.upstream
+  const remote = upstream ? branches.find((x) => x.kind === 'remote' && x.name === upstream) : undefined
+  return remote && !remote.protected ? remote.name : null
+}
+
+/** Whether `name` is a protected remote branch (a remote's main, master or default branch, e.g. origin/main). */
+const isProtectedBranch = (name: string | null | undefined) => !!name && app.branches.some((x) => x.kind === 'remote' && x.name === name && x.protected)
 
 /** Delete a branch (`-d`); when it isn't fully merged, offer to force it. True when it was deleted. */
 async function deleteBranchNamed(name: string, kind: BranchScope) {
@@ -791,6 +820,8 @@ async function pushedOf(r: string, hashes: string[]) {
 export async function rewordCommit(c: Commit) {
   const r = repo()
   if (!r) return
+  // F2 reaches it for any commit (the menus leave it out for these; the backend refuses them too)
+  if (c.protected) return toast('error', t('actions.protectedCommit', { hash: short(c.hash) }))
   let message: string
   try {
     message = (await api.commitDetail(r, c.hash)).message
@@ -1017,7 +1048,7 @@ export function branchMenuItems(b: BranchInfo, extra: (MenuItem | '-')[] = []): 
   items.push('-')
   if (!isCur) items.push({ label: t('actions.compareWithCurrent'), action: () => compareWithCurrent(b.name) })
   items.push({ label: t('actions.copyName'), action: () => copyName(b.name) }, ...extra)
-  if (!isCur && !wt) items.push('-', { label: t('common.delete'), danger: true, action: () => deleteBranch(b) })
+  if (!isCur && !wt && !b.protected) items.push('-', { label: t('common.delete'), danger: true, action: () => deleteBranch(b) })
   // checked out in a linked worktree (this one or another): git can't delete it without removing that first
   else if (b.kind === 'local' && b.worktree && !samePath(b.worktree, listedRepo(repo()) ?? ''))
     items.push('-', { label: t('actions.deleteBranchAndWorktree'), danger: true, action: () => removeWorktreeOf(b) })
@@ -1156,10 +1187,15 @@ export async function removeWorktree(w: Worktree) {
   if (w.locked !== null)
     return toast('error', w.locked ? t('actions.worktreeLockedReason', { worktree: label, reason: w.locked }) : t('actions.worktreeLocked', { worktree: label }))
   const branch = w.branch
+  // the Sidebar may have just switched to this repository, its branch list not loaded yet: read it
+  const branches = app.branches.length ? app.branches : await api.branches(r).catch(() => [])
+  const up = branch ? deletableUpstream(branch, branches) : null
+  const fields: Field[] = branch ? [{ key: 'branch', label: t('actions.alsoDeleteBranch', { branch }), type: 'checkbox', value: true }] : []
+  if (up) fields.push({ key: 'remote', label: t('actions.alsoDeleteRemoteBranch', { branch: up }), type: 'checkbox', value: false })
   const res = await dialog({
     title: t('actions.removeWorktreeTitle'),
     message: branch ? t('actions.removeWorktreeConfirmBranch', { path: w.path }) : t('actions.removeWorktreeConfirm', { path: w.path }),
-    fields: branch ? [{ key: 'branch', label: t('actions.alsoDeleteBranch', { branch }), type: 'checkbox', value: true }] : [],
+    fields,
     ok: t('common.remove'),
     danger: true,
   })
@@ -1169,9 +1205,13 @@ export async function removeWorktree(w: Worktree) {
   if (samePath(r, w.path)) await openWorktree(main)
   if ((await removeWorktreeAt(main, w.path)) === undefined) return
   forgetRepoPath(w.path, main)
+  // the remote branch only goes when the local one is gone too (or was meant to stay)
+  let keptLocal = false
   if (branch && res.branch) {
     if (await deleteBranchNamed(branch, 'local')) toast('success', t('actions.removedWorktreeAndBranch', { worktree: label, branch }))
+    else keptLocal = true
   } else toast('success', t('actions.removedWorktree', { worktree: label }))
+  if (up && res.remote && !keptLocal) await deleteBranchNamed(up, 'remote')
 }
 
 /** Branch menu: remove the linked worktree that has `b` checked out, and the branch with it. */

@@ -6,4 +6,9 @@ export type Commit = { hash: string, parents: Array<string>, author: string, tim
  * Reachable from main/master (local or a remote's), i.e. already merged. Only filled when
  * asked for (`LogQuery::in_main`), else false.
  */
-inMain: boolean, };
+inMain: boolean, 
+/**
+ * On a protected branch (a remote's main, master or default branch, see protect.rs): its
+ * history can't be changed. Filled with `in_main`, else false.
+ */
+protected: boolean, };

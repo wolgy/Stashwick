@@ -2,9 +2,10 @@
 
 use super::*;
 use super::finish::end_pending_squash;
-use super::log::commit_parents;
+use super::log::{commit_parents, default_branches};
 use super::remote::{split_remote, split_remote_ref};
 use super::repo::has_branch;
+use super::protect::{ensure_rebase_keeps_protected, protected_names};
 
 str_enum!(
     /// A branch list entry: `Stash` is refs/stash (the latest stash; the frontend only keeps its hash).
@@ -53,6 +54,11 @@ pub struct BranchInfo {
     #[serde(skip_serializing_if = "String::is_empty")]
     #[cfg_attr(test, ts(as = "Option<String>", optional))]
     pub subject: String,
+    /// remote branches only: a protected branch (a remote's main, master or default branch, see
+    /// protect.rs), which can't be deleted, force-pushed or have its commits rewritten
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(test, ts(as = "Option<bool>", optional))]
+    pub protected: bool,
 }
 
 const BRANCH_FORMAT: &str = "--format=%(refname)%1f%(if)%(*objectname)%(then)%(*objectname)%(else)%(objectname)%(end)%1f%(upstream:short)%1f%(upstream)%1f%(HEAD)%1f%(creatordate:unix)%1f%(worktreepath)%1f%(objecttype)%1f%(if:equals=refs/tags)%(refname:rstrip=-2)%(then)%(contents:subject)%(end)";
@@ -157,6 +163,12 @@ pub fn branches(repo: &Path) -> R<Vec<BranchInfo>> {
     let remotes = if raw.lines().any(|l| l.starts_with("refs/remotes/")) { remote_names(repo)? } else { Vec::new() };
     let mut out = parse_branches(&raw, &remotes);
     fill_tracking(repo, &raw, &mut out)?;
+    if !remotes.is_empty() {
+        let protected = protected_names(&default_branches(repo), &remotes);
+        for b in out.iter_mut().filter(|b| b.kind == BranchKind::Remote) {
+            b.protected = protected.contains(&b.full);
+        }
+    }
     out.extend(tags(repo)?);
     // newest first, like for-each-ref --sort=-creatordate (ties by name)
     out.sort_by(|a, b| b.time.cmp(&a.time).then_with(|| a.full.cmp(&b.full)));
@@ -202,6 +214,7 @@ fn parse_branches(raw: &str, remotes: &[String]) -> Vec<BranchInfo> {
             worktree: if f[6].is_empty() { None } else { Some(f[6].into()) },
             annotated: kind == BranchKind::Tag && f[7] == "tag",
             subject: f[8].into(),
+            protected: false, // branches()
         });
     }
     out
@@ -242,8 +255,12 @@ pub fn create_branch(repo: &Path, name: &str, start: &str, do_checkout: bool) ->
 pub fn delete_branch(repo: &Path, name: &str, kind: BranchScope, force: bool) -> R<String> {
     match kind {
         BranchScope::Remote => {
-            let (r, b) = split_remote_ref(repo, name).map_err(|_| msg!("branches.notRemote", name = name))?;
-            run_op(repo, &["push", not_option("remote", &r)?, "--delete", &format!("refs/heads/{b}")])
+            let rs = remote_names(repo)?;
+            if protected_names(&default_branches(repo), &rs).contains(&format!("refs/remotes/{name}")) {
+                return Err(msg!("protect.delete", branch = name));
+            }
+            let (r, b) = split_remote(&rs, name).ok_or_else(|| msg!("branches.notRemote", name = name))?;
+            run_op(repo, &["push", not_option("remote", r)?, "--delete", &format!("refs/heads/{b}")])
         }
         BranchScope::Local => run_op(repo, &["branch", if force { "-D" } else { "-d" }, "--", name]),
     }
@@ -262,7 +279,8 @@ pub fn merge(repo: &Path, rev: &str) -> R<String> {
 }
 
 pub fn rebase(repo: &Path, onto: &str) -> R<String> {
-    run_op(repo, &["rebase", not_option("revision", onto)?])
+    ensure_rebase_keeps_protected(repo, onto)?;
+    run_op(repo, &["rebase", onto])
 }
 
 /// op: merge | rebase | cherry-pick | revert ; action: continue | abort | skip

@@ -411,6 +411,10 @@ export default {
   removeWorktreeConfirm: 'Delete the worktree folder\n{path}',
   removeWorktreeConfirmBranch: 'Delete the worktree folder\n{path}\n\nIf the branch is not merged, you are asked before it is deleted.',
   alsoDeleteBranch: 'Also delete branch "{branch}"',
+  /** Checkbox in the Delete Branch and Remove Worktree dialogs: also delete the branch it tracks on the remote */
+  alsoDeleteRemoteBranch: 'Also delete the remote branch "{branch}"',
+  /** Protected branch: a remote's main, master or default branch (origin/main…); their commits can't be rewritten */
+  protectedCommit: "{hash} is already on a protected branch (a remote's main, master or default branch): its history can't be changed.",
   removedWorktreeAndBranch: 'Removed worktree {worktree} and branch {branch}',
   removedWorktree: 'Removed worktree {worktree}',
   notInLinkedWorktree: '"{branch}" is not checked out in a linked worktree any more.',

@@ -388,6 +388,8 @@ export default {
   removeWorktreeConfirmBranch:
     'Borrar la carpeta del árbol de trabajo\n{path}\n\nSi la rama no está fusionada, se te preguntará antes de borrarla.',
   alsoDeleteBranch: 'Eliminar también la rama «{branch}»',
+  alsoDeleteRemoteBranch: 'Eliminar también la rama remota «{branch}»',
+  protectedCommit: '{hash} ya está en una rama protegida (la main, master o rama predeterminada de un remoto): su historial no se puede cambiar.',
   removedWorktreeAndBranch: 'Se eliminaron el árbol de trabajo {worktree} y la rama {branch}',
   removedWorktree: 'Se eliminó el árbol de trabajo {worktree}',
   notInLinkedWorktree: '«{branch}» ya no tiene checkout en ningún árbol de trabajo vinculado.',

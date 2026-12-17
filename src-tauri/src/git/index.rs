@@ -66,6 +66,12 @@ pub fn rollback(repo: &Path, files: &[FileStatus]) -> R<String> {
 pub fn commit(repo: &Path, message: &str, amend: bool, signoff: bool) -> R<String> {
     let mut a = vec!["commit"];
     if amend {
+        // without a commit there is nothing to check; git says why it can't amend
+        if has_head(repo)
+            && let Some(branch) = protected_branch_of(repo, "HEAD")?
+        {
+            return Err(msg!("protect.amend", branch = branch));
+        }
         a.push("--amend");
     }
     if signoff {

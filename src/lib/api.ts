@@ -160,6 +160,8 @@ export const api = {
   commit: (repo: string, message: string, amend: boolean, signoff: boolean) =>
     call<string>('commit', { repo, message, amend, signoff }),
   lastMessage: (repo: string) => call<string>('last_message', { repo }),
+  /** the protected branch (a remote's main, master or default branch) that has `rev`, e.g. `origin/main`; null: none */
+  protectedBranchOf: (repo: string, rev: string) => call<string | null>('protected_branch_of', { repo, rev }),
   /** gitignore lines for repo-relative paths: `/a/b` (file), `/a/b/` (dir) or `*.ext` (ext) */
   ignorePatterns: (paths: string[], kind: 'file' | 'dir' | 'ext') => call<string[]>('ignore_patterns', { paths, kind }),
   addToIgnore: (repo: string, patterns: string[], local: boolean) => call<string>('add_to_ignore', { repo, patterns, local }),

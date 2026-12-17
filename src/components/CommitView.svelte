@@ -242,16 +242,22 @@
     showMenu(ev, items)
   }
 
-  function onAmend() {
-    if (amend && !message.trim() && repo()) {
-      api
-        .lastMessage(repo()!)
-        .then((m) => {
-          if (amend && !message.trim()) message = m
-        })
-        // no commit yet: nothing to prefill (committing says why it can't amend)
-        .catch(() => {})
+  async function onAmend() {
+    const r = repo()
+    if (!amend || !r) return
+    // the last commit is on a protected branch (a remote's main, master or default branch): it can't be
+    // amended (committing would be refused too)
+    const [branch, last] = await Promise.all([
+      api.protectedBranchOf(r, 'HEAD').catch(() => null),
+      // no commit yet: nothing to prefill (committing says why it can't amend)
+      api.lastMessage(r).catch(() => null),
+    ])
+    if (!amend || repo() !== r) return
+    if (branch) {
+      amend = false
+      return toast('error', t('be.protect.amend', { branch }))
     }
+    if (last !== null && !message.trim()) message = last
   }
 
   async function commit(andPush = false) {

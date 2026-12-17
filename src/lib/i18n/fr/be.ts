@@ -163,6 +163,11 @@ export default {
   'rebase.undoMerge':
     '{commit} est un commit de fusion ; utilisez plutôt Réinitialiser la branche courante ici….',
   'rebase.nothingStaged': 'Rien n’est indexé. Indexez d’abord les modifications à intégrer au commit.',
+  'protect.commit': '{commit} est déjà sur {branch}, une branche protégée : son historique ne peut pas être modifié.',
+  'protect.amend': 'Le dernier commit est déjà sur {branch}, une branche protégée : il ne peut pas être amendé.',
+  'protect.rebase': 'Un rebase sur {onto} réécrirait des commits déjà présents sur {branch}, une branche protégée.',
+  'protect.forcePush': '{branch} est une branche protégée : elle ne peut pas recevoir de push forcé.',
+  'protect.delete': '{branch} est une branche protégée : elle ne peut pas être supprimée.',
   'compare.noRevision': 'Aucune révision indiquée',
   'compare.unknownRevision': 'Révision inconnue « {rev} »',
   'compare.noCommits': 'La branche courante n’a encore aucun commit',

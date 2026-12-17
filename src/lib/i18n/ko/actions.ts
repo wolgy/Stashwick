@@ -333,6 +333,8 @@ export default {
   removeWorktreeConfirm: '워크트리 폴더를 삭제합니다\n{path}',
   removeWorktreeConfirmBranch: '워크트리 폴더를 삭제합니다\n{path}\n\n브랜치가 병합되지 않았다면 삭제하기 전에 확인을 묻습니다.',
   alsoDeleteBranch: '브랜치 "{branch}"도 삭제',
+  alsoDeleteRemoteBranch: '원격 브랜치 "{branch}"도 삭제',
+  protectedCommit: '{hash}은(는) 이미 보호된 브랜치(원격의 main, master 또는 기본 브랜치)에 있어 기록을 변경할 수 없습니다.',
   removedWorktreeAndBranch: '워크트리 {worktree}와(과) 브랜치 {branch}을(를) 제거했습니다',
   removedWorktree: '워크트리 {worktree}을(를) 제거했습니다',
   notInLinkedWorktree: '"{branch}"은(는) 더 이상 연결된 워크트리에 체크아웃되어 있지 않습니다.',

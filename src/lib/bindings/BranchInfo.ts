@@ -21,4 +21,9 @@ annotated?: boolean,
 /**
  * tags only: subject of the tag message (annotated) or of the commit (lightweight)
  */
-subject?: string, };
+subject?: string, 
+/**
+ * remote branches only: a protected branch (a remote's main, master or default branch, see
+ * protect.rs), which can't be deleted, force-pushed or have its commits rewritten
+ */
+protected?: boolean, };

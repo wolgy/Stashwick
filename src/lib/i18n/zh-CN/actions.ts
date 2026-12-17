@@ -312,6 +312,8 @@ export default {
   removeWorktreeConfirm: '删除工作树文件夹\n{path}',
   removeWorktreeConfirmBranch: '删除工作树文件夹\n{path}\n\n如果分支未合并，删除前会先询问你。',
   alsoDeleteBranch: '同时删除分支“{branch}”',
+  alsoDeleteRemoteBranch: '同时删除远程分支“{branch}”',
+  protectedCommit: '{hash} 已在受保护分支（远程的 main、master 或默认分支）上，不能修改它的历史。',
   removedWorktreeAndBranch: '已移除工作树 {worktree} 和分支 {branch}',
   removedWorktree: '已移除工作树 {worktree}',
   notInLinkedWorktree: '“{branch}”已不再检出于关联工作树中。',
