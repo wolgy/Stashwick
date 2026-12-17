@@ -3,6 +3,7 @@
   import { api, INDEX_REV, type Blame, type BlameLine, type FileDiff, type DiffLine } from '../lib/api'
   import type { Gap } from '../lib/bindings/Gap'
   import { showInLog } from '../lib/actions'
+  import { openInEditor } from '../lib/store.svelte'
   import { flagStore, short, fmtDate } from '../lib/ui'
   import { counted, t } from '../lib/i18n'
   import { blameDate, blameShades } from '../lib/blame'
@@ -17,6 +18,7 @@
     title = '',
     onApply,
     blameSides,
+    editFile,
   }: {
     diff: FileDiff | null
     mode?: Mode
@@ -27,8 +29,42 @@
      * beside its lines); rev null = the working tree, INDEX_REV = the index; null = no such side
      */
     blameSides?: { old: BlameSide | null; new: BlameSide | null }
+    /** the working-tree file for the Open in Editor button (path relative to `repo`); none = no button */
+    editFile?: { repo: string; path: string } | null
   } = $props()
   type BlameSide = { repo: string; path: string; rev: string | null }
+
+  // ───── Open in Editor ─────
+  /** whether editFile is in the working tree (a file of a past commit may be gone) */
+  let editable = $state(false)
+  let editReq = 0
+  /** the file last checked, and with its content (diff fingerprint) */
+  let checkedFile = ''
+  let checkedKey = ''
+  /** Check editFile; the newest check wins. */
+  async function checkEditFile() {
+    const f = editFile
+    const id = ++editReq
+    const there = f ? await api.pathExists(f.repo, f.path).catch(() => false) : false
+    if (id === editReq) editable = there
+    return there
+  }
+  $effect(() => {
+    // again when the content changes (the working tree did), not for each new but equal prop object
+    const file = editFile ? `${editFile.repo}\u0000${editFile.path}` : ''
+    const key = `${file}\u0000${diff?.fingerprint ?? ''}`
+    if (key === checkedKey) return
+    // another file's answer must not stand for this one; the same file keeps it while checking again
+    if (file !== checkedFile) editable = false
+    checkedFile = file
+    checkedKey = key
+    untrack(checkEditFile)
+  })
+  /** A read-only diff doesn't change with the working tree, so the file is checked again here. */
+  async function openEditFile() {
+    const f = editFile
+    if (f && (await checkEditFile())) openInEditor([f.path], f.repo)
+  }
 
   // ───── annotations (git blame of each side) ─────
   let annotating = $state(false)
@@ -307,6 +343,11 @@
     {#if blameSides && diff?.hunks.length && !diff.untracked}
       <button class="flat ann" onclick={() => (annotating = !annotating)} title={annotating ? t('diff.hideAnnotationsTip') : t('diff.annotateBothTip')}>
         {annotating ? t('diff.closeAnnotations') : t('diff.annotate')}
+      </button>
+    {/if}
+    {#if editFile}
+      <button class="flat" disabled={!editable} onclick={openEditFile} title={editable ? t('diff.openInEditorTip') : t('diff.notInWorkingTree')}>
+        {t('diff.openInEditor')}
       </button>
     {/if}
     {#if diff?.gaps && diff.hunks.length}

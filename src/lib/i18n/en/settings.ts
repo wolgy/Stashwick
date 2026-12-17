@@ -17,6 +17,22 @@ export default {
   editorCommand: 'Editor command',
   editorCommandHint: 'The file paths are added to the end of this command.',
   editorExamples: 'e.g. <code>zed</code>, <code>code</code>, <code>subl</code>, <code>idea</code>; quote a path with spaces: <code>"C:\\Program Files\\…\\subl.exe"</code>',
+  /** before buttons naming the editors installed (Zed, VS Code, IntelliJ IDEA…); a click fills in the editor command */
+  editorsFound: 'Found on this computer:',
+  /** tooltip of such a button; {command}: the editor command it fills in */
+  useEditorTip: 'Use {command}',
+  /** button after the first three editor buttons: shows the others; its tooltip lists them */
+  moreEditors: { one: '+{count} more', other: '+{count} more' },
+  /** button that folds the editor buttons back to three */
+  fewerEditors: 'Show fewer',
+  /** below the editor buttons: how they were found, and that this stays on the computer */
+  editorsFoundNote: 'Found in this computer’s list of installed apps and in PATH; nothing is sent anywhere.',
+  findEditors: 'Find installed editors',
+  findEditorsHelp: 'Show a button for each editor installed on this computer, to fill in the editor command. Off: Stashwick doesn’t look for editors.',
+  /** tooltip of the Browse… button beside the editor command */
+  browseEditorTip: 'Pick the editor’s program (on macOS its app)',
+  /** title of the file dialog that Browse… opens */
+  chooseEditor: 'Choose the editor',
   pullStrategy: 'Pull strategy',
   /** pull strategy option: git pull merges */
   pullMerge: 'Merge',

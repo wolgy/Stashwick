@@ -5,6 +5,9 @@ export default {
   loadConfigFailed: 'Impossible de charger la configuration : {error}',
   copied: '{name} copié',
   copyFailed: 'Impossible de copier {name}',
+  copyToast: 'Copier le message',
+  toastCopied: 'Copié',
+  copyToastFailed: 'Impossible de copier le message',
   notWatching: '{repo} n’est pas surveillé ; vérification toutes les quelques secondes à la place',
   opFailed: 'Échec de {title} :\n{error}',
   reposAdded: {

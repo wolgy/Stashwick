@@ -3,7 +3,7 @@
   import { untrack } from 'svelte'
   import { api, type ChangedFile, type Commit, type CompareCommits, type CompareFiles, type CompareMode, type FileDiff, noteDiff } from '../lib/api'
   import { app, showMenu, closeTab, toast, viewedKey, loadViewed, saveViewed, type CompareTarget } from '../lib/store.svelte'
-  import { showInLog, showHistory, annotate, reviewWorktree, copyPathMenu } from '../lib/actions'
+  import { showInLog, showHistory, annotate, reviewWorktree, copyPathMenu, openInEditorItem } from '../lib/actions'
   import { splitter, copyText, splitRemote, short, fmtDate, revLabel, fileLabel, isTyping } from '../lib/ui'
   import { resizable } from '../lib/resizable.svelte'
   import { counted, t } from '../lib/i18n'
@@ -195,6 +195,7 @@
       { label: t('compare.showDiff'), action: () => openFile(f) },
       { label: files?.b ? t('compare.annotateAt', { rev: revLabel(cmp?.b ?? files.b) }) : t('compare.annotate'), disabled: f.status === 'D', action: () => annotateFile(f) },
       { label: t('compare.showHistory'), disabled: f.status === '?', action: () => showHistory(f.path) },
+      openInEditorItem(f.path, cmp?.repo),
       '-',
       copyPathMenu([f.path]),
     ])
@@ -284,6 +285,7 @@
                 new: file.status === 'D' ? null : { repo: cmp.repo, path: file.path, rev: files.b },
               }
             : undefined}
+          editFile={file && cmp ? { repo: cmp.repo, path: file.path } : null}
         />
       </div>
     </div>

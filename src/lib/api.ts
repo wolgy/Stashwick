@@ -15,6 +15,7 @@ import type { BulkResult } from './bindings/BulkResult'
 import type { ChangedFile } from './bindings/ChangedFile'
 import type { CheckoutKind } from './bindings/CheckoutKind'
 import type { CliInfo } from './bindings/CliInfo'
+import type { FoundEditor } from './bindings/FoundEditor'
 import type { CliInstalled } from './bindings/CliInstalled'
 import type { Commit } from './bindings/Commit'
 import type { CommitDetail } from './bindings/CommitDetail'
@@ -72,6 +73,7 @@ export type {
   ChangedFile,
   CheckoutKind,
   CliInfo,
+  FoundEditor,
   CliInstalled,
   Commit,
   CommitDetail,
@@ -253,6 +255,8 @@ export const api = {
   scanRepos: (dir: string, depth: number) => call<string[]>('scan_repos', { dir, depth }),
   /** the paths that are existing folders */
   existingDirs: (paths: string[]) => call<string[]>('existing_dirs', { paths }),
+  /** whether `path` (relative to `root`) is in the working tree */
+  pathExists: (root: string, path: string) => call<boolean>('path_exists', { root, path }),
   /** each file's content root (folder relative to `root`, '' = the root), see Copy Path/Reference */
   contentRoots: (root: string, paths: string[]) => call<string[]>('content_roots', { root, paths }),
   cloneDirName: (url: string) => call<string>('clone_dir_name', { url }),
@@ -260,6 +264,10 @@ export const api = {
   initRepo: (path: string, nested: boolean) => call<string>('init_repo', { path, nested }),
   setGitPath: (path: string) => call<void>('set_git_path', { path }),
   gitVersion: () => call<string>('git_version'),
+  /** the editors installed, with the editor command for each */
+  findEditors: () => call<FoundEditor[]>('find_editors'),
+  /** the editor command for a program picked with Browse… (an app on macOS) */
+  editorCommandFor: (path: string) => call<string>('editor_command_for', { path }),
   openInEditor: (command: string, args: string[], cwd: string) => call<void>('open_in_editor', { command, args, cwd }),
   loadConfig: () => call<unknown>('load_config'),
   saveConfig: (config: unknown) => call<void>('save_config', { config }),

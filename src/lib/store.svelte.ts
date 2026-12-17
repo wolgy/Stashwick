@@ -14,6 +14,8 @@ export interface Workspace extends SectionedWorkspace {
 export interface Settings {
   gitPath: string
   editor: string
+  /** look for the editors installed, for quick picks under Settings → Editor command (see editors.rs) */
+  findEditors: boolean
   pullRebase: boolean
   logPageSize: number
   /** the Log's commit order: newest first across branches, or each branch's commits together */
@@ -51,7 +53,7 @@ const defaultConfig = (): Config => ({
   lastRepoByWorkspace: {},
   collapsedRepos: [],
   cloneParent: '',
-  settings: { gitPath: '', editor: 'zed', pullRebase: false, logPageSize: 1000, logOrder: 'date', theme: 'auto', groupByDir: false, hiddenWorktreeDirs: '', watchFiles: true, language: 'auto' },
+  settings: { gitPath: '', editor: 'zed', findEditors: true, pullRebase: false, logPageSize: 1000, logOrder: 'date', theme: 'auto', groupByDir: false, hiddenWorktreeDirs: '', watchFiles: true, language: 'auto' },
 })
 
 export interface ConsoleEntry {
@@ -67,6 +69,9 @@ export interface Toast {
   id: number
   kind: 'info' | 'error' | 'success'
   text: string
+  /** how long it stays, and its timer (stopped while the pointer is on it) */
+  ms: number
+  timer?: ReturnType<typeof setTimeout>
 }
 
 export type Field =
@@ -127,7 +132,8 @@ export interface MenuItem {
   label: string
   action?: () => void
   danger?: boolean
-  disabled?: boolean
+  /** a promise: greyed out until it settles (e.g. a check on disk), then as it says */
+  disabled?: boolean | Promise<boolean>
   shortcut?: string
   /** greyed text at the right, e.g. the value a Copy item copies */
   hint?: string
@@ -275,8 +281,18 @@ export function applyTheme() {
 let toastId = 0
 export function toast(kind: Toast['kind'], text: string, ms = kind === 'error' ? 9000 : 3500) {
   const id = ++toastId
-  app.toasts.push({ id, kind, text })
-  setTimeout(() => (app.toasts = app.toasts.filter((t) => t.id !== id)), ms)
+  app.toasts.push({ id, kind, text, ms, timer: setTimeout(() => dismissToast(id), ms) })
+}
+export function dismissToast(id: number) {
+  clearTimeout(app.toasts.find((t) => t.id === id)?.timer)
+  app.toasts = app.toasts.filter((t) => t.id !== id)
+}
+/** Keep a toast while the pointer is on it (to read, select or copy its text); it gets its full time again after. */
+export function holdToast(id: number, hold: boolean) {
+  const t = app.toasts.find((t) => t.id === id)
+  if (!t) return
+  clearTimeout(t.timer)
+  if (!hold) t.timer = setTimeout(() => dismissToast(id), t.ms)
 }
 
 // ───────── ⌘C on a selected row ─────────
@@ -338,6 +354,13 @@ export function showMenu(e: MouseEvent, items: (MenuItem | '-')[]) {
   e.preventDefault()
   e.stopPropagation()
   app.menu = { x: e.clientX, y: e.clientY, items }
+  // the menu's own (reactive) items: an answer for a menu closed or replaced meanwhile changes nothing shown
+  for (const it of app.menu.items) {
+    if (it === '-' || !(it.disabled instanceof Promise)) continue
+    const answer = it.disabled
+    it.disabled = true
+    answer.then((d) => (it.disabled = d), () => {})
+  }
 }
 
 // ───────── refresh ─────────
@@ -930,11 +953,11 @@ export function newWorkspace(name: string) {
   selectWorkspace(id)
 }
 
-export async function openInEditor(paths: string[]) {
-  const r = repo()
-  if (!r) return
+/** `paths` are relative to `root` (the repository) */
+export async function openInEditor(paths: string[], root = repo()) {
+  if (!root) return
   try {
-    await api.openInEditor(app.config.settings.editor, paths, r)
+    await api.openInEditor(app.config.settings.editor, paths, root)
   } catch (e) {
     toast('error', String(e))
   }

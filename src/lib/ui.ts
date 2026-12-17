@@ -182,7 +182,7 @@ export const revLabel = (rev: string | null) => (rev === null ? t('common.workin
 /** What is in progress in a checkout (a `StateKind`), as a small label: "merging". */
 export const stateLabel = (k: string) =>
   ({ merging: t('common.stateMerging'), rebasing: t('common.stateRebasing'), 'cherry-picking': t('common.stateCherryPicking'), reverting: t('common.stateReverting') })[k] ?? k
-const isMac = (globalThis.navigator?.platform ?? '').toLowerCase().includes('mac')
+export const isMac = (globalThis.navigator?.platform ?? '').toLowerCase().includes('mac')
 export const mod = (e: KeyboardEvent | MouseEvent) => (isMac ? e.metaKey : e.ctrlKey)
 export const modLabel = isMac ? '⌘' : 'Ctrl+'
 /** ⌘C / Ctrl+C without Shift or Alt; the physical C key when the layout's letter isn't Latin (e.g. Russian). */

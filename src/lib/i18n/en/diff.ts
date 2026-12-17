@@ -20,6 +20,11 @@ export default {
   closeAnnotations: 'Close Annotations',
   /** Button (verb): show git blame beside the lines */
   annotate: 'Annotate',
+  /** Button: open the file of the working tree (not the version shown) in the editor set in Settings */
+  openInEditor: 'Open in Editor',
+  openInEditorTip: 'Open the working-tree file in your editor',
+  /** Tooltip of the greyed-out Open in Editor button: the file was deleted or renamed since */
+  notInWorkingTree: 'The working tree has no such file',
   showWholeFileTip: 'Show the whole file',
   foldUnchangedTip: 'Fold the unchanged lines',
   showWholeFile: 'Show Whole File',

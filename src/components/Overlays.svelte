@@ -1,8 +1,20 @@
 <script lang="ts">
-  import { app, type MenuItem } from '../lib/store.svelte'
+  import { app, dismissToast, holdToast, toast, type MenuItem } from '../lib/store.svelte'
+  import { copyText } from '../lib/ui'
+  import Icon from './Icon.svelte'
   import { tick } from 'svelte'
   import { open } from '@tauri-apps/plugin-dialog'
   import { t } from '../lib/i18n'
+
+  /** the toast whose text was just copied (its Copy button shows a tick for a moment) */
+  let copied = $state<number | null>(null)
+  let copiedTimer: ReturnType<typeof setTimeout> | undefined
+  async function copyToast(id: number, text: string) {
+    if (!(await copyText(text))) return toast('error', t('store.copyToastFailed'))
+    copied = id
+    clearTimeout(copiedTimer)
+    copiedTimer = setTimeout(() => (copied = null), 1500)
+  }
 
   let values = $state<Record<string, any>>({})
   let dlgEl = $state<HTMLDivElement>()
@@ -134,7 +146,7 @@
         <button
           class="item"
           class:open
-          disabled={it.disabled}
+          disabled={!!it.disabled}
           onclick={() => openSub(depth, it)}
           onkeydown={(e) => subItemKey(e, depth, it)}
         >
@@ -153,7 +165,7 @@
         <button
           class="item"
           class:danger={it.danger}
-          disabled={it.disabled}
+          disabled={!!it.disabled}
           onclick={() => {
             app.menu = null
             it.action?.()
@@ -209,8 +221,16 @@
 
 <div class="toasts">
   {#each app.toasts as toast (toast.id)}
-    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-    <div class="toast {toast.kind}" onclick={() => (app.toasts = app.toasts.filter((x) => x.id !== toast.id))}>{toast.text}</div>
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div class="toast {toast.kind}" onmouseenter={() => holdToast(toast.id, true)} onmouseleave={() => holdToast(toast.id, false)}>
+      <span class="text selectable">{toast.text}</span>
+      <span class="toast-actions">
+        <button class="flat" onclick={() => copyToast(toast.id, toast.text)} title={copied === toast.id ? t('store.toastCopied') : t('store.copyToast')}>
+          <Icon name={copied === toast.id ? 'check' : 'copy'} />
+        </button>
+        <button class="flat" onclick={() => dismissToast(toast.id)} title={t('common.close')}><Icon name="close" /></button>
+      </span>
+    </div>
   {/each}
 </div>
 
@@ -350,6 +370,9 @@
     max-width: 440px;
   }
   .toast {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
     background: var(--raised);
     border: 1px solid var(--border2);
     border-left: 4px solid var(--accent);
@@ -360,6 +383,22 @@
     max-height: 240px;
     overflow: auto;
     font-size: 12px;
+  }
+  .toast .text {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .toast-actions {
+    display: flex;
+    gap: 2px;
+    margin: -4px -6px -4px 0;
+    position: sticky;
+    top: 0;
+    --icon-size: 14px;
+  }
+  .toast-actions button {
+    padding: 2px 4px;
   }
   .toast.error {
     border-left-color: var(--danger);

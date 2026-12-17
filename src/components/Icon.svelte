@@ -25,6 +25,10 @@
     swap: ['M4 8h15', 'M15 4l4 4-4 4', 'M20 16H5', 'M9 12l-4 4 4 4'],
     // a pencil
     edit: ['M4 20h4L19 9l-4-4L4 16Z', 'M13 7l4 4'],
+    // two overlapping sheets: copy
+    copy: ['M9 9h11v11H9Z', 'M5 15H4V4h11v1'],
+    // a tick: done
+    check: ['M5 12.5l4.5 4.5L19 7'],
     // a bin with a lid
     trash: ['M4 7h16', 'M9 7V4h6v3', 'M6 7l1 13h10l1-13', 'M10 11v5', 'M14 11v5'],
   }

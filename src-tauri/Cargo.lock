@@ -3543,6 +3543,7 @@ checksum = "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596"
 name = "stashwick"
 version = "1.5.0"
 dependencies = [
+ "core-foundation",
  "notify",
  "serde",
  "serde_json",
@@ -3553,6 +3554,7 @@ dependencies = [
  "tauri-plugin-dialog",
  "tauri-plugin-single-instance",
  "ts-rs",
+ "winreg",
 ]
 
 [[package]]

@@ -3,7 +3,7 @@
   import { api, noteDiff, type BranchInfo, type Commit, type CommitDetail, type FileDiff, type ChangedFile } from '../lib/api'
   import { app, repo, op, showMenu, setCopySource, saveConfig, type MenuItem } from '../lib/store.svelte'
   import { layoutGraph, newGraphState, laneColor, MAIN, type GraphRow, type GraphState } from '../lib/graph'
-  import { branchMenuItems, tagMenuItems, annotate, compareWithCurrent, compareWithWorkingTree, compareTwoCommits, checkout, newBranch, newTag, resetTo, mergeInto, rebaseOnto, newWorktree, otherWorktree, squashCommits, rewordCommit, interactiveRebaseFrom, cherryPick, revertCommit, undoCommit, fixupCommit, openCommitOnRemote, copyCommitMessage, copyCommitPatch, copyPathMenu } from '../lib/actions'
+  import { branchMenuItems, tagMenuItems, annotate, compareWithCurrent, compareWithWorkingTree, compareTwoCommits, checkout, newBranch, newTag, resetTo, mergeInto, rebaseOnto, newWorktree, otherWorktree, squashCommits, rewordCommit, interactiveRebaseFrom, cherryPick, revertCommit, undoCommit, fixupCommit, openCommitOnRemote, copyCommitMessage, copyCommitPatch, copyPathMenu, openInEditorItem } from '../lib/actions'
   import { splitter, sizeStore, copyText, splitRemote, fmtDate, short, mod, fileLabel } from '../lib/ui'
   import { resizable } from '../lib/resizable.svelte'
   import { untrack } from 'svelte'
@@ -498,6 +498,7 @@
       { label: t('log.showDiff'), action: () => openFile(f) },
       { label: t('log.annotateAt', { hash: short(hash) }), disabled: f.status === 'D', action: () => annotate(f.path, hash) },
       { label: t('log.showHistory'), action: () => (app.logFilter.path = f.path) },
+      openInEditorItem(f.path),
       '-',
       copyPathMenu([f.path]),
     ])
@@ -696,6 +697,7 @@
                 new: diffFile.status === 'D' ? null : { repo: repo()!, path: diffFile.path, rev: detail.hash },
               }
             : undefined}
+          editFile={repo() ? { repo: repo()!, path: diffFile.path } : null}
         />
       </div>
     </div>

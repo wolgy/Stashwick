@@ -431,6 +431,7 @@
       title={selectedEntry ? `${selectedEntry.f.path}  ·  ${selectedEntry.group === 'staged' ? t('commit.diffStaged') : selectedEntry.group === 'untracked' ? t('commit.diffUntracked') : selectedEntry.group === 'conflicts' ? t('commit.diffConflict') : t('commit.diffUnstaged')}` : ''}
       onApply={applyLines}
       blameSides={blameSides(selectedEntry)}
+      editFile={selectedEntry && repo() ? { repo: repo()!, path: selectedEntry.f.path } : null}
     />
   </div>
 </div>

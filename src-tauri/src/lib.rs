@@ -43,6 +43,7 @@ macro_rules! str_enum {
 #[macro_use]
 mod i18n;
 mod cli;
+mod editors;
 mod git;
 mod patch;
 mod watch;
@@ -355,6 +356,13 @@ async fn existing_dirs(paths: Vec<String>) -> Ipc<Vec<String>> {
     bg(move || Ok(paths.into_iter().filter(|p| Path::new(p).is_dir()).collect())).await
 }
 
+/// Whether `path` (relative to the repository `root`) is in the working tree: Open in Editor for a
+/// file of a past commit or a compared revision opens the working-tree file, if there is one.
+#[tauri::command]
+async fn path_exists(root: String, path: String) -> Ipc<bool> {
+    bg(move || Ok(git::in_repo(Path::new(&root), &path).is_ok_and(|p| p.exists()))).await
+}
+
 /// Each file's content root, as IntelliJ IDEA's Copy Path From Content Root uses it: the closest
 /// folder above the file (at most the repository `root`) that has a module's build file or an
 /// IDEA or .NET project file (`*.iml`, `*.csproj`), or that holds the file's `src/<set>/<dir>`
@@ -469,6 +477,18 @@ fn spawn_detached(c: &mut std::process::Command) -> std::io::Result<()> {
     Ok(())
 }
 
+/// The editors installed, for the quick picks under Settings → Editor command.
+#[tauri::command]
+async fn find_editors() -> Ipc<Vec<editors::FoundEditor>> {
+    bg(|| Ok(editors::find())).await
+}
+
+/// The editor command for a program the user picked with Browse… (an app on macOS).
+#[tauri::command]
+async fn editor_command_for(path: String) -> Ipc<String> {
+    bg(move || Ok(editors::command_for(Path::new(&path)))).await
+}
+
 /// Launch an editor command (e.g. `zed`) with the given file/dir arguments.
 #[tauri::command]
 fn open_in_editor(command: String, args: Vec<String>, cwd: String) -> Ipc<()> {
@@ -479,7 +499,7 @@ fn launch_editor(command: &str, args: &[String], cwd: &str) -> R<()> {
     let parts = split_command(command);
     let mut parts = parts.iter();
     let prog = parts.next().ok_or_else(|| msg!("app.noEditor"))?;
-    let mut c = std::process::Command::new(prog);
+    let mut c = std::process::Command::new(editors::program(prog));
     // Absolute paths, so a repo file named e.g. `--some-flag` can't become an editor option.
     let base = Path::new(cwd);
     c.args(parts).args(args.iter().map(|a| base.join(a))).current_dir(cwd);
@@ -488,7 +508,7 @@ fn launch_editor(command: &str, args: &[String], cwd: &str) -> R<()> {
 
 /// The editor command's words: split at spaces, except inside "double" or 'single' quotes, so a
 /// program in `C:\Program Files\…` or an argument with spaces can be given. No other shell syntax.
-fn split_command(command: &str) -> Vec<String> {
+pub(crate) fn split_command(command: &str) -> Vec<String> {
     let mut words = Vec::new();
     let mut word: Option<String> = None;
     let mut quote: Option<char> = None;
@@ -506,6 +526,19 @@ fn split_command(command: &str) -> Vec<String> {
     }
     words.extend(word);
     words
+}
+
+/// `word` as one word of an editor command, the way `split_command` reads it back: in quotes when
+/// it has a space or a quote (in '…' when it has a ", else in "…"). There is no escape, so a word
+/// with both kinds of quote can't be given.
+pub(crate) fn quote_word(word: &str) -> String {
+    if word.contains('"') {
+        format!("'{word}'")
+    } else if word.contains(|c: char| c.is_whitespace() || c == '\'') {
+        format!("\"{word}\"")
+    } else {
+        word.to_string()
+    }
 }
 
 fn config_path(app: &tauri::AppHandle) -> R<PathBuf> {
@@ -651,9 +684,9 @@ pub fn run() {
             status, file_diff, apply_lines, stage, unstage, rollback, commit, last_message, protected_branch_of, add_to_ignore, ignore_patterns, log, commit_detail,
             commit_file_diff, blame, compare_commits, compare_files, compare_file_diff, branches, remote_names, remote_list, remote_add, remote_rename, remote_remove, remote_set_url, checkout, create_branch, delete_branch, delete_tag, rename_branch, merge, rebase,
             sequencer, cherry_pick, revert, reset, squash, reword, undo_commit, fixup_commit, commit_patch, open_commit_on_remote, rebase_plan, interactive_rebase, create_tag, push_tag, delete_remote_tag, fetch, pull, pull_branch, push, stash_list, stash_push, stash_action,
-            conflict_versions, resolve_conflict, accept_side, worktree_list, worktree_add, worktree_action, finish_plan, finish_worktree, finish_delete_branch, open_repo, summaries, save_index, watch_repos, repo_details, fetch_repos, pull_repos, scan_repos, existing_dirs, content_roots, clone_dir_name, clone_repo,
+            conflict_versions, resolve_conflict, accept_side, worktree_list, worktree_add, worktree_action, finish_plan, finish_worktree, finish_delete_branch, open_repo, summaries, save_index, watch_repos, repo_details, fetch_repos, pull_repos, scan_repos, existing_dirs, path_exists, content_roots, clone_dir_name, clone_repo,
             init_repo, set_git_path,
-            git_version, open_in_editor, load_config, save_config, take_launches, cli_info, install_cli
+            git_version, find_editors, editor_command_for, open_in_editor, load_config, save_config, take_launches, cli_info, install_cli
         ])
         .run(tauri::generate_context!())
         .expect("error while running Stashwick");

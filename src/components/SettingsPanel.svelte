@@ -1,14 +1,15 @@
 <script lang="ts">
-  import { api, type CliInfo } from '../lib/api'
+  import { api, type CliInfo, type FoundEditor } from '../lib/api'
   import { app, dialog, saveConfig, previewTheme, toast, refreshAll, type Settings } from '../lib/store.svelte'
-  import { copyText, parentDir, repoName } from '../lib/ui'
+  import { copyText, isMac, parentDir, repoName } from '../lib/ui'
+  import { open } from '@tauri-apps/plugin-dialog'
   import Panel from './Panel.svelte'
   import { LOCALES, setLocale, t } from '../lib/i18n'
   import Rich from '../lib/i18n/Rich.svelte'
 
   // ───── the edits: a copy of the settings, written back on Save only ─────
   /** the settings this panel edits; the others (logOrder, groupByDir) are changed elsewhere */
-  const FIELDS = ['gitPath', 'editor', 'pullRebase', 'logPageSize', 'hiddenWorktreeDirs', 'watchFiles', 'language', 'theme'] as const
+  const FIELDS = ['gitPath', 'editor', 'findEditors', 'pullRebase', 'logPageSize', 'hiddenWorktreeDirs', 'watchFiles', 'language', 'theme'] as const
   const draft = $state(Object.fromEntries(FIELDS.map((k) => [k, app.config.settings[k]])) as Pick<Settings, (typeof FIELDS)[number]>)
   /** what Save writes: the draft with the page size made whole and at least 100 (the field is null while empty) */
   const edits = $derived({ ...draft, logPageSize: Math.max(100, Math.round(Number(draft.logPageSize)) || 1000) })
@@ -66,6 +67,27 @@
   $effect(() => {
     api.gitVersion().then((v) => (gitVersion = v)).catch((e) => ((gitVersion = String(e)), (gitError = true)))
   })
+
+  // ───── the editors installed: quick picks for the editor command (see editors.rs) ─────
+  let editors = $state<FoundEditor[]>([])
+  /** the first few found are shown, the rest behind "+N more" (and the one in use, if it is folded) */
+  const SHOWN_EDITORS = 3
+  let allEditors = $state(false)
+  const shownEditors = $derived(allEditors ? editors : editors.filter((e, i) => i < SHOWN_EDITORS || draft.editor.trim() === e.command))
+  const foldedEditors = $derived(editors.length - shownEditors.length)
+  $effect(() => {
+    // off: nothing is looked at; turned on, the buttons show at once (the switch is saved with Save)
+    if (!draft.findEditors) return void (editors = [])
+    let stale = false
+    api.findEditors().then((e) => stale || (editors = e)).catch(() => {})
+    return () => (stale = true)
+  })
+
+  /** pick the editor program (an app on macOS) in the system's file dialog: works where no editor is found */
+  async function browseEditor() {
+    const path = await open({ title: t('settings.chooseEditor'), defaultPath: isMac ? '/Applications' : undefined })
+    if (typeof path === 'string') draft.editor = await api.editorCommandFor(path)
+  }
 
   // ───── command line (`stashwick .`, see cli.rs) ─────
   let cli = $state<CliInfo | null>(null)
@@ -156,12 +178,33 @@
     <section>
       <h3 class="section-title">{t('settings.sectionEditor')}</h3>
       <div class="group">
-        <label class="item stack">
-          <span class="label">{t('settings.editorCommand')}</span>
-          <input type="text" bind:value={draft.editor} placeholder="zed" spellcheck="false" />
+        <div class="item stack">
+          <label class="label" for="editor-command">{t('settings.editorCommand')}</label>
+          <span class="row">
+            <input id="editor-command" class="grow" type="text" bind:value={draft.editor} placeholder="zed" spellcheck="false" />
+            <button onclick={browseEditor} title={t('settings.browseEditorTip')}>{t('common.browse')}</button>
+          </span>
           <span class="dim small">{t('settings.editorCommandHint')}</span>
           <span class="dim small"><Rich k="settings.editorExamples" /></span>
-        </label>
+          <label class="sub-switch">
+            {@render text(t('settings.findEditors'), t('settings.findEditorsHelp'))}
+            <input type="checkbox" class="switch" role="switch" bind:checked={draft.findEditors} />
+          </label>
+          {#if editors.length}
+            <span class="picks">
+              <span class="dim small">{t('settings.editorsFound')}</span>
+              {#each shownEditors as e (e.name)}
+                <button class:primary={draft.editor.trim() === e.command} onclick={() => (draft.editor = e.command)} title={t('settings.useEditorTip', { command: e.command })}>{e.name}</button>
+              {/each}
+              {#if foldedEditors}
+                <button class="flat" onclick={() => (allEditors = true)} title={editors.filter((e) => !shownEditors.includes(e)).map((e) => e.name).join(', ')}>{t('settings.moreEditors', { count: foldedEditors })}</button>
+              {:else if allEditors && editors.length > SHOWN_EDITORS}
+                <button class="flat" onclick={() => (allEditors = false)}>{t('settings.fewerEditors')}</button>
+              {/if}
+            </span>
+            <span class="dim small">{t('settings.editorsFoundNote')}</span>
+          {/if}
+        </div>
         {#if cli?.os === 'macos'}
           <div class="item">
             <span class="text">
@@ -262,6 +305,24 @@
   }
   .item code {
     overflow-wrap: anywhere;
+  }
+  /* a switch inside a stacked item: its text left, the switch right, as a row of its own */
+  .sub-switch {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 20px;
+    margin-top: 6px;
+  }
+  .picks {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 6px;
+  }
+  .picks button {
+    padding: 1px 8px;
+    font-size: 12px;
   }
   .num {
     width: 90px;

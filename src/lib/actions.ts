@@ -704,6 +704,13 @@ export function tagMenuItems(tag: TagRef, extra: (MenuItem | '-')[] = []): (Menu
   return items
 }
 
+/** Open in Editor for a file of a past commit or a compared revision: it opens the working-tree
+ * file, greyed out when the working tree has no such file. */
+export function openInEditorItem(path: string, root = repo() ?? ''): MenuItem {
+  const there = root ? api.pathExists(root, path).catch(() => false) : Promise.resolve(false)
+  return { label: t('actions.openInEditor'), disabled: there.then((t) => !t), action: () => openInEditor([path], root) }
+}
+
 /**
  * Copy Path/Reference (as in IntelliJ IDEA): a submenu that copies, for files given by their paths
  * from the repository `root`:

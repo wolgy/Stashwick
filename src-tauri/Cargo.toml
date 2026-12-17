@@ -30,6 +30,12 @@ sys-locale = "0.3"
 # copying from Rust: WebKit lets the page write the clipboard only during the click, not after an IPC call
 tauri-plugin-clipboard-manager = "2"
 
+# the editors installed (editors.rs): Launch Services on macOS, the installed-apps list on Windows
+[target.'cfg(target_os = "macos")'.dependencies]
+core-foundation = "0.10"
+[target.'cfg(windows)'.dependencies]
+winreg = "0.56"
+
 [dev-dependencies]
 # TypeScript types for the IPC structs and enums (src/lib/bindings), written by `cargo test`
 ts-rs = "12"
