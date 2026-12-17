@@ -63,7 +63,7 @@ export default {
     one: 'The worktree has uncommitted changes ({count} file): commit or discard them first.',
     other: 'The worktree has uncommitted changes ({count} files): commit or discard them first.',
   },
-  'finish.noTarget': "No target branch: there is no local main or master (or local branch of the remote's default branch).",
+  'finish.noTarget': "No target branch: there is no local main or master (or local branch of the base branch).",
   'finish.noSuchTarget': 'There is no local branch "{target}" to merge into.',
   'finish.targetIsBranch': 'The worktree is on {target}, the target branch itself.',
   'finish.targetFolderMissing': '{target} is checked out in {path}, whose folder is missing: prune the worktrees first.',
@@ -152,7 +152,7 @@ export default {
   'rebase.undoRoot': "The first commit of the repository can't be undone.",
   'rebase.undoMerge': '{commit} is a merge commit; use Reset Current Branch to Here… instead.',
   'rebase.nothingStaged': 'Nothing is staged. Stage the changes to fold into the commit first.',
-  // protect (git/protect.rs): history on a remote's main, master or default branch
+  // protect (git/protect.rs): history on a remote's main, master or default branch, or on the chosen base branch
   'protect.commit': "{commit} is already on {branch}, a protected branch: its history can't be changed.",
   'protect.amend': "The last commit is already on {branch}, a protected branch: it can't be amended.",
   'protect.rebase': 'Rebasing onto {onto} would rewrite commits that are already on {branch}, a protected branch.',

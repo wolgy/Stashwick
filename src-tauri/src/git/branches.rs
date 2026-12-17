@@ -6,6 +6,7 @@ use super::log::{commit_parents, default_branches};
 use super::remote::{split_remote, split_remote_ref};
 use super::repo::has_branch;
 use super::protect::{ensure_rebase_keeps_protected, protected_names};
+use super::workspace::base_ref;
 
 str_enum!(
     /// A branch list entry: `Stash` is refs/stash (the latest stash; the frontend only keeps its hash).
@@ -54,11 +55,16 @@ pub struct BranchInfo {
     #[serde(skip_serializing_if = "String::is_empty")]
     #[cfg_attr(test, ts(as = "Option<String>", optional))]
     pub subject: String,
-    /// remote branches only: a protected branch (a remote's main, master or default branch, see
-    /// protect.rs), which can't be deleted, force-pushed or have its commits rewritten
+    /// remote branches only: a protected branch (a remote's main, master or default branch, or the
+    /// chosen base branch, see protect.rs), which can't be deleted, force-pushed or have its commits rewritten
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     #[cfg_attr(test, ts(as = "Option<bool>", optional))]
     pub protected: bool,
+    /// the base branch work is compared with and merged into (the chosen one, else the automatic
+    /// one: see workspace.rs base_ref), marked in the branch tree
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(test, ts(as = "Option<bool>", optional))]
+    pub base: bool,
 }
 
 const BRANCH_FORMAT: &str = "--format=%(refname)%1f%(if)%(*objectname)%(then)%(*objectname)%(else)%(objectname)%(end)%1f%(upstream:short)%1f%(upstream)%1f%(HEAD)%1f%(creatordate:unix)%1f%(worktreepath)%1f%(objecttype)%1f%(if:equals=refs/tags)%(refname:rstrip=-2)%(then)%(contents:subject)%(end)";
@@ -169,6 +175,9 @@ pub fn branches(repo: &Path) -> R<Vec<BranchInfo>> {
             b.protected = protected.contains(&b.full);
         }
     }
+    if let Some(base) = base_ref(repo) {
+        out.iter_mut().filter(|b| b.full == base).for_each(|b| b.base = true);
+    }
     out.extend(tags(repo)?);
     // newest first, like for-each-ref --sort=-creatordate (ties by name)
     out.sort_by(|a, b| b.time.cmp(&a.time).then_with(|| a.full.cmp(&b.full)));
@@ -215,6 +224,7 @@ fn parse_branches(raw: &str, remotes: &[String]) -> Vec<BranchInfo> {
             annotated: kind == BranchKind::Tag && f[7] == "tag",
             subject: f[8].into(),
             protected: false, // branches()
+            base: false,      // branches()
         });
     }
     out

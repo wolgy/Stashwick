@@ -2,6 +2,8 @@
 
 use super::*;
 use super::protect::protected_names;
+use super::remote::split_remote_ref;
+use super::workspace::base_override;
 
 str_enum!(
     /// A ref label on a commit in the Log.
@@ -312,12 +314,14 @@ static MAIN_MARKS: LazyLock<Mutex<MarksCache>> = LazyLock::new(Default::default)
 const MAIN_MARKS_KEPT: usize = 4;
 
 /// Which commits of `revs` are not on a main branch (a protected one, see protect.rs, or a local
-/// main, master or branch of a remote's default branch's name) and which are not on a protected one. Reused until HEAD or a ref moves.
+/// main, master or branch of a remote's default branch's or the base branch's name) and which are
+/// not on a protected one. Reused until HEAD or a ref moves or the base branch changes.
 /// `refs`: `git show-ref --head`, the cache key and where the main branches are found.
 fn main_marks(repo: &Path, revs: &[String], refs: &str) -> R<Arc<MainMarks>> {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    (repo, revs, refs).hash(&mut h);
+    // a new base branch changes the main branches without moving a ref
+    (repo, revs, refs, base_override(repo)).hash(&mut h);
     let key = h.finish();
     if let Some((_, hit)) = lock(&MAIN_MARKS).iter().find(|(k, _)| *k == key) {
         return Ok(hit.clone());
@@ -367,10 +371,24 @@ fn is_main_ref(r: &str) -> bool {
     r == "refs/heads/main" || r == "refs/heads/master"
 }
 
-/// The remotes' default branches (`origin/HEAD` → `refs/remotes/origin/develop`) and the local
-/// branches of the same name (`refs/heads/develop`): a repository whose main line is `develop` or
-/// `trunk` has it as base branch in Compare and Finish (base_branch), so the Log greys it too.
+/// The remotes' default branches (`origin/HEAD` → `refs/remotes/origin/develop`) and the base
+/// branch chosen with "Use as Base Branch…" (base_override), each with the local branch of the same
+/// name (`refs/heads/develop`): a repository whose main line is `develop` or `trunk` has it as base
+/// branch in Compare and Finish (base_branch), so the Log greys it too and protect.rs protects it.
 pub(super) fn default_branches(repo: &Path) -> Vec<String> {
+    let mut out = remote_default_branches(repo);
+    if let Some(base) = base_override(repo) {
+        // its remote may have been removed since: then it has no local branch to add
+        if let Ok((_, local)) = split_remote_ref(repo, &base) {
+            out.push(format!("refs/heads/{local}"));
+        }
+        out.push(format!("refs/remotes/{base}"));
+    }
+    out
+}
+
+/// default_branches without the chosen base branch: what the remotes' `HEAD`s point to.
+fn remote_default_branches(repo: &Path) -> Vec<String> {
     let raw = run_s(repo, &["for-each-ref", "--format=%(refname)%00%(symref)", "refs/remotes/*/HEAD"]).unwrap_or_default();
     let mut out = Vec::new();
     for (head, target) in raw.lines().filter_map(|l| l.split_once('\0')) {

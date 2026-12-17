@@ -23,7 +23,12 @@ annotated?: boolean,
  */
 subject?: string, 
 /**
- * remote branches only: a protected branch (a remote's main, master or default branch, see
- * protect.rs), which can't be deleted, force-pushed or have its commits rewritten
+ * remote branches only: a protected branch (a remote's main, master or default branch, or the
+ * chosen base branch, see protect.rs), which can't be deleted, force-pushed or have its commits rewritten
  */
-protected?: boolean, };
+protected?: boolean, 
+/**
+ * the base branch work is compared with and merged into (the chosen one, else the automatic
+ * one: see workspace.rs base_ref), marked in the branch tree
+ */
+base?: boolean, };

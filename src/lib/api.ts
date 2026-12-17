@@ -265,6 +265,8 @@ export const api = {
   cloneRepo: (parent: string, url: string, name: string) => call<string>('clone_repo', { parent, url, name }),
   initRepo: (path: string, nested: boolean) => call<string>('init_repo', { path, nested }),
   setGitPath: (path: string) => call<void>('set_git_path', { path }),
+  /** the chosen base branches (Config.baseBranches) after a change; loadConfig gives the backend the saved ones */
+  setBaseBranches: (bases: Record<string, string>) => call<void>('set_base_branches', { bases }),
   gitVersion: () => call<string>('git_version'),
   /** the editors installed, with the editor command for each */
   findEditors: () => call<FoundEditor[]>('find_editors'),

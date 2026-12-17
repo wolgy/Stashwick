@@ -55,7 +55,7 @@ export default {
   'op.revert': '还原',
   'finish.inProgress': '工作树中有正在进行的{op}：请先完成或中止。',
   'finish.dirty': { other: '工作树有未提交的更改（{count} 个文件）：请先提交或丢弃。' },
-  'finish.noTarget': '没有目标分支：本地没有 main 或 master（也没有远程默认分支对应的本地分支）。',
+  'finish.noTarget': '没有目标分支：本地没有 main 或 master（也没有基准分支对应的本地分支）。',
   'finish.noSuchTarget': '没有可合并到的本地分支“{target}”。',
   'finish.targetIsBranch': '工作树位于 {target}，即目标分支本身。',
   'finish.targetFolderMissing': '{target} 检出在 {path} 中，但其文件夹已丢失：请先清理工作树。',

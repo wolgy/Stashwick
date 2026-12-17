@@ -9,6 +9,7 @@ export type RepoDetails = { path: string,
  */
 lastCommit: number, 
 /**
- * the branch to compare work against: the remote's default branch, else main/master
+ * the branch to compare work against: the one chosen with "Use as Base Branch…", else the
+ * remote's default branch, else main/master
  */
 base: string | null, };

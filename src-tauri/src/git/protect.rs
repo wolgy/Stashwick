@@ -1,5 +1,6 @@
-//! Protected branches: a remote's copy of a main branch (`origin/main`, `origin/master`, or the
-//! branch `origin/HEAD` points to, such as `origin/develop`). Their commits are shared history, so
+//! Protected branches: a remote's copy of a main branch (`origin/main`, `origin/master`, the
+//! branch `origin/HEAD` points to, such as `origin/develop`, or the base branch chosen with "Use as
+//! Base Branch…", which adds to these and replaces none). Their commits are shared history, so
 //! Stashwick doesn't rewrite them (reword, squash, fixup, undo, amend, interactive rebase, rebase,
 //! pull with rebase, Finish Worktree by rebase), force-push to such a branch or delete it on the
 //! remote. A local `main` is not protected: commits on it that aren't pushed yet can still be changed.
@@ -10,7 +11,7 @@ use super::log::default_branches;
 
 /// The protected branches' full ref names, whether they exist or not: `main` and `master` of each
 /// remote in `remotes` (their names; matched whole, so `origin/feature/main` is not one) and each
-/// remote's default branch (`defaults`: see default_branches).
+/// remote's default branch and the chosen base branch (`defaults`: see default_branches).
 pub(super) fn protected_names(defaults: &[String], remotes: &[String]) -> HashSet<String> {
     let mut set: HashSet<String> = defaults.iter().filter(|r| r.starts_with("refs/remotes/")).cloned().collect();
     for r in remotes {

@@ -57,7 +57,7 @@ export default {
   'finish.dirty': {
     other: '워크트리에 커밋하지 않은 변경 사항(파일 {count}개)이 있습니다. 먼저 커밋하거나 버리세요.',
   },
-  'finish.noTarget': '대상 브랜치가 없습니다. 로컬 main 또는 master(또는 원격 기본 브랜치의 로컬 브랜치)가 없습니다.',
+  'finish.noTarget': '대상 브랜치가 없습니다. 로컬 main 또는 master(또는 기준 브랜치의 로컬 브랜치)가 없습니다.',
   'finish.noSuchTarget': '병합할 로컬 브랜치 "{target}"이(가) 없습니다.',
   'finish.targetIsBranch': '워크트리가 대상 브랜치인 {target}에 있습니다.',
   'finish.targetFolderMissing': '{target}은(는) {path}에 체크아웃되어 있지만 그 폴더가 없습니다. 먼저 워크트리를 정리하세요.',

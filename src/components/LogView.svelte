@@ -3,7 +3,7 @@
   import { api, noteDiff, type BranchInfo, type Commit, type CommitDetail, type FileDiff, type ChangedFile } from '../lib/api'
   import { app, repo, op, showMenu, setCopySource, saveConfig, type MenuItem } from '../lib/store.svelte'
   import { layoutGraph, newGraphState, laneColor, mainColor, MAIN, LOCAL_MAIN, type GraphRow, type GraphState } from '../lib/graph'
-  import { branchMenuItems, tagMenuItems, annotate, compareWithCurrent, compareWithWorkingTree, compareTwoCommits, checkout, checkoutTag, newBranch, newTag, resetTo, rebaseOnto, newWorktree, otherWorktree, squashCommits, rewordCommit, interactiveRebaseFrom, cherryPick, revertCommit, undoCommit, fixupCommit, openCommitOnRemote, copyCommitMessage, copyCommitPatch, copyPathMenu, openInEditorItem } from '../lib/actions'
+  import { branchMenuItems, tagMenuItems, chosenBase, annotate, compareWithCurrent, compareWithWorkingTree, compareTwoCommits, checkout, checkoutTag, newBranch, newTag, resetTo, rebaseOnto, newWorktree, otherWorktree, squashCommits, rewordCommit, interactiveRebaseFrom, cherryPick, revertCommit, undoCommit, fixupCommit, openCommitOnRemote, copyCommitMessage, copyCommitPatch, copyPathMenu, openInEditorItem } from '../lib/actions'
   import { commitMenuRefs, nestIfMore } from '../lib/commitMenu'
   import { splitter, sizeStore, copyText, splitRemote, fmtDate, short, mod, isModKey, fileLabel } from '../lib/ui'
   import { resizable } from '../lib/resizable.svelte'
@@ -601,6 +601,12 @@
   }
 </script>
 
+<!-- next to the base branch (BranchInfo.base): chosen with Use as Base Branch…, or found automatically
+     (also while the chosen one is gone) -->
+{#snippet baseMark(b: BranchInfo)}
+  <span class="base-mark" title={t(chosenBase(repo()) === b.name ? 'log.baseTipChosen' : 'log.baseTip')}>{t('log.baseMark')}</span>
+{/snippet}
+
 <div class="logview">
   <!-- branch tree -->
   <div class="tree" style="width:{tree.size}px">
@@ -622,6 +628,7 @@
             title={(b.upstream ? t('log.tracks', { upstream: b.upstream }) : t('log.noUpstream')) + (otherWorktree(b) ? '\n' + t('log.checkedOutInWorktreeLine', { worktree: b.worktree ?? '' }) : '')}
           >
             <span class="ellipsis grow">{b.current ? '◆ ' : ''}{b.name}</span>
+            {#if b.base}{@render baseMark(b)}{/if}
             {#if otherWorktree(b)}<span class="wt" title={t('log.checkedOutInWorktree', { worktree: b.worktree ?? '' })}>⧉</span>{/if}
             {#if b.ahead}<span class="ab">↑{b.ahead}</span>{/if}
             {#if b.behind}<span class="ab">↓{b.behind}</span>{/if}
@@ -639,6 +646,7 @@
             {#each list as b (b.full)}
               <button class="node leaf deep" class:on={app.logFilter.branch === b.name} onclick={() => setBranch(b.name)} ondblclick={() => checkout(b)} oncontextmenu={(e) => treeMenu(b, e)}>
                 <span class="ellipsis">{b.name.slice(rname.length + 1)}</span>
+                {#if b.base}{@render baseMark(b)}{/if}
               </button>
             {/each}
           {/if}
@@ -885,6 +893,17 @@
   .ab {
     font-size: 11px;
     color: var(--accent);
+  }
+  .base-mark {
+    flex: none;
+    font-size: 10.5px;
+    line-height: 1.3;
+    color: var(--ok);
+    border: 1px solid var(--ok);
+    opacity: 0.85;
+    border-radius: 3px;
+    padding: 0 4px;
+    margin-left: 6px;
   }
   .small {
     font-size: 11px;

@@ -164,7 +164,8 @@ pub struct RepoDetails {
     pub path: String,
     /// committer time of HEAD (0 = no commits)
     pub last_commit: i64,
-    /// the branch to compare work against: the remote's default branch, else main/master
+    /// the branch to compare work against: the one chosen with "Use as Base Branch…", else the
+    /// remote's default branch, else main/master
     pub base: Option<String>,
 }
 
@@ -174,12 +175,63 @@ pub fn repo_details(repo: &Path) -> RepoDetails {
     RepoDetails { path: repo.to_string_lossy().into_owned(), last_commit, base: base_branch(repo) }
 }
 
-/// The branch work is compared with and merged into (short name, e.g. `origin/main`; see pick_base).
+/// The base branch chosen per repository with "Use as Base Branch…": main checkout path → remote
+/// branch (`origin/develop`). It lives in Stashwick's config, not in git (`git remote set-head`
+/// would change "the remote's default branch" for every git tool): load_config reads the map from
+/// it before the frontend knows any repository, and the frontend sends the whole map again whenever
+/// it changes (set_base_branches).
+static BASE_BRANCHES: RwLock<Vec<(PathBuf, String)>> = RwLock::new(Vec::new());
+
+pub fn set_base_branches(bases: HashMap<String, String>) {
+    let list = bases.into_iter().filter(|(p, b)| !p.is_empty() && !b.is_empty()).map(|(p, b)| (PathBuf::from(p), b)).collect();
+    *BASE_BRANCHES.write().unwrap_or_else(|e| e.into_inner()) = list;
+}
+
+/// Set or clear (`None`) one repository's base branch and keep the others: tests run in parallel.
+#[cfg(test)]
+pub(super) fn set_base_for_test(repo: &Path, base: Option<&str>) {
+    let mut list = BASE_BRANCHES.write().unwrap_or_else(|e| e.into_inner());
+    list.retain(|(p, _)| p != repo);
+    list.extend(base.map(|b| (repo.to_path_buf(), b.to_string())));
+}
+
+/// The base branch chosen for the repository `repo` belongs to (`origin/develop`), from any of its
+/// worktrees, or None (automatic). Runs no git while no repository has a chosen one.
+pub(super) fn base_override(repo: &Path) -> Option<String> {
+    let list = BASE_BRANCHES.read().unwrap_or_else(|e| e.into_inner()).clone();
+    if list.is_empty() {
+        return None;
+    }
+    // the worktrees of a repository share its common git dir (dirs is cached)
+    let common = |p: &Path| dirs(p).ok().map(|d| canonical(&d.common_dir));
+    let mine = common(repo)?;
+    list.into_iter().find(|(p, _)| common(p).as_ref() == Some(&mine)).map(|(_, b)| b)
+}
+
+/// The branch work is compared with and merged into (short name, e.g. `origin/main`; see base_ref).
 fn base_branch(repo: &Path) -> Option<String> {
+    base_ref(repo).map(|r| short_ref(&r).to_string())
+}
+
+/// base_branch's full ref name: the chosen base branch (base_override) while it exists, else the
+/// automatic one (pick_base).
+pub(super) fn base_ref(repo: &Path) -> Option<String> {
+    let chosen = base_override(repo).map(|b| format!("refs/remotes/{b}"));
     let pats = ["refs/remotes/*/HEAD", "refs/remotes/*/main", "refs/remotes/*/master", "refs/heads/main", "refs/heads/master"];
     let mut args = vec!["for-each-ref", "--format=%(refname)%00%(symref)"];
     args.extend(pats);
-    run_s(repo, &args).ok().and_then(|raw| pick_base(&raw))
+    args.extend(chosen.as_deref());
+    let raw = run_s(repo, &args).ok()?;
+    // a pattern also matches the refs below it: look for the exact name
+    if let Some(c) = chosen.filter(|c| raw.lines().any(|l| l.split_once('\0').is_some_and(|(r, _)| r == c))) {
+        return Some(c);
+    }
+    pick_base(&raw)
+}
+
+/// `refs/remotes/origin/main` → `origin/main`, `refs/heads/main` → `main`
+fn short_ref(r: &str) -> &str {
+    r.strip_prefix("refs/remotes/").or_else(|| r.strip_prefix("refs/heads/")).unwrap_or(r)
 }
 
 /// The local branch of the base branch (`origin/main` → `main`), when there is one; else local main/master.
@@ -192,15 +244,14 @@ pub(super) fn local_base(repo: &Path) -> Option<String> {
     ["main", "master"].into_iter().find(|b| has_branch(repo, b)).map(String::from)
 }
 
-/// From `refname\0symref` lines: origin's default branch (`origin/HEAD`), another remote's,
-/// origin/main|master, another remote's main|master, then local main|master.
+/// From `refname\0symref` lines, a full ref name: origin's default branch (`origin/HEAD`), another
+/// remote's, origin/main|master, another remote's main|master, then local main|master.
 fn pick_base(raw: &str) -> Option<String> {
     let refs: Vec<(&str, &str)> = raw.lines().filter_map(|l| l.split_once('\0')).collect();
-    let name = |r: &str| r.strip_prefix("refs/remotes/").or_else(|| r.strip_prefix("refs/heads/")).unwrap_or(r).to_string();
     let is_origin = |r: &str| r == "refs/remotes/origin/HEAD";
-    let head = |origin: bool| refs.iter().find(|(r, sym)| r.ends_with("/HEAD") && !sym.is_empty() && is_origin(r) == origin).map(|(_, sym)| name(sym));
-    let exact = |full: &str| refs.iter().any(|(r, _)| *r == full).then(|| name(full));
-    let remote = |b: &str| refs.iter().find(|(r, _)| r.starts_with("refs/remotes/") && r.ends_with(&format!("/{b}"))).map(|(r, _)| name(r));
+    let head = |origin: bool| refs.iter().find(|(r, sym)| r.ends_with("/HEAD") && !sym.is_empty() && is_origin(r) == origin).map(|(_, sym)| sym.to_string());
+    let exact = |full: &str| refs.iter().any(|(r, _)| *r == full).then(|| full.to_string());
+    let remote = |b: &str| refs.iter().find(|(r, _)| r.starts_with("refs/remotes/") && r.ends_with(&format!("/{b}"))).map(|(r, _)| r.to_string());
     head(true)
         .or_else(|| head(false))
         .or_else(|| exact("refs/remotes/origin/main"))
@@ -290,12 +341,69 @@ mod tests {
     #[test]
     fn base_branch_choice() {
         let l = |v: &[(&str, &str)]| v.iter().map(|(r, s)| format!("{r}\0{s}\n")).collect::<String>();
+        let pick_base = |raw: &str| pick_base(raw).map(|r| short_ref(&r).to_string());
         assert_eq!(pick_base(&l(&[("refs/heads/main", ""), ("refs/remotes/origin/HEAD", "refs/remotes/origin/develop")])).as_deref(), Some("origin/develop"));
         assert_eq!(pick_base(&l(&[("refs/remotes/up/HEAD", "refs/remotes/up/trunk"), ("refs/remotes/origin/main", "")])).as_deref(), Some("up/trunk"));
         assert_eq!(pick_base(&l(&[("refs/heads/main", ""), ("refs/remotes/origin/master", "")])).as_deref(), Some("origin/master"));
         assert_eq!(pick_base(&l(&[("refs/heads/master", ""), ("refs/remotes/fork/main", "")])).as_deref(), Some("fork/main"));
         assert_eq!(pick_base(&l(&[("refs/heads/master", "")])).as_deref(), Some("master"));
         assert_eq!(pick_base(""), None);
+    }
+
+    /// A chosen base branch comes before origin/HEAD for all five users (Review and Compare through
+    /// repo_details, Finish through local_base, protection, the Log's main branches), in every
+    /// worktree of the repository; while it is missing, and once reset, the automatic one is back.
+    #[test]
+    fn chosen_base_branch_first() {
+        let r = tmp_repo("base-choice");
+        let c1 = commit_with(&r, &[("a.txt", "1\n")], "c1");
+        let c2 = commit_with(&r, &[("a.txt", "2\n")], "c2");
+        sh(&r, &["remote", "add", "origin", "https://example.invalid/repo.git"]);
+        sh(&r, &["update-ref", "refs/remotes/origin/main", &c1]);
+        sh(&r, &["update-ref", "refs/remotes/origin/develop", &c2]);
+        sh(&r, &["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main"]);
+        let wt = r.with_file_name(format!("{}-wt", r.file_name().unwrap().to_string_lossy()));
+        let _ = fs::remove_dir_all(&wt);
+        sh(&r, &["worktree", "add", "-q", "-b", "feature", &wt.to_string_lossy(), "HEAD"]);
+        let base = |p: &Path| repo_details(p).base;
+        let protected = |b: &str| is_protected(&r, &format!("refs/remotes/{b}")).unwrap();
+        let marked = || branches(&r).unwrap().into_iter().filter(|b| b.base).map(|b| b.full).collect::<Vec<_>>();
+
+        // automatic: origin/HEAD
+        assert_eq!(base(&r).as_deref(), Some("origin/main"));
+        assert_eq!(local_base(&wt).as_deref(), Some("main"));
+        assert!(!protected("origin/develop"));
+        assert_eq!(marked(), ["refs/remotes/origin/main"]);
+
+        set_base_for_test(&r, Some("origin/develop"));
+        assert_eq!(base(&r).as_deref(), Some("origin/develop"));
+        assert_eq!(base(&wt).as_deref(), Some("origin/develop"));
+        // Finish merges into its local branch, or local main while there is none
+        assert_eq!(local_base(&wt).as_deref(), Some("main"));
+        sh(&r, &["branch", "develop", &c2]);
+        assert_eq!(local_base(&wt).as_deref(), Some("develop"));
+        // protected in addition to origin/main, master and origin/HEAD's branch
+        assert!(protected("origin/develop") && protected("origin/main") && protected("origin/master"));
+        assert_eq!(protected_branch_of(&wt, &c2).unwrap().as_deref(), Some("origin/develop"));
+        let defaults = super::super::log::default_branches(&wt);
+        assert!(defaults.contains(&"refs/remotes/origin/develop".to_string()) && defaults.contains(&"refs/heads/develop".to_string()), "{defaults:?}");
+        assert_eq!(marked(), ["refs/remotes/origin/develop"]);
+
+        // a chosen branch that is gone (deleted on the remote, fetched with prune): automatic
+        set_base_for_test(&r, Some("origin/gone"));
+        assert_eq!(base(&r).as_deref(), Some("origin/main"));
+
+        // another repository keeps its own
+        let other = tmp_repo("base-choice-other");
+        commit_with(&other, &[("a.txt", "1\n")], "c1");
+        assert_eq!(base(&other).as_deref(), Some("main"));
+
+        set_base_for_test(&r, None);
+        assert_eq!(base(&wt).as_deref(), Some("origin/main"));
+        assert!(!protected("origin/develop"));
+        fs::remove_dir_all(&wt).ok();
+        fs::remove_dir_all(&r).ok();
+        fs::remove_dir_all(&other).ok();
     }
 
     #[test]

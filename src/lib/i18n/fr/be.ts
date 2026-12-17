@@ -66,7 +66,7 @@ export default {
     other: 'L’arbre de travail contient des modifications non commitées ({count} fichiers) : commitez-les ou abandonnez-les d’abord.',
   },
   'finish.noTarget':
-    'Aucune branche cible : il n’existe ni main ni master en local (ni branche locale de la branche par défaut du dépôt distant).',
+    'Aucune branche cible : il n’existe ni main ni master en local (ni branche locale de la branche de base).',
   'finish.noSuchTarget': 'Il n’existe aucune branche locale « {target} » dans laquelle fusionner.',
   'finish.targetIsBranch': 'L’arbre de travail est sur {target}, la branche cible elle-même.',
   'finish.targetFolderMissing':

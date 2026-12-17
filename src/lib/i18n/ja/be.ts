@@ -57,7 +57,7 @@ export default {
   'finish.dirty': {
     other: 'ワークツリーに未コミットの変更があります ({count} 個のファイル): 先にコミットするか破棄してください。',
   },
-  'finish.noTarget': 'ターゲットブランチがありません: ローカルの main や master (またはリモートのデフォルトブランチのローカルブランチ) がありません。',
+  'finish.noTarget': 'ターゲットブランチがありません: ローカルの main や master (またはベースブランチのローカルブランチ) がありません。',
   'finish.noSuchTarget': 'マージ先のローカルブランチ「{target}」がありません。',
   'finish.targetIsBranch': 'ワークツリーはターゲットブランチである {target} 自体にあります。',
   'finish.targetFolderMissing': '{target} は {path} でチェックアウトされていますが、そのフォルダがありません: 先にワークツリーを整理してください。',

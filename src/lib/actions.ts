@@ -6,7 +6,7 @@ import {
 } from './store.svelte'
 import { t } from './i18n'
 import { reposIn, mapRepos, sectionById } from './sections'
-import { samePath, joinPath, parentDir, splitRemote, short, repoName, splitPath, sourceRoot, jvmReference, deletableUpstream } from './ui'
+import { samePath, normPath, joinPath, parentDir, splitRemote, short, repoName, splitPath, sourceRoot, jvmReference, deletableUpstream } from './ui'
 
 export async function fetchAll() {
   await op(t('actions.opFetch'), (r) => api.fetch(r), { success: t('actions.fetchedAll') })
@@ -468,11 +468,64 @@ export async function compareBranches() {
   openCompare(r, a, currentRev())
 }
 
+// ───────── base branch ─────────
+
+/** The key of `path`'s repository in Config.baseBranches: its main checkout (a worktree shares it),
+ *  written one way (normPath: git gives a worktree's main checkout with `/` on Windows too). */
+const baseKey = (path: string) => normPath(app.summaries[path]?.main ?? path)
+
+/** The base branch chosen for `path`'s repository with Use as Base Branch…, or undefined (automatic). */
+export const chosenBase = (path: string | null) => (path ? app.config.baseBranches[baseKey(path)] : undefined)
+
+/** Store the chosen base branches (null: automatic again), tell the backend at once, and reload the branches (their marks) and the Log's graph. */
+async function setChosenBase(path: string, branch: string | null) {
+  const bases = { ...app.config.baseBranches }
+  if (branch) bases[baseKey(path)] = branch
+  else delete bases[baseKey(path)]
+  app.config.baseBranches = bases
+  saveConfig()
+  try {
+    await api.setBaseBranches(bases)
+  } catch (e) {
+    toast('error', String(e))
+  }
+  await refreshAll()
+}
+
+/**
+ * Use as Base Branch…: remote branch `b` becomes the base branch of the current repository for
+ * Review Changes, Compare…, Finish Worktree, protection and the Log's graph, after a dialog that
+ * lists these. Kept in Stashwick's config; git is not changed.
+ */
+export async function useAsBaseBranch(b: BranchInfo) {
+  const r = repo()
+  if (!r || b.kind !== 'remote') return
+  const current = app.branches.find((x) => x.base)
+  const local = b.remote ? b.name.slice(b.remote.length + 1) : b.name
+  const repoLabel = repoName(baseKey(r))
+  const intro = current
+    ? t('actions.useAsBaseIntro', { repo: repoLabel, branch: b.name, current: current.name })
+    : t('actions.useAsBaseIntroNone', { repo: repoLabel, branch: b.name })
+  // Finish Worktree merges into a local branch: without one of this name it keeps its target (see local_base)
+  const noLocal = app.branches.some((x) => x.kind === 'local' && x.name === local) ? '' : `\n\n${t('actions.useAsBaseNoLocal', { local })}`
+  // the automatic base, when it is a remote branch, is protected whatever the choice
+  const note = current?.kind === 'remote' ? t('actions.useAsBaseNoteKept', { current: current.name, branch: b.name }) : t('actions.useAsBaseNote', { branch: b.name })
+  const ok = await confirm(t('actions.useAsBaseTitle', { branch: b.name }), `${intro}\n${t('actions.useAsBaseChanges', { local })}${noLocal}\n\n${note}`, t('actions.useAsBase'))
+  if (ok && repo() === r) await setChosenBase(r, b.name)
+}
+
+/** Reset Base Branch to Automatic: the current repository finds its base branch again (origin/HEAD, then main/master). */
+export async function resetBaseBranch() {
+  const r = repo()
+  if (r) await setChosenBase(r, null)
+}
+
 // ───────── review a worktree ─────────
 
 /**
  * Review Changes: the Compare tab for a worktree (or any checkout) with A = its base branch (the
- * remote's default branch, else main/master: see repo_details) and B = its working tree, since the
+ * one chosen with Use as Base Branch…, else the remote's default branch, else main/master: see
+ * repo_details) and B = its working tree, since the
  * merge base: its commits plus uncommitted and untracked changes. A can be changed in the tab;
  * files can be marked as viewed.
  */
@@ -1046,6 +1099,14 @@ export function branchMenuItems(b: BranchInfo, extra: (MenuItem | '-')[] = []): 
   if (!isCur && !wt) items.push({ label: t('actions.checkoutInNewWorktree'), action: () => newWorktree(b) })
   if (b.kind === 'remote' && cur) {
     items.push('-', { label: t('actions.pullRefInto', { ref: b.name, current: cur }), action: () => pullBranch(b) })
+  }
+  if (b.kind === 'remote') {
+    const chosen = chosenBase(repo())
+    items.push('-')
+    if (chosen !== b.name) items.push({ label: t('actions.useAsBaseBranch'), action: () => useAsBaseBranch(b) })
+    // on the chosen branch only; on all of them once it is gone (deleted on the remote), or there would be no way back
+    if (chosen && (chosen === b.name || !app.branches.some((x) => x.kind === 'remote' && x.name === chosen)))
+      items.push({ label: t('actions.resetBaseBranch'), action: () => resetBaseBranch() })
   }
   if (b.kind === 'local') {
     items.push('-')

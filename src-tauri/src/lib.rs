@@ -438,6 +438,15 @@ fn set_git_path(path: String) {
     git::set_git_exe(&path);
 }
 
+/// The base branch chosen per repository (config `baseBranches`: main checkout path → remote
+/// branch) has changed. Kept in memory, so every command that needs the base branch (Review,
+/// Compare, Finish, protection, the Log) reads it without each one taking it as an argument;
+/// load_config fills it at startup.
+#[tauri::command]
+fn set_base_branches(bases: std::collections::HashMap<String, String>) {
+    git::set_base_branches(bases);
+}
+
 /// The OS's preferred languages, most preferred first (BCP 47 tags such as "zh-Hans-CN").
 #[tauri::command]
 fn system_locales() -> Vec<String> {
@@ -569,7 +578,11 @@ static CONFIG_IO: std::sync::Mutex<()> = std::sync::Mutex::new(());
 async fn load_config(app: tauri::AppHandle) -> Ipc<serde_json::Value> {
     bg(move || {
         let _io = lock(&CONFIG_IO);
-        read_config(&app)
+        let config = read_config(&app)?;
+        // here and not by a call of the frontend's after it: the frontend learns its repositories
+        // from this config, so no git command can run for one before its base branch is known
+        git::set_base_branches(serde_json::from_value(config["baseBranches"].clone()).unwrap_or_default());
+        Ok(config)
     })
     .await
 }
@@ -700,7 +713,7 @@ pub fn run() {
             commit_file_diff, blame, compare_commits, compare_files, compare_file_diff, branches, remote_names, remote_list, remote_add, remote_rename, remote_remove, remote_set_url, checkout, create_branch, delete_branch, delete_tag, rename_branch, merge, rebase,
             sequencer, cherry_pick, revert, reset, squash, reword, undo_commit, fixup_commit, commit_patch, open_commit_on_remote, rebase_plan, interactive_rebase, create_tag, push_tag, delete_remote_tag, fetch, pull, pull_branch, push, stash_list, stash_push, stash_action,
             conflict_versions, resolve_conflict, accept_side, worktree_list, worktree_add, worktree_action, finish_plan, finish_worktree, finish_delete_branch, open_repo, summaries, save_index, watch_repos, repo_details, fetch_repos, pull_repos, scan_repos, existing_dirs, path_exists, content_roots, clone_dir_name, clone_repo,
-            init_repo, set_git_path,
+            init_repo, set_git_path, set_base_branches,
             git_version, find_editors, editor_command_for, open_in_editor, terminal_choices, open_in_terminal, load_config, save_config, take_launches, cli_info, install_cli
         ])
         .run(tauri::generate_context!())

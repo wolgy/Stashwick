@@ -66,7 +66,7 @@ export default {
     other: 'El árbol de trabajo tiene cambios sin commit ({count} archivos): haz commit de ellos o descártalos primero.',
   },
   'finish.noTarget':
-    'No hay rama destino: no existe main ni master local (ni la rama local de la rama predeterminada del remoto).',
+    'No hay rama destino: no existe main ni master local (ni la rama local de la rama base).',
   'finish.noSuchTarget': 'No existe ninguna rama local «{target}» en la que hacer merge.',
   'finish.targetIsBranch': 'El árbol de trabajo está en {target}, la propia rama destino.',
   'finish.targetFolderMissing':

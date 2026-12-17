@@ -60,6 +60,10 @@ export default {
   checkedOutInWorktree: 'Checked out in worktree {worktree}',
   /** The branch's upstream was deleted on the remote */
   gone: 'gone',
+  /** small mark next to the base branch in the branch tree: keep it short */
+  baseMark: 'base',
+  baseTip: 'Base branch, found automatically (origin/HEAD, else main or master): Review Changes and Compare Branches… compare against it, Finish Worktree merges into it. To choose another: right-click a remote branch → Use as Base Branch…',
+  baseTipChosen: 'Base branch, chosen with Use as Base Branch…: Review Changes and Compare Branches… compare against it, Finish Worktree merges into it, and it is protected. Undo: right-click → Reset Base Branch to Automatic.',
   // file context menu
   showDiff: 'Show Diff',
   /** {hash}: a short commit hash */
@@ -89,7 +93,7 @@ export default {
   inMain: 'Already on a main branch',
   notInMain: 'Not on a main branch yet',
   /** tooltip of a commit's dot in the graph: on a local main branch (main, master or the remote's default
-   * branch's name), not yet on the remote's (protected) one */
+   * or the base branch's name), not yet on the remote's (protected) one */
   inLocalMainOnly: 'On a local main branch, not yet on the remote’s main branch',
   /** Tooltip of a ref label: HEAD */
   refHead: 'head',

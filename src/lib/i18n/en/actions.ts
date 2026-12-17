@@ -263,6 +263,26 @@ export default {
   showInLog: 'Show in Log',
   compareWithCurrent: 'Compare with Current',
   copyName: 'Copy Name',
+  /** branch-tree menu of a remote branch: make it the repository's base branch (see useAsBaseTitle) */
+  useAsBaseBranch: 'Use as Base Branch…',
+  /** branch-tree menu of the chosen base branch: forget it, so the repository finds its own again (origin/HEAD, then main/master) */
+  resetBaseBranch: 'Reset Base Branch to Automatic',
+  /** title of the dialog of Use as Base Branch…; {branch}: a remote branch (origin/develop) */
+  useAsBaseTitle: 'Use {branch} as Base Branch',
+  /** {repo}: repository name; {branch}: the new base branch; {current}: the base branch until now; a list follows */
+  useAsBaseIntro: 'In {repo}, {branch} becomes the base branch instead of {current}:',
+  /** like useAsBaseIntro, when the repository had no base branch */
+  useAsBaseIntroNone: 'In {repo}, {branch} becomes the base branch:',
+  /** what changes with the new base branch; {local}: the local branch of the same name (develop) */
+  useAsBaseChanges: '• Review Changes and Compare Branches… compare against it\n• Finish Worktree merges into {local}\n• Its commits are protected (no rewrite, no force-push)\n• The Log draws it as a main branch',
+  /** added to the dialog when the new base branch has no local branch; {local}: its name (develop) */
+  useAsBaseNoLocal: "There is no local branch {local} yet: until there is one, Finish Worktree merges into the local main or master.",
+  /** {branch}: the new base branch, whose menu has Reset Base Branch to Automatic */
+  useAsBaseNote: "Saved in Stashwick's settings for this repository; git is not changed. Undo: right-click {branch} → Reset Base Branch to Automatic.",
+  /** {current}: the base branch until now, a remote's main or default branch, which stays protected */
+  useAsBaseNoteKept: "Saved in Stashwick's settings for this repository; git is not changed. {current} stays protected. Undo: right-click {branch} → Reset Base Branch to Automatic.",
+  /** OK button of the Use as Base Branch dialog */
+  useAsBase: 'Use as Base',
   copyBranchName: 'Copy Branch Name',
   copyPath: 'Copy Path',
   copyPathReference: 'Copy Path/Reference',
@@ -417,8 +437,8 @@ export default {
   alsoDeleteBranch: 'Also delete branch "{branch}"',
   /** Checkbox in the Delete Branch and Remove Worktree dialogs: also delete the branch it tracks on the remote */
   alsoDeleteRemoteBranch: 'Also delete the remote branch "{branch}"',
-  /** Protected branch: a remote's main, master or default branch (origin/main…); their commits can't be rewritten */
-  protectedCommit: "{hash} is already on a protected branch (a remote's main, master or default branch): its history can't be changed.",
+  /** Protected branch: a remote's main, master or default branch (origin/main…) or the chosen base branch; their commits can't be rewritten */
+  protectedCommit: "{hash} is already on a protected branch (a remote's main, master or default branch, or the chosen base branch): its history can't be changed.",
   removedWorktreeAndBranch: 'Removed worktree {worktree} and branch {branch}',
   removedWorktree: 'Removed worktree {worktree}',
   notInLinkedWorktree: '"{branch}" is not checked out in a linked worktree any more.',

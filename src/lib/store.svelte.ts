@@ -55,6 +55,9 @@ export interface Config {
   sidebarHidden: boolean
   /** parent folder of the last clone, offered again next time */
   cloneParent: string
+  /** the base branch chosen with "Use as Base Branch…": main checkout path → remote branch
+   * (`origin/develop`); a repository not in it finds its own (origin/HEAD, then main/master) */
+  baseBranches: Record<string, string>
   settings: Settings
 }
 
@@ -66,6 +69,7 @@ const defaultConfig = (): Config => ({
   collapsedRepos: [],
   sidebarHidden: false,
   cloneParent: '',
+  baseBranches: {},
   settings: { gitPath: '', editor: 'zed', findEditors: true, terminal: '', terminalCommand: '', pullRebase: false, logPageSize: 1000, logOrder: 'date', logLabelsFirst: false, logCompactLabels: true, logTagLabels: false, theme: 'auto', groupByDir: false, hiddenWorktreeDirs: '', watchFiles: true, language: 'auto' },
 })
 

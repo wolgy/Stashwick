@@ -61,7 +61,7 @@ export default {
     one: 'Der Worktree hat nicht committete Änderungen ({count} Datei): Committe oder verwirf sie zuerst.',
     other: 'Der Worktree hat nicht committete Änderungen ({count} Dateien): Committe oder verwirf sie zuerst.',
   },
-  'finish.noTarget': 'Kein Ziel-Branch: Es gibt kein lokales main oder master (und keinen lokalen Branch zum Standard-Branch des Remotes).',
+  'finish.noTarget': 'Kein Ziel-Branch: Es gibt kein lokales main oder master (und keinen lokalen Branch zum Basis-Branch).',
   'finish.noSuchTarget': 'Es gibt keinen lokalen Branch „{target}“, in den gemergt werden kann.',
   'finish.targetIsBranch': 'Der Worktree ist auf {target}, dem Ziel-Branch selbst.',
   'finish.targetFolderMissing': '{target} ist in {path} ausgecheckt, dessen Ordner fehlt: Bereinige zuerst die Worktrees.',
