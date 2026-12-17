@@ -121,6 +121,19 @@ export function splitRemote(b: { name: string; remote?: string | null }) {
   return { remote, branch: b.name.slice(remote.length + 1) }
 }
 
+/**
+ * Local branch `name`'s own copy on a remote, when it can be deleted along with it (the Delete
+ * dialogs offer it): the remote branch it tracks, if that exists, has the same name there and isn't
+ * protected (a remote's main, master or default branch). A branch made from `origin/release` tracks
+ * that one too, but as its base: other people's branch, never offered.
+ * `branches`: the repository's branch list.
+ */
+export function deletableUpstream(name: string, branches: Pick<BranchInfo, 'kind' | 'name' | 'upstream' | 'remote' | 'protected'>[]) {
+  const upstream = branches.find((x) => x.kind === 'local' && x.name === name)?.upstream
+  const remote = upstream ? branches.find((x) => x.kind === 'remote' && x.name === upstream) : undefined
+  return remote && !remote.protected && splitRemote(remote).branch === name ? remote.name : null
+}
+
 // ───────── paths ─────────
 
 /** Folder and name of a repo-relative path. A folder entry (`sub/`, e.g. a nested repository) keeps its `/` in the name. */

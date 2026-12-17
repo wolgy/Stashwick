@@ -6,7 +6,7 @@ import {
 } from './store.svelte'
 import { t } from './i18n'
 import { reposIn, mapRepos, sectionById } from './sections'
-import { samePath, joinPath, parentDir, splitRemote, short, repoName, splitPath, sourceRoot, jvmReference } from './ui'
+import { samePath, joinPath, parentDir, splitRemote, short, repoName, splitPath, sourceRoot, jvmReference, deletableUpstream } from './ui'
 
 export async function fetchAll() {
   await op(t('actions.opFetch'), (r) => api.fetch(r), { success: t('actions.fetchedAll') })
@@ -266,7 +266,7 @@ export async function deleteBranch(b: BranchInfo) {
     if (await confirm(t('actions.deleteRemoteBranchTitle'), msg, t('common.delete'), true)) await deleteBranchNamed(b.name, 'remote')
     return
   }
-  const up = deletableUpstream(b.name)
+  const up = deletableUpstream(b.name, app.branches)
   const res = await dialog({
     title: t('actions.deleteBranchTitle'),
     message: t('actions.deleteBranchConfirm', { branch: b.name }),
@@ -276,17 +276,6 @@ export async function deleteBranch(b: BranchInfo) {
   })
   if (!res) return
   if ((await deleteBranchNamed(b.name, 'local')) && up && res.remote) await deleteBranchNamed(up, 'remote')
-}
-
-/**
- * The remote branch that local branch `name` tracks, when it can be deleted along with it (the Delete
- * dialogs offer it): it exists and isn't protected (a remote's main, master or default branch).
- * `branches`: the repository's branch list.
- */
-function deletableUpstream(name: string, branches = app.branches) {
-  const upstream = branches.find((x) => x.kind === 'local' && x.name === name)?.upstream
-  const remote = upstream ? branches.find((x) => x.kind === 'remote' && x.name === upstream) : undefined
-  return remote && !remote.protected ? remote.name : null
 }
 
 /** Whether `name` is a protected remote branch (a remote's main, master or default branch, e.g. origin/main). */

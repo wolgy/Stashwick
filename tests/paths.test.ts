@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { fileTree, inDir } from '../src/lib/filetree.ts'
-import { splitPath, maybeChanged, sourceRoot, jvmReference } from '../src/lib/ui.ts'
+import { splitPath, maybeChanged, sourceRoot, jvmReference, deletableUpstream } from '../src/lib/ui.ts'
 
 const rows = (paths: string[], collapsed: string[] = []) =>
   fileTree(paths, (p) => p, (k) => collapsed.includes(k)).map((r) => (r.kind === 'dir' ? `${'  '.repeat(r.depth)}${r.name}/ (${r.count})` : `${'  '.repeat(r.depth)}${r.item}`))
@@ -61,4 +61,24 @@ test('Copy Path/Reference: source root, reference', () => {
   assert.equal(jvmReference('src/main/resources/scripts/Job.groovy'), null)
   assert.equal(jvmReference('src/main/java/com/acme/app.yml'), null)
   assert.equal(jvmReference('lib/Foo.java'), null)
+})
+
+test('deletableUpstream: only the branch\'s own copy on the remote, never its base or a protected branch', () => {
+  const local = (name: string, upstream: string | null) => ({ kind: 'local' as const, name, upstream, remote: null })
+  const remote = (r: string, branch: string, isProtected = false) => ({ kind: 'remote' as const, name: `${r}/${branch}`, upstream: null, remote: r, protected: isProtected })
+  const branches = [
+    local('feat/x', 'origin/feat/x'),
+    local('fix', 'origin/release'), // made from origin/release: it tracks its base
+    local('main', 'origin/main'),
+    local('gone', 'origin/gone'), // the remote branch is no longer there
+    local('lone', null),
+    local('y', 'team/a/y'), // a remote named team/a
+    remote('origin', 'feat/x'),
+    remote('origin', 'release'),
+    remote('origin', 'main', true),
+    remote('team/a', 'y'),
+  ]
+  assert.equal(deletableUpstream('feat/x', branches), 'origin/feat/x')
+  assert.equal(deletableUpstream('y', branches), 'team/a/y')
+  for (const name of ['fix', 'main', 'gone', 'lone', 'nope']) assert.equal(deletableUpstream(name, branches), null, name)
 })

@@ -2,7 +2,7 @@
 
 use super::*;
 use super::finish::current_branch;
-use super::protect::{ensure_rebase_keeps_protected, is_protected};
+use super::protect::{ensure_pull_keeps_protected, is_protected};
 
 pub fn fetch(repo: &Path) -> R<String> {
     run_op(repo, &["fetch", "--all", "--prune", "--progress"])
@@ -14,10 +14,10 @@ fn pull_args(rebase: bool) -> &'static [&'static str] {
 }
 
 /// A pull with rebase replays HEAD's commits onto the upstream: refused when that rewrites commits of
-/// a protected branch (checked against the upstream as last fetched).
+/// a protected branch (checked against the upstream as last fetched, see ensure_pull_keeps_protected).
 pub fn pull(repo: &Path, rebase: bool) -> R<String> {
     if rebase && let Ok(up) = run_s(repo, &["rev-parse", "--abbrev-ref", "@{upstream}"]) {
-        ensure_rebase_keeps_protected(repo, up.trim())?;
+        ensure_pull_keeps_protected(repo, up.trim())?;
     }
     run_op(repo, pull_args(rebase))
 }
@@ -63,7 +63,7 @@ pub fn pull_branch(repo: &Path, name: &str, kind: BranchScope, rebase: bool) -> 
             // `origin/--upload-pack=<cmd>` passes the check above, its branch half would run <cmd>
             not_option("branch", &branch)?;
             if rebase {
-                ensure_rebase_keeps_protected(repo, name)?;
+                ensure_pull_keeps_protected(repo, name)?;
             }
             let mut a = pull_args(rebase).to_vec();
             a.extend([remote.as_str(), &branch]);

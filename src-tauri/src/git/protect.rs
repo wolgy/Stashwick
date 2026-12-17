@@ -68,6 +68,17 @@ pub(super) fn ensure_not_protected(repo: &Path, rev: &str) -> R<()> {
 /// of HEAD that `onto` doesn't have are replayed. Allowed when none of them is protected, or when
 /// there is nothing to do (`onto` is already below HEAD on a line without merges).
 pub(super) fn ensure_rebase_keeps_protected(repo: &Path, onto: &str) -> R<()> {
+    ensure_replay_keeps_protected(repo, onto, true)
+}
+
+/// The same for a pull with rebase from `upstream` (as last fetched). The pull fetches first and
+/// replays onto what it fetched: "nothing to do" may no longer hold then, so it doesn't count.
+pub(super) fn ensure_pull_keeps_protected(repo: &Path, upstream: &str) -> R<()> {
+    ensure_replay_keeps_protected(repo, upstream, false)
+}
+
+/// `onto_stays`: git replays onto `onto` as it is now (a pull's fetch may move it first).
+fn ensure_replay_keeps_protected(repo: &Path, onto: &str, onto_stays: bool) -> R<()> {
     not_option("revision", onto)?;
     let protected = protected_refs(repo)?;
     if protected.is_empty() {
@@ -85,7 +96,7 @@ pub(super) fn ensure_rebase_keeps_protected(repo: &Path, onto: &str) -> R<()> {
     if replayed == 0 || count(&all)? == replayed {
         return Ok(());
     }
-    if is_ancestor(repo, onto, "HEAD")? {
+    if onto_stays && is_ancestor(repo, onto, "HEAD")? {
         let merges = run_s(repo, &["rev-list", "--count", "--merges", &format!("{onto}..HEAD"), "--"])?;
         if merges.trim() == "0" {
             return Ok(());
@@ -177,5 +188,34 @@ mod tests {
         checkout(&r, "main", CheckoutKind::Local).unwrap();
         rebase(&r, &c1).unwrap();
         fs::remove_dir_all(&r).ok();
+    }
+
+    /// A pull fetches before it rebases: the upstream may move, so "nothing to do" as last fetched
+    /// doesn't make it safe.
+    #[test]
+    fn pull_with_rebase_keeps_protected_when_the_upstream_moves() {
+        let up = tmp_repo("protect-pull-up");
+        commit_with(&up, &[("a.txt", "1\n")], "c1");
+        sh(&up, &["branch", "feat"]);
+        let c2 = commit_with(&up, &[("a.txt", "2\n")], "c2");
+        let r = tmp_repo("protect-pull");
+        sh(&r, &["remote", "add", "origin", &up.display().to_string()]);
+        sh(&r, &["fetch", "-q", "origin"]);
+        // feat follows origin/feat (c1) and was fast-forwarded to origin/main (c2)
+        sh(&r, &["checkout", "-q", "-b", "feat", "--track", "origin/feat"]);
+        sh(&r, &["merge", "-q", "--ff-only", "origin/main"]);
+        // meanwhile someone pushed to feat: the rebase would replay c2 onto it
+        sh(&up, &["checkout", "-q", "feat"]);
+        commit_with(&up, &[("f.txt", "f\n")], "f1");
+        let head = |r: &Path| run_s(r, &["rev-parse", "HEAD"]).unwrap().trim().to_string();
+        for res in [pull(&r, true), pull_branch(&r, "origin/feat", BranchScope::Remote, true)] {
+            assert!(has_msg(&res.expect_err("should be refused"), "protect.rebase"));
+            assert_eq!(head(&r), c2);
+        }
+        // merging it in rewrites nothing
+        pull(&r, false).unwrap();
+        assert!(is_ancestor(&r, &c2, "HEAD").unwrap());
+        fs::remove_dir_all(&r).ok();
+        fs::remove_dir_all(&up).ok();
     }
 }
