@@ -23,12 +23,10 @@ export default {
   noMatch: '일치하는 항목이 없습니다.',
   noRepos: '이 워크스페이스에는 아직 저장소가 없습니다.',
   addRepository: '+ 저장소 추가',
-  clone: '복제…',
+  moreAddOptions: '복제, 초기화 또는 폴더 스캔…',
   cloneTitle: '저장소 복제…',
-  init: '초기화…',
   initTitle: '저장소 초기화…(폴더에서 git init)',
   scanFolder: '폴더 스캔…',
-  scanFolderTitle: '폴더 안의 모든 저장소 찾기',
 
   unlock: '잠금 해제',
   lock: '잠금…',

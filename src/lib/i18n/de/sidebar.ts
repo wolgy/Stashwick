@@ -23,12 +23,10 @@ export default {
   noMatch: 'Kein Treffer.',
   noRepos: 'Noch keine Repositories in diesem Workspace.',
   addRepository: '+ Repository hinzufügen',
-  clone: 'Klonen…',
+  moreAddOptions: 'Klonen, initialisieren oder Ordner durchsuchen…',
   cloneTitle: 'Repository klonen…',
-  init: 'Initialisieren…',
   initTitle: 'Repository initialisieren… (git init in einem Ordner)',
   scanFolder: 'Ordner durchsuchen…',
-  scanFolderTitle: 'Alle Repositories in einem Ordner finden',
 
   unlock: 'Entsperren',
   lock: 'Sperren…',

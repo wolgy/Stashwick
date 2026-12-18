@@ -31,12 +31,10 @@ export default {
   noMatch: 'Aucun résultat.',
   noRepos: 'Aucun dépôt dans cet espace de travail pour l’instant.',
   addRepository: '+ Ajouter un dépôt',
-  clone: 'Cloner…',
+  moreAddOptions: 'Cloner, initialiser ou analyser un dossier…',
   cloneTitle: 'Cloner un dépôt…',
-  init: 'Initialiser…',
   initTitle: 'Initialiser un dépôt… (git init dans un dossier)',
   scanFolder: 'Analyser le dossier…',
-  scanFolderTitle: 'Trouver tous les dépôts dans un dossier',
 
   unlock: 'Déverrouiller',
   lock: 'Verrouiller…',

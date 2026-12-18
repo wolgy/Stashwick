@@ -233,6 +233,16 @@
     await addRepoPaths(Array.isArray(sel) ? sel : [sel])
   }
 
+  /** The ⋯ button beside Add Repository: the other ways to get repositories into the workspace */
+  function addMenu(e: MouseEvent) {
+    showMenu(e, [
+      { label: t('sidebar.cloneTitle'), disabled: !!app.busy, action: cloneRepository },
+      { label: t('sidebar.initTitle'), disabled: !!app.busy, action: initRepository },
+      '-',
+      { label: t('sidebar.scanFolder'), action: scanFolder },
+    ])
+  }
+
   async function scanFolder() {
     const dir = await open({ directory: true, title: t('sidebar.scanFolderDialog') })
     if (!dir || Array.isArray(dir)) return
@@ -492,10 +502,8 @@
   </div>
 
   <div class="actions">
-    <button onclick={addRepo}>{t('sidebar.addRepository')}</button>
-    <button class="flat" disabled={!!app.busy} onclick={cloneRepository} title={t('sidebar.cloneTitle')}>{t('sidebar.clone')}</button>
-    <button class="flat" disabled={!!app.busy} onclick={initRepository} title={t('sidebar.initTitle')}>{t('sidebar.init')}</button>
-    <button class="flat" onclick={scanFolder} title={t('sidebar.scanFolderTitle')}>{t('sidebar.scanFolder')}</button>
+    <button class="add" onclick={addRepo}>{t('sidebar.addRepository')}</button>
+    <button class="flat" onclick={addMenu} title={t('sidebar.moreAddOptions')}><Icon name="more" /></button>
   </div>
 </aside>
 
@@ -649,6 +657,8 @@
     gap: 4px;
     padding: 8px;
     border-top: 1px solid var(--border);
-    flex-wrap: wrap;
+  }
+  .actions .add {
+    flex: 1;
   }
 </style>

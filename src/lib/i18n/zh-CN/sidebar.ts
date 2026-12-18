@@ -23,12 +23,10 @@ export default {
   noMatch: '无匹配项。',
   noRepos: '此工作区中还没有仓库。',
   addRepository: '+ 添加仓库',
-  clone: '克隆…',
+  moreAddOptions: '克隆、初始化或扫描文件夹…',
   cloneTitle: '克隆仓库…',
-  init: '初始化…',
   initTitle: '初始化仓库…（在文件夹中运行 git init）',
   scanFolder: '扫描文件夹…',
-  scanFolderTitle: '查找文件夹中的所有仓库',
 
   unlock: '解锁',
   lock: '锁定…',

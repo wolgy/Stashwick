@@ -31,12 +31,10 @@ export default {
   noMatch: 'Sin coincidencias.',
   noRepos: 'Aún no hay repositorios en este espacio de trabajo.',
   addRepository: '+ Añadir repositorio',
-  clone: 'Clonar…',
+  moreAddOptions: 'Clonar, inicializar o buscar en una carpeta…',
   cloneTitle: 'Clonar repositorio…',
-  init: 'Inicializar…',
   initTitle: 'Inicializar repositorio… (git init en una carpeta)',
   scanFolder: 'Buscar en carpeta…',
-  scanFolderTitle: 'Buscar todos los repositorios dentro de una carpeta',
 
   unlock: 'Desbloquear',
   lock: 'Bloquear…',

@@ -27,12 +27,10 @@ export default {
   noMatch: 'No match.',
   noRepos: 'No repositories in this workspace yet.',
   addRepository: '+ Add Repository',
-  clone: 'Clone…',
+  moreAddOptions: 'Clone, init or scan a folder…',
   cloneTitle: 'Clone Repository…',
-  init: 'Init…',
   initTitle: 'Init Repository… (git init in a folder)',
   scanFolder: 'Scan Folder…',
-  scanFolderTitle: 'Find all repositories inside a folder',
 
   // worktree menu
   unlock: 'Unlock',

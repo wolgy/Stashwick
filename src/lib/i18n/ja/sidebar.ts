@@ -23,12 +23,10 @@ export default {
   noMatch: '一致するものはありません。',
   noRepos: 'このワークスペースにはまだリポジトリがありません。',
   addRepository: '+ リポジトリを追加',
-  clone: 'クローン…',
+  moreAddOptions: 'クローン、初期化、フォルダのスキャン…',
   cloneTitle: 'リポジトリをクローン…',
-  init: '初期化…',
   initTitle: 'リポジトリを初期化… (フォルダで git init)',
   scanFolder: 'フォルダをスキャン…',
-  scanFolderTitle: 'フォルダ内のすべてのリポジトリを検索',
 
   unlock: 'ロック解除',
   lock: 'ロック…',
