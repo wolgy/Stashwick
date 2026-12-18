@@ -254,6 +254,7 @@ cmd_index!(resolve_conflict(path: String, content: String) -> String => |r| git:
 cmd!(worktree_list() -> Vec<git::Worktree> => |r| git::worktree_list(r));
 cmd_mut!(worktree_add(path: String, mode: git::WorktreeMode, branch: String, start: String) -> String
     => |r| git::worktree_add(r, &path, mode, &branch, &start));
+cmd!(copy_ignored(dest: String, patterns: Vec<String>) -> u32 => |r| git::copy_ignored(r, &dest, &patterns));
 cmd_mut!(worktree_action(action: git::WorktreeAction, path: String, arg: String) -> String => |r| {
     if matches!(action, git::WorktreeAction::Remove | git::WorktreeAction::ForceRemove | git::WorktreeAction::Move) {
         // Windows can't delete or rename a folder that is being watched
@@ -768,7 +769,7 @@ pub fn run() {
             status, file_diff, apply_lines, stage, unstage, rollback, commit, last_message, protected_branch_of, add_to_ignore, ignore_patterns, log, log_row, commit_detail, containing_branches,
             commit_file_diff, blame, compare_commits, compare_files, compare_file_diff, branches, remote_names, remote_list, remote_add, remote_rename, remote_remove, remote_set_url, checkout, create_branch, delete_branch, delete_tag, rename_branch, merge, rebase,
             sequencer, cherry_pick, revert, reset, squash, reword, undo_commit, fixup_commit, commit_patch, open_commit_on_remote, rebase_plan, interactive_rebase, create_tag, push_tag, delete_remote_tag, fetch, pull, pull_branch, push, push_diagnosis, stash_list, stash_push, stash_action,
-            conflict_versions, resolve_conflict, accept_side, worktree_list, worktree_add, worktree_action, finish_plan, finish_worktree, finish_delete_branch, open_repo, summaries, save_index, watch_repos, repo_details, fetch_repos, pull_repos, cancel_op, scan_repos, existing_dirs, path_exists, content_roots, clone_dir_name, clone_repo,
+            conflict_versions, resolve_conflict, accept_side, worktree_list, worktree_add, copy_ignored, worktree_action, finish_plan, finish_worktree, finish_delete_branch, open_repo, summaries, save_index, watch_repos, repo_details, fetch_repos, pull_repos, cancel_op, scan_repos, existing_dirs, path_exists, content_roots, clone_dir_name, clone_repo,
             init_repo, set_git_path, set_base_branches,
             git_version, find_editors, editor_command_for, open_in_editor, terminal_choices, open_in_terminal, load_config, save_config, take_launches, cli_info, install_cli
         ])

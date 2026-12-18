@@ -152,6 +152,20 @@ export const joinPath = (dir: string, name: string) => {
   const win = dir.includes('\\') && !dir.includes('/')
   return dir.replace(/[\\/]+$/, '') + (win ? '\\' + name.replace(/\//g, '\\') : '/' + name)
 }
+/**
+ * `p` as an absolute path: a relative one is taken from `dir`, as `git -C dir` does, with `.` and
+ * `..` folded so the result names the folder once (the workspace compares paths as text).
+ */
+export const resolvePath = (dir: string, p: string) => {
+  if (/^([\\/]|[A-Za-z]:)/.test(p)) return p
+  const win = dir.includes('\\') && !dir.includes('/')
+  const parts: string[] = []
+  for (const s of joinPath(dir, p).split(/[\\/]/)) {
+    if (s === '..' && parts.length > 1) parts.pop()
+    else if (s !== '.' && s !== '..') parts.push(s)
+  }
+  return parts.join(win ? '\\' : '/')
+}
 /** A changed file for display: `old → new` after a rename. */
 export const fileLabel = (f: { path: string; origPath?: string | null }) => (f.origPath ? `${f.origPath} → ${f.path}` : f.path)
 /** The last part of a path (a repository's folder name), with either separator. */

@@ -444,12 +444,18 @@ export default {
   wtStart: 'Start point (for new / remote / detached; empty = HEAD)',
   wtFolder: 'Folder (empty = next to the main worktree, named after the branch)',
   wtOpen: 'Open the new worktree in Stashwick',
+  /** New Worktree dialog: a text field of patterns such as `.env *.local.yml` */
+  wtCopy: 'Copy ignored files (e.g. .env), patterns separated by spaces',
   createWorktree: 'Create Worktree',
   enterBranchName: 'Enter a branch name.',
   enterRemoteStart: 'Enter the remote branch (e.g. origin/feature) as start point.',
   /** {worktree}: the worktree's folder name */
   opAddWorktree: 'Add worktree {worktree}',
   worktreeCreated: 'Worktree created: {path}',
+  /** {count}: the ignored files copied into it (New Worktree → Copy ignored files) */
+  worktreeCreatedCopied: { one: 'Worktree created: {path}. Copied {count} ignored file.', other: 'Worktree created: {path}. Copied {count} ignored files.' },
+  /** the worktree was created, but copying the ignored files failed; {error}: the reason */
+  worktreeCopyFailed: 'Worktree created: {path}, but the ignored files were not all copied: {error}',
   opRemoveWorktree: 'Remove worktree {worktree}',
   worktreeDirtyTitle: 'Worktree has local changes',
   worktreeDirty: '"{worktree}" has modified or untracked files. Remove it anyway? Those changes will be lost.',

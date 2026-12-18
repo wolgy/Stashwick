@@ -249,6 +249,8 @@ export const api = {
   worktreeList: (repo: string) => call<Worktree[]>('worktree_list', { repo }),
   worktreeAdd: (repo: string, path: string, mode: WorktreeMode, branch: string, start: string) =>
     call<string>('worktree_add', { repo, path, mode, branch, start }),
+  /** copy the ignored files of checkout `repo` that match `patterns` into worktree `dest`; how many were copied */
+  copyIgnored: (repo: string, dest: string, patterns: string[]) => call<number>('copy_ignored', { repo, dest, patterns }),
   worktreeAction: (repo: string, action: WorktreeAction, path: string, arg = '') =>
     call<string>('worktree_action', { repo, action, path, arg }),
   /** Finish Worktree: `repo` is the linked worktree; target null = its base branch */

@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { fileTree, inDir } from '../src/lib/filetree.ts'
-import { splitPath, maybeChanged, sourceRoot, jvmReference, deletableUpstream } from '../src/lib/ui.ts'
+import { splitPath, maybeChanged, sourceRoot, jvmReference, deletableUpstream, resolvePath } from '../src/lib/ui.ts'
 
 const rows = (paths: string[], collapsed: string[] = []) =>
   fileTree(paths, (p) => p, (k) => collapsed.includes(k)).map((r) => (r.kind === 'dir' ? `${'  '.repeat(r.depth)}${r.name}/ (${r.count})` : `${'  '.repeat(r.depth)}${r.item}`))
@@ -81,4 +81,12 @@ test('deletableUpstream: only the branch\'s own copy on the remote, never its ba
   assert.equal(deletableUpstream('feat/x', branches), 'origin/feat/x')
   assert.equal(deletableUpstream('y', branches), 'team/a/y')
   for (const name of ['fix', 'main', 'gone', 'lone', 'nope']) assert.equal(deletableUpstream(name, branches), null, name)
+})
+
+test('resolvePath: a typed worktree folder is taken from the repository, as git -C does', () => {
+  assert.equal(resolvePath('/src/app', '../app-feature'), '/src/app-feature')
+  assert.equal(resolvePath('/src/app', './wt/../x'), '/src/app/x')
+  assert.equal(resolvePath('/src/app', '/tmp/wt'), '/tmp/wt')
+  assert.equal(resolvePath('C:\\src\\app', '..\\app-wt'), 'C:\\src\\app-wt')
+  assert.equal(resolvePath('C:\\src\\app', 'D:\\wt'), 'D:\\wt')
 })

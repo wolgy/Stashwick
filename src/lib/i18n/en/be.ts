@@ -180,6 +180,11 @@ export default {
   // status, worktrees, index
   'status.failed': 'git status failed',
   'worktrees.emptyPath': 'Worktree path is empty',
+  /** {pattern}: what the user typed under New Worktree → Copy ignored files */
+  'worktrees.badCopyPattern': 'The pattern {pattern} leads out of the repository',
+  'worktrees.copyNoDest': 'The worktree folder {path} does not exist',
+  /** {path}: a file's path in the repository; {error}: the system's reason */
+  'worktrees.copyFailed': 'Could not copy {path}: {error}',
   'index.isDirectory': '{path}: is a directory (nested repository?) — remove it manually',
   // blame (git/blame.rs)
   'blame.notCommitted': 'Not committed yet',

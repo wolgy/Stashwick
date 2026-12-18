@@ -6,7 +6,7 @@ import {
 } from './store.svelte'
 import { t } from './i18n'
 import { reposIn, mapRepos, sectionById } from './sections'
-import { samePath, normPath, joinPath, parentDir, splitRemote, short, repoName, splitPath, sourceRoot, jvmReference, deletableUpstream } from './ui'
+import { samePath, normPath, joinPath, parentDir, resolvePath, splitRemote, short, repoName, splitPath, sourceRoot, jvmReference, deletableUpstream } from './ui'
 
 export async function fetchAll() {
   await op(t('actions.opFetch'), (r, cancel) => api.fetch(r, cancel), { success: t('actions.fetchedAll'), cancellable: true })
@@ -550,15 +550,20 @@ export async function compareBranches() {
  *  written one way (normPath: git gives a worktree's main checkout with `/` on Windows too). */
 const baseKey = (path: string) => normPath(app.summaries[path]?.main ?? path)
 
+/** `map` (a per-repository config map) with `value` for `path`'s repository, or without its entry when null. */
+function withRepoEntry<T>(map: Record<string, T>, path: string, value: T | null): Record<string, T> {
+  const all = { ...map }
+  if (value) all[baseKey(path)] = value
+  else delete all[baseKey(path)]
+  return all
+}
+
 /** The base branch chosen for `path`'s repository with Use as Base Branch…, or undefined (automatic). */
 export const chosenBase = (path: string | null) => (path ? app.config.baseBranches[baseKey(path)] : undefined)
 
 /** Store the chosen base branches (null: automatic again), tell the backend at once, and reload the branches (their marks) and the Log's graph. */
 async function setChosenBase(path: string, branch: string | null) {
-  const bases = { ...app.config.baseBranches }
-  if (branch) bases[baseKey(path)] = branch
-  else delete bases[baseKey(path)]
-  app.config.baseBranches = bases
+  const bases = (app.config.baseBranches = withRepoEntry(app.config.baseBranches, path, branch))
   saveConfig()
   try {
     await api.setBaseBranches(bases)
@@ -1294,6 +1299,7 @@ export async function newWorktree(from?: { name: string; kind: string; remote?: 
       { key: 'branch', label: t('actions.wtBranchName'), type: 'text', value: mode === 'detached' ? '' : local, placeholder: 'feature/…' },
       { key: 'start', label: t('actions.wtStart'), type: 'text', value: mode === 'existing' ? '' : (from?.name ?? '') },
       { key: 'path', label: t('actions.wtFolder'), type: 'text', placeholder: joinPath(parentDir(main), `${base}-…`) },
+      { key: 'copy', label: t('actions.wtCopy'), type: 'text', value: app.config.worktreeCopy[baseKey(r)] ?? '', placeholder: '.env  *.local.yml  .idea/' },
       { key: 'open', label: t('actions.wtOpen'), type: 'checkbox', value: true },
     ],
     ok: t('actions.createWorktree'),
@@ -1305,11 +1311,28 @@ export async function newWorktree(from?: { name: string; kind: string; remote?: 
   if (m !== 'detached' && !branch) return toast('error', t('actions.enterBranchName'))
   if (m === 'remote' && !start) return toast('error', t('actions.enterRemoteStart'))
   const tail = slug(m === 'detached' ? (start ? short(start) : 'detached') : branch) || 'worktree'
-  const path = String(res.path ?? '').trim() || joinPath(parentDir(main), `${base}-${tail}`)
+  // git runs in the repository, so a typed relative folder is taken from there; copy and open need it too
+  const typed = String(res.path ?? '').trim()
+  const path = typed ? resolvePath(r, typed) : joinPath(parentDir(main), `${base}-${tail}`)
+  // remembered per repository, also when cleared
+  const copy = String(res.copy ?? '').trim()
+  if (copy !== (app.config.worktreeCopy[baseKey(r)] ?? '')) {
+    app.config.worktreeCopy = withRepoEntry(app.config.worktreeCopy, r, copy || null)
+    saveConfig()
+  }
   const out = await op(t('actions.opAddWorktree', { worktree: repoName(path) }), (x) => api.worktreeAdd(x, path, m, branch, start), {
-    success: t('actions.worktreeCreated', { path }),
+    success: copy ? undefined : t('actions.worktreeCreated', { path }),
   })
-  if (out !== undefined && res.open) await openWorktree(path)
+  if (out === undefined) return
+  if (copy) {
+    try {
+      const n = await api.copyIgnored(r, path, copy.split(/\s+/))
+      toast('success', t('actions.worktreeCreatedCopied', { path, count: n }))
+    } catch (e) {
+      toast('error', t('actions.worktreeCopyFailed', { path, error: String(e) }))
+    }
+  }
+  if (res.open) await openWorktree(path)
 }
 
 /** git worktree remove, run in `main`; offers a force remove when it has local changes. undefined: not removed. */

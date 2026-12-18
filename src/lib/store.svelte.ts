@@ -64,6 +64,9 @@ export interface Config {
   /** the base branch chosen with "Use as Base Branch…": main checkout path → remote branch
    * (`origin/develop`); a repository not in it finds its own (origin/HEAD, then main/master) */
   baseBranches: Record<string, string>
+  /** the ignored files to copy into a new worktree (New Worktree → Copy ignored files): main checkout
+   * path → patterns such as `.env *.local.yml`, separated by spaces or new lines */
+  worktreeCopy: Record<string, string>
   settings: Settings
 }
 
@@ -76,6 +79,7 @@ const defaultConfig = (): Config => ({
   sidebarHidden: false,
   cloneParent: '',
   baseBranches: {},
+  worktreeCopy: {},
   settings: { gitPath: '', editor: 'zed', findEditors: true, terminal: '', terminalCommand: '', pullRebase: false, logPageSize: 1000, logOrder: 'date', logFirstParent: false, logLabelsFirst: false, logCompactLabels: true, logTagLabels: false, treeClick: 'jump', theme: 'auto', groupByDir: false, hiddenWorktreeDirs: '', watchFiles: true, language: 'auto' },
 })
 
