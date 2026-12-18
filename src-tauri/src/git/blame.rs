@@ -342,7 +342,7 @@ pub fn line_history(repo: &Path, path: &str, rev: Option<&str>, start: u32, end:
     };
     let range = format!("-L{start},{end}:{path}");
     let max = format!("--max-count={}", MAX_LINE_HISTORY + 1);
-    let args = ["log", "--no-color", "--no-ext-diff", "--no-textconv", &max, "--format=%x1e%H%x1f%an%x1f%at%x1f%s", &range, &from, "--"];
+    let args = ["log", "--no-color", "--no-ext-diff", "--no-textconv", &max, "--format=%x1e%H%x1f%aN%x1f%at%x1f%s", &range, &from, "--"];
     let raw = run_capped(repo, &args, MAX_DIFF_BYTES)?.ok_or_else(|| msg!("annotate.historyTooLarge"))?;
     let mut changes = Vec::new();
     for chunk in raw.split(|b| *b == 0x1e).filter(|c| !c.is_empty()) {

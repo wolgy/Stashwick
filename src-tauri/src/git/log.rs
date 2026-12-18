@@ -129,6 +129,9 @@ fn log_args(repo: &Path, q: &LogQuery, format: &str) -> R<Option<LogArgs>> {
         }
         .into(),
         "--decorate=full".into(),
+        // names and emails as `.mailmap` maps them: the Log shows `%aN`, and --author has to match
+        // what it shows, also for someone who set log.mailmap=false
+        "--use-mailmap".into(),
         format!("--format={format}"),
     ];
     if q.first_parent {
@@ -174,7 +177,7 @@ fn log_args(repo: &Path, q: &LogQuery, format: &str) -> R<Option<LogArgs>> {
 }
 
 pub fn log(repo: &Path, q: &LogQuery) -> R<Vec<Commit>> {
-    let Some(LogArgs { args: a, revs, refs }) = log_args(repo, q, "%H%x1f%P%x1f%an%x1f%at%x1f%D%x1f%s%x1e")? else {
+    let Some(LogArgs { args: a, revs, refs }) = log_args(repo, q, "%H%x1f%P%x1f%aN%x1f%at%x1f%D%x1f%s%x1e")? else {
         return Ok(vec![]);
     };
     // the in-main check runs alongside the log
@@ -559,7 +562,7 @@ fn parse_name_status(raw: &[u8]) -> Vec<ChangedFile> {
 
 pub fn commit_detail(repo: &Path, hash: &str) -> R<CommitDetail> {
     not_option("commit", hash)?;
-    let raw = run_s(repo, &["show", "-s", "--format=%H%x1f%P%x1f%an%x1f%ae%x1f%at%x1f%cn%x1f%ce%x1f%ct%x1f%B", hash])?;
+    let raw = run_s(repo, &["show", "-s", "--format=%H%x1f%P%x1f%aN%x1f%aE%x1f%at%x1f%cN%x1f%cE%x1f%ct%x1f%B", hash])?;
     let f: Vec<&str> = raw.splitn(9, '\x1f').collect();
     if f.len() < 9 {
         return Err(msg!("log.readFailed"));
@@ -671,6 +674,26 @@ mod tests {
         assert_eq!(by("dependabot[bot]", None), Ok(1));
         assert_eq!(by("DEPENDABOT[bot]", Some("bump")), Ok(1));
         assert_eq!(by("foo[", None), Ok(0), "an unbalanced bracket is no regex error");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn log_shows_and_filters_names_as_mailmap_maps_them() {
+        // before: the Log showed the recorded name, but --author matched the mapped one (git's
+        // log.mailmap default), so filtering by the name shown found nothing
+        let d = tmp_repo("log-mailmap");
+        fs::write(d.join(".mailmap"), "New Name <old@example.com>\n").unwrap();
+        sh(&d, &["add", ".mailmap"]);
+        sh(&d, &["-c", "user.name=old", "-c", "user.email=old@example.com", "commit", "-q", "-m", "mapped"]);
+        let h = run_s(&d, &["rev-parse", "HEAD"]).unwrap().trim().to_string();
+        let shown = log(&d, &LogQuery::default()).unwrap()[0].author.clone();
+        assert_eq!(shown, "New Name");
+        let by = |au: &str| log(&d, &LogQuery { author: Some(au.into()), ..Default::default() }).map(|cs| cs.len());
+        assert_eq!(by(&shown), Ok(1));
+        sh(&d, &["config", "log.mailmap", "false"]);
+        assert_eq!(by(&shown), Ok(1), "also when the user turned git's default off");
+        let detail = commit_detail(&d, &h).unwrap();
+        assert_eq!((detail.author.as_str(), detail.committer.as_str()), ("New Name", "New Name"));
         let _ = fs::remove_dir_all(&d);
     }
 

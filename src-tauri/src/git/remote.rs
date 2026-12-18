@@ -239,8 +239,10 @@ pub fn push_diagnosis(repo: &Path, branch: Option<&str>) -> R<PushDiagnosis> {
     // a configured remote's tracking branch is updated too; FETCH_HEAD has the tip in any case
     run_op_cancellable(repo, &["fetch", "--no-tags", &remote, not_option("branch", &dest)?])?;
     let tip = run_s(repo, &["rev-parse", "--verify", "FETCH_HEAD^{commit}"])?.trim().to_string();
-    // all of them, for the count and `all_mine` (a rejected push is rarely far behind)
-    let raw = run_s(repo, &["log", "--format=%H%x1f%s%x1f%an%x1f%ae", &tip, &format!("^refs/heads/{br}"), "--"])?;
+    // all of them, for the count and `all_mine` (a rejected push is rarely far behind). The name as
+    // `.mailmap` maps it, as the Log shows it; the email as recorded: `.mailmap` comes with the
+    // repository, so other people's commits mapped to the user's email must not count as theirs
+    let raw = run_s(repo, &["log", "--format=%H%x1f%s%x1f%aN%x1f%ae", &tip, &format!("^refs/heads/{br}"), "--"])?;
     let mut remote_only: Vec<RemoteCommit> = raw
         .lines()
         .filter_map(|l| {

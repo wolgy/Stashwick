@@ -229,7 +229,7 @@ pub fn rebase_plan(repo: &Path, from: &str) -> R<Vec<RebaseCommit>> {
     let (base, range) = rebase_range(repo, from, Rewrite::Interactive)?;
     // the range is linear, so this lists the same commits in the same order
     let spec = base.map(|p| format!("{p}..HEAD")).unwrap_or_else(|| "HEAD".into());
-    let raw = run_s(repo, &["log", "--reverse", "--format=%H%x1f%an%x1f%at%x1f%s%x1f%B%x1e", &spec, "--"])?;
+    let raw = run_s(repo, &["log", "--reverse", "--format=%H%x1f%aN%x1f%at%x1f%s%x1f%B%x1e", &spec, "--"])?;
     let list: Vec<RebaseCommit> = raw
         .split('\x1e')
         .filter_map(|rec| {
