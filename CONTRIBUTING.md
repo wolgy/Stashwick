@@ -43,6 +43,11 @@ src/lib/i18n/            translations: t(), the English messages (en/) and one f
 src-tauri/src/i18n.rs    msg!: backend messages for the user, sent as keys
 ```
 
+## Documentation
+
+- **`guide/README.md`** (English): what each feature does and how to use it, the keyboard shortcuts and notes. A new or changed feature is described here.
+- **`README.md` and its translations**: what Stashwick is, a short list of highlights, and how to install it. Change them only when a highlight changes, in every language.
+
 ## Translations
 
 Every text the user reads goes through `t('area.key', { param })` (`src/lib/i18n/index.ts`); the UI has no English strings of its own.
