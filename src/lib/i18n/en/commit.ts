@@ -94,6 +94,8 @@ export default {
 
   // ───── ChangedFiles ─────
   changedFiles: 'Changed files',
+  /** tooltip of a file's (or the commit's) +N −N line counts */
+  lineCountsTip: '{added} lines added, {deleted} lines deleted',
   statusAdded: 'Added',
   statusModified: 'Modified',
   statusDeleted: 'Deleted',

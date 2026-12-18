@@ -76,6 +76,7 @@ export default {
   diffUnstaged: 'Nicht gestagt (Index ↔ Arbeitsverzeichnis)',
 
   changedFiles: 'Geänderte Dateien',
+  lineCountsTip: '{added} Zeilen hinzugefügt, {deleted} Zeilen gelöscht',
   statusAdded: 'Hinzugefügt',
   statusModified: 'Geändert',
   statusDeleted: 'Gelöscht',

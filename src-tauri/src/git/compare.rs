@@ -151,7 +151,7 @@ pub fn compare_files(repo: &Path, a: &str, b: Option<&str>, mode: CompareMode) -
         let seen: HashSet<String> = changes.iter().map(|c| c.file.path.clone()).collect();
         let raw = run(repo, &["ls-files", "-z", "--others", "--exclude-standard"])?;
         changes.extend(raw.split(|c| *c == 0).filter(|p| !p.is_empty()).map(lossy).filter(|p| !seen.contains(p)).map(|path| RawChange {
-            file: ChangedFile { status: "?".into(), path, orig_path: None, fingerprint: None },
+            file: ChangedFile { status: "?".into(), path, orig_path: None, ..Default::default() },
             src: "untracked".into(),
             dst: None,
             dst_mode: String::new(),
@@ -218,7 +218,7 @@ fn parse_raw(raw: &[u8]) -> Vec<RawChange> {
         // all zeros on the new side: a deleted file, or a working tree file that differs from the index
         let dst = (!f[3].bytes().all(|c| c == b'0')).then(|| side(f[1], f[3]));
         out.push(RawChange {
-            file: ChangedFile { status: code.to_string(), path, orig_path: orig, fingerprint: None },
+            file: ChangedFile { status: code.to_string(), path, orig_path: orig, ..Default::default() },
             src: side(f[0], f[2]),
             dst,
             dst_mode: f[1].to_string(),

@@ -72,6 +72,7 @@ export default {
   diffUnstaged: '未ステージ (インデックス ↔ 作業ツリー)',
 
   changedFiles: '変更されたファイル',
+  lineCountsTip: '{added} 行追加、{deleted} 行削除',
   statusAdded: '追加',
   statusModified: '変更',
   statusDeleted: '削除',

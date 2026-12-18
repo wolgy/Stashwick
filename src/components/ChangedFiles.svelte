@@ -41,6 +41,19 @@
     hideStore.set(hideViewed)
   }
   const nViewed = $derived(viewed ? files.filter((f) => viewed.has(f.path)).length : 0)
+  // lines added and deleted over the files that have counts (the Log's commit details); null: none have
+  const totals = $derived.by(() => {
+    let added = 0
+    let deleted = 0
+    let any = false
+    for (const f of files)
+      if (f.lines) {
+        any = true
+        added += f.lines.added
+        deleted += f.lines.deleted
+      }
+    return any ? { added, deleted } : null
+  })
   // hidden once viewed, except the file being shown (it goes when you move on)
   const shown = $derived(viewed && hideViewed ? files.filter((f) => !viewed.has(f.path) || f.path === selected) : files)
   let listEl = $state<HTMLDivElement>()
@@ -100,9 +113,17 @@
     })[s]
 </script>
 
+{#snippet counts(l: { added: number; deleted: number })}
+  <span class="lines small" title={t('commit.lineCountsTip', { added: l.added, deleted: l.deleted })}>
+    {#if l.added}<span class="l-add">+{l.added}</span>{/if}
+    {#if l.deleted}<span class="l-del">−{l.deleted}</span>{/if}
+  </span>
+{/snippet}
+
 <div class="changed">
   <div class="files-head section-title row">
     <span class="grow ellipsis">{title ?? t('commit.changedFiles')} <span class="dim">{files.length}</span></span>
+    {#if totals}{@render counts(totals)}{/if}
     {#if viewed && files.length}
       <span class="progress" class:done={nViewed === files.length} title={t('commit.viewedTip')}>{t('commit.viewedProgress', { viewed: nViewed, total: files.length })}</span>
       <button class="flat tiny" class:on={hideViewed} title={hideViewed ? t('commit.showViewedTip') : t('commit.hideViewedTip')} onclick={toggleHide}>{t('commit.hideViewed')}</button>
@@ -149,6 +170,7 @@
           <span class="st st-{statusClass(f.status)}">{statusLetter(f.status)}</span>
           <span class="fname fname-{statusClass(f.status)} ellipsis">{sp.name}</span>
           <span class="dim ellipsis grow small">{grouped ? '' : sp.dir}</span>
+          {#if f.lines}{@render counts(f.lines)}{/if}
         </div>
       {/if}
     {/each}
@@ -162,6 +184,18 @@
 </div>
 
 <style>
+  .lines {
+    flex: none;
+    display: inline-flex;
+    gap: 4px;
+    font-variant-numeric: tabular-nums;
+  }
+  .l-add {
+    color: var(--ok);
+  }
+  .l-del {
+    color: var(--danger);
+  }
   .more {
     gap: 8px;
     padding: 4px 24px;

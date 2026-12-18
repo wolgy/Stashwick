@@ -64,6 +64,7 @@ export default {
   diffUnstaged: '未暂存 (索引 ↔ 工作树)',
 
   changedFiles: '已更改的文件',
+  lineCountsTip: '新增 {added} 行，删除 {deleted} 行',
   statusAdded: '已添加',
   statusModified: '已修改',
   statusDeleted: '已删除',

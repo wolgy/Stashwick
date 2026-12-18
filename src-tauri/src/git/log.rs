@@ -464,7 +464,7 @@ pub(super) fn commit_parents(repo: &Path, hash: &str) -> R<Vec<String>> {
     Ok(s.split_whitespace().skip(1).map(String::from).collect())
 }
 
-#[derive(Serialize, Debug, Clone)]
+#[derive(Serialize, Debug, Clone, Default)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct ChangedFile {
@@ -476,6 +476,45 @@ pub struct ChangedFile {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub fingerprint: Option<String>,
+    /// Log only: lines added and deleted; none for a binary file, or when the commit changes too
+    /// many files to count them
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub lines: Option<LineCounts>,
+}
+
+#[derive(Serialize, Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct LineCounts {
+    pub added: u32,
+    pub deleted: u32,
+}
+
+/// Commits with more changed files than this don't get line counts: `--numstat` diffs every file.
+const MAX_COUNTED_FILES: usize = 3000;
+
+/// The line counts of `git diff --numstat -z`, by (new) path; binary files (`-`) are left out.
+fn parse_numstat(raw: &[u8]) -> HashMap<String, LineCounts> {
+    let recs: Vec<String> = raw.split(|b| *b == 0).map(lossy).collect();
+    let mut out = HashMap::new();
+    let mut i = 0;
+    while i < recs.len() {
+        let rec = &recs[i];
+        i += 1;
+        let mut f = rec.splitn(3, '\t');
+        let (Some(a), Some(d), Some(p)) = (f.next(), f.next(), f.next()) else { continue };
+        // a rename or copy: an empty path, then the old and the new path as records of their own
+        let path = if p.is_empty() {
+            i += 2;
+            recs.get(i - 1).cloned().unwrap_or_default()
+        } else {
+            p.to_string()
+        };
+        if let (Ok(added), Ok(deleted)) = (a.parse(), d.parse()) {
+            out.insert(path, LineCounts { added, deleted });
+        }
+    }
+    out
 }
 
 #[derive(Serialize, Debug, Clone)]
@@ -508,11 +547,11 @@ fn parse_name_status(raw: &[u8]) -> Vec<ChangedFile> {
         if code == 'R' || code == 'C' {
             let (o, n) = (recs.get(i).cloned().unwrap_or_default(), recs.get(i + 1).cloned().unwrap_or_default());
             i += 2;
-            out.push(ChangedFile { status: code.to_string(), path: n, orig_path: Some(o), fingerprint: None });
+            out.push(ChangedFile { status: code.to_string(), path: n, orig_path: Some(o), ..Default::default() });
         } else {
             let p = recs.get(i).cloned().unwrap_or_default();
             i += 1;
-            out.push(ChangedFile { status: code.to_string(), path: p, orig_path: None, fingerprint: None });
+            out.push(ChangedFile { status: code.to_string(), path: p, orig_path: None, ..Default::default() });
         }
     }
     out
@@ -526,10 +565,19 @@ pub fn commit_detail(repo: &Path, hash: &str) -> R<CommitDetail> {
         return Err(msg!("log.readFailed"));
     }
     let parents: Vec<String> = f[1].split(' ').filter(|s| !s.is_empty()).map(String::from).collect();
-    let files_raw = match parents.first() {
-        Some(p) => run(repo, &["diff", "--no-ext-diff", "-z", "--name-status", "-M", p, hash])?,
-        None => run(repo, &["diff-tree", "--root", "--no-commit-id", "-r", "-z", "--name-status", "-M", hash])?,
+    let diff = |what: &str| match parents.first() {
+        Some(p) => run(repo, &["diff", "--no-ext-diff", "--no-textconv", "-z", what, "-M", p, hash]),
+        None => run(repo, &["diff-tree", "--root", "--no-commit-id", "-r", "-z", what, "-M", hash]),
     };
+    let mut files = parse_name_status(&diff("--name-status")?);
+    if files.len() <= MAX_COUNTED_FILES
+        && let Ok(raw) = diff("--numstat")
+    {
+        let mut counts = parse_numstat(&raw);
+        for f in &mut files {
+            f.lines = counts.remove(&f.path);
+        }
+    }
     Ok(CommitDetail {
         hash: f[0].into(),
         parents,
@@ -540,7 +588,7 @@ pub fn commit_detail(repo: &Path, hash: &str) -> R<CommitDetail> {
         committer_email: f[6].into(),
         commit_time: f[7].parse().unwrap_or(0),
         message: f[8].trim_end().into(),
-        files: parse_name_status(&files_raw),
+        files,
     })
 }
 
@@ -623,6 +671,25 @@ mod tests {
         assert_eq!(by("dependabot[bot]", None), Ok(1));
         assert_eq!(by("DEPENDABOT[bot]", Some("bump")), Ok(1));
         assert_eq!(by("foo[", None), Ok(0), "an unbalanced bracket is no regex error");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn commit_details_count_the_lines_of_each_file() {
+        let d = tmp_repo("numstat");
+        commit_with(&d, &[("a.txt", "1\n2\n3\n"), ("old.txt", "x\ny\nz\nw\n")], "base");
+        sh(&d, &["mv", "old.txt", "new name.txt"]);
+        fs::write(d.join("new name.txt"), "x\ny\nz\nW\n").unwrap();
+        fs::write(d.join("bin.dat"), [0u8, 1, 2, 0]).unwrap();
+        let h = commit_with(&d, &[("a.txt", "1\nTWO\n3\n4\n"), ("new name.txt", "x\ny\nz\nW\n"), ("bin.dat", "\0\x01")], "change");
+        let files = commit_detail(&d, &h).unwrap().files;
+        let lines = |p: &str| files.iter().find(|f| f.path == p).unwrap().lines.map(|l| (l.added, l.deleted));
+        assert_eq!(lines("a.txt"), Some((2, 1)));
+        assert_eq!(lines("new name.txt"), Some((1, 1)), "a renamed file is counted under its new path");
+        assert_eq!(lines("bin.dat"), None);
+        // the root commit too
+        let root = run_s(&d, &["rev-list", "--max-parents=0", "HEAD"]).unwrap().trim().to_string();
+        assert_eq!(commit_detail(&d, &root).unwrap().files.iter().find(|f| f.path == "a.txt").unwrap().lines.map(|l| l.added), Some(3));
         let _ = fs::remove_dir_all(&d);
     }
 

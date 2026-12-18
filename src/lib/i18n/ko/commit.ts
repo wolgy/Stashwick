@@ -73,6 +73,7 @@ export default {
   diffUnstaged: '스테이지되지 않음(인덱스 ↔ 워킹 트리)',
 
   changedFiles: '변경된 파일',
+  lineCountsTip: '{added}줄 추가, {deleted}줄 삭제',
   statusAdded: '추가됨',
   statusModified: '수정됨',
   statusDeleted: '삭제됨',

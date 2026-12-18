@@ -88,6 +88,7 @@ export default {
   diffUnstaged: 'No preparado (índice ↔ árbol de trabajo)',
 
   changedFiles: 'Archivos modificados',
+  lineCountsTip: '{added} líneas añadidas, {deleted} líneas eliminadas',
   statusAdded: 'Añadido',
   statusModified: 'Modificado',
   statusDeleted: 'Eliminado',
