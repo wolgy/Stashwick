@@ -285,7 +285,7 @@ mod tests {
         let start = std::time::Instant::now();
         let res = run_cancellable(&r, &["-c", "alias.slow=!sleep 30", "slow"], None, || lock(&BLAME_GEN).get(&key) != Some(&me));
         bump.join().unwrap();
-        assert_eq!(res, Err(CANCELLED.to_string()));
+        assert_eq!(res, Err(cancelled_error()));
         let took = start.elapsed();
         assert!(took >= std::time::Duration::from_millis(250) && took < std::time::Duration::from_secs(5), "{took:?}");
         // finished ones work as before

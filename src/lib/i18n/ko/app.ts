@@ -42,6 +42,7 @@ export default {
   resolveConflicts: '충돌 해결…',
 
   ready: '준비됨',
+  cancelOpTitle: '{title} 중지',
   tracking: '{upstream} 추적 중',
   trackingGone: '{upstream} 추적 중(사라짐)',
   console: '콘솔',

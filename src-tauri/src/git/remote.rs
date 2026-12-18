@@ -5,7 +5,7 @@ use super::finish::current_branch;
 use super::protect::{ensure_pull_keeps_protected, is_protected};
 
 pub fn fetch(repo: &Path) -> R<String> {
-    run_op(repo, &["fetch", "--all", "--prune", "--progress"])
+    run_op_cancellable(repo, &["fetch", "--all", "--prune", "--progress"])
 }
 
 /// `git pull` merging or rebasing, whatever `pull.rebase` says.
@@ -82,47 +82,178 @@ pub fn pull_branch(repo: &Path, name: &str, kind: BranchScope, rebase: bool) -> 
     }
 }
 
-/// Push `branch` (None = current). Sets upstream when missing.
-pub fn push(repo: &Path, branch: Option<&str>, force: bool, tags: bool) -> R<String> {
-    let br = match branch.map(String::from).or_else(|| current_branch(repo)) {
-        Some(b) if !b.is_empty() => b,
-        _ => return Err(msg!("remote.detached")),
-    };
-    let (up_remote, up_merge) = (branch_config(repo, &br, "remote"), branch_config(repo, &br, "merge"));
-    let mut a: Vec<String> = vec!["push".into(), "--porcelain".into()];
-    if force {
-        a.push("--force-with-lease".into());
+/// `branch`, else the current one (an error when HEAD is detached).
+fn push_branch(repo: &Path, branch: Option<&str>) -> R<String> {
+    match branch.map(String::from).or_else(|| current_branch(repo)) {
+        Some(b) if !b.is_empty() => Ok(b),
+        _ => Err(msg!("remote.detached")),
     }
-    if tags {
-        a.push("--follow-tags".into());
-    }
-    // the remote and the branch there that is updated
-    let (remote, dest) = match (up_remote, up_merge) {
+}
+
+/// Where a push of local branch `br` goes: the remote, the branch there that is updated
+/// (`refs/heads/…`), and whether to set it as upstream.
+fn push_target(repo: &Path, br: &str) -> R<(String, String, bool)> {
+    match (branch_config(repo, br, "remote"), branch_config(repo, br, "merge")) {
         // Remote names may contain '/', so read the config instead of splitting `@{upstream}`.
         (Some(remote), Some(merge)) if remote != "." => {
             not_option("remote", &remote)?;
-            (remote, merge)
+            Ok((remote, merge, false))
         }
         (local_upstream, _) => {
             let rs = remote_names(repo)?;
             let remote = default_remote(&rs).ok_or_else(|| msg!("remote.noneConfigured"))?;
             // Publishing: set upstream, unless the branch deliberately tracks a local branch.
-            if local_upstream.is_none() {
-                a.push("-u".into());
-            }
-            (remote, format!("refs/heads/{br}"))
+            Ok((remote, format!("refs/heads/{br}"), local_upstream.is_none()))
         }
-    };
-    if force
-        && let Some(b) = dest.strip_prefix("refs/heads/")
-        && is_protected(repo, &format!("refs/remotes/{remote}/{b}"))?
-    {
-        return Err(msg!("protect.forcePush", branch = format!("{remote}/{b}")));
+    }
+}
+
+/// `origin/main` for remote `origin` and `refs/heads/main` there.
+fn push_dest_name(remote: &str, dest: &str) -> String {
+    format!("{remote}/{}", dest.strip_prefix("refs/heads/").unwrap_or(dest))
+}
+
+/// Is branch `dest` (`refs/heads/…`) of `remote` protected (never force-pushed)?
+fn push_dest_protected(repo: &Path, remote: &str, dest: &str) -> R<bool> {
+    match dest.strip_prefix("refs/heads/") {
+        Some(b) => is_protected(repo, &format!("refs/remotes/{remote}/{b}")),
+        None => Ok(false),
+    }
+}
+
+/// Push `branch` (None = current). Sets upstream when missing. `expected`: a force push that git
+/// refuses unless the remote branch is still at this commit (push_diagnosis's `remote_tip`), so it
+/// only drops the commits the user was shown, not one pushed meanwhile.
+pub fn push(repo: &Path, branch: Option<&str>, force: bool, tags: bool, expected: Option<&str>) -> R<String> {
+    let br = push_branch(repo, branch)?;
+    let (remote, dest, set_upstream) = push_target(repo, &br)?;
+    let mut a: Vec<String> = vec!["push".into(), "--porcelain".into()];
+    if let Some(sha) = expected {
+        // a hex object id, not a revision: `main@{1}` would be resolved locally, not pinned
+        if !matches!(sha.len(), 40 | 64) || !sha.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(msg!("remote.badExpected", value = sha));
+        }
+        a.push(format!("--force-with-lease={dest}:{sha}"));
+    } else if force {
+        a.push("--force-with-lease".into());
+    }
+    if tags {
+        a.push("--follow-tags".into());
+    }
+    if set_upstream {
+        a.push("-u".into());
+    }
+    let target = push_dest_name(&remote, &dest);
+    if (force || expected.is_some()) && push_dest_protected(repo, &remote, &dest)? {
+        return Err(msg!("protect.forcePush", branch = target));
     }
     a.push(remote);
     a.push(format!("refs/heads/{br}:{dest}"));
     let args: Vec<&str> = a.iter().map(|s| s.as_str()).collect();
-    run_op(repo, &args)
+    run_op_cancellable(repo, &args).map_err(|e| explain_rejection(e, &dest, &target))
+}
+
+/// Why the remote refused a push of one branch.
+#[derive(Debug, PartialEq)]
+enum Rejection {
+    /// the remote branch has commits the pushed one lacks (`fetch first`, `non-fast-forward`)
+    Diverged,
+    /// a `--force-with-lease` push found the remote branch moved since it was last fetched
+    StaleLease,
+    /// the server refused it (a hook, a protection rule), with its reason
+    Remote(String),
+}
+
+/// The rejection of remote ref `dest` in `git push --porcelain` output, from the ref's line
+/// (`!<TAB>refs/heads/x:refs/heads/x<TAB>[rejected] (fetch first)`), not from git's prose. None
+/// when it wasn't rejected or for another reason (auth and network errors have no such line).
+fn rejection(out: &str, dest: &str) -> Option<Rejection> {
+    out.lines().find_map(|l| {
+        let mut f = l.split('\t');
+        let (flag, refs, summary) = (f.next()?, f.next()?, f.next()?);
+        if flag != "!" || refs.split_once(':')?.1 != dest {
+            return None;
+        }
+        let (kind, reason) = summary.split_once(" (").map_or((summary, ""), |(k, r)| (k, r.strip_suffix(')').unwrap_or(r)));
+        match (kind, reason) {
+            ("[rejected]", "fetch first" | "non-fast-forward") => Some(Rejection::Diverged),
+            ("[rejected]", "stale info") => Some(Rejection::StaleLease),
+            ("[remote rejected]", r) => Some(Rejection::Remote(r.to_string())),
+            _ => None,
+        }
+    })
+}
+
+/// A failed push's output with a plain explanation in front when it was rejected (the error code
+/// comes from that message, see lib.rs error_code); `target`: `origin/main`.
+fn explain_rejection(err: String, dest: &str, target: &str) -> String {
+    let why = match rejection(&err, dest) {
+        Some(Rejection::Diverged) => msg!("remote.pushDiverged", target = target),
+        Some(Rejection::StaleLease) => msg!("remote.pushStaleLease", target = target),
+        Some(Rejection::Remote(reason)) => msg!("remote.pushRemoteRejected", target = target, reason = reason),
+        None => return err,
+    };
+    format!("{why}\n\n{err}")
+}
+
+/// A commit on the remote branch that the pushed branch doesn't have.
+#[derive(Serialize, Debug, Clone)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct RemoteCommit {
+    pub hash: String,
+    pub subject: String,
+    pub author: String,
+    /// for PushDiagnosis's `all_mine`
+    #[serde(skip)]
+    pub email: String,
+}
+
+/// What a rejected push ran into (push_diagnosis).
+#[derive(Serialize, Debug, Clone)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct PushDiagnosis {
+    /// the branch pushed to, `origin/main`
+    pub target: String,
+    /// its tip as just fetched: the lease of a force push from here (push's `expected`)
+    pub remote_tip: String,
+    /// commits only on the remote branch, newest first, at most DIAGNOSIS_SHOWN of `remote_only_count`
+    pub remote_only: Vec<RemoteCommit>,
+    pub remote_only_count: usize,
+    /// every remote-only commit's author email is `user.email` (false when that is unset)
+    pub all_mine: bool,
+    /// a protected branch: never force-pushed
+    pub protected: bool,
+}
+
+/// How many remote-only commits push_diagnosis lists.
+const DIAGNOSIS_SHOWN: usize = 50;
+
+/// Fetches only the branch a push of `branch` (None = current) goes to and compares it with the
+/// local one: for explaining a rejected push and offering a pull or a force push pinned to what was seen.
+pub fn push_diagnosis(repo: &Path, branch: Option<&str>) -> R<PushDiagnosis> {
+    let br = push_branch(repo, branch)?;
+    let (remote, dest, _) = push_target(repo, &br)?;
+    let (target, protected) = (push_dest_name(&remote, &dest), push_dest_protected(repo, &remote, &dest)?);
+    // a configured remote's tracking branch is updated too; FETCH_HEAD has the tip in any case
+    run_op_cancellable(repo, &["fetch", "--no-tags", &remote, not_option("branch", &dest)?])?;
+    let tip = run_s(repo, &["rev-parse", "--verify", "FETCH_HEAD^{commit}"])?.trim().to_string();
+    // all of them, for the count and `all_mine` (a rejected push is rarely far behind)
+    let raw = run_s(repo, &["log", "--format=%H%x1f%s%x1f%an%x1f%ae", &tip, &format!("^refs/heads/{br}"), "--"])?;
+    let mut remote_only: Vec<RemoteCommit> = raw
+        .lines()
+        .filter_map(|l| {
+            let f: Vec<&str> = l.split('\x1f').collect();
+            let [hash, subject, author, email] = f.as_slice() else { return None };
+            Some(RemoteCommit { hash: hash.to_string(), subject: subject.to_string(), author: author.to_string(), email: email.to_string() })
+        })
+        .collect();
+    let me = run_s(repo, &["config", "user.email"]).map(|s| s.trim().to_string()).unwrap_or_default();
+    let all_mine = !me.is_empty() && remote_only.iter().all(|c| c.email.eq_ignore_ascii_case(&me));
+    let remote_only_count = remote_only.len();
+    remote_only.truncate(DIAGNOSIS_SHOWN);
+    Ok(PushDiagnosis { target, remote_tip: tip, remote_only, remote_only_count, all_mine, protected })
 }
 
 #[derive(Serialize, Debug, Clone, Default, PartialEq)]
@@ -300,6 +431,97 @@ mod tests {
         assert!(!d.join("PWNED").exists(), "git pull ran the command in the branch name");
         let _ = fs::remove_dir_all(&d);
         let _ = fs::remove_dir_all(&up);
+    }
+
+    /// A fetch that hangs stops on cancel: at once, with SIGTERM to git and its helpers (so git
+    /// removes its lock files), leaving no lock file and no process of its group behind.
+    #[cfg(unix)]
+    #[test]
+    fn cancel_stops_a_hanging_fetch_and_its_helpers() {
+        let d = tmp_repo("cancel-fetch");
+        let hang = hanging_remote(&d, false);
+        let id = 4_000_001;
+        let repo = d.clone();
+        let t = std::thread::spawn(move || Cancellable::new(id).run(|| fetch(&repo)));
+        let group = hanging_group(&hang);
+        // SAFETY: reads this process's group id
+        assert_ne!(group, unsafe { libc::getpgrp() }, "git runs in its own process group");
+        let start = std::time::Instant::now();
+        assert!(cancel_op(id));
+        assert_eq!(t.join().unwrap(), Err(cancelled_error()));
+        assert!(start.elapsed() < std::time::Duration::from_millis(1500), "{:?}", start.elapsed());
+        assert!(hang.join("term").exists(), "the helper got no SIGTERM");
+        assert!(!group_alive(group), "a process of the fetch survived");
+        assert_eq!(lock_files(&d.join(".git")), Vec::<PathBuf>::new());
+        assert!(!cancel_op(id), "an ended operation is forgotten");
+        let _ = fs::remove_dir_all(&hang);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn rejected_push_is_diagnosed_and_force_push_is_pinned_to_what_was_seen() {
+        use crate::i18n::has_msg;
+        let up = std::env::temp_dir().join(format!("stashwick-test-push-diag-up-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&up);
+        fs::create_dir_all(&up).unwrap();
+        sh(&up, &["init", "--bare", "-q"]);
+        let url = up.display().to_string();
+        let tip_of = |r: &Path, rev: &str| run_s(r, &["rev-parse", rev]).unwrap().trim().to_string();
+
+        let me = tmp_repo("push-diag");
+        commit_with(&me, &[("a.txt", "a\n")], "base");
+        sh(&me, &["remote", "add", "origin", &url]);
+        sh(&me, &["checkout", "-q", "-b", "feat"]);
+        push(&me, None, false, false, None).unwrap();
+        // the same user on another machine pushes to feat
+        let other = tmp_repo("push-diag-other");
+        sh(&other, &["remote", "add", "origin", &url]);
+        sh(&other, &["fetch", "-q", "origin"]);
+        sh(&other, &["checkout", "-q", "-b", "feat", "origin/feat"]);
+        commit_with(&other, &[("b.txt", "b\n")], "from my laptop");
+        sh(&other, &["push", "-q", "origin", "feat"]);
+        commit_with(&me, &[("c.txt", "c\n")], "mine");
+
+        // the remote has a commit this clone hasn't even fetched (`fetch first`)
+        assert!(has_msg(&push(&me, None, false, false, None).unwrap_err(), "remote.pushDiverged"));
+        let d = push_diagnosis(&me, None).unwrap();
+        assert_eq!((d.target.as_str(), d.remote_tip.clone()), ("origin/feat", tip_of(&up, "feat")));
+        assert_eq!((d.remote_only_count, d.all_mine, d.protected), (1, true, false));
+        assert_eq!(d.remote_only[0].subject, "from my laptop");
+        // fetched now: `non-fast-forward`
+        assert!(has_msg(&push(&me, None, false, false, None).unwrap_err(), "remote.pushDiverged"));
+
+        // someone else pushes after the diagnosis: the force push pinned to it deletes nothing
+        sh(&other, &["config", "user.email", "o@example.com"]);
+        sh(&other, &["config", "user.name", "Olga"]);
+        commit_with(&other, &[("d.txt", "d\n")], "theirs");
+        sh(&other, &["push", "-q", "origin", "feat"]);
+        let e = push(&me, None, true, false, Some(&d.remote_tip)).unwrap_err();
+        assert!(has_msg(&e, "remote.pushStaleLease"), "{e}");
+        assert_eq!(tip_of(&up, "feat"), tip_of(&other, "HEAD"));
+
+        let d = push_diagnosis(&me, None).unwrap();
+        assert_eq!((d.remote_only_count, d.all_mine), (2, false));
+        let c = &d.remote_only[0];
+        assert_eq!((c.subject.as_str(), c.author.as_str(), c.email.as_str()), ("theirs", "Olga", "o@example.com"));
+        assert!(push(&me, None, true, false, Some("feat")).is_err(), "only an object id pins the lease");
+        push(&me, None, true, false, Some(&d.remote_tip)).unwrap();
+        assert_eq!(tip_of(&up, "feat"), tip_of(&me, "HEAD"));
+
+        // a server-side refusal keeps the server's reason
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let hook = up.join("hooks").join("pre-receive");
+            fs::write(&hook, "#!/bin/sh\necho 'feat is frozen'\nexit 1\n").unwrap();
+            fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+            commit_with(&me, &[("e.txt", "e\n")], "more");
+            let e = push(&me, None, false, false, None).unwrap_err();
+            assert!(has_msg(&e, "remote.pushRemoteRejected") && e.contains("pre-receive hook declined") && e.contains("feat is frozen"), "{e}");
+        }
+        for d in [&me, &other, &up] {
+            let _ = fs::remove_dir_all(d);
+        }
     }
 
     #[test]

@@ -42,6 +42,7 @@ export default {
   resolveConflicts: '解决冲突…',
 
   ready: '就绪',
+  cancelOpTitle: '停止{title}',
   tracking: '跟踪 {upstream}',
   trackingGone: '跟踪 {upstream}（已删除）',
   console: '控制台',

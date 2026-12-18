@@ -110,6 +110,8 @@ export interface DialogSpec {
   ok?: string
   cancel?: string | null
   danger?: boolean
+  /** a second action beside OK (e.g. Force Push next to Pull): the result then has `alt: true` */
+  alt?: { label: string; danger?: boolean }
   resolve: (v: Record<string, any> | null) => void
 }
 
@@ -138,8 +140,9 @@ export interface RebaseTarget {
   pushed: string[]
 }
 
-/** a Fetch All / Pull All in progress; `pending` = paths not finished yet */
+/** a Fetch All / Pull All in progress; `pending` = paths not finished yet, `run` = its id (newOpId) */
 export interface BulkRun {
+  run: number
   title: string
   done: number
   total: number
@@ -205,6 +208,10 @@ export const app = $state({
     branches = v
   },
   busy: null as string | null,
+  /** the id to cancel the operation `busy` shows (cancelOp); null: it can't be cancelled */
+  busyCancel: null as number | null,
+  /** operations (op ids, Fetch All / Pull All runs) whose Cancel was clicked and that still run */
+  cancelling: [] as number[],
   toasts: [] as Toast[],
   console: [] as ConsoleEntry[],
   consoleOpen: false,
@@ -670,12 +677,33 @@ export function refreshPolled() {
 }
 
 // ───────── operations ─────────
-/** Titles of the operations running, latest last: `app.busy` shows the latest. */
-const running: string[] = []
-function setBusy(title: string, on: boolean) {
-  if (on) running.push(title)
-  else running.splice(running.lastIndexOf(title), 1)
-  app.busy = running.at(-1) ?? null
+/** The operations running, latest last: `app.busy` shows the latest, `app.busyCancel` its cancel id. */
+const running: { title: string; cancel: number | null }[] = []
+function setBusy(entry: (typeof running)[number], on: boolean) {
+  if (on) running.push(entry)
+  else running.splice(running.indexOf(entry), 1)
+  app.busy = running.at(-1)?.title ?? null
+  app.busyCancel = running.at(-1)?.cancel ?? null
+}
+
+let opSeq = 0
+/** A new id for an operation the user can cancel (cancelOp); Fetch All / Pull All runs use one too. */
+export const newOpId = () => ++opSeq
+
+/** The status bar's Cancel: stop the running operation `id`; it ends as cancelled (op, runBulk). */
+export function cancelOp(id: number) {
+  if (!app.cancelling.includes(id)) app.cancelling.push(id)
+  api
+    .cancelOp(id)
+    .then((found) => found || cancelDone(id))
+    .catch((e) => console.error('cancel:', e))
+}
+
+/** `id` ended: forget its Cancel; returns whether it was clicked. */
+export function cancelDone(id: number) {
+  const i = app.cancelling.indexOf(id)
+  if (i >= 0) app.cancelling.splice(i, 1)
+  return i >= 0
 }
 
 /**
@@ -684,31 +712,40 @@ function setBusy(title: string, on: boolean) {
  * caller deals with this specific failure itself (no error toast), e.g. to offer a force variant.
  * `global`: the operation doesn't need an active repository (clone, init); `fn` gets ''.
  * `affects`: checkouts it changes besides the active repository's (see refreshAffected).
+ * `cancellable`: the status bar offers Cancel while it runs; `fn` gets the id to pass to the command
+ * (fetch, push). A cancelled operation gets a Console entry, no toast, and no `handled` call.
  * The Console entry and the refresh go to the repository it started in, also when another one was
  * selected meanwhile.
  */
 export async function op<T>(
   title: string,
-  fn: (repo: string) => Promise<T>,
-  opts: { success?: string; handled?: (err: string, code: ErrorCode | null) => boolean; global?: boolean; affects?: string[] } = {},
+  fn: (repo: string, cancel?: number) => Promise<T>,
+  opts: { success?: string; handled?: (err: string, code: ErrorCode | null) => boolean; global?: boolean; affects?: string[]; cancellable?: boolean } = {},
 ) {
   const r = repo()
   if (!r && !opts.global) return undefined
   // a global operation (clone, init) has no repository of its own: the one it selected, if any
   const log = (output: string, ok: boolean) => logConsole(title, output, ok, r ?? repo() ?? '')
-  setBusy(title, true)
+  const busy = { title, cancel: opts.cancellable ? newOpId() : null }
+  setBusy(busy, true)
   try {
-    const res = await fn(r ?? '')
+    const res = await fn(r ?? '', busy.cancel ?? undefined)
     log(typeof res === 'string' ? res : '', true)
     if (opts.success) toast('success', opts.success)
     return res
   } catch (e) {
     const msg = String(e)
+    const code = e instanceof IpcError ? e.code : null
+    if (code === 'cancelled') {
+      log(msg, true)
+      return undefined
+    }
     log(msg, false)
-    if (!opts.handled?.(msg, e instanceof IpcError ? e.code : null)) toast('error', t('store.opFailed', { title, error: msg }))
+    if (!opts.handled?.(msg, code)) toast('error', t('store.opFailed', { title, error: msg }))
     return undefined
   } finally {
-    setBusy(title, false)
+    setBusy(busy, false)
+    if (busy.cancel !== null) cancelDone(busy.cancel)
     await refreshAffected([...(r ? [r] : []), ...(opts.affects ?? [])])
   }
 }

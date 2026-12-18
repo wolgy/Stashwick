@@ -2,9 +2,10 @@
   import { untrack } from 'svelte'
   import { api, INDEX_REV, type Blame, type BlameLine, type FileDiff, type DiffLine } from '../lib/api'
   import type { Gap } from '../lib/bindings/Gap'
+  import type { ImageSide } from '../lib/bindings/ImageSide'
   import { showInLog } from '../lib/actions'
   import { openInEditor } from '../lib/store.svelte'
-  import { flagStore, short, fmtDate } from '../lib/ui'
+  import { flagStore, short, fmtDate, fmtSize } from '../lib/ui'
   import { counted, t } from '../lib/i18n'
   import { blameDate, blameShades } from '../lib/blame'
   import { decorateHunk, type LineDeco } from '../lib/inlineDiff'
@@ -281,6 +282,14 @@
     const cell = (li: number | null): Cell | null => (li === null ? null : { line: lines[li], d: decorated[hi].decos[li], at: [hi, li] })
     return decorated[hi].rows.map(([l, r]) => [cell(l), cell(r)] as const)
   }
+
+  /** the pixel size of each image shown, once it loaded ('error': the WebView cannot decode it) */
+  let natural = $state.raw(new Map<ImageSide, { w: number; h: number } | 'error'>())
+  function imageLoaded(img: ImageSide, el: HTMLImageElement | null) {
+    // only the images of the current diff are kept
+    const shown = [diff?.image?.old, diff?.image?.new]
+    natural = new Map([...natural].filter(([k]) => shown.includes(k))).set(img, el ? { w: el.naturalWidth, h: el.naturalHeight } : 'error')
+  }
 </script>
 
 <!-- a line's annotation (only while annotating): its commit's date and author -->
@@ -352,6 +361,31 @@
   {/if}
 {/snippet}
 
+<!-- one version of a changed image, marked − / + as the text diff marks the old and new lines -->
+{#snippet imageSide(side: Side, img: ImageSide, mime: string)}
+  {@const label = side === 'old' ? t('diff.imageOld') : t('diff.imageNew')}
+  {@const nat = natural.get(img)}
+  <div class="img-side">
+    <div class="img-head">
+      <span class={side === 'old' ? 'del' : 'add'}>{side === 'old' ? '−' : '+'}</span>
+      <span>{label}</span>
+      <span class="dim">{nat && nat !== 'error' ? t('diff.imageInfo', { width: nat.w, height: nat.h, size: fmtSize(img.size) }) : fmtSize(img.size)}</span>
+    </div>
+    {#if img.data === null}
+      <div class="empty">{t('diff.imageTooLarge', { size: fmtSize(img.size) })}</div>
+    {:else if nat === 'error'}
+      <div class="empty">{t('diff.imageUnreadable')}</div>
+    {:else}
+      <div class="img-box">
+        <!-- a new element for each new version, so that its load event always comes -->
+        {#key img}
+          <img src="data:{mime};base64,{img.data}" alt={label} onload={(e) => imageLoaded(img, e.currentTarget as HTMLImageElement)} onerror={() => imageLoaded(img, null)} />
+        {/key}
+      </div>
+    {/if}
+  </div>
+{/snippet}
+
 <div class="diffview">
   <div class="bar">
     <span class="title ellipsis grow mono">{title}</span>
@@ -386,10 +420,12 @@
         {fold ? t('diff.showWholeFile') : t('diff.collapseUnchanged')}
       </button>
     {/if}
-    <div class="seg">
-      <button class:on={!sideBySide} onclick={() => setSbs(false)} title={t('diff.unified')}>{t('diff.unified')}</button>
-      <button class:on={sideBySide} onclick={() => setSbs(true)} title={t('diff.sideBySide')}>{t('diff.sideBySide')}</button>
-    </div>
+    {#if !diff?.image}
+      <div class="seg">
+        <button class:on={!sideBySide} onclick={() => setSbs(false)} title={t('diff.unified')}>{t('diff.unified')}</button>
+        <button class:on={sideBySide} onclick={() => setSbs(true)} title={t('diff.sideBySide')}>{t('diff.sideBySide')}</button>
+      </div>
+    {/if}
   </div>
 
   <!-- `pick`: changed lines' numbers show a checkbox mark on hover, so they look clickable -->
@@ -398,6 +434,11 @@
       <div class="empty">{t('diff.selectFile')}</div>
     {:else if diff.note}
       <div class="empty">{diff.note}</div>
+    {:else if diff.image}
+      <div class="images">
+        {#if diff.image.old}{@render imageSide('old', diff.image.old, diff.image.mime)}{/if}
+        {#if diff.image.new}{@render imageSide('new', diff.image.new, diff.image.mime)}{/if}
+      </div>
     {:else if diff.binary}
       <div class="empty">{t('diff.binaryFile')}</div>
     {:else if diff.tooLarge}
@@ -738,5 +779,43 @@
   }
   .tip.off {
     visibility: hidden;
+  }
+  /* changed images: the versions side by side, each scaled down to fit its half, never up */
+  .images {
+    display: flex;
+    height: 100%;
+    min-height: 160px;
+  }
+  .img-side {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .img-side + .img-side {
+    border-left: 1px solid var(--border2);
+  }
+  .img-head {
+    display: flex;
+    gap: 6px;
+    padding: 4px 10px;
+    font-family: var(--ui);
+    font-size: 12px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+  }
+  .img-box {
+    flex: 1;
+    position: relative;
+    margin: 12px;
+  }
+  .img-box img {
+    position: absolute;
+    inset: 0;
+    margin: auto;
+    max-width: 100%;
+    max-height: 100%;
+    /* a checkerboard behind the image, where it is transparent */
+    background: repeating-conic-gradient(#d6d6d6 0 25%, #fff 0 50%) 0 0 / 16px 16px;
   }
 </style>

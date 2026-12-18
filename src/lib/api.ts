@@ -40,12 +40,14 @@ import type { LineSel } from './bindings/LineSel'
 import type { LogOrder } from './bindings/LogOrder'
 import type { LogQuery } from './bindings/LogQuery'
 import type { PullGroup } from './bindings/PullGroup'
+import type { PushDiagnosis } from './bindings/PushDiagnosis'
 import type { RebaseAction } from './bindings/RebaseAction'
 import type { RebaseCommit } from './bindings/RebaseCommit'
 import type { RebaseStep } from './bindings/RebaseStep'
 import type { RefKind } from './bindings/RefKind'
 import type { RefLabel } from './bindings/RefLabel'
 import type { Remote } from './bindings/Remote'
+import type { RemoteCommit } from './bindings/RemoteCommit'
 import type { RepoChanged } from './bindings/RepoChanged'
 import type { RepoDetails } from './bindings/RepoDetails'
 import type { RepoState } from './bindings/RepoState'
@@ -99,12 +101,14 @@ export type {
   LogOrder,
   LogQuery,
   PullGroup,
+  PushDiagnosis,
   RebaseAction,
   RebaseCommit,
   RebaseStep,
   RefKind,
   RefLabel,
   Remote,
+  RemoteCommit,
   RepoChanged,
   RepoDetails,
   RepoState,
@@ -123,7 +127,7 @@ export type {
 }
 
 /** A diff that only shows a message (a conflicted file, an error). */
-export const noteDiff = (note: string): FileDiff => ({ header: [], hunks: [], binary: false, tooLarge: false, untracked: false, fingerprint: '', note, gaps: null })
+export const noteDiff = (note: string): FileDiff => ({ header: [], hunks: [], binary: false, tooLarge: false, untracked: false, fingerprint: '', note, gaps: null, image: null })
 
 /** A failed command: git's (or Stashwick's, in the current language) message, shown as is (`String(e)`), and its code. */
 export class IpcError extends Error {
@@ -148,8 +152,9 @@ export const INDEX_REV = ':'
 
 export const api = {
   status: (repo: string) => call<RepoStatus>('status', { repo }),
-  fileDiff: (repo: string, path: string, origPath: string | null, staged: boolean, untracked: boolean) =>
-    call<FileDiff>('file_diff', { repo, path, origPath, staged, untracked }),
+  /** `known`: the fingerprint of the diff shown; when it is unchanged its images are not sent again */
+  fileDiff: (repo: string, path: string, origPath: string | null, staged: boolean, untracked: boolean, known: string | null = null) =>
+    call<FileDiff>('file_diff', { repo, path, origPath, staged, untracked, known }),
   applyLines: (
     repo: string,
     path: string,
@@ -219,14 +224,18 @@ export const api = {
   interactiveRebase: (repo: string, from: string, steps: RebaseStep[]) => call<string>('interactive_rebase', { repo, from, steps }),
   createTag: (repo: string, name: string, rev: string, message: string) =>
     call<string>('create_tag', { repo, name, rev, message }),
-  pushTag: (repo: string, remote: string, name: string) => call<string>('push_tag', { repo, remote, name }),
+  /** `cancel`: the id for cancelOp while it runs (fetch, push and pushTag take one; see op()) */
+  pushTag: (repo: string, remote: string, name: string, cancel?: number) => call<string>('push_tag', { repo, remote, name, cancel }),
   deleteRemoteTag: (repo: string, remote: string, name: string) => call<string>('delete_remote_tag', { repo, remote, name }),
-  fetch: (repo: string) => call<string>('fetch', { repo }),
+  fetch: (repo: string, cancel?: number) => call<string>('fetch', { repo, cancel }),
   pull: (repo: string, rebase: boolean) => call<string>('pull', { repo, rebase }),
   pullBranch: (repo: string, name: string, kind: BranchScope, rebase: boolean) =>
     call<string>('pull_branch', { repo, name, kind, rebase }),
-  push: (repo: string, branch: string | null, force: boolean, tags: boolean) =>
-    call<string>('push', { repo, branch, force, tags }),
+  /** `expected`: force push only if the remote branch is still at this commit (PushDiagnosis.remoteTip) */
+  push: (repo: string, branch: string | null, force: boolean, tags: boolean, expected: string | null = null, cancel?: number) =>
+    call<string>('push', { repo, branch, force, tags, expected, cancel }),
+  /** fetches the branch a push of `branch` (null = current) goes to and compares: why a push was rejected */
+  pushDiagnosis: (repo: string, branch: string | null, cancel?: number) => call<PushDiagnosis>('push_diagnosis', { repo, branch, cancel }),
   stashList: (repo: string) => call<StashEntry[]>('stash_list', { repo }),
   stashPush: (repo: string, message: string, untracked: boolean) => call<string>('stash_push', { repo, message, untracked }),
   stashAction: (repo: string, action: StashAction, stash: string) => call<string>('stash_action', { repo, action, stash }),
@@ -256,6 +265,10 @@ export const api = {
   fetchRepos: (run: number, paths: string[]) => call<BulkResult[]>('fetch_repos', { run, paths }),
   /** Pull All: per group fetch once, then fast-forward only where safe; emits `bulk-progress` with `run` */
   pullRepos: (run: number, groups: PullGroup[]) => call<BulkResult[]>('pull_repos', { run, groups }),
+  /** stop the running fetch, push, Fetch All or Pull All `id` (its `cancel` or `run`): a fetch or push
+   * fails with the code 'cancelled', Fetch All / Pull All return the repositories left as skipped;
+   * false when it already ended */
+  cancelOp: (id: number) => call<boolean>('cancel_op', { id }),
   scanRepos: (dir: string, depth: number) => call<string[]>('scan_repos', { dir, depth }),
   /** the paths that are existing folders */
   existingDirs: (paths: string[]) => call<string[]>('existing_dirs', { paths }),

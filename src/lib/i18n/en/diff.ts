@@ -33,6 +33,15 @@ export default {
   sideBySide: 'Side-by-side',
   selectFile: 'Select a file to see changes',
   binaryFile: 'Binary file',
+  /** Heading above the old version of a changed image (left), after a red − */
+  imageOld: 'Old version',
+  /** Heading above the new version of a changed image (right), after a green + */
+  imageNew: 'New version',
+  /** Beside a changed image's heading: its size in pixels and its file size, e.g. "640 × 480 · 12.3 kB" */
+  imageInfo: '{width} × {height} · {size}',
+  /** {size}: the file size, e.g. "12.3 MB" */
+  imageTooLarge: 'Image too large to display ({size})',
+  imageUnreadable: 'This image cannot be displayed',
   tooLarge: 'File too large to display',
   modeChanged: 'File mode changed',
   renamedNoChanges: 'Renamed without content changes',

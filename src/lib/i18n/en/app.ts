@@ -53,6 +53,8 @@ export default {
 
   // status bar
   ready: 'Ready',
+  /** tooltip of the status bar's Cancel button; {title}: the running operation, e.g. "Push main" or "Fetch All" */
+  cancelOpTitle: 'Stop {title}',
   /** `{upstream}` is the upstream branch, e.g. origin/main */
   tracking: 'tracking {upstream}',
   trackingGone: 'tracking {upstream} (gone)',

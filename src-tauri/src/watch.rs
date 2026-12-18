@@ -1180,8 +1180,8 @@ mod tests {
         // the refresh itself writes nothing (a.txt is stat-dirty: plain `git diff` would rewrite the index)
         git::status(&d).unwrap();
         git::summary(&d);
-        git::file_diff(&d, "a.txt", None, false, false).unwrap();
-        git::file_diff(&d, "src/b.txt", None, false, false).unwrap();
+        git::file_diff(&d, "a.txt", None, false, false, None).unwrap();
+        git::file_diff(&d, "src/b.txt", None, false, false, None).unwrap();
         assert_eq!(next(&rx, 2000), None, "Stashwick's reads must not trigger a refresh");
 
         // a commit from outside moves HEAD's branch

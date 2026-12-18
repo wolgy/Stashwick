@@ -94,7 +94,7 @@ mod tests {
         let st = status(&r).unwrap();
         assert_eq!(st.state.kind, "merging");
         assert!(st.files[0].conflict);
-        let d = file_diff(&r, "f.txt", None, false, false).unwrap();
+        let d = file_diff(&r, "f.txt", None, false, false, None).unwrap();
         assert!(d.note.is_some()); // combined diff not parsed
         let v = conflict_versions(&r, "f.txt").unwrap();
         assert_eq!(v.base.as_deref(), Some("a\nb\nc\n"));

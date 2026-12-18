@@ -14,9 +14,11 @@ str_enum!(
 /// overlap network waits, few enough not to spawn dozens of git processes in a big workspace.
 pub const BULK_LIMIT: usize = 4;
 
-/// Run `f` on every item on at most `limit` threads. Results come back in input order.
+/// Run `f` on every item on at most `limit` threads. Results come back in input order. The workers
+/// run under the caller's stop flag (Cancellable::run), so its cancellable git calls stop there too.
 pub fn for_each_limited<T: Sync, U: Send>(items: &[T], limit: usize, f: impl Fn(&T) -> U + Sync) -> Vec<U> {
     use std::sync::atomic::{AtomicUsize, Ordering};
+    let cancel = cancel_flag();
     let next = AtomicUsize::new(0);
     let out: Mutex<Vec<Option<U>>> = Mutex::new(items.iter().map(|_| None).collect());
     std::thread::scope(|s| {
@@ -24,7 +26,7 @@ pub fn for_each_limited<T: Sync, U: Send>(items: &[T], limit: usize, f: impl Fn(
             s.spawn(|| loop {
                 let i = next.fetch_add(1, Ordering::Relaxed);
                 let Some(item) = items.get(i) else { break };
-                let r = f(item);
+                let r = with_cancel(cancel.clone(), || f(item));
                 lock(&out)[i] = Some(r);
             });
         }
@@ -47,15 +49,21 @@ fn bulk(path: &str, outcome: BulkOutcome, message: impl Into<String>) -> BulkRes
     BulkResult { path: path.to_string(), outcome, message: message.into() }
 }
 
-/// `git fetch --all --prune` (like the toolbar's Fetch) under the repository's lock.
+/// `git fetch --all --prune` (like the toolbar's Fetch) under the repository's lock. Skipped once
+/// the run is cancelled (Cancellable): not started then, or its git stopped.
 fn fetch_one(path: &str) -> BulkResult {
+    let cancelled = || bulk(path, BulkOutcome::Skipped, cancelled_error());
+    if cancel_requested() {
+        return cancelled();
+    }
     with_repo_locks(&[path], || {
         let repo = Path::new(path);
         match remote_names(repo) {
             Err(e) => bulk(path, BulkOutcome::Error, e),
             Ok(r) if r.is_empty() => bulk(path, BulkOutcome::Skipped, msg!("workspace.noRemotes")),
-            Ok(_) => match run_op(repo, &["fetch", "--all", "--prune"]) {
+            Ok(_) => match run_op_cancellable(repo, &["fetch", "--all", "--prune"]) {
                 Ok(out) => bulk(path, BulkOutcome::Fetched, out),
+                Err(_) if cancel_requested() => cancelled(),
                 Err(e) => bulk(path, BulkOutcome::Error, e),
             },
         }
@@ -131,7 +139,8 @@ pub struct PullGroup {
 
 /// Pull All: per repository (`BULK_LIMIT` at a time) fetch once, as its worktrees share the
 /// refs, then `pull_ff` it and each of its worktrees in turn. One result per checkout, in order;
-/// `done` is called as each checkout finishes.
+/// `done` is called as each checkout finishes. Once cancelled, fetches stop and the checkouts not
+/// fast-forwarded yet are skipped; a fast-forward already running finishes.
 pub fn pull_all(groups: &[PullGroup], done: impl Fn(&BulkResult) + Sync) -> Vec<BulkResult> {
     for_each_limited(groups, BULK_LIMIT, |g| {
         let fetched = fetch_one(&g.repo);
@@ -143,6 +152,8 @@ pub fn pull_all(groups: &[PullGroup], done: impl Fn(&BulkResult) + Sync) -> Vec<
                 } else {
                     bulk(p, BulkOutcome::Skipped, msg!("workspace.fetchFailedIn", repo = g.repo))
                 }
+            } else if cancel_requested() {
+                bulk(p, BulkOutcome::Skipped, cancelled_error())
             } else {
                 with_repo_locks(&[p], || pull_ff(Path::new(p)))
             };
@@ -404,6 +415,31 @@ mod tests {
         fs::remove_dir_all(&wt).ok();
         fs::remove_dir_all(&r).ok();
         fs::remove_dir_all(&other).ok();
+    }
+
+    /// A cancelled Pull All: the hanging fetch is stopped, killed when its helper ignores SIGTERM,
+    /// and the checkouts left are skipped as cancelled rather than failed.
+    #[cfg(unix)]
+    #[test]
+    fn cancelled_pull_all_stops_the_fetch_and_skips_the_rest() {
+        let r = tmp_repo("cancel-pull-all");
+        let hang = hanging_remote(&r, true);
+        let path = r.to_string_lossy().into_owned();
+        let groups = vec![PullGroup { repo: path.clone(), worktrees: vec![format!("{path}-wt")] }];
+        let id = 4_000_002;
+        let t = std::thread::spawn(move || Cancellable::new(id).run(|| pull_all(&groups, |_| {})));
+        let group = hanging_group(&hang);
+        let start = std::time::Instant::now();
+        assert!(cancel_op(id));
+        let res = t.join().unwrap();
+        let took = start.elapsed();
+        assert!(took >= std::time::Duration::from_millis(1900) && took < std::time::Duration::from_secs(5), "{took:?}");
+        assert_eq!(res.len(), 2);
+        assert!(res.iter().all(|r| r.outcome == BulkOutcome::Skipped && r.message == cancelled_error()), "{res:?}");
+        assert!(!group_alive(group), "a process of the fetch survived");
+        assert_eq!(lock_files(&r.join(".git")), Vec::<PathBuf>::new());
+        let _ = fs::remove_dir_all(&hang);
+        let _ = fs::remove_dir_all(&r);
     }
 
     #[test]

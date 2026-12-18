@@ -42,6 +42,7 @@ export default {
   resolveConflicts: 'Konflikte auflösen…',
 
   ready: 'Bereit',
+  cancelOpTitle: '{title} abbrechen',
   tracking: 'folgt {upstream}',
   trackingGone: 'folgt {upstream} (entfernt)',
   console: 'Konsole',

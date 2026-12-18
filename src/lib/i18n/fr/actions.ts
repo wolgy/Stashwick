@@ -43,6 +43,7 @@ export default {
   bulkSummary: '{title} : {summary}',
   bulkSummaryDetails: '{title} : {summary} (détails dans la Console)',
   bulkNothing: '{title} : rien à faire',
+  bulkCancelled: '{title} : annulé ({summary})',
 
   push: 'Pousser',
   pushDetached: 'HEAD est détaché — créez une branche avant de pousser.',
@@ -67,6 +68,26 @@ export default {
   forcePushConfirm:
     'Forcer le push de {branch} ? Les commits distants absents de votre branche seront perdus (protégé par --force-with-lease).',
   pushed: '{branch} poussée',
+  pushRejectedTitle: 'Push de {branch} rejeté',
+  pushServerRefused: 'Le serveur a refusé le push. Forcer le push n’y changerait rien : c’est le serveur qui décide de ce qu’il accepte. Sa réponse :',
+  opPushDiagnose: 'Vérifier la branche distante de {branch}',
+  pushDiverged: {
+    one: '{target} contient {count} commit que {branch} n’a pas (ci-dessous) : le push a été rejeté.',
+    many: '{target} contient {count} commits que {branch} n’a pas (ci-dessous) : le push a été rejeté.',
+    other: '{target} contient {count} commits que {branch} n’a pas (ci-dessous) : le push a été rejeté.',
+  },
+  pushStaleLease: {
+    one: '{target} a changé depuis la dernière récupération : il contient {count} commit que {branch} n’a pas (ci-dessous). Le push forcé a été arrêté pour ne pas le supprimer sans que vous l’ayez vu.',
+    many: '{target} a changé depuis la dernière récupération : il contient {count} commits que {branch} n’a pas (ci-dessous). Le push forcé a été arrêté pour ne pas les supprimer sans que vous les ayez vus.',
+    other: '{target} a changé depuis la dernière récupération : il contient {count} commits que {branch} n’a pas (ci-dessous). Le push forcé a été arrêté pour ne pas les supprimer sans que vous les ayez vus.',
+  },
+  pushRemoteMoved: '{target} a changé depuis la dernière récupération, mais ne contient plus de commit absent de {branch}.',
+  pushMoreCommits: { one: '…et {count} autre', many: '…et {count} autres', other: '…et {count} autres' },
+  pushHintPullMerge: 'Tirer (fusion) les fusionne dans {branch} ; poussez ensuite à nouveau.',
+  pushHintPullRebase: 'Tirer (rebase) replace les commits de {branch} par-dessus ; poussez ensuite à nouveau.',
+  pushHintCheckout: 'Pour les tirer, basculez d’abord sur {branch}.',
+  pushHintForceMine: 'Ils sont tous de vous. Forcer le push remplace {target} par {branch} et les en retire.',
+  pushHintForceTheirs: '⚠ Certains sont d’autres personnes. Forcer le push les supprime de {target} : leur travail est perdu, sauf s’ils l’ont encore.',
 
   checkedOutElsewhereTitle: 'La branche est extraite dans un autre arbre de travail',
   checkedOutElsewhere:

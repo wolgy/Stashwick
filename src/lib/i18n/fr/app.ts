@@ -50,6 +50,7 @@ export default {
   resolveConflicts: 'Résoudre les conflits…',
 
   ready: 'Prêt',
+  cancelOpTitle: 'Arrêter {title}',
   tracking: 'suit {upstream}',
   trackingGone: 'suit {upstream} (supprimé)',
   console: 'Console',

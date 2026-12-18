@@ -69,7 +69,17 @@ struct IpcError {
 
 str_enum!(
     /// The errors the UI offers something for (error_code).
-    ErrorCode { #[default] BranchNotMerged = "branch-not-merged", WorktreeDirty = "worktree-dirty", InsideRepository = "inside-repository" }
+    ErrorCode {
+        #[default] BranchNotMerged = "branch-not-merged", WorktreeDirty = "worktree-dirty", InsideRepository = "inside-repository",
+        /// a push rejected because the remote branch has commits the local one lacks
+        PushDiverged = "push-diverged",
+        /// a `--force-with-lease` push refused because the remote branch moved since the last fetch
+        PushStaleLease = "push-stale-lease",
+        /// a push the server refused (a hook, a protection rule)
+        PushRemoteRejected = "push-remote-rejected",
+        /// the user stopped a fetch or push (cancel_op)
+        Cancelled = "cancelled",
+    }
 );
 
 type Ipc<T> = Result<T, IpcError>;
@@ -84,9 +94,18 @@ impl From<String> for IpcError {
 /// (by its message key, see i18n.rs). One place for the wordings the UI depends on; the tests run
 /// the real commands.
 fn error_code(message: &str) -> Option<ErrorCode> {
-    // git::init_repo without `nested`
-    if i18n::has_msg(message, "clone.insideRepo") {
-        return Some(ErrorCode::InsideRepository);
+    let ours = [
+        // git::init_repo without `nested`
+        ("clone.insideRepo", ErrorCode::InsideRepository),
+        // the user stopped a fetch or push (cancel_op)
+        ("git.cancelled", ErrorCode::Cancelled),
+        // git::push, from git's porcelain output (remote.rs rejection)
+        ("remote.pushDiverged", ErrorCode::PushDiverged),
+        ("remote.pushStaleLease", ErrorCode::PushStaleLease),
+        ("remote.pushRemoteRejected", ErrorCode::PushRemoteRejected),
+    ];
+    if let Some((_, code)) = ours.into_iter().find(|(key, _)| i18n::has_msg(message, key)) {
+        return Some(code);
     }
     [
         // git branch -d
@@ -133,6 +152,29 @@ macro_rules! cmd_mut {
         }
     };
 }
+/// `cmd_mut!` for a fetch or push the user can cancel while it runs: one more argument, `cancel`,
+/// the id for cancel_op (none: not cancellable). See git::Cancellable.
+macro_rules! cmd_cancellable {
+    ($name:ident ( $($arg:ident : $ty:ty),* ) -> $ret:ty => $body:expr) => {
+        #[tauri::command]
+        async fn $name(repo: String, $($arg: $ty,)* cancel: Option<u32>) -> Ipc<$ret> {
+            // registered before it waits for the locks: a Cancel reaches it while it waits too
+            let op = cancel.map(git::Cancellable::new);
+            bg(move || {
+                git::with_repo_locks(&[&repo], || {
+                    let repo = PathBuf::from(&repo);
+                    let repo: &Path = &repo;
+                    let f = $body;
+                    match &op {
+                        Some(op) => op.run(move || f(repo)),
+                        None => f(repo),
+                    }
+                })
+            })
+            .await
+        }
+    };
+}
 /// `cmd_mut!` for commands that change only the checkout's index and files, not refs, the stash or
 /// config (see git::with_checkout_locks).
 macro_rules! cmd_index {
@@ -142,8 +184,8 @@ macro_rules! cmd_index {
 }
 
 cmd!(status() -> git::RepoStatus => |r| git::status(r));
-cmd!(file_diff(path: String, orig_path: Option<String>, staged: bool, untracked: bool) -> patch::FileDiff
-    => |r| git::file_diff(r, &path, orig_path.as_deref(), staged, untracked));
+cmd!(file_diff(path: String, orig_path: Option<String>, staged: bool, untracked: bool, known: Option<String>) -> patch::FileDiff
+    => |r| git::file_diff(r, &path, orig_path.as_deref(), staged, untracked, known.as_deref()));
 cmd_index!(apply_lines(path: String, orig_path: Option<String>, mode: git::LineMode, fingerprint: String, sel: Vec<LineSel>) -> String
     => |r| git::apply_lines(r, &path, orig_path.as_deref(), mode, &fingerprint, sel));
 cmd_index!(stage(paths: Vec<String>) -> String => |r| git::stage(r, &paths));
@@ -194,12 +236,15 @@ cmd!(open_commit_on_remote(hash: String) -> () => |r| git::commit_web_url(r, &ha
 cmd!(rebase_plan(from: String) -> Vec<git::RebaseCommit> => |r| git::rebase_plan(r, &from));
 cmd_mut!(interactive_rebase(from: String, steps: Vec<git::RebaseStep>) -> String => |r| git::interactive_rebase(r, &from, &steps));
 cmd_mut!(create_tag(name: String, rev: String, message: String) -> String => |r| git::create_tag(r, &name, &rev, &message));
-cmd_mut!(push_tag(remote: String, name: String) -> String => |r| git::push_tag(r, &remote, &name));
+cmd_cancellable!(push_tag(remote: String, name: String) -> String => |r| git::push_tag(r, &remote, &name));
 cmd_mut!(delete_remote_tag(remote: String, name: String) -> String => |r| git::delete_remote_tag(r, &remote, &name));
-cmd_mut!(fetch() -> String => |r| git::fetch(r));
+cmd_cancellable!(fetch() -> String => |r| git::fetch(r));
 cmd_mut!(pull(rebase: bool) -> String => |r| git::pull(r, rebase));
 cmd_mut!(pull_branch(name: String, kind: git::BranchScope, rebase: bool) -> String => |r| git::pull_branch(r, &name, kind, rebase));
-cmd_mut!(push(branch: Option<String>, force: bool, tags: bool) -> String => |r| git::push(r, branch.as_deref(), force, tags));
+cmd_cancellable!(push(branch: Option<String>, force: bool, tags: bool, expected: Option<String>) -> String
+    => |r| git::push(r, branch.as_deref(), force, tags, expected.as_deref()));
+// fetches the branch a push goes to: changes its remote-tracking branch
+cmd_cancellable!(push_diagnosis(branch: Option<String>) -> git::PushDiagnosis => |r| git::push_diagnosis(r, branch.as_deref()));
 cmd!(stash_list() -> Vec<git::StashEntry> => |r| git::stash_list(r));
 cmd_mut!(stash_push(message: String, untracked: bool) -> String => |r| git::stash_push(r, &message, untracked));
 cmd_mut!(stash_action(action: git::StashAction, stash: String) -> String => |r| git::stash_action(r, action, &stash));
@@ -276,25 +321,34 @@ fn bulk_progress(app: &tauri::AppHandle, run: u32, done: &AtomicUsize, total: us
 }
 
 /// Fetch All for a workspace: the whole run happens here on a few threads (see git::fetch_all),
-/// with a `bulk-progress` event per repository.
+/// with a `bulk-progress` event per repository. `run` is also its id for cancel_op.
 #[tauri::command]
 async fn fetch_repos(app: tauri::AppHandle, run: u32, paths: Vec<String>) -> Ipc<Vec<git::BulkResult>> {
+    let op = git::Cancellable::new(run);
     bg(move || {
         let done = AtomicUsize::new(0);
-        Ok(git::fetch_all(&paths, bulk_progress(&app, run, &done, paths.len())))
+        Ok(op.run(|| git::fetch_all(&paths, bulk_progress(&app, run, &done, paths.len()))))
     })
     .await
 }
 
-/// Pull All (fast-forward only) for a workspace; see git::pull_all.
+/// Pull All (fast-forward only) for a workspace; see git::pull_all. `run` is also its id for cancel_op.
 #[tauri::command]
 async fn pull_repos(app: tauri::AppHandle, run: u32, groups: Vec<git::PullGroup>) -> Ipc<Vec<git::BulkResult>> {
+    let op = git::Cancellable::new(run);
     bg(move || {
         let done = AtomicUsize::new(0);
         let total = groups.iter().map(|g| 1 + g.worktrees.len()).sum();
-        Ok(git::pull_all(&groups, bulk_progress(&app, run, &done, total)))
+        Ok(op.run(|| git::pull_all(&groups, bulk_progress(&app, run, &done, total))))
     })
     .await
+}
+
+/// Stop the running fetch, push, Fetch All or Pull All `id` (see git::Cancellable); false when it
+/// already ended. Waits for no repository lock: the operation holds them.
+#[tauri::command]
+fn cancel_op(id: u32) -> bool {
+    git::cancel_op(id)
 }
 
 // ───────── file watching (see watch.rs) ─────────
@@ -712,8 +766,8 @@ pub fn run() {
             system_locales,
             status, file_diff, apply_lines, stage, unstage, rollback, commit, last_message, protected_branch_of, add_to_ignore, ignore_patterns, log, log_row, commit_detail,
             commit_file_diff, blame, compare_commits, compare_files, compare_file_diff, branches, remote_names, remote_list, remote_add, remote_rename, remote_remove, remote_set_url, checkout, create_branch, delete_branch, delete_tag, rename_branch, merge, rebase,
-            sequencer, cherry_pick, revert, reset, squash, reword, undo_commit, fixup_commit, commit_patch, open_commit_on_remote, rebase_plan, interactive_rebase, create_tag, push_tag, delete_remote_tag, fetch, pull, pull_branch, push, stash_list, stash_push, stash_action,
-            conflict_versions, resolve_conflict, accept_side, worktree_list, worktree_add, worktree_action, finish_plan, finish_worktree, finish_delete_branch, open_repo, summaries, save_index, watch_repos, repo_details, fetch_repos, pull_repos, scan_repos, existing_dirs, path_exists, content_roots, clone_dir_name, clone_repo,
+            sequencer, cherry_pick, revert, reset, squash, reword, undo_commit, fixup_commit, commit_patch, open_commit_on_remote, rebase_plan, interactive_rebase, create_tag, push_tag, delete_remote_tag, fetch, pull, pull_branch, push, push_diagnosis, stash_list, stash_push, stash_action,
+            conflict_versions, resolve_conflict, accept_side, worktree_list, worktree_add, worktree_action, finish_plan, finish_worktree, finish_delete_branch, open_repo, summaries, save_index, watch_repos, repo_details, fetch_repos, pull_repos, cancel_op, scan_repos, existing_dirs, path_exists, content_roots, clone_dir_name, clone_repo,
             init_repo, set_git_path, set_base_branches,
             git_version, find_editors, editor_command_for, open_in_editor, terminal_choices, open_in_terminal, load_config, save_config, take_launches, cli_info, install_cli
         ])
@@ -759,6 +813,8 @@ mod tests {
         let sub = d.join("sub");
         std::fs::create_dir_all(&sub).unwrap();
         assert_eq!(code(git::init_repo(&sub, false)), Some(ErrorCode::InsideRepository));
+        // a cancelled fetch or push: the UI logs it without an error toast
+        assert_eq!(error_code(&git::cancelled_error()), Some(ErrorCode::Cancelled));
 
         assert_eq!(IpcError::from("anything else".to_string()), IpcError { code: None, message: "anything else".into() });
         let _ = git::worktree_action(&d, WorktreeAction::ForceRemove, &wts, "");

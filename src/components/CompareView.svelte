@@ -73,7 +73,9 @@
     else if (fresh) tab = 'b'
     // keep the open file if it is still part of the comparison
     const same = file && files?.files.find((f) => f.path === file!.path)
-    if (same) openFile(same, !fresh)
+    // a reload with the file's content unchanged (its fingerprint covers both sides) keeps its diff
+    if (same && !fresh && diff && same.fingerprint && same.fingerprint === file!.fingerprint) file = same
+    else if (same) openFile(same, !fresh)
     else {
       file = null
       diff = null

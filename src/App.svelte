@@ -6,7 +6,7 @@
   import {
     app, initApp, refreshAll, refreshStatus, refreshSummaries, workspace, setActiveRepo, closeTab,
     watching, syncWatch, watchFailed, onRepoChanged, refreshActive,
-    refreshPolled, polled, openLaunches, refreshStaleSummaries, setCopySource, copySelectedName, toggleSidebar,
+    refreshPolled, polled, openLaunches, refreshStaleSummaries, setCopySource, copySelectedName, toggleSidebar, cancelOp,
   } from './lib/store.svelte'
   import { numberedRepos } from './lib/sections'
   import { fetchAll, pull, pullDialog, pushDialog, sequencer, stashChanges, fetchWorkspace, pullWorkspace, reviewWorktree, finishWorktree } from './lib/actions'
@@ -257,9 +257,15 @@
       </div>
     {/if}
 
+    <!-- stops a running fetch, push, Fetch All or Pull All (null id: the operation can't be stopped) -->
+    {#snippet cancelButton(id: number | null, title: string)}
+      {#if id !== null}
+        <button class="flat sb" disabled={app.cancelling.includes(id)} onclick={() => cancelOp(id)} title={t('app.cancelOpTitle', { title })}>{t('common.cancel')}</button>
+      {/if}
+    {/snippet}
     <footer class="statusbar row">
-      {#if app.busy}<span class="spin">◐</span><span>{app.busy}…</span>{:else if !app.bulk}<span class="dim">{t('app.ready')}</span>{/if}
-      {#if app.bulk}<span class="spin">◐</span><span>{app.bulk.title}… {app.bulk.done}/{app.bulk.total}</span>{/if}
+      {#if app.busy}<span class="spin">◐</span><span>{app.busy}…</span>{@render cancelButton(app.busyCancel, app.busy)}{:else if !app.bulk}<span class="dim">{t('app.ready')}</span>{/if}
+      {#if app.bulk}<span class="spin">◐</span><span>{app.bulk.title}… {app.bulk.done}/{app.bulk.total}</span>{@render cancelButton(app.bulk.run, app.bulk.title)}{/if}
       <span class="grow"></span>
       {#if current?.upstream}<span class="dim">{t(current.gone ? 'app.trackingGone' : 'app.tracking', { upstream: current.upstream })}</span>{/if}
       <button class="flat sb" onclick={() => (app.consoleOpen = !app.consoleOpen)}>{t('app.console')}{app.console.some((c) => !c.ok) ? ' •' : ''}</button>

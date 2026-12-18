@@ -13,6 +13,8 @@ export default {
   // git (git/mod.rs)
   'git.spawnFailed': 'Could not run git ({exe}): {error}. Is git installed / is the path in Settings correct?',
   'git.commandFailed': 'git command failed',
+  /** a fetch or push the user stopped (Console entry), or a repository Fetch All / Pull All skipped for it */
+  'git.cancelled': 'Cancelled',
   'git.outsideRepo': '{path}: path is outside the repository',
   'git.badBranch': "Invalid branch \"{value}\": must not start with '-'",
   'git.badBranchName': "Invalid branch name \"{value}\": must not start with '-'",
@@ -119,6 +121,10 @@ export default {
   'remote.emptyUrl': 'The URL is empty.',
   'remote.noRemote': 'This repository has no remote.',
   'remote.unknownWebPage': "Don't know the web page for remote '{remote}' ({url}).",
+  'remote.pushDiverged': "{target} has commits that your branch doesn't have, so the push was rejected. Pull them first, or force push to replace them.",
+  'remote.pushStaleLease': "{target} has changed since it was last fetched, so the force push was refused: it would have deleted commits you haven't seen.",
+  'remote.pushRemoteRejected': 'The server refused the push to {target}: {reason}',
+  'remote.badExpected': 'Invalid commit for the force push: "{value}" is not a full commit hash.',
   // branches (git/branches.rs)
   'branches.notRemote': '{name}: not a remote branch',
   'branches.mergeNoSkip': "A merge can't be skipped.",

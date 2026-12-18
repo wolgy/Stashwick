@@ -187,6 +187,16 @@ export function fmtDate(unix: number) {
   if (sameDay(d, y)) return t('common.yesterday', { time })
   return d.toLocaleDateString(formatLocale(), { year: 'numeric', month: 'short', day: 'numeric' }) + ' ' + time
 }
+/** A size in bytes as `950 B`, `12.3 kB`, `4.1 MB`, in the formatting locale's words and digits. */
+export function fmtSize(bytes: number) {
+  const units = ['byte', 'kilobyte', 'megabyte', 'gigabyte'] as const
+  let i = 0
+  while (bytes >= 1000 && i < units.length - 1) {
+    bytes /= 1000
+    i++
+  }
+  return bytes.toLocaleString(formatLocale(), { style: 'unit', unit: units[i], unitDisplay: 'short', maximumFractionDigits: i ? 1 : 0 })
+}
 export const short = (h: string) => h.slice(0, 8)
 /** What a checkout has checked out: its branch, `(short hash)` when detached, `…` before it's known. */
 export const headLabel = (branch: string | null | undefined, head: string | null | undefined) => branch ?? (head ? `(${short(head)})` : '…')

@@ -43,6 +43,7 @@ export default {
   bulkSummary: '{title}: {summary}',
   bulkSummaryDetails: '{title}: {summary} (詳細はコンソール)',
   bulkNothing: '{title}: 実行することはありません',
+  bulkCancelled: '{title} を中止しました: {summary}',
 
   push: 'プッシュ',
   pushDetached: 'HEAD が detached です。プッシュする前にブランチを作成してください。',
@@ -60,6 +61,20 @@ export default {
   forcePush: '強制プッシュ',
   forcePushConfirm: '{branch} を強制プッシュしますか? ブランチにないリモートのコミットは失われます (--force-with-lease で保護されます)。',
   pushed: '{branch} をプッシュしました',
+  pushRejectedTitle: '{branch} のプッシュが拒否されました',
+  pushServerRefused: 'サーバーがプッシュを拒否しました。何を受け入れるかはサーバーが決めるため、強制プッシュしても解決しません。サーバーの応答:',
+  opPushDiagnose: '{branch} のリモートブランチを確認',
+  pushDiverged: { other: '{target} には {branch} にないコミットが {count} 件あるため (下記)、プッシュは拒否されました。' },
+  pushStaleLease: {
+    other: '{target} は前回のフェッチ以降に変更され、{branch} にないコミットが {count} 件あります (下記)。確認しないまま削除しないよう、強制プッシュは中止されました。',
+  },
+  pushRemoteMoved: '{target} は前回のフェッチ以降に変更されましたが、現在 {branch} にないコミットはありません。',
+  pushMoreCommits: { other: '…ほか {count} 件' },
+  pushHintPullMerge: '「プル (マージ)」はそれらを {branch} にマージします。その後もう一度プッシュしてください。',
+  pushHintPullRebase: '「プル (リベース)」は {branch} のコミットをそれらの上に積み直します。その後もう一度プッシュしてください。',
+  pushHintCheckout: 'それらをプルするには、先に {branch} をチェックアウトしてください。',
+  pushHintForceMine: 'すべてあなたのコミットです。「強制プッシュ」は {target} を {branch} で置き換え、それらを取り除きます。',
+  pushHintForceTheirs: '⚠ ほかの人のコミットが含まれています。「強制プッシュ」はそれらを {target} から削除します。その人の手元に残っていなければ、作業は失われます。',
 
   checkedOutElsewhereTitle: 'ブランチは別のワークツリーでチェックアウトされています',
   checkedOutElsewhere: '「{branch}」はすでに次の場所でチェックアウトされています:\n{path}\n\nGit では 1 つのブランチを同時に 1 つのワークツリーでしかチェックアウトできません。代わりにそのワークツリーに切り替えますか?',

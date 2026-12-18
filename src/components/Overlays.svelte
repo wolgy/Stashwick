@@ -28,7 +28,7 @@
     for (const f of d.fields ?? []) v[f.key] = f.value ?? (f.type === 'checkbox' ? false : f.type === 'select' ? f.options[0]?.value : '')
     values = v
     tick().then(() => {
-      const el = dlgEl?.querySelector<HTMLElement>('input[type=text],input:not([type]),textarea,select') ?? dlgEl?.querySelector<HTMLElement>('button.primary, button.danger')
+      const el = dlgEl?.querySelector<HTMLElement>('input[type=text],input:not([type]),textarea,select') ?? dlgEl?.querySelector<HTMLElement>('button.ok')
       el?.focus()
       if (el instanceof HTMLInputElement) el.select()
     })
@@ -104,11 +104,11 @@
     if (dir && !Array.isArray(dir)) values[key] = dir
   }
 
-  function close(ok: boolean) {
+  function close(ok: boolean, alt = false) {
     const d = app.dialog
     if (!d) return
     app.dialog = null
-    d.resolve(ok ? $state.snapshot(values) : null)
+    d.resolve(ok ? { ...$state.snapshot(values), ...(alt ? { alt: true } : {}) } : null)
   }
   function onKey(e: KeyboardEvent) {
     if (app.menu && e.key === 'Escape') {
@@ -117,7 +117,8 @@
     }
     if (!app.dialog) return
     if (e.key === 'Escape') close(false)
-    if (e.key === 'Enter' && !(e.target instanceof HTMLTextAreaElement)) {
+    // a focused button (Force Push, Cancel) handles its own Enter
+    if (e.key === 'Enter' && !(e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLButtonElement)) {
       e.preventDefault()
       close(true)
     }
@@ -213,7 +214,8 @@
       {/each}
       <div class="buttons">
         {#if d.cancel !== null}<button onclick={() => close(false)}>{d.cancel ?? t('common.cancel')}</button>{/if}
-        <button class={d.danger ? 'danger' : 'primary'} onclick={() => close(true)}>{d.ok ?? t('common.ok')}</button>
+        {#if d.alt}<button class={d.alt.danger ? 'danger' : ''} onclick={() => close(true, true)}>{d.alt.label}</button>{/if}
+        <button class="ok {d.danger ? 'danger' : 'primary'}" onclick={() => close(true)}>{d.ok ?? t('common.ok')}</button>
       </div>
     </div>
   </div>

@@ -3,4 +3,4 @@
 /**
  * The errors the UI offers something for (error_code).
  */
-export type ErrorCode = "branch-not-merged" | "worktree-dirty" | "inside-repository";
+export type ErrorCode = "branch-not-merged" | "worktree-dirty" | "inside-repository" | "push-diverged" | "push-stale-lease" | "push-remote-rejected" | "cancelled";

@@ -66,6 +66,46 @@ pub struct FileDiff {
     /// between each two, after the last), for folding them in and out of view; None when they
     /// could not be read.
     pub gaps: Option<Vec<Gap>>,
+    /// Both sides of a binary diff of a raster image (git::image_kind), to show instead of
+    /// "binary file"; None for any other diff.
+    pub image: Option<ImageDiff>,
+}
+
+/// The two versions of a changed image; a side is None when the file is not there (added or
+/// deleted).
+#[derive(Serialize, Debug, Clone)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct ImageDiff {
+    /// the MIME type of both sides, from the file name
+    pub mime: String,
+    pub old: Option<ImageSide>,
+    pub new: Option<ImageSide>,
+}
+
+#[derive(Serialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct ImageSide {
+    /// The file, sent as base64 for a `data:` URL: the CSP already allows `img-src data:`, and it
+    /// rides along in the FileDiff, where raw bytes (ipc::Response) would need a command per side,
+    /// `blob:` in the CSP and object URLs to revoke. None when it is over MAX_DIFF_BYTES.
+    #[cfg_attr(test, ts(type = "string | null"))]
+    pub data: Option<Base64>,
+    /// its size in bytes
+    #[cfg_attr(test, ts(type = "number"))]
+    pub size: u64,
+}
+
+/// Bytes that serialize as standard base64, with padding.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Base64(pub Vec<u8>);
+
+impl Serialize for Base64 {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        use base64::Engine;
+        s.serialize_str(&base64::engine::general_purpose::STANDARD.encode(&self.0))
+    }
 }
 
 /// A run of unchanged lines between two hunks, numbered from old_start / new_start.

@@ -12,6 +12,7 @@ export default {
   'git.spawnFailed':
     'Impossible d’exécuter git ({exe}) : {error}. Git est-il installé, et le chemin indiqué dans les Paramètres est-il correct ?',
   'git.commandFailed': 'Échec de la commande git',
+  'git.cancelled': 'Annulé',
   'git.outsideRepo': '{path} : le chemin est en dehors du dépôt',
   'git.badBranch': 'Branche « {value} » non valide : ne doit pas commencer par « - »',
   'git.badBranchName': 'Nom de branche « {value} » non valide : ne doit pas commencer par « - »',
@@ -127,6 +128,10 @@ export default {
   'remote.emptyUrl': 'L’URL est vide.',
   'remote.noRemote': 'Ce dépôt n’a pas de dépôt distant.',
   'remote.unknownWebPage': 'Page web inconnue pour le dépôt distant « {remote} » ({url}).',
+  'remote.pushDiverged': '{target} contient des commits que votre branche n’a pas : le push a été rejeté. Tirez-les d’abord, ou remplacez-les par un push forcé.',
+  'remote.pushStaleLease': '{target} a changé depuis la dernière récupération : le push forcé a été refusé, car il aurait supprimé des commits que vous n’avez pas vus.',
+  'remote.pushRemoteRejected': 'Le serveur a refusé le push vers {target} : {reason}',
+  'remote.badExpected': 'Commit non valide pour le push forcé : « {value} » n’est pas un hash de commit complet.',
   'branches.notRemote': '{name} : n’est pas une branche distante',
   'branches.mergeNoSkip': 'Une fusion ne peut pas être passée.',
   'branches.noTagName': 'Aucun nom de tag indiqué.',

@@ -43,6 +43,7 @@ export default {
   bulkSummary: '{title}: {summary}',
   bulkSummaryDetails: '{title}: {summary} (detalles en la Consola)',
   bulkNothing: '{title}: nada que hacer',
+  bulkCancelled: '{title}: cancelado ({summary})',
 
   push: 'Push',
   pushDetached: 'HEAD está desacoplado: crea una rama antes de hacer push.',
@@ -67,6 +68,26 @@ export default {
   forcePushConfirm:
     '¿Hacer push forzado de {branch}? Se perderán los commits remotos que no estén en tu rama (protegido por --force-with-lease).',
   pushed: 'Push de {branch} completado',
+  pushRejectedTitle: 'Push de {branch} rechazado',
+  pushServerRefused: 'El servidor rechazó el push. Un push forzado no ayudaría: el servidor decide qué acepta. Su respuesta:',
+  opPushDiagnose: 'Comprobar la rama remota de {branch}',
+  pushDiverged: {
+    one: '{target} tiene {count} commit que {branch} no tiene (abajo), así que se rechazó el push.',
+    many: '{target} tiene {count} commits que {branch} no tiene (abajo), así que se rechazó el push.',
+    other: '{target} tiene {count} commits que {branch} no tiene (abajo), así que se rechazó el push.',
+  },
+  pushStaleLease: {
+    one: '{target} cambió desde el último fetch: tiene {count} commit que {branch} no tiene (abajo). Se detuvo el push forzado para no borrarlo sin que lo hayas visto.',
+    many: '{target} cambió desde el último fetch: tiene {count} commits que {branch} no tiene (abajo). Se detuvo el push forzado para no borrarlos sin que los hayas visto.',
+    other: '{target} cambió desde el último fetch: tiene {count} commits que {branch} no tiene (abajo). Se detuvo el push forzado para no borrarlos sin que los hayas visto.',
+  },
+  pushRemoteMoved: '{target} cambió desde el último fetch, pero ahora no tiene commits que le falten a {branch}.',
+  pushMoreCommits: { one: '…y {count} más', many: '…y {count} más', other: '…y {count} más' },
+  pushHintPullMerge: 'Traer (merge) los fusiona en {branch}; después, vuelve a hacer push.',
+  pushHintPullRebase: 'Traer (rebase) pone los commits de {branch} encima de ellos; después, vuelve a hacer push.',
+  pushHintCheckout: 'Para traerlos, haz checkout de {branch} primero.',
+  pushHintForceMine: 'Todos son tuyos. Push forzado reemplaza {target} con {branch} y los quita de ahí.',
+  pushHintForceTheirs: '⚠ Algunos son de otras personas. Push forzado los borra de {target}: su trabajo se pierde, salvo que aún lo conserven.',
 
   checkedOutElsewhereTitle: 'La rama tiene checkout en otro árbol de trabajo',
   checkedOutElsewhere:

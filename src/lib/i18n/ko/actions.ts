@@ -43,6 +43,7 @@ export default {
   bulkSummary: '{title}: {summary}',
   bulkSummaryDetails: '{title}: {summary}(자세한 내용은 콘솔 참고)',
   bulkNothing: '{title}: 할 일이 없습니다',
+  bulkCancelled: '{title} 취소됨: {summary}',
 
   push: '푸시',
   pushDetached: 'HEAD가 detached 상태입니다 — 푸시하기 전에 브랜치를 만드세요.',
@@ -60,6 +61,20 @@ export default {
   forcePush: '강제 푸시',
   forcePushConfirm: '{branch}을(를) 강제 푸시할까요? 로컬 브랜치에 없는 원격 커밋은 사라집니다(--force-with-lease로 보호됨).',
   pushed: '{branch}을(를) 푸시했습니다',
+  pushRejectedTitle: '{branch} 푸시가 거부됨',
+  pushServerRefused: '서버가 푸시를 거부했습니다. 무엇을 받아들일지는 서버가 정하므로 강제 푸시로도 해결되지 않습니다. 서버의 응답:',
+  opPushDiagnose: '{branch}의 원격 브랜치 확인',
+  pushDiverged: { other: '{target}에 {branch}에 없는 커밋이 {count}개 있어(아래) 푸시가 거부되었습니다.' },
+  pushStaleLease: {
+    other: '{target}이(가) 마지막 페치 이후 변경되어 {branch}에 없는 커밋이 {count}개 있습니다(아래). 확인하지 않은 커밋을 삭제하지 않도록 강제 푸시를 중단했습니다.',
+  },
+  pushRemoteMoved: '{target}이(가) 마지막 페치 이후 변경되었지만, 지금은 {branch}에 없는 커밋이 없습니다.',
+  pushMoreCommits: { other: '…외 {count}개' },
+  pushHintPullMerge: "'풀(병합)'은 이 커밋들을 {branch}에 병합합니다. 그런 다음 다시 푸시하세요.",
+  pushHintPullRebase: "'풀(리베이스)'는 {branch}의 커밋을 이 커밋들 위로 옮깁니다. 그런 다음 다시 푸시하세요.",
+  pushHintCheckout: '이 커밋들을 풀하려면 먼저 {branch}을(를) 체크아웃하세요.',
+  pushHintForceMine: "모두 내 커밋입니다. '강제 푸시'는 {target}을(를) {branch}(으)로 바꾸고 이 커밋들을 제거합니다.",
+  pushHintForceTheirs: "⚠ 다른 사람의 커밋이 있습니다. '강제 푸시'는 이 커밋들을 {target}에서 삭제합니다. 그 사람에게 남아 있지 않으면 작업이 사라집니다.",
 
   checkedOutElsewhereTitle: '브랜치가 다른 워크트리에 체크아웃되어 있음',
   checkedOutElsewhere: '"{branch}"은(는) 이미 다음 위치에 체크아웃되어 있습니다\n{path}\n\nGit에서는 브랜치를 한 번에 하나의 워크트리에만 체크아웃할 수 있습니다. 대신 그 워크트리로 전환할까요?',

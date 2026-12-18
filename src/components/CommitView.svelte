@@ -108,7 +108,7 @@
     }
     const id = ++diffReq
     api
-      .fileDiff(r, e.f.path, e.f.origPath, e.group === 'staged', e.group === 'untracked')
+      .fileDiff(r, e.f.path, e.f.origPath, e.group === 'staged', e.group === 'untracked', untrack(() => diff?.fingerprint) || null)
       .then((d) => {
         if (id !== diffReq) return
         // skip identical reloads (background polling) so the view doesn't flicker

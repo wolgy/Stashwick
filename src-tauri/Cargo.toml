@@ -29,6 +29,12 @@ tauri-plugin-single-instance = "2"
 sys-locale = "0.3"
 # copying from Rust: WebKit lets the page write the clipboard only during the click, not after an IPC call
 tauri-plugin-clipboard-manager = "2"
+# image diffs are sent as base64 (patch.rs ImageSide); already in the build through tauri
+base64 = "0.23"
+
+# kill(): stopping a cancelled fetch/push with its helpers (git::stop); already in the build via tauri
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 
 # the editors installed (editors.rs): Launch Services on macOS, the installed-apps list on Windows
 [target.'cfg(target_os = "macos")'.dependencies]

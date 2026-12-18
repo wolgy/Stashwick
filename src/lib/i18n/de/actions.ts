@@ -43,6 +43,7 @@ export default {
   bulkSummary: '{title}: {summary}',
   bulkSummaryDetails: '{title}: {summary} (Details in der Konsole)',
   bulkNothing: '{title}: nichts zu tun',
+  bulkCancelled: '{title} abgebrochen: {summary}',
 
   push: 'Pushen',
   pushDetached: 'HEAD ist detached – erstelle vor dem Pushen einen Branch.',
@@ -61,6 +62,24 @@ export default {
   forcePush: 'Force-Push',
   forcePushConfirm: 'Force-Push für {branch}? Commits auf dem Remote, die nicht in deinem Branch sind, gehen verloren (geschützt durch --force-with-lease).',
   pushed: '{branch} gepusht',
+  pushRejectedTitle: 'Push von {branch} abgelehnt',
+  pushServerRefused: 'Der Server hat den Push abgelehnt. Ein Force-Push hilft nicht: Der Server entscheidet, was er annimmt. Seine Antwort:',
+  opPushDiagnose: 'Remote-Branch von {branch} prüfen',
+  pushDiverged: {
+    one: '{target} hat {count} Commit, der {branch} fehlt (unten), daher wurde der Push abgelehnt.',
+    other: '{target} hat {count} Commits, die {branch} fehlen (unten), daher wurde der Push abgelehnt.',
+  },
+  pushStaleLease: {
+    one: '{target} hat sich seit dem letzten Fetch geändert: Es hat {count} Commit, der {branch} fehlt (unten). Der Force-Push wurde gestoppt, damit er ihn nicht ungesehen löscht.',
+    other: '{target} hat sich seit dem letzten Fetch geändert: Es hat {count} Commits, die {branch} fehlen (unten). Der Force-Push wurde gestoppt, damit er sie nicht ungesehen löscht.',
+  },
+  pushRemoteMoved: '{target} hat sich seit dem letzten Fetch geändert, hat aber jetzt keine Commits, die {branch} fehlen.',
+  pushMoreCommits: { one: '…und {count} weiterer', other: '…und {count} weitere' },
+  pushHintPullMerge: 'Pull (Merge) führt sie in {branch} zusammen; danach erneut pushen.',
+  pushHintPullRebase: 'Pull (Rebase) setzt die Commits von {branch} auf sie auf; danach erneut pushen.',
+  pushHintCheckout: 'Um sie zu pullen, checke zuerst {branch} aus.',
+  pushHintForceMine: 'Sie sind alle von dir. Force-Push ersetzt {target} durch {branch} und entfernt sie dort.',
+  pushHintForceTheirs: '⚠ Einige sind von anderen. Force-Push löscht sie aus {target}: Ihre Arbeit ist verloren, falls sie sie nicht noch haben.',
 
   checkedOutElsewhereTitle: 'Branch ist in einem anderen Worktree ausgecheckt',
   checkedOutElsewhere: '„{branch}“ ist bereits ausgecheckt in\n{path}\n\nGit erlaubt einen Branch immer nur in einem Worktree. Stattdessen zu diesem Worktree wechseln?',

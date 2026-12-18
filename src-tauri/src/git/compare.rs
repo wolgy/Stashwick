@@ -1,7 +1,7 @@
 //! Compare two revisions, or one with the working tree.
 
 use super::*;
-use super::diff::{diff_view, tree_diff};
+use super::diff::{diff_view, tree_diff, with_images, Src};
 
 str_enum!(
     /// Compare A with B: "merge-base" diffs merge-base(A, B) → B, "direct" diffs A → B.
@@ -343,9 +343,10 @@ pub fn compare_file_diff(repo: &Path, base: &str, b: Option<&str>, path: &str, o
     let d = diff_view(repo, &tree_diff(base, b), path, orig)?;
     // no output at all: maybe an untracked file of the working tree
     if b.is_none() && !d.too_large && d.header.is_empty() && is_untracked(repo, path)? {
-        return file_diff(repo, path, None, false, true);
+        return file_diff(repo, path, None, false, true, None);
     }
-    Ok(d)
+    let new = b.map_or(Src::Worktree(path), |b| Src::blob(b, path));
+    with_images(repo, d, path, Some(Src::blob(base, orig.unwrap_or(path))), new)
 }
 
 #[cfg(test)]

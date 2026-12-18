@@ -8,6 +8,7 @@ use std::collections::{HashMap, HashSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, RwLock};
 
 pub type R<T> = Result<T, String>;
@@ -140,8 +141,22 @@ fn run_capped(repo: &Path, args: &[&str], cap: usize) -> R<Option<Vec<u8>>> {
 /// Like `run` (with `input` on stdin), stopping git as soon as `cancelled()` (checked every 50 ms)
 /// says so: for slow reads the user can move on from, like a blame of a long history.
 fn run_cancellable(repo: &Path, args: &[&str], input: Option<Vec<u8>>, cancelled: impl Fn() -> bool) -> R<Vec<u8>> {
+    let o = run_full_cancellable(repo, args, input, cancelled)?;
+    if o.ok { Ok(o.stdout) } else { Err(err_of(&o)) }
+}
+
+/// `run_full` that stops git as soon as `cancelled()` (checked every 50 ms) says so, with the
+/// error `cancelled_error()`. On Unix git gets its own process group, so that the stop reaches its
+/// helpers (ssh, git-remote-https, upload-pack) too; see `stop`.
+fn run_full_cancellable(repo: &Path, args: &[&str], input: Option<Vec<u8>>, cancelled: impl Fn() -> bool) -> R<Out> {
     use std::io::Read;
-    let mut child = git_command(repo, args, input.is_some(), &[]).spawn().map_err(spawn_error)?;
+    if cancelled() {
+        return Err(cancelled_error());
+    }
+    let mut cmd = git_command(repo, args, input.is_some(), &[]);
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
+    let mut child = cmd.spawn().map_err(spawn_error)?;
     if let Some(data) = input {
         let mut stdin = child.stdin.take().unwrap();
         std::thread::spawn(move || stdin.write_all(&data));
@@ -160,18 +175,123 @@ fn run_cancellable(repo: &Path, args: &[&str], input: Option<Vec<u8>>, cancelled
             break s;
         }
         if cancelled() {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(CANCELLED.into());
+            stop(&mut child);
+            return Err(cancelled_error());
         }
         std::thread::sleep(std::time::Duration::from_millis(50));
     };
-    let o = Out { ok: status.success(), stdout: out.join().unwrap_or_default(), stderr: lossy(&errs.join().unwrap_or_default()) };
-    if o.ok { Ok(o.stdout) } else { Err(err_of(&o)) }
+    Ok(Out { ok: status.success(), stdout: out.join().unwrap_or_default(), stderr: lossy(&errs.join().unwrap_or_default()) })
 }
 
-/// The error of a `run_cancellable` that was cancelled (the caller no longer wants the answer).
-pub const CANCELLED: &str = "cancelled: a newer request replaced this one";
+/// Stop a git started by `run_full_cancellable` and wait for it. On Unix: SIGTERM to its process
+/// group, so that git's signal handlers remove its lock files (refs/…/*.lock, shallow.lock) and its
+/// helpers end too (SIGKILL would orphan them), then SIGKILL to what is left of the group after
+/// 2 s. On Windows `kill()`.
+fn stop(child: &mut std::process::Child) {
+    #[cfg(unix)]
+    {
+        // libc::kill rather than running `kill -TERM -<pgid>`: nothing to start (or find on PATH)
+        // while something already hangs, and libc is in the build anyway (tauri, notify use it).
+        let group = -(child.id() as libc::pid_t);
+        // SAFETY: kill() only sends a signal, to the group git was started in (process_group(0):
+        // its id is git's pid); that group exists until all its processes are reaped.
+        let signal = |sig| unsafe { libc::kill(group, sig) } == 0;
+        if signal(libc::SIGTERM) {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+            // git is reaped here once it exits (a zombie would keep the group alive); then wait
+            // for its helpers
+            while (child.try_wait().is_ok_and(|s| s.is_none()) || signal(0)) && std::time::Instant::now() < deadline {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            signal(libc::SIGKILL);
+        }
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+/// The error of a git stopped by `run_full_cancellable`: a newer request replaced it (blame), or
+/// the user cancelled it (lib.rs gives it the code `cancelled`).
+pub fn cancelled_error() -> String {
+    msg!("git.cancelled")
+}
+
+// ───────── cancellable operations (fetch, push) ─────────
+
+/// The stop flags of the operations the user can cancel now, by the id the frontend gave them.
+static CANCELS: LazyLock<Mutex<HashMap<u32, Arc<AtomicBool>>>> = LazyLock::new(Default::default);
+
+thread_local! {
+    /// The stop flag of the cancellable operation running on this thread. `run_op_cancellable`
+    /// reads it, so fetch and push keep their signatures, and their other callers can't cancel.
+    static CANCEL: std::cell::RefCell<Option<Arc<AtomicBool>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// A fetch or push the user can cancel (`cancel_op`), registered under `id` until dropped.
+/// lib.rs makes it before the command waits for the repository locks, so a Cancel reaches it then too.
+pub struct Cancellable {
+    id: u32,
+    flag: Arc<AtomicBool>,
+}
+
+impl Cancellable {
+    pub fn new(id: u32) -> Self {
+        let flag = Arc::new(AtomicBool::new(false));
+        lock(&CANCELS).insert(id, flag.clone());
+        Cancellable { id, flag }
+    }
+
+    /// Run `f` on this thread as this operation: its `run_op_cancellable` gits stop on a cancel.
+    pub fn run<T>(&self, f: impl FnOnce() -> T) -> T {
+        with_cancel(Some(self.flag.clone()), f)
+    }
+}
+
+impl Drop for Cancellable {
+    fn drop(&mut self) {
+        let mut m = lock(&CANCELS);
+        if m.get(&self.id).is_some_and(|f| Arc::ptr_eq(f, &self.flag)) {
+            m.remove(&self.id);
+        }
+    }
+}
+
+/// Cancel the running operation `id`; false when there is none (it ended). Takes no repository lock.
+pub fn cancel_op(id: u32) -> bool {
+    lock(&CANCELS).get(&id).map(|f| f.store(true, Ordering::Relaxed)).is_some()
+}
+
+/// The stop flag of the operation running on this thread, to hand on to worker threads (with_cancel).
+fn cancel_flag() -> Option<Arc<AtomicBool>> {
+    CANCEL.with_borrow(|c| c.clone())
+}
+
+/// Was the operation running on this thread cancelled?
+fn cancel_requested() -> bool {
+    CANCEL.with_borrow(|c| c.as_ref().is_some_and(|f| f.load(Ordering::Relaxed)))
+}
+
+/// Run `f` with `flag` as this thread's stop flag; the previous one is back afterwards, also after
+/// a panic (the blocking pool reuses its threads).
+fn with_cancel<T>(flag: Option<Arc<AtomicBool>>, f: impl FnOnce() -> T) -> T {
+    struct Restore(Option<Arc<AtomicBool>>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            CANCEL.set(self.0.take());
+        }
+    }
+    let _restore = Restore(CANCEL.replace(flag));
+    f()
+}
+
+/// `run_op` that stops when the operation it runs in (Cancellable::run) is cancelled: for the
+/// network commands that can hang (fetch, push), which a stop leaves without a half-done change.
+fn run_op_cancellable(repo: &Path, args: &[&str]) -> R<String> {
+    match cancel_flag() {
+        Some(f) => op_output(run_full_cancellable(repo, args, None, || f.load(Ordering::Relaxed))?),
+        None => run_op(repo, args),
+    }
+}
 
 fn spawn_error(e: std::io::Error) -> String {
     msg!("git.spawnFailed", exe = exe(), error = e.to_string())
@@ -290,7 +410,11 @@ fn run_op_in(repo: &Path, args: &[&str], input: Option<Vec<u8>>) -> R<String> {
 }
 
 fn run_op_env(repo: &Path, args: &[&str], input: Option<Vec<u8>>, envs: &[(&str, &str)]) -> R<String> {
-    let o = run_full_env(repo, args, input, envs)?;
+    op_output(run_full_env(repo, args, input, envs)?)
+}
+
+/// What run_op returns for a git that ran: its stdout and stderr together, or them as the error.
+fn op_output(o: Out) -> R<String> {
     let mut s = String::from_utf8_lossy(&o.stdout).trim().to_string();
     let e = o.stderr.trim();
     if !e.is_empty() {
@@ -379,7 +503,7 @@ mod tests {
         // what a downloaded repository's .git/config could hold
         sh(&d, &["config", "core.fsmonitor", &format!("touch '{}'; false", marker.display())]);
         status(&d).unwrap();
-        file_diff(&d, "a.txt", None, false, false).unwrap();
+        file_diff(&d, "a.txt", None, false, false, None).unwrap();
         blame(&d, "a.txt", None, "").unwrap();
         run(&d, &["check-ignore", "-q", "a.txt"]).ok();
         assert!(!marker.exists(), "the repository's core.fsmonitor command ran");
@@ -428,16 +552,16 @@ mod tests {
         assert!(in_repo(&r, "sub/../../x").is_err());
         assert!(in_repo(&r, "sub/file.txt").is_ok());
         assert!(resolve_conflict(&r, "/tmp/stashwick-should-not-exist", "x").is_err());
-        assert!(file_diff(&r, "../../etc/hosts", None, false, true).is_err());
+        assert!(file_diff(&r, "../../etc/hosts", None, false, true, None).is_err());
         assert!(create_tag(&r, "-d", "HEAD", "").is_err());
         assert!(create_branch(&r, "--force", "", false).is_err());
         assert!(serde_json::from_str::<SequencerOp>("\"gc\"").is_err());
         assert!(serde_json::from_str::<ResetMode>("\"bogus\"").is_err());
         // untracked fingerprint is stable, so polling doesn't re-render
         fs::write(r.join("u.txt"), "u\n").unwrap();
-        let a = file_diff(&r, "u.txt", None, false, true).unwrap();
+        let a = file_diff(&r, "u.txt", None, false, true, None).unwrap();
         assert!(!a.fingerprint.is_empty());
-        assert_eq!(a.fingerprint, file_diff(&r, "u.txt", None, false, true).unwrap().fingerprint);
+        assert_eq!(a.fingerprint, file_diff(&r, "u.txt", None, false, true, None).unwrap().fingerprint);
         // force-delete detection relies on this (English) message
         create_branch(&r, "side", "", true).unwrap();
         fs::write(r.join("a"), "b\n").unwrap();
@@ -466,8 +590,8 @@ mod tests {
         let before = fs::metadata(&idx).unwrap().modified().unwrap();
         assert_eq!(status(&r).unwrap().files.len(), 1);
         summary(&r);
-        assert!(file_diff(&r, "a.txt", None, false, false).unwrap().hunks.is_empty());
-        assert!(!file_diff(&r, "b.txt", None, false, false).unwrap().hunks.is_empty());
+        assert!(file_diff(&r, "a.txt", None, false, false, None).unwrap().hunks.is_empty());
+        assert!(!file_diff(&r, "b.txt", None, false, false, None).unwrap().hunks.is_empty());
         let paths = |c: CompareFiles| c.files.into_iter().map(|f| f.path).collect::<Vec<_>>();
         assert_eq!(paths(compare_files(&r, "HEAD", None, CompareMode::Direct).unwrap()), ["b.txt"]);
         compare_file_diff(&r, "HEAD", None, "a.txt", None).unwrap();

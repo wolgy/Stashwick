@@ -12,6 +12,7 @@ export default {
   'git.spawnFailed':
     'No se pudo ejecutar git ({exe}): {error}. ¿Está git instalado? ¿Es correcta la ruta en Ajustes?',
   'git.commandFailed': 'Falló el comando git',
+  'git.cancelled': 'Cancelado',
   'git.outsideRepo': '{path}: la ruta está fuera del repositorio',
   'git.badBranch': "Rama no válida \"{value}\": no puede empezar por '-'",
   'git.badBranchName': "Nombre de rama no válido \"{value}\": no puede empezar por '-'",
@@ -127,6 +128,10 @@ export default {
   'remote.emptyUrl': 'La URL está vacía.',
   'remote.noRemote': 'Este repositorio no tiene ningún remoto.',
   'remote.unknownWebPage': "No se conoce la página web del remoto '{remote}' ({url}).",
+  'remote.pushDiverged': '{target} tiene commits que tu rama no tiene, así que se rechazó el push. Tráelos primero o reemplázalos con un push forzado.',
+  'remote.pushStaleLease': '{target} ha cambiado desde la última vez que se obtuvo, así que se rechazó el push forzado: habría borrado commits que no has visto.',
+  'remote.pushRemoteRejected': 'El servidor rechazó el push a {target}: {reason}',
+  'remote.badExpected': 'Commit no válido para el push forzado: "{value}" no es un hash de commit completo.',
   'branches.notRemote': '{name}: no es una rama remota',
   'branches.mergeNoSkip': 'No se puede omitir un merge.',
   'branches.noTagName': 'No se indicó ningún nombre de etiqueta.',

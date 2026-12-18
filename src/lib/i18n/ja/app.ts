@@ -42,6 +42,7 @@ export default {
   resolveConflicts: 'コンフリクトを解決…',
 
   ready: '準備完了',
+  cancelOpTitle: '{title} を中止',
   tracking: '{upstream} を追跡中',
   trackingGone: '{upstream} を追跡中 (削除済み)',
   console: 'コンソール',

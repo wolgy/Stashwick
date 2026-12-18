@@ -1,15 +1,15 @@
 import { open } from '@tauri-apps/plugin-dialog'
 import { listen } from '@tauri-apps/api/event'
-import { api, type BranchScope, type BulkProgress, type BulkResult, type PullGroup, type BlameCommit, type BranchInfo, type Commit, type CompareMode, type FinishMethod, type FinishPlan, type FinishResult, type RebaseStep, type Remote, type ResetMode, type SequencerAction, type Worktree, type WorktreeMode } from './api'
+import { api, type BranchScope, type ErrorCode, type BulkProgress, type BulkResult, type PullGroup, type BlameCommit, type BranchInfo, type Commit, type CompareMode, type FinishMethod, type FinishPlan, type FinishResult, type RebaseStep, type Remote, type ResetMode, type SequencerAction, type Worktree, type WorktreeMode } from './api'
 import {
-  app, op, dialog, confirm, promptText, repo, toast, openWorktree, forgetRepoPath, saveConfig, addRepoPaths, workspace, openCompare, logConsole, refreshAll, visibleWorktrees, stateOp, openInEditor, openInTerminal, logFilter, copyName, listedRepo, type MenuItem, type Field,
+  app, op, newOpId, cancelDone, dialog, confirm, promptText, repo, toast, openWorktree, forgetRepoPath, saveConfig, addRepoPaths, workspace, openCompare, logConsole, refreshAll, visibleWorktrees, stateOp, openInEditor, openInTerminal, logFilter, copyName, listedRepo, type MenuItem, type Field,
 } from './store.svelte'
 import { t } from './i18n'
 import { reposIn, mapRepos, sectionById } from './sections'
 import { samePath, normPath, joinPath, parentDir, splitRemote, short, repoName, splitPath, sourceRoot, jvmReference, deletableUpstream } from './ui'
 
 export async function fetchAll() {
-  await op(t('actions.opFetch'), (r) => api.fetch(r), { success: t('actions.fetchedAll') })
+  await op(t('actions.opFetch'), (r, cancel) => api.fetch(r, cancel), { success: t('actions.fetchedAll'), cancellable: true })
 }
 
 export async function pull() {
@@ -65,17 +65,16 @@ export async function pullBranch(b: BranchInfo) {
 // ───────── workspace: Fetch All / Pull All ─────────
 // The run itself happens in the backend (fetch_repos / pull_repos: Rust threads, 4 repos at a time,
 // each under its repo lock); this side only shows progress from `bulk-progress` events and the results.
-// app.busy is left alone, so the rest of the app stays usable meanwhile.
-
-let bulkRun = 0
+// app.busy is left alone, so the rest of the app stays usable meanwhile. The status bar's Cancel
+// stops it by its `run` id (cancelOp): the fetches running stop, the repositories left are skipped.
 
 async function runBulk(title: string, paths: string[], call: (run: number) => Promise<BulkResult[]>) {
   if (app.bulk) {
     toast('info', t('actions.bulkStillRunning', { title: app.bulk.title }))
     return null
   }
-  const run = ++bulkRun
-  app.bulk = { title, done: 0, total: paths.length, pending: [...paths] }
+  const run = newOpId()
+  app.bulk = { run, title, done: 0, total: paths.length, pending: [...paths] }
   for (const p of paths) delete app.bulkNotes[p]
   const unlisten = await listen<BulkProgress>('bulk-progress', ({ payload: e }) => {
     if (e.run !== run || !app.bulk) return
@@ -84,7 +83,7 @@ async function runBulk(title: string, paths: string[], call: (run: number) => Pr
   })
   try {
     const res = await call(run)
-    report(title, res)
+    report(title, res, app.cancelling.includes(run))
     return res
   } catch (e) {
     logConsole(title, String(e), false, '')
@@ -92,6 +91,7 @@ async function runBulk(title: string, paths: string[], call: (run: number) => Pr
     return null
   } finally {
     unlisten()
+    cancelDone(run)
     app.bulk = null
     await refreshAll()
   }
@@ -105,8 +105,11 @@ const outcomeTitle = (o: BulkResult['outcome'], p: { title: string; repo: string
 const outcomeCount = (o: BulkResult['outcome'], count: number) =>
   t(({ fetched: 'actions.bulkCountFetched', updated: 'actions.bulkCountUpdated', 'up-to-date': 'actions.bulkCountUpToDate', skipped: 'actions.bulkCountSkipped', error: 'actions.bulkCountFailed' } as const)[o], { count })
 
-/** One Console entry per repository that did something worth reading, flags on skipped/failed rows, one toast. */
-function report(title: string, res: BulkResult[]) {
+/**
+ * One Console entry per repository that did something worth reading, flags on skipped/failed rows,
+ * one toast. `cancelled`: the user stopped the run (the repositories it didn't do are skipped).
+ */
+function report(title: string, res: BulkResult[], cancelled: boolean) {
   const n = (o: BulkResult['outcome']) => res.filter((r) => r.outcome === o).length
   for (const r of res) {
     if (r.outcome === 'error' || r.outcome === 'skipped') app.bulkNotes[r.path] = r
@@ -122,6 +125,7 @@ function report(title: string, res: BulkResult[]) {
   const parts = (['updated', 'fetched', 'up-to-date', 'skipped', 'error'] as const).filter((o) => n(o)).map((o) => outcomeCount(o, n(o)))
   const failed = n('error')
   const summary = parts.join(' · ')
+  if (cancelled) return toast('info', t('actions.bulkCancelled', { title, summary }))
   const text = !summary
     ? t('actions.bulkNothing', { title })
     : failed || n('skipped')
@@ -216,7 +220,79 @@ export async function pushDialog(branch: string | null = null, presetForce = fal
   })
   if (!res) return
   if (res.force && !(await confirm(t('actions.forcePush'), t('actions.forcePushConfirm', { branch: br }), t('actions.forcePush'), true))) return
-  await op(t('actions.pushTitle', { branch: br }), (x) => api.push(x, branch, !!res.force, !!res.tags), { success: t('actions.pushed', { branch: br }) })
+  await pushOp(branch, br, !!res.force, !!res.tags)
+}
+
+/** The push rejections the push flow explains in a dialog instead of an error toast (pushRejected). */
+const PUSH_REJECTED: ErrorCode[] = ['push-diverged', 'push-stale-lease', 'push-remote-rejected']
+
+/** Push `branch` (null = current; `br` its name); `expected`: the lease of a force push (api.push). */
+async function pushOp(branch: string | null, br: string, force: boolean, tags: boolean, expected: string | null = null) {
+  let rejected = null as { err: string; code: ErrorCode } | null
+  await op(t('actions.pushTitle', { branch: br }), (x, cancel) => api.push(x, branch, force, tags, expected, cancel), {
+    success: t('actions.pushed', { branch: br }),
+    cancellable: true,
+    handled: (err, code) => {
+      if (!code || !PUSH_REJECTED.includes(code)) return false
+      rejected = { err, code }
+      return true
+    },
+  })
+  if (rejected) await pushRejected(branch, br, tags, rejected.err, rejected.code)
+}
+
+/**
+ * A push the remote refused. The server's own refusal is only shown (forcing doesn't help). Else the
+ * branch pushed to is fetched and its commits that `br` lacks listed, with Pull (current branch only)
+ * and Force Push (not on a protected branch), which is pinned to the fetched tip: a commit pushed
+ * after this dialog showed makes it fail (and come back here) rather than be deleted unseen.
+ */
+async function pushRejected(branch: string | null, br: string, tags: boolean, err: string, code: ErrorCode) {
+  const title = t('actions.pushRejectedTitle', { branch: br })
+  if (code === 'push-remote-rejected') {
+    await dialog({ title, message: t('actions.pushServerRefused'), detail: err, ok: t('common.close'), cancel: null })
+    return
+  }
+  const d = await op(t('actions.opPushDiagnose', { branch: br }), (x, cancel) => api.pushDiagnosis(x, branch, cancel), { cancellable: true })
+  if (!d) return
+  const p = { target: d.target, branch: br, count: d.remoteOnlyCount }
+  const rebase = app.config.settings.pullRebase
+  const canPull = br === app.status?.branch
+  const canForce = !d.protected
+  const lines = [
+    !d.remoteOnlyCount
+      ? t('actions.pushRemoteMoved', p)
+      : code === 'push-stale-lease'
+        ? t('actions.pushStaleLease', p)
+        : t('actions.pushDiverged', p),
+    canPull ? t(rebase ? 'actions.pushHintPullRebase' : 'actions.pushHintPullMerge', p) : t('actions.pushHintCheckout', p),
+    !canForce
+      ? t('be.protect.forcePush', { branch: d.target })
+      : !d.remoteOnlyCount
+        ? ''
+        : d.allMine
+          ? t('actions.pushHintForceMine', p)
+          : t('actions.pushHintForceTheirs', p),
+  ]
+  const more = d.remoteOnlyCount - d.remoteOnly.length
+  const detail = d.remoteOnly.map((c) => `${short(c.hash)}  ${c.author}  ${c.subject}`).join('\n') + (more > 0 ? '\n' + t('actions.pushMoreCommits', { count: more }) : '')
+  const pullLabel = t(rebase ? 'actions.opPullRebase' : 'actions.opPullMerge')
+  const force = { label: t('actions.forcePush'), danger: true }
+  const main = canPull ? { label: pullLabel } : canForce ? force : null
+  const r = await dialog({
+    title,
+    message: lines.filter(Boolean).join('\n\n'),
+    detail: detail || undefined,
+    ok: main?.label ?? t('common.close'),
+    danger: main === force,
+    cancel: main ? undefined : null,
+    alt: canPull && canForce ? force : undefined,
+  })
+  if (!r || !main) return
+  if (r.alt || main === force) return pushOp(branch, br, true, tags, d.remoteTip)
+  // the branch pushed to, which may not be the upstream (a new branch whose name was taken)
+  const target = app.branches.find((b) => b.kind === 'remote' && b.name === d.target)
+  await (target ? pullBranch(target) : pull())
 }
 
 /** The other worktree a local branch is checked out in, if any. */
@@ -331,7 +407,7 @@ export async function newTag(rev: string, label: string) {
   const ok = await op(t('actions.opTag', { tag: name }), (x) => api.createTag(x, name, rev, r!.message ?? ''))
   const remote = remotes.length === 1 ? (r!.push ? def : '') : String(r!.push ?? '')
   if (ok !== undefined && remote)
-    await op(t('actions.opPushTag', { tag: name, remote }), (x) => api.pushTag(x, remote, name), { success: t('actions.pushedTo', { tag: name, remote }) })
+    await op(t('actions.opPushTag', { tag: name, remote }), (x, cancel) => api.pushTag(x, remote, name, cancel), { success: t('actions.pushedTo', { tag: name, remote }), cancellable: true })
 }
 
 // ───────── tags ─────────
@@ -375,7 +451,7 @@ export async function checkoutTag(tag: TagRef) {
 export async function pushTag(tag: TagRef) {
   const remote = await pickRemote(t('actions.pushTagTitle', { tag: tag.name }), t('actions.pushTagMessage', { tag: tag.name, hash: short(tag.hash) }), t('actions.push'))
   if (remote)
-    await op(t('actions.opPushTag', { tag: tag.name, remote }), (r) => api.pushTag(r, remote, tag.name), { success: t('actions.pushedTo', { tag: tag.name, remote }) })
+    await op(t('actions.opPushTag', { tag: tag.name, remote }), (r, cancel) => api.pushTag(r, remote, tag.name, cancel), { success: t('actions.pushedTo', { tag: tag.name, remote }), cancellable: true })
 }
 
 async function deleteTag(tag: TagRef) {
@@ -718,7 +794,7 @@ export async function finishWorktree(path: string) {
     if (ok !== undefined) done.push(t('actions.doneDeleted', { branch }))
   }
   if (res.push) {
-    const ok = await op(t('actions.pushTitle', { branch: target }), () => api.push(at ?? path, target, false, false), { affects })
+    const ok = await op(t('actions.pushTitle', { branch: target }), (_, cancel) => api.push(at ?? path, target, false, false, null, cancel), { affects, cancellable: true })
     if (ok !== undefined) done.push(t('actions.donePushed', { branch: target }))
   }
   toast('success', done.join(', '))

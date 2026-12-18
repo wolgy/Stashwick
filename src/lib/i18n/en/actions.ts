@@ -60,6 +60,8 @@ export default {
   bulkSummary: '{title}: {summary}',
   bulkSummaryDetails: '{title}: {summary} (details in the Console)',
   bulkNothing: '{title}: nothing to do',
+  /** the user stopped a Fetch All / Pull All; {summary}: what got done, e.g. "2 fetched · 3 skipped" */
+  bulkCancelled: '{title} cancelled: {summary}',
 
   // ───────── push ─────────
   /** verb: button */
@@ -84,6 +86,31 @@ export default {
   forcePush: 'Force Push',
   forcePushConfirm: 'Force push {branch}? Remote commits not in your branch will be lost (protected by --force-with-lease).',
   pushed: 'Pushed {branch}',
+  /** dialog when the remote refused a push */
+  pushRejectedTitle: 'Push of {branch} Rejected',
+  /** the server refused the push itself (a hook, a protection rule); its answer follows below */
+  pushServerRefused: "The server refused the push. Force pushing wouldn't help: the server decides what it accepts. Its answer:",
+  /** Console title: fetching the remote branch a rejected push went to, to show what is on it */
+  opPushDiagnose: 'Check the remote branch of {branch}',
+  /** {target}: the remote branch, e.g. origin/main; its commits are listed below */
+  pushDiverged: {
+    one: "{target} has {count} commit that {branch} doesn't have (below), so the push was rejected.",
+    other: "{target} has {count} commits that {branch} doesn't have (below), so the push was rejected.",
+  },
+  /** a force push (--force-with-lease) was refused because the remote branch moved since the last fetch */
+  pushStaleLease: {
+    one: "{target} changed after it was last fetched: it has {count} commit that {branch} doesn't have (below). The force push was stopped so that it doesn't delete it unseen.",
+    other: "{target} changed after it was last fetched: it has {count} commits that {branch} doesn't have (below). The force push was stopped so that it doesn't delete them unseen.",
+  },
+  pushRemoteMoved: "{target} changed after it was last fetched, but it has no commits that {branch} doesn't have now.",
+  /** below the listed commits: how many more there are */
+  pushMoreCommits: { one: '…and {count} more', other: '…and {count} more' },
+  /** what the Pull button of the rejected-push dialog does, by the pull setting */
+  pushHintPullMerge: 'Pull (merge) merges them into {branch}; then push again.',
+  pushHintPullRebase: 'Pull (rebase) puts the commits of {branch} on top of them; then push again.',
+  pushHintCheckout: 'To pull them, check out {branch} first.',
+  pushHintForceMine: 'They are all yours. Force Push replaces {target} with {branch} and removes them from it.',
+  pushHintForceTheirs: '⚠ Some of them are by other people. Force Push deletes them from {target}: their work is lost unless they still have it.',
 
   // ───────── branches ─────────
   checkedOutElsewhereTitle: 'Branch is checked out in another worktree',

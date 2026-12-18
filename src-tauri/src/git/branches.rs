@@ -351,7 +351,7 @@ fn tag_args<'a>(remote: &'a str, name: &str) -> R<(&'a str, String)> {
 /// `git push <remote> refs/tags/<name>`
 pub fn push_tag(repo: &Path, remote: &str, name: &str) -> R<String> {
     let (remote, refspec) = tag_args(remote, name)?;
-    run_op(repo, &["push", remote, &refspec])
+    run_op_cancellable(repo, &["push", remote, &refspec])
 }
 
 /// Delete the tag on the remote (`git push <remote> --delete refs/tags/<name>`); the local tag stays.
