@@ -9,6 +9,7 @@
   import { resizable } from '../lib/resizable.svelte'
   import { toggleRef, existingRefs, clickSelection, jumpKeepsSet, type TreeSelection } from '../lib/branchSet'
   import { untrack } from 'svelte'
+  import { folderRows, type FolderRow } from '../lib/branchFolders'
   import { t } from '../lib/i18n'
   import { rowLabels, labelText, labelRefs, type RowLabel } from '../lib/refLabels'
   import type { RefKind } from '../lib/bindings/RefKind'
@@ -19,6 +20,8 @@
   let { active }: { active: boolean } = $props()
 
   const ROW = 24
+  /** how much further in a folder's branches start in the branch tree (px) */
+  const DIR_INDENT = 14
   const LANE = 14
   /** a commit's dot tooltip, by its main color (see mainColor) */
   const mainTip = (c: Commit) => {
@@ -669,10 +672,22 @@
   })
   const tags = $derived(app.branches.filter((b) => b.kind === 'tag' && b.name.toLowerCase().includes(tf)))
 
+  // branches in folders by the `/` in their names. A folder starts closed, unless it holds the current
+  // branch; a branch filter opens them all.
+  const currentName = $derived(app.branches.find((b) => b.kind === 'local' && b.current)?.name ?? '')
+  const dirKey = (section: string, path: string) => `d:${section}:${path}`
+  const dirOpen = (section: string, path: string, holdsCurrent: boolean) => !!tf || !(collapsed[dirKey(section, path)] ?? !holdsCurrent)
+  // (rows are built only for the sections and remotes that are open: a folded remote can hold thousands)
+  const localRows = $derived(collapsed.local ? [] : folderRows(locals, (b) => b.name, (p) => dirOpen('l', p, currentName.startsWith(p + '/'))))
+  const remoteRows = $derived(
+    Object.fromEntries(Object.entries(remotesByName).map(([r, list]) => [r, collapsed.remote || remoteFolded(r, list.length) ? [] : folderRows(list, (b) => b.name.slice(r.length + 1), (p) => dirOpen('r:' + r, p, false))])),
+  )
+  const leaves = (rows: FolderRow<BranchInfo>[]) => rows.flatMap((x) => (x.kind === 'leaf' ? [x.item] : []))
+
   // the branches and tags the tree shows, top to bottom (Shift-click selects a range of them)
   const treeOrder = $derived([
-    ...(collapsed.local ? [] : locals),
-    ...(collapsed.remote ? [] : Object.entries(remotesByName).flatMap(([r, list]) => (remoteFolded(r, list.length) ? [] : list))),
+    ...(collapsed.local ? [] : leaves(localRows)),
+    ...(collapsed.remote ? [] : Object.entries(remotesByName).flatMap(([r, list]) => (remoteFolded(r, list.length) ? [] : leaves(remoteRows[r])))),
     ...(collapsed.tags ? [] : tags),
   ].map((b) => b.full))
 
@@ -762,6 +777,12 @@
       <button class="node top" class:on={shownSet.has('HEAD')} onclick={() => setBranches(['HEAD'])}>{t('log.headCurrent')}</button>
 
       <!-- a branch's eye adds it to the set of branches the Log shows, or takes it out; shown on hover, and always on the branches in the set -->
+      <!-- a folder of branches (`fix/…`); `base`: the padding of the section's branches -->
+      {#snippet dir(row: Extract<FolderRow<BranchInfo>, { kind: 'dir' }>, section: string, base: number)}
+        <button class="node leaf dir" style:padding-left="{base - 12 + row.depth * DIR_INDENT}px" onclick={() => (collapsed[dirKey(section, row.key)] = row.open)} title={row.key}>
+          <span class="caret dim">{row.open ? '▾' : '▸'}</span><span class="ellipsis">🗀 {row.name}</span> <span class="dim">{row.count}</span>
+        </button>
+      {/snippet}
       {#snippet eye(b: BranchInfo)}
         {@const shown = shownSet.has(b.full)}
         <button class="flat eye" class:shown aria-pressed={shown} onclick={() => setBranches(toggleRef(app.logFilter.branches, b.full))} title={t(shown ? 'log.eyeHide' : 'log.eyeShow')}><Icon name="eye" /></button>
@@ -769,18 +790,23 @@
 
       <button class="node head" onclick={() => (collapsed.local = !collapsed.local)}>{collapsed.local ? '▸' : '▾'} {t('log.local')} <span class="dim">{locals.length}</span></button>
       {#if !collapsed.local}
-        {#each locals as b (b.full)}
+        {#each localRows as row (row.key)}
+          {#if row.kind === 'dir'}
+            {@render dir(row, 'l', 22)}
+          {:else}
+          {@const b = row.item}
           <div class="leafrow">
             <button
               class="node leaf"
+              style:padding-left="{22 + row.depth * DIR_INDENT}px"
               class:on={treeSelSet.has(b.full)}
               class:current={b.current}
               onclick={(e) => clickTree(b, e)}
               ondblclick={() => !b.current && checkout(b)}
               oncontextmenu={(e) => treeMenu(b, e)}
-              title={(b.upstream ? t('log.tracks', { upstream: b.upstream }) : t('log.noUpstream')) + (otherWorktree(b) ? '\n' + t('log.checkedOutInWorktreeLine', { worktree: b.worktree ?? '' }) : '')}
+              title={(row.depth ? b.name + '\n' : '') + (b.upstream ? t('log.tracks', { upstream: b.upstream }) : t('log.noUpstream')) + (otherWorktree(b) ? '\n' + t('log.checkedOutInWorktreeLine', { worktree: b.worktree ?? '' }) : '')}
             >
-              <span class="ellipsis grow">{b.current ? '◆ ' : ''}{b.name}</span>
+              <span class="ellipsis grow">{b.current ? '◆ ' : ''}{row.name}</span>
               {#if b.base}{@render baseMark(b)}{/if}
               {#if otherWorktree(b)}<span class="wt" title={t('log.checkedOutInWorktree', { worktree: b.worktree ?? '' })}>⧉</span>{/if}
               {#if b.ahead}<span class="ab">↑{b.ahead}</span>{/if}
@@ -789,6 +815,7 @@
             </button>
             {@render eye(b)}
           </div>
+          {/if}
         {/each}
       {/if}
 
@@ -798,14 +825,19 @@
           {@const folded = remoteFolded(rname, list.length)}
           <button class="node sub" onclick={() => (collapsed['r:' + rname] = !folded)}>{folded ? '▸' : '▾'} {rname} <span class="dim">{list.length}</span></button>
           {#if !folded}
-            {#each list as b (b.full)}
+            {#each remoteRows[rname] as row (row.key)}
+              {#if row.kind === 'dir'}
+                {@render dir(row, 'r:' + rname, 34)}
+              {:else}
+              {@const b = row.item}
               <div class="leafrow">
-                <button class="node leaf deep" class:on={treeSelSet.has(b.full)} onclick={(e) => clickTree(b, e)} ondblclick={() => checkout(b)} oncontextmenu={(e) => treeMenu(b, e)}>
-                  <span class="ellipsis">{b.name.slice(rname.length + 1)}</span>
+                <button class="node leaf" style:padding-left="{34 + row.depth * DIR_INDENT}px" title={row.depth ? b.name : undefined} class:on={treeSelSet.has(b.full)} onclick={(e) => clickTree(b, e)} ondblclick={() => checkout(b)} oncontextmenu={(e) => treeMenu(b, e)}>
+                  <span class="ellipsis">{row.name}</span>
                   {#if b.base}{@render baseMark(b)}{/if}
                 </button>
                 {@render eye(b)}
               </div>
+              {/if}
             {/each}
           {/if}
         {/each}
@@ -1062,8 +1094,9 @@
     padding-left: 22px;
     font-size: 12.5px;
   }
-  .node.deep {
-    padding-left: 34px;
+  .node.dir .caret {
+    width: 10px;
+    flex: none;
   }
   /* a branch row: the branch, and its eye over the right end */
   .leafrow {
