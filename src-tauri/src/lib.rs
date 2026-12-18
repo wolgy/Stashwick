@@ -42,6 +42,7 @@ macro_rules! str_enum {
 /// `msg!`: declared first so every module can use it.
 #[macro_use]
 mod i18n;
+mod askpass;
 mod cli;
 mod editors;
 mod git;
@@ -512,6 +513,12 @@ fn set_base_branches(bases: std::collections::HashMap<String, String>) {
     git::set_base_branches(bases);
 }
 
+/// The user's answer to sign-in prompt `id` (see askpass.rs); None: cancelled.
+#[tauri::command]
+fn askpass_reply(id: u32, answer: Option<String>) -> bool {
+    askpass::reply(id, answer)
+}
+
 /// The OS's preferred languages, most preferred first (BCP 47 tags such as "zh-Hans-CN").
 #[tauri::command]
 fn system_locales() -> Vec<String> {
@@ -757,6 +764,10 @@ async fn install_cli(app: tauri::AppHandle) -> Ipc<cli::Installed> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // started by git or ssh for a sign-in prompt: answer it through the running app and exit
+    if let Some(code) = askpass::helper() {
+        std::process::exit(code);
+    }
     extend_path();
     // `stashwick .` from a terminal: check the path, start the app detached, return at once
     if let Some(code) = cli::detach() {
@@ -768,6 +779,15 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .setup(|app| {
+            let (h, h2) = (app.handle().clone(), app.handle().clone());
+            askpass::start(
+                move |p| {
+                    let _ = h.emit("askpass", p);
+                },
+                move |id| {
+                    let _ = h2.emit("askpass-withdrawn", id);
+                },
+            );
             let cwd = std::env::current_dir().unwrap_or_default();
             on_launch(app.handle(), &cli::args(), &cwd.to_string_lossy(), false);
             Ok(())
@@ -778,7 +798,7 @@ pub fn run() {
             commit_file_diff, blame, line_history, compare_commits, compare_files, compare_file_diff, branches, remote_names, remote_list, remote_add, remote_rename, remote_remove, remote_set_url, checkout, checkout_carry, create_branch, delete_branch, delete_tag, rename_branch, merge, rebase,
             sequencer, cherry_pick, revert, reset, squash, reword, undo_commit, fixup_commit, commit_patch, open_commit_on_remote, rebase_plan, interactive_rebase, create_tag, push_tag, delete_remote_tag, fetch, pull, pull_branch, push, push_diagnosis, stash_list, stash_push, stash_action,
             conflict_versions, resolve_conflict, accept_side, worktree_list, worktree_add, copy_ignored, worktree_action, finish_plan, finish_worktree, finish_delete_branch, open_repo, summaries, save_index, watch_repos, repo_details, fetch_repos, pull_repos, cancel_op, scan_repos, existing_dirs, path_exists, content_roots, clone_dir_name, clone_repo,
-            init_repo, set_git_path, set_base_branches,
+            init_repo, set_git_path, set_base_branches, askpass_reply,
             git_version, find_editors, editor_command_for, open_in_editor, terminal_choices, open_in_terminal, load_config, save_config, take_launches, cli_info, install_cli
         ])
         .run(tauri::generate_context!())

@@ -14,6 +14,7 @@ import type { BulkProgress } from './bindings/BulkProgress'
 import type { BulkResult } from './bindings/BulkResult'
 import type { CarryOutcome } from './bindings/CarryOutcome'
 import type { ChangedFile } from './bindings/ChangedFile'
+import type { AskpassPrompt } from './bindings/AskpassPrompt'
 import type { LineHistory } from './bindings/LineHistory'
 import type { CheckoutKind } from './bindings/CheckoutKind'
 import type { CliInfo } from './bindings/CliInfo'
@@ -85,6 +86,7 @@ export type {
   Commit,
   CarryOutcome,
   CommitDetail,
+  AskpassPrompt,
   LineHistory,
   ContainingBranches,
   CompareCommits,
@@ -297,6 +299,8 @@ export const api = {
   setGitPath: (path: string) => call<void>('set_git_path', { path }),
   /** the chosen base branches (Config.baseBranches) after a change; loadConfig gives the backend the saved ones */
   setBaseBranches: (bases: Record<string, string>) => call<void>('set_base_branches', { bases }),
+  /** the user's answer to a sign-in prompt (the askpass event); null: cancelled */
+  askpassReply: (id: number, answer: string | null) => call<boolean>('askpass_reply', { id, answer }),
   gitVersion: () => call<string>('git_version'),
   /** the editors installed, with the editor command for each */
   findEditors: () => call<FoundEditor[]>('find_editors'),

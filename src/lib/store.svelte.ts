@@ -1,6 +1,6 @@
 import { isTauri } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { api, IpcError, type ErrorCode, type LogOrder, type Launch, type WatchFailure, type BranchInfo, type BulkResult, type CompareMode, type RebaseCommit, type RepoStatus, type RepoSummary, type SequencerOp, type Worktree } from './api'
+import { api, IpcError, type ErrorCode, type LogOrder, type Launch, type WatchFailure, type BranchInfo, type BulkResult, type CompareMode, type RebaseCommit, type RepoStatus, type RepoSummary, type SequencerOp, type Worktree, type AskpassPrompt } from './api'
 import { singleFlight } from './singleFlight'
 import { existingRefs } from './branchSet'
 import { setLocale, t, type LocaleSetting } from './i18n'
@@ -102,7 +102,7 @@ export interface Toast {
 }
 
 export type Field =
-  | { key: string; label: string; type: 'text' | 'textarea'; value?: string; placeholder?: string }
+  | { key: string; label: string; type: 'text' | 'textarea' | 'password'; value?: string; placeholder?: string }
   /** text field with a Browse… button that opens a folder picker */
   | { key: string; label: string; type: 'folder'; value?: string; placeholder?: string }
   | { key: string; label: string; type: 'checkbox'; value?: boolean }
@@ -118,6 +118,8 @@ export interface DialogSpec {
   danger?: boolean
   /** a second action beside OK (e.g. Force Push next to Pull): the result then has `alt: true` */
   alt?: { label: string; danger?: boolean }
+  /** for closeDialog */
+  id?: string
   resolve: (v: Record<string, any> | null) => void
 }
 
@@ -380,10 +382,24 @@ export function logConsole(title: string, output: string, ok: boolean, repoPath:
 }
 
 // ───────── dialogs / menus ─────────
+let dialogChain: Promise<unknown> = Promise.resolve()
+/** Show a dialog; resolves with its values, or null when cancelled. One shows at a time: a dialog asked
+ *  for while another is open (a sign-in prompt arriving mid-dialog) waits for it to close. */
 export function dialog(spec: Omit<DialogSpec, 'resolve'>): Promise<Record<string, any> | null> {
-  return new Promise((resolve) => {
-    app.dialog = { ...spec, resolve }
-  })
+  const shown = dialogChain.then(() =>
+    spec.id && closedDialogs.delete(spec.id) ? null : new Promise<Record<string, any> | null>((resolve) => (app.dialog = { ...spec, resolve })),
+  )
+  dialogChain = shown
+  return shown
+}
+/** dialogs closed (closeDialog) while still waiting for their turn: skipped when it comes */
+const closedDialogs = new Set<string>()
+/** Close dialog `id` as if cancelled: the open one, or one still waiting for its turn. */
+export function closeDialog(id: string) {
+  const d = app.dialog
+  if (d?.id !== id) return void closedDialogs.add(id)
+  app.dialog = null
+  d.resolve(null)
 }
 export async function confirm(title: string, message: string, ok = t('common.ok'), danger = false, detail?: string) {
   return (await dialog({ title, message, ok, danger, detail })) !== null
@@ -756,6 +772,39 @@ export async function op<T>(
     if (busy.cancel !== null) cancelDone(busy.cancel)
     await refreshAffected([...(r ? [r] : []), ...(opts.affects ?? [])])
   }
+}
+
+// ───────── sign-in prompts (see src-tauri/src/askpass.rs) ─────────
+
+let askChain: Promise<unknown> = Promise.resolve()
+/** A prompt of git's or ssh's (a password, a passphrase, an unknown host): asked one at a time. */
+export function onAskpass(p: AskpassPrompt) {
+  askChain = askChain.then(() => answerPrompt(p)).catch((e) => toast('error', String(e)))
+}
+
+/** The prompt's helper went away unanswered (its operation was cancelled): its dialog goes too. */
+export function onAskpassWithdrawn(id: number) {
+  closeDialog(`askpass:${id}`)
+}
+
+async function answerPrompt(p: AskpassPrompt) {
+  let answer: string | null = null
+  const id = `askpass:${p.id}`
+  if (p.kind === 'yes-no') {
+    const r = await dialog({ id, title: t('store.signInHostTitle'), message: t('store.signInHostMessage'), detail: p.prompt, ok: t('store.signInConnect') })
+    if (r) answer = 'yes'
+  } else {
+    const r = await dialog({
+      id,
+      title: t('store.signInTitle'),
+      message: t('store.signInMessage'),
+      detail: p.prompt,
+      fields: [{ key: 'v', label: t(p.kind === 'secret' ? 'store.signInSecret' : 'store.signInText'), type: p.kind === 'secret' ? 'password' : 'text' }],
+      ok: t('store.signIn'),
+    })
+    if (r) answer = String(r.v ?? '')
+  }
+  await api.askpassReply(p.id, answer)
 }
 
 // ───────── workspace / repo management ─────────

@@ -15,6 +15,17 @@ export default {
   notWatching: 'Not watching {repo} for changes; checking it every few seconds instead',
   /** error toast of an operation; {title}: the operation (e.g. "Push main"), {error}: git's message */
   opFailed: '{title} failed:\n{error}',
+  /** Sign-in dialog for git or ssh (fetch, push, clone); its detail shows git's own prompt, in English */
+  signInTitle: 'Sign In',
+  signInMessage: 'Git needs an answer to go on:',
+  /** field label for a password, token or passphrase */
+  signInSecret: 'Password, token or passphrase',
+  signInText: 'Answer',
+  signIn: 'Sign In',
+  /** ssh connects to a host for the first time; the detail shows its fingerprint */
+  signInHostTitle: 'Unknown Host',
+  signInHostMessage: 'This is the first connection to this host. Check its fingerprint before you connect: once accepted, it is added to your known hosts.',
+  signInConnect: 'Connect',
   /** {workspace}: the workspace's name */
   reposAdded: { one: 'Added {count} repository to {workspace}', other: 'Added {count} repositories to {workspace}' },
   openRepoFailed: 'Could not open the repository',

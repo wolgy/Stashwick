@@ -1,12 +1,12 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte'
   import { listen } from '@tauri-apps/api/event'
-  import type { RepoChanged, WatchFailure } from './lib/api'
+  import type { AskpassPrompt, RepoChanged, WatchFailure } from './lib/api'
   import { localizeDeep, t } from './lib/i18n'
   import {
     app, initApp, refreshAll, refreshStatus, refreshSummaries, workspace, setActiveRepo, closeTab,
     watching, syncWatch, watchFailed, onRepoChanged, refreshActive,
-    refreshPolled, polled, openLaunches, refreshStaleSummaries, setCopySource, copySelectedName, toggleSidebar, cancelOp,
+    refreshPolled, polled, openLaunches, refreshStaleSummaries, setCopySource, copySelectedName, toggleSidebar, cancelOp, onAskpass, onAskpassWithdrawn,
   } from './lib/store.svelte'
   import { numberedRepos } from './lib/sections'
   import { fetchAll, pull, pullDialog, pushDialog, sequencer, stashChanges, fetchWorkspace, pullWorkspace, reviewWorktree, finishWorktree } from './lib/actions'
@@ -63,6 +63,8 @@
       listen<RepoChanged>('repo-changed', ({ payload: e }) => onRepoChanged(e.path, e.refs, e.files)),
       listen<WatchFailure>('watch-failed', ({ payload: f }) => watchFailed([localizeDeep(f)])),
       listen('cli-open', () => openLaunches()),
+      listen<AskpassPrompt>('askpass', ({ payload }) => onAskpass(payload)),
+      listen<number>('askpass-withdrawn', ({ payload }) => onAskpassWithdrawn(payload)),
     ]
     // Watching: the active repository's status on focus, the other sidebar rows on focus and every
     // 90 s while focused, and a repository that can't be watched like below. Not watching: the open

@@ -326,6 +326,8 @@ fn git_command(repo: &Path, args: &[&str], input: bool, envs: &[(&str, &str)]) -
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .stdin(if input { Stdio::piped() } else { Stdio::null() });
+    // sign-in prompts go to the app's window (askpass.rs)
+    cmd.envs(crate::askpass::env().iter().map(|(k, v)| (*k, v.as_str())));
     cmd.envs(envs.iter().copied());
     #[cfg(windows)]
     {

@@ -28,7 +28,7 @@
     for (const f of d.fields ?? []) v[f.key] = f.value ?? (f.type === 'checkbox' ? false : f.type === 'select' ? f.options[0]?.value : '')
     values = v
     tick().then(() => {
-      const el = dlgEl?.querySelector<HTMLElement>('input[type=text],input:not([type]),textarea,select') ?? dlgEl?.querySelector<HTMLElement>('button.ok')
+      const el = dlgEl?.querySelector<HTMLElement>('input[type=text],input[type=password],input:not([type]),textarea,select') ?? dlgEl?.querySelector<HTMLElement>('button.ok')
       el?.focus()
       if (el instanceof HTMLInputElement) el.select()
     })
@@ -206,6 +206,8 @@
               <select bind:value={values[f.key]}>
                 {#each f.options as o}<option value={o.value}>{o.label}</option>{/each}
               </select>
+            {:else if f.type === 'password'}
+              <input type="password" bind:value={values[f.key]} placeholder={f.placeholder} autocomplete="off" />
             {:else}
               <input type="text" bind:value={values[f.key]} placeholder={f.placeholder} spellcheck="false" />
             {/if}
