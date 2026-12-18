@@ -256,11 +256,144 @@ fn blame_capped(repo: &Path, path: &str, rev: Option<&str>, slot: &str, cap: usi
     }
 }
 
+// ───────── line history ─────────
+
+/// Commits listed at most by a line history.
+const MAX_LINE_HISTORY: usize = 300;
+
+/// A commit that changed the lines a line history follows, with its change to them.
+#[derive(Serialize, Debug, Clone)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct LineChange {
+    pub hash: String,
+    pub author: String,
+    pub time: i64,
+    pub subject: String,
+    /// the change to those lines only (git log -L)
+    pub diff: crate::patch::FileDiff,
+}
+
+#[derive(Serialize, Debug, Clone)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct LineHistory {
+    /// newest first
+    pub changes: Vec<LineChange>,
+    /// the lines followed, in the revision it starts from: the one annotated, or HEAD for the
+    /// working tree (the selected lines moved by uncommitted changes above them)
+    pub start: u32,
+    pub end: u32,
+    /// more commits changed them than are listed (MAX_LINE_HISTORY)
+    pub truncated: bool,
+}
+
+/// Lines `start..=end` (1-based) of the working tree's `path` as lines of HEAD's version, from the
+/// uncommitted changes (`git diff -U0 HEAD`): lines added above them move them down. An end inside
+/// an added block goes to the HEAD lines around it.
+fn head_lines(repo: &Path, path: &str, start: u32, end: u32) -> R<(u32, u32)> {
+    let raw = run(repo, &["diff", "--no-ext-diff", "--no-textconv", "--no-color", "-U0", "HEAD", "--", &lit(path)])?;
+    let d = crate::patch::parse(&raw);
+    // a working-tree line's HEAD line: moved by the lines added and deleted above it
+    let map = |w: u32, end_side: bool| {
+        let mut shift: i64 = 0;
+        for h in &d.hunks {
+            let (os, oc, ns, nc) = (h.old_start as i64, h.old_count as i64, h.new_start as i64, h.new_count as i64);
+            // a 0-count side starts after its start line
+            let new_first = if nc == 0 { ns + 1 } else { ns };
+            let w = w as i64;
+            if w < new_first {
+                break;
+            }
+            if w < new_first + nc {
+                // inside changed lines: the HEAD lines they replace; inside added lines (oc 0, added
+                // after HEAD line os), the HEAD line after them for a start, before them for an end
+                let line = match (oc, end_side) {
+                    (0, false) => os + 1,
+                    (0, true) => os,
+                    (_, false) => os,
+                    (_, true) => os + oc - 1,
+                };
+                return line.max(1) as u32;
+            }
+            shift += nc - oc;
+        }
+        (w as i64 - shift).max(1) as u32
+    };
+    let (a, b) = (map(start, false), map(end, true));
+    Ok((a.min(b), a.max(b)))
+}
+
+/// The commits that changed lines `start..=end` (1-based) of `path`, newest first, each with its
+/// change to them (`git log -L`), from `rev` back, or for the working tree (None) from HEAD.
+pub fn line_history(repo: &Path, path: &str, rev: Option<&str>, start: u32, end: u32) -> R<LineHistory> {
+    in_repo(repo, path)?;
+    if start == 0 || end < start {
+        return Err(msg!("annotate.badLines"));
+    }
+    let (from, (start, end)) = match rev {
+        Some(r) => (not_option("revision", r)?.to_string(), (start, end)),
+        None => {
+            if !has_head(repo) || !run_full(repo, &["cat-file", "-e", &format!("HEAD:{path}")], None)?.ok {
+                return Err(msg!("annotate.notInHead"));
+            }
+            ("HEAD".to_string(), head_lines(repo, path, start, end)?)
+        }
+    };
+    let range = format!("-L{start},{end}:{path}");
+    let max = format!("--max-count={}", MAX_LINE_HISTORY + 1);
+    let args = ["log", "--no-color", "--no-ext-diff", "--no-textconv", &max, "--format=%x1e%H%x1f%an%x1f%at%x1f%s", &range, &from, "--"];
+    let raw = run_capped(repo, &args, MAX_DIFF_BYTES)?.ok_or_else(|| msg!("annotate.historyTooLarge"))?;
+    let mut changes = Vec::new();
+    for chunk in raw.split(|b| *b == 0x1e).filter(|c| !c.is_empty()) {
+        let nl = chunk.iter().position(|b| *b == b'\n').unwrap_or(chunk.len());
+        let head = lossy(&chunk[..nl]);
+        let f: Vec<&str> = head.splitn(4, '\x1f').collect();
+        if f.len() < 4 {
+            continue;
+        }
+        let patch = chunk.get(nl..).unwrap_or_default();
+        let patch = &patch[patch.iter().position(|b| !b.is_ascii_whitespace()).unwrap_or(patch.len())..];
+        changes.push(LineChange {
+            hash: f[0].into(),
+            author: f[1].into(),
+            time: f[2].parse().unwrap_or(0),
+            subject: f[3].into(),
+            diff: crate::patch::parse(patch).to_view(),
+        });
+    }
+    let truncated = changes.len() > MAX_LINE_HISTORY;
+    changes.truncate(MAX_LINE_HISTORY);
+    Ok(LineHistory { changes, start, end, truncated })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::git::test_util::*;
     use std::fs;
+
+    #[test]
+    fn line_history_lists_the_commits_that_changed_those_lines() {
+        let d = tmp_repo("line-history");
+        let ten: String = (1..=10).map(|i| format!("{i}\n")).collect();
+        commit_with(&d, &[("f.txt", &ten)], "base");
+        commit_with(&d, &[("f.txt", &ten.replace("5\n", "five\n"))], "line 5");
+        commit_with(&d, &[("f.txt", &ten.replace("5\n", "five\n").replace("9\n", "nine\n"))], "line 9");
+        let subjects = |h: &LineHistory| h.changes.iter().map(|c| c.subject.clone()).collect::<Vec<_>>();
+        let h = line_history(&d, "f.txt", Some("HEAD"), 4, 6).unwrap();
+        assert_eq!(subjects(&h), ["line 5", "base"]);
+        assert!(h.changes[0].diff.hunks[0].lines.iter().any(|l| l.kind == '+' && l.text == "five"));
+        // the working tree: two lines added at the top move line 5 to 7; it is followed in HEAD as 5
+        fs::write(d.join("f.txt"), format!("new a\nnew b\n{}", fs::read_to_string(d.join("f.txt")).unwrap())).unwrap();
+        let h = line_history(&d, "f.txt", None, 7, 7).unwrap();
+        assert_eq!((h.start, h.end), (5, 5));
+        assert_eq!(subjects(&h), ["line 5", "base"]);
+        // a file not committed yet has no history
+        fs::write(d.join("new.txt"), "x\n").unwrap();
+        assert!(line_history(&d, "new.txt", None, 1, 1).is_err());
+        let _ = fs::remove_dir_all(&d);
+    }
 
     #[test]
     fn a_newer_blame_stops_the_running_one() {

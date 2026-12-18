@@ -203,6 +203,9 @@ export default {
     'Lines of this file cannot be staged or rolled back one by one (a symbolic link, or a file that git reads as binary or through a filter). Stage or roll back the whole file.',
   'diff.nothingSelected': 'Nothing selected',
   'diff.conflicts': 'File has merge conflicts — use the conflict resolver.',
+  'annotate.badLines': 'Select the lines to show the history of',
+  'annotate.notInHead': 'This file is not committed yet, so its lines have no history',
+  'annotate.historyTooLarge': 'The history of these lines is too large to show',
   // watch (watch.rs)
   'watch.notWorkingTree': '{path}: not a working tree',
   // cli (cli.rs): opening a path, Install Command Line Tool…

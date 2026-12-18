@@ -9,6 +9,24 @@ export default {
   clickForDetails: 'Click for details · double-click to show in Log',
   showInLog: 'Show in Log',
   annotatePrevious: 'Annotate Previous Revision',
+  /** Menu item and button; {line}: a line number */
+  showLineHistory: 'Show History for Line {line}',
+  /** {start}–{end}: the picked line numbers */
+  showLinesHistory: 'Show History for Lines {start}–{end}',
+  lineHistoryTip: 'Every commit that changed these lines, each with its change to them (git log -L)',
+  pickLinesTip: 'Click a line number to pick the line, Shift-click to pick a range, then show their history',
+  /** Title of the line history; {line}, {start}, {end}: line numbers */
+  lineN: 'line {line}',
+  linesNM: 'lines {start}–{end}',
+  lineHistory: 'History',
+  /** shown when uncommitted lines above the picked ones moved them: their numbers in the last commit */
+  inHead: 'lines {start}–{end} in HEAD',
+  inHeadTip: 'Uncommitted changes above them moved these lines; the history follows them as they are in the last commit',
+  lineHistoryLoading: 'Reading the history…',
+  lineHistoryNone: 'No commit changed these lines',
+  lineHistoryItemTip: 'Double-click to show the commit in the Log',
+  /** {count}: how many commits are listed */
+  lineHistoryTruncated: { one: 'Only the newest {count} commit is listed', other: 'Only the newest {count} commits are listed' },
   copyRevision: 'Copy Revision Number',
   copySubject: 'Copy Subject',
   backTip: 'Back to the newer revision',

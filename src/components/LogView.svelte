@@ -1320,28 +1320,6 @@
     padding: 0 4px;
     font-size: 11px;
   }
-  .modal-back {
-    position: fixed;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.4);
-    z-index: 60;
-    display: flex;
-    padding: 30px;
-  }
-  .modal {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    background: var(--panel);
-    border: 1px solid var(--border2);
-    border-radius: 8px;
-    overflow: hidden;
-    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
-  }
-  .modal-head {
-    padding: 6px 10px;
-    border-bottom: 1px solid var(--border);
-  }
   .modal-body {
     flex: 1;
     min-height: 0;

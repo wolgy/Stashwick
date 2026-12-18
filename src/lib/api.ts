@@ -14,6 +14,7 @@ import type { BulkProgress } from './bindings/BulkProgress'
 import type { BulkResult } from './bindings/BulkResult'
 import type { CarryOutcome } from './bindings/CarryOutcome'
 import type { ChangedFile } from './bindings/ChangedFile'
+import type { LineHistory } from './bindings/LineHistory'
 import type { CheckoutKind } from './bindings/CheckoutKind'
 import type { CliInfo } from './bindings/CliInfo'
 import type { FoundEditor } from './bindings/FoundEditor'
@@ -84,6 +85,7 @@ export type {
   Commit,
   CarryOutcome,
   CommitDetail,
+  LineHistory,
   ContainingBranches,
   CompareCommits,
   CompareFiles,
@@ -187,6 +189,9 @@ export const api = {
   /** parents: the commit's parents when known (empty for a root commit), saves looking them up */
   commitFileDiff: (repo: string, hash: string, parents: string[] | null, path: string, origPath: string | null) =>
     call<FileDiff>('commit_file_diff', { repo, hash, parents, path, origPath }),
+  /** the commits that changed lines start–end (1-based) of `path` at `rev` (null: the working tree), newest first */
+  lineHistory: (repo: string, path: string, rev: string | null, start: number, end: number) =>
+    call<LineHistory>('line_history', { repo, path, rev, start, end }),
   /** rev null = the working tree, with uncommitted lines */
   /** slot: where the blame is shown; a newer blame in the same slot cancels the one still running */
   blame: (repo: string, path: string, rev: string | null, slot: string) => call<Blame>('blame', { repo, path, rev, slot }),

@@ -1,5 +1,6 @@
 <script lang="ts">
   import Icon from './Icon.svelte'
+  import LineHistory from './LineHistory.svelte'
   import { tick, untrack } from 'svelte'
   import { api, type Blame, type BlameCommit, type CommitDetail } from '../lib/api'
   import { app, repo, showMenu, openInEditor, closeTab, type AnnotateTarget, type MenuItem } from '../lib/store.svelte'
@@ -17,6 +18,34 @@
   /** hash of the commit picked in the gutter: its lines are highlighted and its details shown */
   let selHash = $state<string | null>(null)
   let detail = $state<CommitDetail | null>(null)
+
+  /** lines picked by their numbers (1-based, a ≤ b), for Show History for Lines */
+  let picked = $state<{ a: number; b: number } | null>(null)
+  let pickAnchor = 0
+  /** the line history shown over the tab */
+  let history = $state<{ repo: string; path: string; rev: string | null; start: number; end: number } | null>(null)
+
+  function pickLine(line: number, extend: boolean) {
+    if (extend && picked) {
+      picked = { a: Math.min(pickAnchor, line), b: Math.max(pickAnchor, line) }
+      return
+    }
+    pickAnchor = line
+    picked = picked && picked.a === line && picked.b === line ? null : { a: line, b: line }
+  }
+  const inPicked = (line: number) => !!picked && line >= picked.a && line <= picked.b
+  /** the picked lines, or `line` alone when it is outside them */
+  const rangeFor = (line?: number) => (line === undefined || inPicked(line) ? picked : { a: line, b: line })
+  const historyLabel = (r: { a: number; b: number }) =>
+    r.a === r.b ? t('annotate.showLineHistory', { line: r.a }) : t('annotate.showLinesHistory', { start: r.a, end: r.b })
+  /** the history of the picked lines, or of `line` when it is outside them */
+  function showLineHistory(line?: number) {
+    const r = repo()
+    const at = app.annotate
+    const range = rangeFor(line)
+    if (!r || !at || !range) return
+    history = { repo: r, path: at.path, rev: at.rev, start: range.a, end: range.b }
+  }
 
   let scroller = $state<HTMLDivElement>()
   let scrollTop = $state(0)
@@ -67,6 +96,7 @@
       error = null
       selHash = null
       detail = null
+      picked = null
       loading = true
     }
     try {
@@ -158,11 +188,13 @@
     if (!c.uncommitted) showInLog(c.hash)
   }
 
-  function lineMenu(ci: number, orig: number, e: MouseEvent) {
+  function lineMenu(ci: number, orig: number, line: number, e: MouseEvent) {
     const c = data?.commits[ci]
     if (!c) return
     pick(ci)
     const items: (MenuItem | '-')[] = [
+      { label: historyLabel(rangeFor(line)!), action: () => showLineHistory(line) },
+      '-',
       { label: t('annotate.showInLog'), disabled: c.uncommitted, action: () => reveal(c) },
       { label: t('annotate.annotatePrevious'), disabled: !c.previous, action: () => annotatePrevious(c, orig) },
       '-',
@@ -193,6 +225,11 @@
       </span>
     {/if}
     {#if loading}<span class="dim small">{t('annotate.annotating')}</span>{/if}
+    {#if picked}
+      <button class="flat" onclick={() => showLineHistory()} title={t('annotate.lineHistoryTip')}>
+        {historyLabel(picked)}
+      </button>
+    {/if}
     {#if target && !target.rev}
       <button class="flat" onclick={() => openInEditor([target.path])} title={t('annotate.openInEditor')}>{t('annotate.openInEditor')}</button>
     {/if}
@@ -224,7 +261,7 @@
                 title={lab.tip}
                 onclick={() => pick(l.commit)}
                 ondblclick={() => reveal(data!.commits[l.commit])}
-                oncontextmenu={(e) => lineMenu(l.commit, l.orig, e)}
+                oncontextmenu={(e) => lineMenu(l.commit, l.orig, idx + 1, e)}
               >
                 {#if head}
                   <span class="g-date">{lab.date}</span>
@@ -232,7 +269,15 @@
                   <span class="g-hash dim">{lab.hash}</span>
                 {/if}
               </div>
-              <span class="ln" style="width:{numW}ch">{idx + 1}</span>
+              <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+              <span
+                class="ln"
+                class:picked={inPicked(idx + 1)}
+                style="width:{numW}ch"
+                title={t('annotate.pickLinesTip')}
+                onclick={(e) => pickLine(idx + 1, e.shiftKey)}
+                oncontextmenu={(e) => lineMenu(l.commit, l.orig, idx + 1, e)}>{idx + 1}</span
+              >
             </div>
             <span class="code">{l.text}</span>
           </div>
@@ -265,6 +310,9 @@
         <button class="flat" onclick={() => (selHash = null)} title={t('annotate.hideDetails')}><Icon name="close" /></button>
       </div>
     </div>
+  {/if}
+  {#if history}
+    <LineHistory {...history} onClose={() => (history = null)} />
   {/if}
 </div>
 
@@ -361,6 +409,15 @@
     padding-right: 8px;
     color: var(--fg3);
     background: var(--panel);
+    cursor: pointer;
+    user-select: none;
+  }
+  .ln:hover {
+    color: var(--fg);
+  }
+  .ln.picked {
+    color: var(--accent-fg);
+    background: var(--accent);
   }
   .code {
     flex: 1;
