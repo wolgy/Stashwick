@@ -560,17 +560,12 @@ fn parse_name_status(raw: &[u8]) -> Vec<ChangedFile> {
     out
 }
 
-pub fn commit_detail(repo: &Path, hash: &str) -> R<CommitDetail> {
-    not_option("commit", hash)?;
-    let raw = run_s(repo, &["show", "-s", "--format=%H%x1f%P%x1f%aN%x1f%aE%x1f%at%x1f%cN%x1f%cE%x1f%ct%x1f%B", hash])?;
-    let f: Vec<&str> = raw.splitn(9, '\x1f').collect();
-    if f.len() < 9 {
-        return Err(msg!("log.readFailed"));
-    }
-    let parents: Vec<String> = f[1].split(' ').filter(|s| !s.is_empty()).map(String::from).collect();
-    let diff = |what: &str| match parents.first() {
-        Some(p) => run(repo, &["diff", "--no-ext-diff", "--no-textconv", "-z", what, "-M", p, hash]),
-        None => run(repo, &["diff-tree", "--root", "--no-commit-id", "-r", "-z", what, "-M", hash]),
+/// The files changed from commit `from` to commit `to` (None: `to` is a root commit), with their
+/// line counts (none past MAX_COUNTED_FILES). Both must be hashes or checked revisions.
+pub(super) fn diff_files(repo: &Path, from: Option<&str>, to: &str) -> R<Vec<ChangedFile>> {
+    let diff = |what: &str| match from {
+        Some(p) => run(repo, &["diff", "--no-ext-diff", "--no-textconv", "-z", what, "-M", p, to]),
+        None => run(repo, &["diff-tree", "--root", "--no-commit-id", "-r", "-z", what, "-M", to]),
     };
     let mut files = parse_name_status(&diff("--name-status")?);
     if files.len() <= MAX_COUNTED_FILES
@@ -581,6 +576,18 @@ pub fn commit_detail(repo: &Path, hash: &str) -> R<CommitDetail> {
             f.lines = counts.remove(&f.path);
         }
     }
+    Ok(files)
+}
+
+pub fn commit_detail(repo: &Path, hash: &str) -> R<CommitDetail> {
+    not_option("commit", hash)?;
+    let raw = run_s(repo, &["show", "-s", "--format=%H%x1f%P%x1f%aN%x1f%aE%x1f%at%x1f%cN%x1f%cE%x1f%ct%x1f%B", hash])?;
+    let f: Vec<&str> = raw.splitn(9, '\x1f').collect();
+    if f.len() < 9 {
+        return Err(msg!("log.readFailed"));
+    }
+    let parents: Vec<String> = f[1].split(' ').filter(|s| !s.is_empty()).map(String::from).collect();
+    let files = diff_files(repo, parents.first().map(String::as_str), hash)?;
     Ok(CommitDetail {
         hash: f[0].into(),
         parents,

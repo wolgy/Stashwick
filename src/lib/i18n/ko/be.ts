@@ -23,6 +23,8 @@ export default {
   'git.badRevision': "잘못된 리비전 \"{value}\": '-'로 시작할 수 없습니다",
   'git.badStartPoint': "잘못된 시작 지점 \"{value}\": '-'로 시작할 수 없습니다",
   'git.badStash': "잘못된 스태시 \"{value}\": '-'로 시작할 수 없습니다",
+  // stash.rs
+  'stash.gone': '이 스태시는 더 이상 없습니다. 그 사이에 팝되거나 삭제되었습니다.',
   'git.badTagName': "잘못된 태그 이름 \"{value}\": '-'로 시작할 수 없습니다",
   'git.badTarget': "잘못된 대상 \"{value}\": '-'로 시작할 수 없습니다",
   'git.badUrl': "잘못된 URL \"{value}\": '-'로 시작할 수 없습니다",

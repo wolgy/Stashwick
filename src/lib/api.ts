@@ -61,6 +61,7 @@ import type { ResetMode } from './bindings/ResetMode'
 import type { SequencerAction } from './bindings/SequencerAction'
 import type { SequencerOp } from './bindings/SequencerOp'
 import type { StashAction } from './bindings/StashAction'
+import type { StashContent } from './bindings/StashContent'
 import type { StashEntry } from './bindings/StashEntry'
 import type { StateKind } from './bindings/StateKind'
 import type { WatchFailure } from './bindings/WatchFailure'
@@ -126,6 +127,7 @@ export type {
   SequencerAction,
   SequencerOp,
   StashAction,
+  StashContent,
   StashEntry,
   StateKind,
   WatchFailure,
@@ -252,8 +254,14 @@ export const api = {
   /** fetches the branch a push of `branch` (null = current) goes to and compares: why a push was rejected */
   pushDiagnosis: (repo: string, branch: string | null, cancel?: number) => call<PushDiagnosis>('push_diagnosis', { repo, branch, cancel }),
   stashList: (repo: string) => call<StashEntry[]>('stash_list', { repo }),
+  /** hash: StashEntry.hash */
+  stashContent: (repo: string, hash: string) => call<StashContent>('stash_content', { repo, hash }),
+  /** one file of stashContent */
+  stashFileDiff: (repo: string, hash: string, path: string, origPath: string | null) =>
+    call<FileDiff>('stash_file_diff', { repo, hash, path, origPath }),
   stashPush: (repo: string, message: string, untracked: boolean) => call<string>('stash_push', { repo, message, untracked }),
-  stashAction: (repo: string, action: StashAction, stash: string) => call<string>('stash_action', { repo, action, stash }),
+  /** hash: StashEntry.hash (its stash@{n} may have shifted) */
+  stashAction: (repo: string, action: StashAction, hash: string) => call<string>('stash_action', { repo, action, hash }),
   conflictVersions: (repo: string, path: string) => call<ConflictVersions>('conflict_versions', { repo, path }),
   resolveConflict: (repo: string, path: string, content: string) => call<string>('resolve_conflict', { repo, path, content }),
   acceptSide: (repo: string, path: string, side: ConflictSide) => call<string>('accept_side', { repo, path, side }),

@@ -26,6 +26,8 @@ export default {
   'git.badRevision': "Invalid revision \"{value}\": must not start with '-'",
   'git.badStartPoint': "Invalid start point \"{value}\": must not start with '-'",
   'git.badStash': "Invalid stash \"{value}\": must not start with '-'",
+  // stash.rs
+  'stash.gone': 'This stash is no longer there: it was popped or dropped meanwhile.',
   'git.badTagName': "Invalid tag name \"{value}\": must not start with '-'",
   'git.badTarget': "Invalid target \"{value}\": must not start with '-'",
   'git.badUrl': "Invalid URL \"{value}\": must not start with '-'",

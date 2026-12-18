@@ -23,7 +23,8 @@
   }: {
     title: string
     heading?: Snippet
-    size?: 'normal' | 'wide' | 'narrow' | 'large'
+    /** huge: a file list and a diff side by side (a stash's content) */
+    size?: 'normal' | 'wide' | 'narrow' | 'large' | 'huge'
     onclose: () => void
     closeDisabled?: boolean
     backdropCloses?: boolean
@@ -41,7 +42,7 @@
   onpointerdown={(e) => (downOnBackdrop = e.target === e.currentTarget)}
   onclick={(e) => backdropCloses && downOnBackdrop && e.target === e.currentTarget && onclose()}
 >
-  <div class="panel" class:wide={size === 'wide'} class:narrow={size === 'narrow'} class:large={size === 'large'} role="dialog" aria-modal="true" aria-label={title}>
+  <div class="panel" class:wide={size === 'wide'} class:narrow={size === 'narrow'} class:large={size === 'large'} class:huge={size === 'huge'} role="dialog" aria-modal="true" aria-label={title}>
     <div class="head row">
       <b class="grow ellipsis">{#if heading}{@render heading()}{:else}{title}{/if}</b>
       {@render actions?.()}
@@ -82,6 +83,11 @@
   .panel.large {
     width: 880px;
     max-height: 86vh;
+  }
+  .panel.huge {
+    width: 1240px;
+    height: 84vh;
+    max-height: 84vh;
   }
   .head {
     padding: 8px 12px;

@@ -31,6 +31,14 @@ export default {
   stashApplyTooltip: 'Apply, keep the stash',
   stashDeleteTooltip: 'Delete',
   noStashes: 'No stashes',
+  /** button: show the files and diffs of a stash */
+  stashShow: 'Show',
+  stashShowTooltip: 'Show the files and changes in this stash, before applying it',
+  stashBackTooltip: 'All stashes',
+  stashLoading: 'Reading the stash…',
+  stashNoFiles: 'This stash changes no files',
+  /** below a stash's file list; {count} untracked files were not listed */
+  stashUntrackedOmitted: '{count} more untracked files not listed',
   dropStashTitle: 'Drop Stash',
   /** {ref} is the stash (stash@{0}), {message} its message */
   dropStashConfirm: 'Delete {ref} "{message}"? This cannot be undone.',
