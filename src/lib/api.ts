@@ -20,6 +20,7 @@ import type { TerminalChoices } from './bindings/TerminalChoices'
 import type { CliInstalled } from './bindings/CliInstalled'
 import type { Commit } from './bindings/Commit'
 import type { CommitDetail } from './bindings/CommitDetail'
+import type { ContainingBranches } from './bindings/ContainingBranches'
 import type { CompareCommits } from './bindings/CompareCommits'
 import type { CompareFiles } from './bindings/CompareFiles'
 import type { CompareMode } from './bindings/CompareMode'
@@ -81,6 +82,7 @@ export type {
   CliInstalled,
   Commit,
   CommitDetail,
+  ContainingBranches,
   CompareCommits,
   CompareFiles,
   CompareMode,
@@ -178,6 +180,8 @@ export const api = {
   /** the row of commit `hash` in the Log for `query` (skip and limit aside), from 0; null: the query doesn't list it */
   logRow: (repo: string, query: LogQuery, hash: string) => call<number | null>('log_row', { repo, query, hash }),
   commitDetail: (repo: string, hash: string) => call<CommitDetail>('commit_detail', { repo, hash }),
+  /** the local and remote branches whose history includes commit `hash` */
+  containingBranches: (repo: string, hash: string) => call<ContainingBranches>('containing_branches', { repo, hash }),
   /** parents: the commit's parents when known (empty for a root commit), saves looking them up */
   commitFileDiff: (repo: string, hash: string, parents: string[] | null, path: string, origPath: string | null) =>
     call<FileDiff>('commit_file_diff', { repo, hash, parents, path, origPath }),

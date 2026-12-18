@@ -25,6 +25,8 @@ export interface Settings {
   logPageSize: number
   /** the Log's commit order: newest first across branches, or each branch's commits together */
   logOrder: LogOrder
+  /** the Log follows only the first parent of merge commits (`git log --first-parent`) */
+  logFirstParent: boolean
   /** the Log's branch and tag labels go before the commit message instead of after it */
   logLabelsFirst: boolean
   /** one label per kind (local branches, remote branches, tags) with a count of the others */
@@ -74,7 +76,7 @@ const defaultConfig = (): Config => ({
   sidebarHidden: false,
   cloneParent: '',
   baseBranches: {},
-  settings: { gitPath: '', editor: 'zed', findEditors: true, terminal: '', terminalCommand: '', pullRebase: false, logPageSize: 1000, logOrder: 'date', logLabelsFirst: false, logCompactLabels: true, logTagLabels: false, treeClick: 'jump', theme: 'auto', groupByDir: false, hiddenWorktreeDirs: '', watchFiles: true, language: 'auto' },
+  settings: { gitPath: '', editor: 'zed', findEditors: true, terminal: '', terminalCommand: '', pullRebase: false, logPageSize: 1000, logOrder: 'date', logFirstParent: false, logLabelsFirst: false, logCompactLabels: true, logTagLabels: false, treeClick: 'jump', theme: 'auto', groupByDir: false, hiddenWorktreeDirs: '', watchFiles: true, language: 'auto' },
 })
 
 export interface ConsoleEntry {

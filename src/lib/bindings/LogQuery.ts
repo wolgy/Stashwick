@@ -19,4 +19,9 @@ inMain?: boolean,
 /**
  * default: by date
  */
-order?: LogOrder, };
+order?: LogOrder, 
+/**
+ * follow only the first parent of merge commits (`--first-parent`): a branch's own line of
+ * history, each merge one row, without the commits it brought in
+ */
+firstParent?: boolean, };

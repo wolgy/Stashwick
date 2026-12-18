@@ -90,6 +90,9 @@ export default {
   orderTopo: 'Topologically',
   orderDateTip: 'Newest commits first, across all branches',
   orderTopoTip: "Each branch's commits kept together, however old they are",
+  /** Checkbox in the Log's filter bar (git log --first-parent) */
+  firstParent: 'First parent only',
+  firstParentTip: 'Follow only the first parent of merge commits: each merge is one row, without the commits it brought in. Shows what was merged into a branch, and when.',
   // columns and commit details
   subject: 'Subject',
   author: 'Author',
@@ -124,6 +127,14 @@ export default {
   committer: 'Committer',
   refs: 'Refs',
   parents: 'Parents',
+  /** Label in the commit details: the branches whose history includes the commit (where it has got to) */
+  inBranches: 'In',
+  inBranchesTip: 'The local and remote branches that contain this commit',
+  inBranchesLoading: 'Looking…',
+  inBranchesNone: 'Not on any branch',
+  inBranchesFailed: 'Could not read the branches',
+  /** after the first branches; the tooltip lists the others */
+  inBranchesMore: { one: 'and {count} more', other: 'and {count} more' },
   selectCommit: 'Select a commit',
   previousFile: 'Previous file',
   nextFile: 'Next file',

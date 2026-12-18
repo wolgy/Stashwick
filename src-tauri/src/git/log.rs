@@ -81,6 +81,11 @@ pub struct LogQuery {
     #[serde(default)]
     #[cfg_attr(test, ts(as = "Option<LogOrder>", optional))]
     pub order: LogOrder,
+    /// follow only the first parent of merge commits (`--first-parent`): a branch's own line of
+    /// history, each merge one row, without the commits it brought in
+    #[serde(default)]
+    #[cfg_attr(test, ts(as = "Option<bool>", optional))]
+    pub first_parent: bool,
 }
 
 fn parse_refs(d: &str) -> Vec<RefLabel> {
@@ -126,6 +131,9 @@ fn log_args(repo: &Path, q: &LogQuery, format: &str) -> R<Option<LogArgs>> {
         "--decorate=full".into(),
         format!("--format={format}"),
     ];
+    if q.first_parent {
+        a.push("--first-parent".into());
+    }
     let author = q.author.as_ref().map(|s| s.trim()).filter(|s| !s.is_empty());
     let text = q.text.as_ref().map(|s| s.trim()).filter(|s| !s.is_empty());
     if let Some(au) = author {
@@ -536,6 +544,38 @@ pub fn commit_detail(repo: &Path, hash: &str) -> R<CommitDetail> {
     })
 }
 
+/// The branches whose history includes a commit: where it has got to (`test`, `origin/pre`…).
+#[derive(Serialize, Debug, Clone, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct ContainingBranches {
+    /// local branch names, sorted
+    pub local: Vec<String>,
+    /// remote branches as `origin/x`, sorted; without a remote's `HEAD`
+    pub remote: Vec<String>,
+}
+
+/// The local and remote branches that contain `hash` (`git for-each-ref --contains`). With a
+/// commit-graph file this is quick; without one git walks the history of every branch, so the Log
+/// asks for it apart from the commit's details.
+pub fn containing_branches(repo: &Path, hash: &str) -> R<ContainingBranches> {
+    not_option("commit", hash)?;
+    let raw = run_s(repo, &["for-each-ref", "--format=%(refname)", "--contains", hash, "refs/heads", "refs/remotes"])?;
+    let mut out = ContainingBranches::default();
+    for l in raw.lines() {
+        if let Some(n) = l.strip_prefix("refs/heads/") {
+            out.local.push(n.into());
+        } else if let Some(n) = l.strip_prefix("refs/remotes/")
+            && !n.ends_with("/HEAD")
+        {
+            out.remote.push(n.into());
+        }
+    }
+    out.local.sort();
+    out.remote.sort();
+    Ok(out)
+}
+
 /// The commit as an email-style patch (`git format-patch -1 --stdout`), for `git am`;
 /// plain text whatever the `format.*` settings say.
 pub fn commit_patch(repo: &Path, hash: &str) -> R<String> {
@@ -583,6 +623,25 @@ mod tests {
         assert_eq!(by("dependabot[bot]", None), Ok(1));
         assert_eq!(by("DEPENDABOT[bot]", Some("bump")), Ok(1));
         assert_eq!(by("foo[", None), Ok(0), "an unbalanced bracket is no regex error");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn containing_branches_lists_where_a_commit_has_got_to() {
+        let d = tmp_repo("containing");
+        sh(&d, &["commit", "-q", "--allow-empty", "-m", "base"]);
+        sh(&d, &["checkout", "-q", "-b", "fix"]);
+        sh(&d, &["commit", "-q", "--allow-empty", "-m", "the fix"]);
+        let fix = run_s(&d, &["rev-parse", "HEAD"]).unwrap().trim().to_string();
+        sh(&d, &["branch", "test"]);
+        sh(&d, &["branch", "pre", "main"]);
+        // a remote branch that has it, and a remote HEAD, which is left out
+        sh(&d, &["update-ref", "refs/remotes/origin/test", &fix]);
+        sh(&d, &["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/test"]);
+        let c = containing_branches(&d, &fix).unwrap();
+        assert_eq!(c.local, ["fix", "test"]);
+        assert_eq!(c.remote, ["origin/test"]);
+        assert!(containing_branches(&d, "--all").is_err());
         let _ = fs::remove_dir_all(&d);
     }
 

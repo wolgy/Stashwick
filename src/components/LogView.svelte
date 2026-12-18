@@ -1,6 +1,6 @@
 <script lang="ts">
   import Icon from './Icon.svelte'
-  import { api, noteDiff, type BranchInfo, type Commit, type CommitDetail, type FileDiff, type ChangedFile, type LogQuery } from '../lib/api'
+  import { api, noteDiff, type BranchInfo, type Commit, type CommitDetail, type FileDiff, type ChangedFile, type LogQuery, type ContainingBranches } from '../lib/api'
   import { app, repo, op, showMenu, setCopySource, saveConfig, toast, type MenuItem } from '../lib/store.svelte'
   import { layoutGraph, newGraphState, laneColor, mainColor, MAIN, LOCAL_MAIN, type GraphRow, type GraphState } from '../lib/graph'
   import { branchMenuItems, tagMenuItems, chosenBase, annotate, compareWithCurrent, compareWithWorkingTree, compareTwoCommits, checkout, checkoutTag, newBranch, newTag, resetTo, rebaseOnto, newWorktree, otherWorktree, squashCommits, rewordCommit, interactiveRebaseFrom, cherryPick, revertCommit, undoCommit, fixupCommit, openCommitOnRemote, copyCommitMessage, copyCommitPatch, copyPathMenu, openInEditorItem } from '../lib/actions'
@@ -49,6 +49,33 @@
   const detailRefs = $derived.by(() => {
     const h = detail?.hash
     return h ? (commits.find((c) => c.hash === h)?.refs ?? []) : []
+  })
+  /** the branches whose history includes the selected commit (b null: still looking, or it failed) */
+  let contains = $state.raw<{ hash: string; b: ContainingBranches | null; failed?: boolean } | null>(null)
+  const CONTAINS_SHOWN = 20
+  const containsAll = $derived<{ n: string; kind: RefKind }[]>(
+    contains?.b ? [...contains.b.local.map((n) => ({ n, kind: 'local' as const })), ...contains.b.remote.map((n) => ({ n, kind: 'remote' as const }))] : [],
+  )
+  // asked apart from the details (it can take a while without a commit-graph file), and again when
+  // refs move; while the Log is hidden, not until it is shown again
+  const detailHash = $derived(detail?.hash)
+  let containsKey = '' // the last query's repo, commit and refs; a reply to an older one is dropped
+  $effect(() => {
+    const h = detailHash
+    const r = repo()
+    const key = `${r}\0${h}\0${app.refsToken}`
+    if (!h || !r) {
+      contains = null
+      containsKey = ''
+      return
+    }
+    if (!active || key === containsKey) return
+    containsKey = key
+    if (untrack(() => contains)?.hash !== h) contains = { hash: h, b: null }
+    api.containingBranches(r, h).then(
+      (b) => containsKey === key && (contains = { hash: h, b }),
+      () => containsKey === key && (contains = { hash: h, b: null, failed: true }),
+    )
   })
   let treeFilter = $state('')
   let collapsed = $state<Record<string, boolean>>({ tags: true })
@@ -193,6 +220,7 @@
       limit,
       inMain: true,
       order: app.config.settings.logOrder,
+      firstParent: app.config.settings.logFirstParent,
     }
   }
   /** `upTo` (with reset false): load the next pages up to that row (a jump to a branch head) */
@@ -214,10 +242,12 @@
     loading = true
     error = null
     try {
-      const page = await api.log(r, query(reset ? 0 : commits.length, limit))
+      const q = query(reset ? 0 : commits.length, limit)
+      const page = await api.log(r, q)
       if (id !== reqId) return
       if (reset) graphState = newGraphState()
-      const rows = layoutGraph(page, graphState)
+      // first parents only: the other parents of a merge aren't listed, so no lines go to them
+      const rows = layoutGraph(q.firstParent ? page.map((c) => ({ ...c, parents: c.parents.slice(0, 1) })) : page, graphState)
       commits = reset ? page : [...commits, ...page]
       graph = reset ? rows : [...graph, ...rows]
       exhausted = page.length < limit
@@ -338,7 +368,7 @@
     const refs = app.refsToken
     const r = app.config.activeRepo
     const f = app.logFilter
-    const key = JSON.stringify([r, f.branches, f.path, f.author, f.text, app.config.settings.logOrder])
+    const key = JSON.stringify([r, f.branches, f.path, f.author, f.text, app.config.settings.logOrder, app.config.settings.logFirstParent])
     if (key !== seenKey) due = 'filters'
     else if (refs !== seenRefs) due ??= 'refs'
     else return // the same filters again (Show in Log, Show History)
@@ -810,6 +840,9 @@
         <option value="date">{t('log.orderDate')}</option>
         <option value="topo">{t('log.orderTopo')}</option>
       </select>
+      <label class="row first-parent" title={t('log.firstParentTip')}>
+        <input type="checkbox" bind:checked={app.config.settings.logFirstParent} onchange={saveConfig} />{t('log.firstParent')}
+      </label>
     </div>
     <div class="thead row">
       <span class="th-graph" style="width:{layout.graph}px"></span>
@@ -908,6 +941,21 @@
               {/each}
             </span>
           {/if}
+          <span class="dim" title={t('log.inBranchesTip')}>{t('log.inBranches')}</span>
+          <span class="detail-refs">
+            {#if contains?.failed}
+              <span class="dim">{t('log.inBranchesFailed')}</span>
+            {:else if !contains?.b}
+              <span class="dim">{t('log.inBranchesLoading')}</span>
+            {:else if !containsAll.length}
+              <span class="dim">{t('log.inBranchesNone')}</span>
+            {:else}
+              {#each containsAll.slice(0, CONTAINS_SHOWN) as b (b.kind + b.n)}<span class="ref {b.kind}" title={refKind(b.kind)}>{b.n}</span>{/each}
+              {#if containsAll.length > CONTAINS_SHOWN}
+                <span class="dim" title={containsAll.slice(CONTAINS_SHOWN).map((b) => b.n).join('\n')}>{t('log.inBranchesMore', { count: containsAll.length - CONTAINS_SHOWN })}</span>
+              {/if}
+            {/if}
+          </span>
           {#if detail.parents.length}
             <span class="dim">{t('log.parents')}</span>
             <span>
@@ -1081,6 +1129,11 @@
     gap: 6px;
     background: var(--panel);
     border-bottom: 1px solid var(--border);
+  }
+  .first-parent {
+    gap: 4px;
+    white-space: nowrap;
+    font-size: 12px;
   }
   .chip {
     display: inline-flex;

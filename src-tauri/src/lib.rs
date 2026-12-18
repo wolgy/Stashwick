@@ -198,6 +198,7 @@ cmd_mut!(add_to_ignore(patterns: Vec<String>, local: bool) -> String => |r| git:
 cmd!(log(query: LogQuery) -> Vec<git::Commit> => |r| git::log(r, &query));
 cmd!(log_row(query: LogQuery, hash: String) -> Option<usize> => |r| git::log_row(r, &query, &hash));
 cmd!(commit_detail(hash: String) -> git::CommitDetail => |r| git::commit_detail(r, &hash));
+cmd!(containing_branches(hash: String) -> git::ContainingBranches => |r| git::containing_branches(r, &hash));
 cmd!(commit_file_diff(hash: String, parents: Option<Vec<String>>, path: String, orig_path: Option<String>) -> patch::FileDiff
     => |r| git::commit_file_diff(r, &hash, parents, &path, orig_path.as_deref()));
 cmd!(blame(path: String, rev: Option<String>, slot: Option<String>) -> git::Blame
@@ -764,7 +765,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             system_locales,
-            status, file_diff, apply_lines, stage, unstage, rollback, commit, last_message, protected_branch_of, add_to_ignore, ignore_patterns, log, log_row, commit_detail,
+            status, file_diff, apply_lines, stage, unstage, rollback, commit, last_message, protected_branch_of, add_to_ignore, ignore_patterns, log, log_row, commit_detail, containing_branches,
             commit_file_diff, blame, compare_commits, compare_files, compare_file_diff, branches, remote_names, remote_list, remote_add, remote_rename, remote_remove, remote_set_url, checkout, create_branch, delete_branch, delete_tag, rename_branch, merge, rebase,
             sequencer, cherry_pick, revert, reset, squash, reword, undo_commit, fixup_commit, commit_patch, open_commit_on_remote, rebase_plan, interactive_rebase, create_tag, push_tag, delete_remote_tag, fetch, pull, pull_branch, push, push_diagnosis, stash_list, stash_push, stash_action,
             conflict_versions, resolve_conflict, accept_side, worktree_list, worktree_add, worktree_action, finish_plan, finish_worktree, finish_delete_branch, open_repo, summaries, save_index, watch_repos, repo_details, fetch_repos, pull_repos, cancel_op, scan_repos, existing_dirs, path_exists, content_roots, clone_dir_name, clone_repo,
