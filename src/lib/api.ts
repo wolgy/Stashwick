@@ -12,6 +12,7 @@ import type { BranchScope } from './bindings/BranchScope'
 import type { BulkOutcome } from './bindings/BulkOutcome'
 import type { BulkProgress } from './bindings/BulkProgress'
 import type { BulkResult } from './bindings/BulkResult'
+import type { CarryOutcome } from './bindings/CarryOutcome'
 import type { ChangedFile } from './bindings/ChangedFile'
 import type { CheckoutKind } from './bindings/CheckoutKind'
 import type { CliInfo } from './bindings/CliInfo'
@@ -81,6 +82,7 @@ export type {
   TerminalChoices,
   CliInstalled,
   Commit,
+  CarryOutcome,
   CommitDetail,
   ContainingBranches,
   CompareCommits,
@@ -201,6 +203,8 @@ export const api = {
   remoteRemove: (repo: string, name: string) => call<string>('remote_remove', { repo, name }),
   remoteSetUrl: (repo: string, name: string, url: string, push: boolean) => call<string>('remote_set_url', { repo, name, url, push }),
   checkout: (repo: string, name: string, kind: CheckoutKind) => call<string>('checkout', { repo, name, kind }),
+  /** checkout after git refused it for uncommitted changes: stash them, check out, and with `carry` put them back */
+  checkoutCarry: (repo: string, name: string, kind: CheckoutKind, carry: boolean) => call<CarryOutcome>('checkout_carry', { repo, name, kind, carry }),
   createBranch: (repo: string, name: string, start: string, checkout: boolean) =>
     call<string>('create_branch', { repo, name, start, checkout }),
   deleteTag: (repo: string, name: string) => call<string>('delete_tag', { repo, name }),

@@ -79,6 +79,8 @@ str_enum!(
         PushRemoteRejected = "push-remote-rejected",
         /// the user stopped a fetch or push (cancel_op)
         Cancelled = "cancelled",
+        /// a checkout refused because uncommitted changes would be overwritten (see checkout_carry)
+        LocalChanges = "local-changes",
     }
 );
 
@@ -112,6 +114,9 @@ fn error_code(message: &str) -> Option<ErrorCode> {
         ("is not fully merged", ErrorCode::BranchNotMerged),
         // git worktree remove
         ("contains modified or untracked files", ErrorCode::WorktreeDirty),
+        // git checkout: "Your local changes to the following files would be overwritten by checkout",
+        // "The following untracked working tree files would be overwritten by checkout"
+        ("would be overwritten by checkout", ErrorCode::LocalChanges),
     ]
     .into_iter()
     .find(|(text, _)| message.contains(text))
@@ -217,6 +222,7 @@ cmd_mut!(remote_rename(old: String, new: String) -> String => |r| git::remote_re
 cmd_mut!(remote_remove(name: String) -> String => |r| git::remote_remove(r, &name));
 cmd_mut!(remote_set_url(name: String, url: String, push: bool) -> String => |r| git::remote_set_url(r, &name, &url, push));
 cmd_mut!(checkout(name: String, kind: git::CheckoutKind) -> String => |r| git::checkout(r, &name, kind));
+cmd_mut!(checkout_carry(name: String, kind: git::CheckoutKind, carry: bool) -> git::CarryOutcome => |r| git::checkout_carry(r, &name, kind, carry));
 cmd_mut!(create_branch(name: String, start: String, checkout: bool) -> String => |r| git::create_branch(r, &name, &start, checkout));
 cmd_mut!(delete_branch(name: String, kind: git::BranchScope, force: bool) -> String => |r| git::delete_branch(r, &name, kind, force));
 cmd_mut!(delete_tag(name: String) -> String => |r| git::delete_tag(r, &name));
@@ -767,7 +773,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             system_locales,
             status, file_diff, apply_lines, stage, unstage, rollback, commit, last_message, protected_branch_of, add_to_ignore, ignore_patterns, log, log_row, commit_detail, containing_branches,
-            commit_file_diff, blame, compare_commits, compare_files, compare_file_diff, branches, remote_names, remote_list, remote_add, remote_rename, remote_remove, remote_set_url, checkout, create_branch, delete_branch, delete_tag, rename_branch, merge, rebase,
+            commit_file_diff, blame, compare_commits, compare_files, compare_file_diff, branches, remote_names, remote_list, remote_add, remote_rename, remote_remove, remote_set_url, checkout, checkout_carry, create_branch, delete_branch, delete_tag, rename_branch, merge, rebase,
             sequencer, cherry_pick, revert, reset, squash, reword, undo_commit, fixup_commit, commit_patch, open_commit_on_remote, rebase_plan, interactive_rebase, create_tag, push_tag, delete_remote_tag, fetch, pull, pull_branch, push, push_diagnosis, stash_list, stash_push, stash_action,
             conflict_versions, resolve_conflict, accept_side, worktree_list, worktree_add, copy_ignored, worktree_action, finish_plan, finish_worktree, finish_delete_branch, open_repo, summaries, save_index, watch_repos, repo_details, fetch_repos, pull_repos, cancel_op, scan_repos, existing_dirs, path_exists, content_roots, clone_dir_name, clone_repo,
             init_repo, set_git_path, set_base_branches,

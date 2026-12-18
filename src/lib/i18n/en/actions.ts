@@ -120,6 +120,19 @@ export default {
   /** {ref}: a branch, tag or revision */
   opCheckout: 'Checkout {ref}',
   checkedOut: 'Checked out {ref}',
+  /** Dialog when git refuses a checkout because uncommitted changes would be overwritten; {ref}: the branch, tag or commit */
+  carryTitle: 'Check out {ref} with uncommitted changes?',
+  carryMessage: 'Some of your uncommitted changes are in files that differ on {ref}, so git refused to switch. Carry Changes stashes them, checks out {ref} and puts them back there. Stash and Check Out leaves them in the stash.',
+  /** Button: stash, check out, pop */
+  carryChanges: 'Carry Changes',
+  /** Button: stash, check out, keep the stash */
+  stashAndCheckout: 'Stash and Check Out',
+  carryDone: 'Checked out {ref} with your changes',
+  carryStashed: 'Checked out {ref}; your changes are in the stash',
+  carryConflicts: 'Checked out {ref}, but some of your changes conflict with it: resolve the conflicts. The changes are also kept in the stash.',
+  /** {error}: git's reason */
+  carryNotRestored: 'Checked out {ref}, but your changes could not be put back and are kept in the stash: {error}',
+  carryPartial: 'Checked out {ref}, but only some of your changes were put back; all of them are still in the stash: {error}',
   newBranch: 'New Branch',
   /** {start}: the branch, tag or commit the new branch starts from */
   newBranchFrom: 'New Branch from {start}',

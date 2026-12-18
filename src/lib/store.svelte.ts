@@ -736,7 +736,9 @@ export async function op<T>(
   setBusy(busy, true)
   try {
     const res = await fn(r ?? '', busy.cancel ?? undefined)
-    log(typeof res === 'string' ? res : '', true)
+    // a result object may carry git's output too (CarryOutcome)
+    const out = typeof res === 'string' ? res : (res as { output?: unknown } | null)?.output
+    log(typeof out === 'string' ? out : '', true)
     if (opts.success) toast('success', opts.success)
     return res
   } catch (e) {

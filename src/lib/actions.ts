@@ -1,6 +1,6 @@
 import { open } from '@tauri-apps/plugin-dialog'
 import { listen } from '@tauri-apps/api/event'
-import { api, type BranchScope, type ErrorCode, type BulkProgress, type BulkResult, type PullGroup, type BlameCommit, type BranchInfo, type Commit, type CompareMode, type FinishMethod, type FinishPlan, type FinishResult, type RebaseStep, type Remote, type ResetMode, type SequencerAction, type Worktree, type WorktreeMode } from './api'
+import { api, type BranchScope, type CheckoutKind, type ErrorCode, type BulkProgress, type BulkResult, type PullGroup, type BlameCommit, type BranchInfo, type Commit, type CompareMode, type FinishMethod, type FinishPlan, type FinishResult, type RebaseStep, type Remote, type ResetMode, type SequencerAction, type Worktree, type WorktreeMode } from './api'
 import {
   app, op, newOpId, cancelDone, dialog, confirm, promptText, repo, toast, openWorktree, forgetRepoPath, saveConfig, addRepoPaths, workspace, openCompare, logConsole, refreshAll, visibleWorktrees, stateOp, openInEditor, openInTerminal, logFilter, copyName, listedRepo, type MenuItem, type Field,
 } from './store.svelte'
@@ -314,7 +314,36 @@ export async function checkout(b: { name: string; kind: BranchInfo['kind'] | 'co
       await openWorktree(wt)
     return
   }
-  await op(t('actions.opCheckout', { ref: b.name }), (r) => api.checkout(r, b.name, kind), { success: t('actions.checkedOut', { ref: b.name }) })
+  await checkoutCarrying(b.name, kind, b.name, t('actions.checkedOut', { ref: b.name }))
+}
+
+/**
+ * git checkout `name`; when git refuses because uncommitted changes would be overwritten, offers to
+ * carry them to the new branch (stash, check out, pop: IntelliJ's smart checkout) or to leave them
+ * in the stash. `label`: how the user knows the ref; `success`: the toast after a plain checkout.
+ */
+async function checkoutCarrying(name: string, kind: CheckoutKind, label: string, success?: string) {
+  let refused: string | null = null
+  await op(t('actions.opCheckout', { ref: label }), (r) => api.checkout(r, name, kind), {
+    success,
+    handled: (err, code) => code === 'local-changes' && ((refused = err), true),
+  })
+  if (refused === null) return
+  const res = await dialog({
+    title: t('actions.carryTitle', { ref: label }),
+    message: t('actions.carryMessage', { ref: label }),
+    detail: refused,
+    ok: t('actions.carryChanges'),
+    alt: { label: t('actions.stashAndCheckout') },
+  })
+  if (!res) return
+  const out = await op(t('actions.opCheckout', { ref: label }), (r) => api.checkoutCarry(r, name, kind, !res.alt))
+  if (!out) return
+  if (out.conflicts) toast('error', t('actions.carryConflicts', { ref: label }))
+  else if (out.partial) toast('error', t('actions.carryPartial', { ref: label, error: out.error ?? '' }))
+  else if (out.error) toast('error', t('actions.carryNotRestored', { ref: label, error: out.error }))
+  else if (out.stashed) toast('success', t('actions.carryStashed', { ref: label }))
+  else toast('success', t('actions.carryDone', { ref: label }))
 }
 
 export async function newBranch(start = '', startLabel = '') {
@@ -333,7 +362,7 @@ export async function newBranch(start = '', startLabel = '') {
 
 export async function checkoutRevision() {
   const rev = await promptText(t('actions.checkoutRevisionTitle'), t('actions.revisionLabel'), '', t('actions.checkout'))
-  if (rev) await op(t('actions.opCheckout', { ref: rev }), (r) => api.checkout(r, rev, 'commit'))
+  if (rev) await checkoutCarrying(rev, 'commit', rev)
 }
 
 export async function deleteBranch(b: BranchInfo) {
@@ -445,7 +474,7 @@ async function pickRemote(title: string, message: string, ok: string, danger = f
 export async function checkoutTag(tag: TagRef) {
   const msg = t('actions.checkoutTagConfirm', { tag: tag.name, hash: short(tag.hash) })
   if (!(await confirm(t('actions.checkoutTagTitle'), msg, t('actions.checkout')))) return
-  await op(t('actions.opCheckout', { ref: tag.name }), (r) => api.checkout(r, `refs/tags/${tag.name}`, 'tag'), { success: t('actions.detachedAt', { tag: tag.name }) })
+  await checkoutCarrying(`refs/tags/${tag.name}`, 'tag', tag.name, t('actions.detachedAt', { tag: tag.name }))
 }
 
 export async function pushTag(tag: TagRef) {

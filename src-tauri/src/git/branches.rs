@@ -4,7 +4,7 @@ use super::*;
 use super::finish::end_pending_squash;
 use super::log::{commit_parents, default_branches};
 use super::remote::{split_remote, split_remote_ref};
-use super::repo::has_branch;
+use super::repo::{has_branch, has_conflicts};
 use super::protect::{ensure_rebase_keeps_protected, protected_names};
 use super::workspace::base_ref;
 
@@ -252,6 +252,84 @@ pub fn checkout(repo: &Path, name: &str, kind: CheckoutKind) -> R<String> {
     run_op(repo, &["checkout", name])
 }
 
+/// What checkout_carry did with the uncommitted changes.
+#[derive(Serialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct CarryOutcome {
+    /// git's output, with the message of a failed `stash pop`
+    pub output: String,
+    /// the changes came back with conflicts, marked in the files (the stash is kept)
+    pub conflicts: bool,
+    /// only some of the changes came back, without conflicts: git stopped part-way, for example at
+    /// an untracked file that the new branch has too (the stash is kept, `error` says where)
+    pub partial: bool,
+    /// the changes are (still) in the stash: asked for, or not all of them could be put back
+    /// (`error` says why)
+    pub stashed: bool,
+    /// git's message when the changes couldn't (all) be put back
+    #[cfg_attr(test, ts(optional = nullable))]
+    pub error: Option<String>,
+}
+
+/// Check out `name` when git refused it because uncommitted changes would be overwritten (IntelliJ's
+/// smart checkout): stash the changes (untracked files too), check out, and with `carry` put the
+/// changes back on the new branch (`git stash pop`, staged changes staged again where possible).
+/// Without `carry` they stay in the stash. If the checkout still fails without changing anything,
+/// the changes are put back where they were and its error returned; one that switched and then
+/// failed (a post-checkout hook) counts as checked out.
+pub fn checkout_carry(repo: &Path, name: &str, kind: CheckoutKind, carry: bool) -> R<CarryOutcome> {
+    not_option("branch", name)?;
+    let top = || run_s(repo, &["rev-parse", "-q", "--verify", "refs/stash"]).unwrap_or_default();
+    let before = top();
+    let current = run_s(repo, &["rev-parse", "--abbrev-ref", "HEAD"]).unwrap_or_default();
+    let message = format!("Stashwick: changes on {} before checking out {name}", current.trim());
+    let mut output = stash_push(repo, &message, true)?;
+    let stashed = top() != before;
+    // HEAD's file (`ref: refs/heads/x`, or a hash when detached) changes with any checkout
+    let head_file = git_dir(repo)?.join("HEAD");
+    let head = || std::fs::read_to_string(&head_file).ok();
+    let was = head();
+    let out = match checkout(repo, name, kind) {
+        Ok(o) => o,
+        // git checked out and then failed (a post-checkout hook exiting non-zero): go on as checked out
+        Err(e) if head() != was => e,
+        Err(e) => {
+            if stashed {
+                // back as they were: the checkout changed nothing
+                if let Err(p) = run_op(repo, &["stash", "pop", "--index"]) {
+                    return Err([e, p].join("\n"));
+                }
+            }
+            return Err(e);
+        }
+    };
+    output = [output, out].join("\n");
+    if !stashed || !carry {
+        return Ok(CarryOutcome { output, conflicts: false, partial: false, stashed, error: None });
+    }
+    // What a failed pop left behind decides what comes next, and git's exit code doesn't say: the
+    // work tree is clean here (everything was stashed), so any change to it is the pop's doing.
+    let state = || run(repo, &["status", "--porcelain", "-z"]).ok();
+    let clean = state();
+    let popped = run_op(repo, &["stash", "pop", "--index"]).or_else(|e| {
+        // --index fails without touching anything when the staged changes don't apply to the new
+        // branch's index ("conflicts in index. Try without --index."): put the changes back
+        // unstaged instead. When it did restore something (the tracked changes, then it stopped at
+        // an untracked file the branch has too), a second pop would only fail on what is already
+        // back and hide the real reason.
+        if clean.is_some() && state() == clean && top() != before { run_op(repo, &["stash", "pop"]) } else { Err(e) }
+    });
+    match popped {
+        Ok(o) => Ok(CarryOutcome { output: [output, o].join("\n"), conflicts: false, partial: false, stashed: false, error: None }),
+        Err(e) => {
+            let conflicts = has_conflicts(repo).unwrap_or(false);
+            let partial = !conflicts && clean.as_ref().zip(state()).is_some_and(|(c, now)| *c != now);
+            Ok(CarryOutcome { output: [output, e.clone()].join("\n"), conflicts, partial, stashed: top() != before, error: Some(e) })
+        }
+    }
+}
+
 pub fn create_branch(repo: &Path, name: &str, start: &str, do_checkout: bool) -> R<String> {
     not_option("branch name", name)?;
     let start = if start.is_empty() { "HEAD" } else { not_option("start point", start)? };
@@ -365,6 +443,104 @@ mod tests {
     use super::*;
     use crate::git::test_util::*;
     use std::fs;
+
+    #[test]
+    fn checkout_carries_uncommitted_changes_to_the_other_branch() {
+        let d = tmp_repo("carry");
+        commit_with(&d, &[("a.txt", "1\n2\n3\n4\n5\n")], "base");
+        sh(&d, &["checkout", "-q", "-b", "other"]);
+        commit_with(&d, &[("a.txt", "ONE\n2\n3\n4\n5\n")], "other changes line 1");
+        sh(&d, &["checkout", "-q", "main"]);
+        // a change to line 5, staged, and a new file: git refuses to switch
+        fs::write(d.join("a.txt"), "1\n2\n3\n4\nFIVE\n").unwrap();
+        stage(&d, &["a.txt".into()]).unwrap();
+        fs::write(d.join("new.txt"), "n\n").unwrap();
+        let e = checkout(&d, "other", CheckoutKind::Local).unwrap_err();
+        assert!(e.contains("would be overwritten by checkout"), "{e}");
+        let o = checkout_carry(&d, "other", CheckoutKind::Local, true).unwrap();
+        assert_eq!((o.conflicts, o.stashed, o.error.as_deref()), (false, false, None));
+        assert_eq!(run_s(&d, &["branch", "--show-current"]).unwrap().trim(), "other");
+        assert_eq!(fs::read_to_string(d.join("a.txt")).unwrap(), "ONE\n2\n3\n4\nFIVE\n", "both changes");
+        assert!(d.join("new.txt").exists());
+        assert!(run_s(&d, &["stash", "list"]).unwrap().is_empty(), "the stash is used up");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn carried_changes_that_conflict_stay_in_the_stash_too() {
+        let d = tmp_repo("carry-conflict");
+        commit_with(&d, &[("a.txt", "1\n")], "base");
+        sh(&d, &["checkout", "-q", "-b", "other"]);
+        commit_with(&d, &[("a.txt", "theirs\n")], "other");
+        sh(&d, &["checkout", "-q", "main"]);
+        fs::write(d.join("a.txt"), "mine\n").unwrap();
+        let o = checkout_carry(&d, "other", CheckoutKind::Local, true).unwrap();
+        assert!(o.conflicts && o.stashed, "{o:?}");
+        assert!(fs::read_to_string(d.join("a.txt")).unwrap().contains("<<<<<<<"));
+        assert_eq!(run_s(&d, &["stash", "list"]).unwrap().lines().count(), 1);
+        // Stash and Check Out: the changes wait in the stash, the new branch is clean
+        let d2 = tmp_repo("carry-stash");
+        commit_with(&d2, &[("a.txt", "1\n")], "base");
+        sh(&d2, &["branch", "other"]);
+        fs::write(d2.join("a.txt"), "mine\n").unwrap();
+        let o = checkout_carry(&d2, "other", CheckoutKind::Local, false).unwrap();
+        assert!(o.stashed && !o.conflicts);
+        assert_eq!(fs::read_to_string(d2.join("a.txt")).unwrap(), "1\n");
+        // a checkout that fails anyway puts the changes back
+        fs::write(d2.join("a.txt"), "again\n").unwrap();
+        assert!(checkout_carry(&d2, "nope", CheckoutKind::Local, true).is_err());
+        assert_eq!(fs::read_to_string(d2.join("a.txt")).unwrap(), "again\n");
+        assert_eq!(run_s(&d2, &["stash", "list"]).unwrap().lines().count(), 1, "only the earlier stash");
+        let _ = fs::remove_dir_all(&d);
+        let _ = fs::remove_dir_all(&d2);
+    }
+
+    #[test]
+    fn carry_that_stops_at_an_untracked_file_reports_a_partial_restore() {
+        let d = tmp_repo("carry-partial");
+        commit_with(&d, &[("a.txt", "1\n")], "base");
+        sh(&d, &["checkout", "-q", "-b", "other"]);
+        commit_with(&d, &[("new.txt", "branch\n")], "other tracks new.txt");
+        sh(&d, &["checkout", "-q", "main"]);
+        // an edit, and an untracked file that the other branch tracks: git refuses to switch
+        fs::write(d.join("a.txt"), "edited\n").unwrap();
+        fs::write(d.join("new.txt"), "mine\n").unwrap();
+        assert!(checkout(&d, "other", CheckoutKind::Local).unwrap_err().contains("would be overwritten by checkout"));
+        let o = checkout_carry(&d, "other", CheckoutKind::Local, true).unwrap();
+        assert_eq!((o.conflicts, o.partial, o.stashed), (false, true, true), "{o:?}");
+        // git's own reason, not that of a second pop failing on the restored a.txt
+        let e = o.error.unwrap();
+        assert!(e.contains("new.txt already exists") && !e.contains("would be overwritten by merge"), "{e}");
+        assert!(o.output.contains("new.txt already exists"), "{}", o.output);
+        assert_eq!(fs::read_to_string(d.join("a.txt")).unwrap(), "edited\n", "the edit came back");
+        assert_eq!(fs::read_to_string(d.join("new.txt")).unwrap(), "branch\n", "the branch's file is untouched");
+        // the user's new.txt is only in the stash
+        assert_eq!(run_s(&d, &["stash", "list"]).unwrap().lines().count(), 1);
+        assert_eq!(run_s(&d, &["show", "stash@{0}^3:new.txt"]).unwrap(), "mine\n");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// git switches, then a post-checkout hook fails it (a Git LFS hook without git-lfs): Stash and
+    /// Check Out leaves the changes in the stash, not popped onto the new branch.
+    #[cfg(unix)]
+    #[test]
+    fn carry_after_a_failing_post_checkout_hook_keeps_the_stash() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tmp_repo("carry-hook");
+        commit_with(&d, &[("a.txt", "1\n")], "base");
+        sh(&d, &["checkout", "-q", "-b", "other"]);
+        commit_with(&d, &[("a.txt", "2\n")], "other");
+        sh(&d, &["checkout", "-q", "main"]);
+        let hook = d.join(".git/hooks/post-checkout");
+        fs::write(&hook, "#!/bin/sh\necho hook failed >&2\nexit 1\n").unwrap();
+        fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+        fs::write(d.join("a.txt"), "edited\n").unwrap();
+        let o = checkout_carry(&d, "other", CheckoutKind::Local, false).unwrap();
+        assert!(o.stashed && o.output.contains("hook failed"), "{o:?}");
+        assert_eq!(current_branch(&d).as_deref(), Some("other"));
+        assert_eq!(fs::read_to_string(d.join("a.txt")).unwrap(), "2\n", "the changes stay in the stash");
+        let _ = fs::remove_dir_all(&d);
+    }
 
     #[test]
     fn branches_list_tags_read_once_per_tag_list() {

@@ -83,6 +83,11 @@ pub(super) fn has_head(repo: &Path) -> bool {
     run(repo, &["rev-parse", "--verify", "-q", "HEAD"]).is_ok()
 }
 
+/// Whether the index holds unmerged entries (a merge, pick or pop stopped on conflicts).
+pub(super) fn has_conflicts(repo: &Path) -> R<bool> {
+    Ok(!run(repo, &["ls-files", "-u"])?.is_empty())
+}
+
 pub(super) fn has_branch(repo: &Path, name: &str) -> bool {
     run(repo, &["rev-parse", "--verify", "-q", &format!("refs/heads/{name}")]).is_ok()
 }

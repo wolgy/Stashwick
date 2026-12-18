@@ -389,7 +389,7 @@ fn finish_steps(s: &mut Steps, wt: &Path, target: &str, method: FinishMethod, no
             let gd = git_dir(&c)?;
             let _ = std::fs::remove_file(gd.join(SQUASH_MARKER)); // a leftover from an earlier squash
             let merged = s.run(&c, &["merge", "--squash", &b], None).is_ok();
-            let unmerged = !run(&c, &["ls-files", "-u"])?.is_empty();
+            let unmerged = super::repo::has_conflicts(&c)?;
             if !merged && !unmerged {
                 return Err(s.fail());
             }
