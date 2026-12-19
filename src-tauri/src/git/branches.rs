@@ -371,6 +371,45 @@ pub fn rebase(repo: &Path, onto: &str) -> R<String> {
     run_op(repo, &["rebase", onto])
 }
 
+/// The comment prefix git writes its `Conflicts:` block with: core.commentString / core.commentChar
+/// (the last one set wins, as in git), else `#`. `auto` only matters in an editor; the block gets `#`.
+fn comment_prefix(repo: &Path) -> String {
+    let set = run_s(repo, &["config", "--get-regexp", r"^core\.comment(char|string)$"]).unwrap_or_default();
+    match set.lines().last().and_then(|l| l.split_once(' ')).map(|(_, v)| v) {
+        Some(v) if !v.is_empty() && v != "auto" => v.to_string(),
+        _ => "#".to_string(),
+    }
+}
+
+/// `msg` (a MERGE_MSG) without the block git appends when a merge or pick stops on conflicts:
+/// `# Conflicts:` and one `#\t<path>` line per file, at the very end. Nothing else is taken out:
+/// other lines that start with the comment prefix (`#123 fix…`) are the message's own.
+fn without_conflicts_block<'a>(msg: &'a [u8], comment: &str) -> &'a [u8] {
+    let head = format!("{comment} Conflicts:\n").into_bytes();
+    let path = format!("{comment}\t").into_bytes();
+    let (mut at, mut cut) = (0, None);
+    for line in msg.split_inclusive(|b| *b == b'\n') {
+        if line == head {
+            cut = Some(at);
+        } else if !line.starts_with(&path) {
+            cut = None;
+        }
+        at += line.len();
+    }
+    &msg[..cut.unwrap_or(msg.len())]
+}
+
+/// Commit a resolved merge or cherry-pick with the message git prepared (MERGE_MSG), as written
+/// except for the trailing `# Conflicts:` block. git's own ways both get it wrong without an
+/// editor: `commit --no-edit` keeps that block in the message, and `cherry-pick --continue` takes
+/// every line that starts with `#` out of it, the commit's own lines too. A commit made while
+/// CHERRY_PICK_HEAD is there keeps the picked commit's author and date. None: no MERGE_MSG.
+fn commit_prepared(repo: &Path, git_dir: &Path) -> Option<R<String>> {
+    let msg = std::fs::read(git_dir.join("MERGE_MSG")).ok()?;
+    let msg = without_conflicts_block(&msg, &comment_prefix(repo)).to_vec();
+    Some(run_op_in(repo, &["commit", "--cleanup=whitespace", "-F", "-"], Some(msg)))
+}
+
 /// op: merge | rebase | cherry-pick | revert ; action: continue | abort | skip
 pub fn sequencer(repo: &Path, op: SequencerOp, action: SequencerAction) -> R<String> {
     if op == SequencerOp::Merge {
@@ -379,9 +418,25 @@ pub fn sequencer(repo: &Path, op: SequencerOp, action: SequencerAction) -> R<Str
         }
         return match action {
             SequencerAction::Abort => run_op(repo, &["merge", "--abort"]),
-            SequencerAction::Continue => run_op(repo, &["commit", "--no-edit"]),
+            SequencerAction::Continue => commit_prepared(repo, &git_dir(repo)?).unwrap_or_else(|| run_op(repo, &["commit", "--no-edit"])),
             SequencerAction::Skip => Err(msg!("branches.mergeNoSkip")),
         };
+    }
+    // `revert --continue` and `rebase --continue` already give the right message.
+    if op == SequencerOp::CherryPick && action == SequencerAction::Continue {
+        let gd = git_dir(repo)?;
+        // the stopped pick is not committed yet (the user may have committed it in a terminal)
+        if gd.join("CHERRY_PICK_HEAD").exists()
+            && let Some(res) = commit_prepared(repo, &gd)
+        {
+            let out = res?;
+            // more commits to pick: git removed its sequencer state if that was the last one
+            if !gd.join("sequencer/todo").exists() {
+                return Ok(out);
+            }
+            let rest = run_op(repo, &["cherry-pick", "--continue"]);
+            return rest.map(|r| [out.as_str(), r.as_str()].iter().filter(|s| !s.is_empty()).copied().collect::<Vec<_>>().join("\n"));
+        }
     }
     run_op(repo, &[op.as_str(), &format!("--{action}")])
 }
@@ -588,6 +643,67 @@ mod tests {
         sh(&d, &["branch", "-D", "up"]);
         assert_eq!(track(&d), ((0, 0, true), (0, 0, true)));
         let _ = fs::remove_dir_all(&d);
+    }
+
+    /// main and `side` both change f.txt's middle line: merging or picking `side` conflicts.
+    fn conflicting_repo(name: &str) -> PathBuf {
+        let r = tmp_repo(name);
+        commit_with(&r, &[("f.txt", "a\nb\nc\n"), ("g.txt", "x\n")], "base");
+        sh(&r, &["checkout", "-q", "-b", "side"]);
+        fs::write(r.join("f.txt"), "a\nSIDE\nc\n").unwrap();
+        sh(&r, &["commit", "-q", "-a", "--author=Orig <orig@example.com>", "--date=2020-01-02T03:04:05Z", "-m", "pick one\n\n#123 keep this line\nbody"]);
+        commit_with(&r, &[("g.txt", "y\n")], "pick two");
+        sh(&r, &["checkout", "-q", "main"]);
+        commit_with(&r, &[("f.txt", "a\nMAIN\nc\n")], "main change");
+        r
+    }
+
+    fn resolve(r: &Path) {
+        fs::write(r.join("f.txt"), "a\nBOTH\nc\n").unwrap();
+        sh(r, &["add", "f.txt"]);
+    }
+
+    #[test]
+    fn merge_continue_leaves_out_the_conflicts_block() {
+        for comment in [None, Some(";")] {
+            let r = conflicting_repo("merge-continue-msg");
+            if let Some(c) = comment {
+                sh(&r, &["config", "core.commentChar", c]);
+            }
+            assert!(merge(&r, "side").is_err());
+            let prepared = fs::read_to_string(git_dir(&r).unwrap().join("MERGE_MSG")).unwrap();
+            assert!(prepared.contains(&format!("{} Conflicts:\n{}\tf.txt", comment.unwrap_or("#"), comment.unwrap_or("#"))), "{prepared}");
+            resolve(&r);
+            sequencer(&r, SequencerOp::Merge, SequencerAction::Continue).unwrap();
+            assert_eq!(run_s(&r, &["log", "-1", "--format=%P%n%B"]).unwrap().lines().skip(1).collect::<Vec<_>>(), ["Merge branch 'side'", ""], "{comment:?}");
+            assert_eq!(run_s(&r, &["log", "-1", "--format=%P"]).unwrap().split_whitespace().count(), 2, "a merge commit");
+            assert_eq!(status(&r).unwrap().state.kind, "");
+            let _ = fs::remove_dir_all(&r);
+        }
+    }
+
+    #[test]
+    fn cherry_pick_continue_keeps_the_message_and_author_and_picks_the_rest() {
+        let r = conflicting_repo("pick-continue-msg");
+        // two commits; the first one conflicts
+        assert!(run(&r, &["cherry-pick", "side~1", "side"]).is_err());
+        assert_eq!(status(&r).unwrap().state.kind, "cherry-picking");
+        resolve(&r);
+        sequencer(&r, SequencerOp::CherryPick, SequencerAction::Continue).unwrap();
+        assert_eq!(status(&r).unwrap().state.kind, "");
+        assert_eq!(subjects_of(&r), ["pick two", "pick one", "main change", "base"]);
+        assert_eq!(run_s(&r, &["log", "-1", "--format=%B", "HEAD~1"]).unwrap().trim_end(), "pick one\n\n#123 keep this line\nbody");
+        assert_eq!(run_s(&r, &["log", "-1", "--format=%an <%ae> %ad", "--date=iso-strict", "HEAD~1"]).unwrap().trim(), "Orig <orig@example.com> 2020-01-02T03:04:05Z");
+        assert_eq!(fs::read_to_string(r.join("g.txt")).unwrap(), "y\n");
+
+        // one commit (no sequencer state to continue)
+        sh(&r, &["reset", "-q", "--hard", "HEAD~2"]);
+        assert!(cherry_pick(&r, "side~1").is_err());
+        resolve(&r);
+        sequencer(&r, SequencerOp::CherryPick, SequencerAction::Continue).unwrap();
+        assert_eq!(status(&r).unwrap().state.kind, "");
+        assert_eq!(run_s(&r, &["log", "-1", "--format=%an%n%B"]).unwrap().trim_end(), "Orig\npick one\n\n#123 keep this line\nbody");
+        let _ = fs::remove_dir_all(&r);
     }
 
     #[test]
