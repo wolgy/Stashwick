@@ -308,6 +308,10 @@ fn git_command(repo: &Path, args: &[&str], input: bool, envs: &[(&str, &str)]) -
         // `git diff` does it even with GIT_OPTIONAL_LOCKS=0; this setting stops it. Operations that
         // change the repository still take their locks and refresh the index as usual.
         .args(["-c", "diff.autoRefreshIndex=false"])
+        // A changed submodule shows as its two commit ids, whatever the repository's or the user's
+        // `diff.submodule` says: with `log` or `diff` git runs another git inside the submodule's
+        // folder for every diff, for a log or diff that Stashwick doesn't show.
+        .args(["-c", "diff.submodule=short"])
         .args(if fsmonitor_allowed(repo, args) { &[][..] } else { &["-c", "core.fsmonitor=false"][..] })
         .args(args)
         .env("GIT_TERMINAL_PROMPT", "0")
