@@ -33,7 +33,7 @@ mod finish;
 mod protect;
 mod clone;
 #[cfg(test)]
-mod test_util;
+pub(crate) mod test_util;
 
 pub use locks::*;
 pub use repo::*;

@@ -45,6 +45,7 @@ mod i18n;
 mod askpass;
 mod cli;
 mod editors;
+mod env;
 mod git;
 mod patch;
 mod terminals;
@@ -771,6 +772,9 @@ pub fn run() {
     if let Some(code) = askpass::helper() {
         std::process::exit(code);
     }
+    // SAFETY: before anything else starts (the askpass helper above exits); no other thread
+    // exists yet.
+    unsafe { env::clear_inherited_git_vars() };
     extend_path();
     // `stashwick .` from a terminal: check the path, start the app detached, return at once
     if let Some(code) = cli::detach() {
