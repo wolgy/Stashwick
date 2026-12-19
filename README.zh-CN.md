@@ -30,7 +30,7 @@
 - **Windows**：`.msi` 或 `-setup.exe`
 - **Linux**：`.deb`、`.rpm` 或 `.AppImage`
 
-Stashwick 需要已安装 `git`，且位于 PATH 中。
+Stashwick 需要已安装 `git` 2.36 或更高版本，且位于 PATH 中（Ubuntu 22.04 自带 2.34，请从 `git-core` PPA 安装更新的版本）。git 版本过旧时，启动时会提示，且不会列出工作树。
 
 安装包尚未进行代码签名，因此首次启动时：
 

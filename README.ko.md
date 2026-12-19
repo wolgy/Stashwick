@@ -30,7 +30,7 @@ Tauri 2(Rust)와 Svelte 5로 만들었으며, 설치 파일은 약 2~5MB입니�
 - **Windows**: `.msi` 또는 `-setup.exe`
 - **Linux**: `.deb`, `.rpm`, `.AppImage`
 
-Stashwick을 쓰려면 `git`이 설치되어 있고 PATH에 있어야 합니다.
+Stashwick을 쓰려면 `git` 2.36 이상이 설치되어 있고 PATH에 있어야 합니다(Ubuntu 22.04에는 2.34가 들어 있으니 `git-core` PPA에서 더 새로운 버전을 설치하세요). 더 오래된 git에서는 시작할 때 경고하고 워크트리가 표시되지 않습니다.
 
 빌드에 아직 코드 서명이 되어 있지 않으므로 처음 실행할 때 다음과 같이 하세요.
 

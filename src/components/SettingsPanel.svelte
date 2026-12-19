@@ -1,6 +1,7 @@
 <script lang="ts">
   import { api, type CliInfo, type FoundEditor, type TerminalChoices } from '../lib/api'
-  import { app, dialog, saveConfig, previewTheme, toast, refreshAll, type Settings } from '../lib/store.svelte'
+  import { app, dialog, saveConfig, previewTheme, toast, refreshAll, checkGitVersion, gitTooOldMessage, type Settings } from '../lib/store.svelte'
+  import { gitTooOld } from '../lib/gitVersion'
   import { copyText, isMac, parentDir, repoName } from '../lib/ui'
   import { open } from '@tauri-apps/plugin-dialog'
   import Panel from './Panel.svelte'
@@ -59,7 +60,7 @@
       // a mistyped path shows at once, not on the next git command
       try {
         await api.setGitPath(app.config.settings.gitPath)
-        await api.gitVersion()
+        await checkGitVersion()
       } catch (e) {
         toast('error', String(e))
       }
@@ -178,7 +179,8 @@
           <span class="label">{t('settings.gitExecutable')}</span>
           <input type="text" bind:value={draft.gitPath} placeholder="git" spellcheck="false" />
           <span class="dim small">{t('settings.gitExecutableHint')}</span>
-          {#if gitVersion}<span class="dim small mono selectable" class:err={gitError}>{gitVersion}</span>{/if}
+          {#if gitVersion}<span class="dim small mono selectable" class:err={gitError || gitTooOld(gitVersion)}>{gitVersion}</span>{/if}
+          {#if gitTooOld(gitVersion)}<span class="small err">{gitTooOldMessage(gitVersion)}</span>{/if}
         </label>
         <div class="item">
           {@render text(t('settings.pullStrategy'), t('settings.pullStrategyHelp'))}

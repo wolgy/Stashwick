@@ -18,6 +18,7 @@ export default {
   signInHostTitle: '알 수 없는 호스트',
   signInHostMessage: '이 호스트에 처음 연결합니다. 연결하기 전에 지문을 확인하세요. 수락하면 known hosts에 추가됩니다.',
   signInConnect: '연결',
+  gitTooOld: 'Stashwick에는 Git {min} 이상이 필요하지만 사용 중인 Git은 {version}입니다. 워크트리가 표시되지 않습니다. 더 새로운 Git을 설치하거나 설정 → Git 실행 파일에서 선택하세요.',
   reposAdded: { other: '{workspace}에 저장소 {count}개를 추가했습니다' },
   openRepoFailed: '저장소를 열 수 없습니다',
   repoAdded: '{workspace}에 {repo}을(를) 추가했습니다',

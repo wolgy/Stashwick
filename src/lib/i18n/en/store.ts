@@ -26,6 +26,8 @@ export default {
   signInHostTitle: 'Unknown Host',
   signInHostMessage: 'This is the first connection to this host. Check its fingerprint before you connect: once accepted, it is added to your known hosts.',
   signInConnect: 'Connect',
+  /** {version}: the git in use (e.g. 2.34.1), {min}: the oldest that works (2.36) */
+  gitTooOld: 'Stashwick needs Git {min} or later, and the Git in use is {version}: worktrees aren’t listed. Install a newer Git, or choose one in Settings → Git executable.',
   /** {workspace}: the workspace's name */
   reposAdded: { one: 'Added {count} repository to {workspace}', other: 'Added {count} repositories to {workspace}' },
   openRepoFailed: 'Could not open the repository',

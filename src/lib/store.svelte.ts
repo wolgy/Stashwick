@@ -6,6 +6,7 @@ import { existingRefs } from './branchSet'
 import { setLocale, t, type LocaleSetting } from './i18n'
 import { normPath, samePath, repoName, copyText, isTyping, newId } from './ui'
 import { mapRepos, type SectionedWorkspace } from './sections'
+import { gitTooOld, gitVersionNumber, MIN_GIT } from './gitVersion'
 
 /** A named list of repositories (main checkouts), optionally put into sections (see sections.ts). */
 export interface Workspace extends SectionedWorkspace {
@@ -280,11 +281,25 @@ export async function initApp() {
   await api.setGitPath(app.config.settings.gitPath)
   applyTheme()
   await setLocale(app.config.settings.language)
+  // a git that can't be run shows on the first git command; this only warns about an old one
+  checkGitVersion().catch(() => {})
   app.ready = true
   await refreshAll()
   listMainCheckouts()
   pruneViewed()
 }
+
+/**
+ * Read the version of the git in use (Settings → Git executable); warn when it is older than
+ * MIN_GIT. Throws when git can't be run.
+ */
+export async function checkGitVersion() {
+  const msg = gitTooOldMessage(await api.gitVersion())
+  if (msg) toast('error', msg, 30000)
+}
+
+/** The warning for a `git --version` output naming a git older than MIN_GIT; null when it is new enough. */
+export const gitTooOldMessage = (v: string) => (gitTooOld(v) ? t('store.gitTooOld', { version: gitVersionNumber(v) ?? v, min: MIN_GIT }) : null)
 
 /** The workspace lists main checkouts only: replace linked worktrees added by older versions. */
 function listMainCheckouts() {

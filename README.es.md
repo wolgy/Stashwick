@@ -30,7 +30,7 @@ Descarga el instalador para tu plataforma desde la página de [Releases](https:/
 - **Windows**: `.msi` o `-setup.exe`
 - **Linux**: `.deb`, `.rpm` o `.AppImage`
 
-Stashwick necesita tener `git` instalado y en tu PATH.
+Stashwick necesita tener `git` 2.36 o posterior instalado y en tu PATH (Ubuntu 22.04 trae la 2.34: instala una más reciente desde el PPA `git-core`). Con un git más antiguo avisa al arrancar, y los árboles de trabajo no se muestran.
 
 Las compilaciones aún no están firmadas, así que en el primer arranque:
 

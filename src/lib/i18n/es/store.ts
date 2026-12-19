@@ -18,6 +18,7 @@ export default {
   signInHostTitle: 'Host desconocido',
   signInHostMessage: 'Es la primera conexión con este host. Comprueba su huella antes de conectar: una vez aceptada, se añade a tus hosts conocidos.',
   signInConnect: 'Conectar',
+  gitTooOld: 'Stashwick necesita Git {min} o posterior, y el Git en uso es {version}: los árboles de trabajo no se muestran. Instala un Git más reciente o elige uno en Ajustes → Ejecutable de Git.',
   reposAdded: {
     one: 'Se añadió {count} repositorio a {workspace}',
     many: 'Se añadieron {count} repositorios a {workspace}',

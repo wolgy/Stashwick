@@ -30,7 +30,7 @@ Tauri 2 (Rust) と Svelte 5 で作られています。インストーラーは�
 - **Windows**: `.msi` または `-setup.exe`
 - **Linux**: `.deb`、`.rpm`、`.AppImage`
 
-Stashwick には、`git` がインストールされ、PATH 上にあることが必要です。
+Stashwick には、`git` 2.36 以降がインストールされ、PATH 上にあることが必要です（Ubuntu 22.04 は 2.34 なので、`git-core` PPA から新しいものを入れてください）。古い git では起動時に警告が出て、ワークツリーが一覧表示されません。
 
 ビルドはまだコード署名されていないため、初回起動時には次の対応が必要です。
 
