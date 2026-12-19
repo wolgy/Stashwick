@@ -223,27 +223,20 @@ pub fn log_row(repo: &Path, q: &LogQuery, hash: &str) -> R<Option<usize>> {
     use std::io::BufRead;
     let Some(l) = log_args(repo, q, "%H")? else { return Ok(None) };
     let a: Vec<&str> = l.args.iter().map(String::as_str).collect();
-    let mut child = git_command(repo, &a, false, &[]).spawn().map_err(spawn_error)?;
-    let out = std::io::BufReader::new(child.stdout.take().unwrap());
-    let found = out.split(b'\n').map_while(Result::ok).filter(|l| !l.is_empty()).position(|l| l == hash.as_bytes());
+    let mut git = start(git_command(repo, &a, false, &[]), None)?;
+    let found = (&mut git).split(b'\n').map_while(Result::ok).filter(|l| !l.is_empty()).position(|l| l == hash.as_bytes());
     if found.is_some() {
-        let _ = child.kill();
-        let _ = child.wait();
-        return Ok(found);
+        return Ok(found); // dropping `git` stops it
     }
-    log_ended(&mut child)?;
+    log_ended(&mut git)?;
     Ok(None)
 }
 
 /// Wait for a `git log` whose output was read to the end: its error message when it failed.
-fn log_ended(child: &mut std::process::Child) -> R<()> {
-    use std::io::Read;
-    if child.wait().map_err(|e| e.to_string())?.success() {
+fn log_ended(git: &mut Running) -> R<()> {
+    let (ok, err) = git.end(None)?;
+    if ok {
         return Ok(());
-    }
-    let mut err = String::new();
-    if let Some(mut e) = child.stderr.take() {
-        let _ = e.read_to_string(&mut err);
     }
     Err(if err.trim().is_empty() { msg!("log.failed") } else { err.trim().to_string() })
 }
@@ -258,15 +251,8 @@ struct LogCursor {
     /// commits read so far
     next: usize,
     used: std::time::Instant,
-    child: std::process::Child,
-    out: std::io::BufReader<std::process::ChildStdout>,
-}
-
-impl Drop for LogCursor {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
+    /// stopped when the cursor is dropped
+    git: Running,
 }
 
 static LOG_CURSORS: LazyLock<Mutex<Vec<LogCursor>>> = LazyLock::new(|| {
@@ -304,9 +290,8 @@ fn log_page(repo: &Path, args: &[String], refs: &str, skip: usize, limit: usize)
             let skip_arg = format!("--skip={skip}");
             a.push(&skip_arg);
             a.extend(args[1..].iter().map(String::as_str));
-            let mut child = git_command(repo, &a, false, &[]).spawn().map_err(spawn_error)?;
-            let out = std::io::BufReader::new(child.stdout.take().unwrap());
-            LogCursor { key, next: skip, used: std::time::Instant::now(), child, out }
+            let git = start(git_command(repo, &a, false, &[]), None)?;
+            LogCursor { key, next: skip, used: std::time::Instant::now(), git }
         }
     };
     let mut raw = Vec::new();
@@ -314,7 +299,7 @@ fn log_page(repo: &Path, args: &[String], refs: &str, skip: usize, limit: usize)
     let mut ended = false;
     while limit == 0 || n < limit {
         let before = raw.len();
-        if c.out.read_until(0x1e, &mut raw).map_err(|e| e.to_string())? == 0 {
+        if c.git.read_until(0x1e, &mut raw).map_err(|e| e.to_string())? == 0 {
             ended = true;
             break;
         }
@@ -325,7 +310,7 @@ fn log_page(repo: &Path, args: &[String], refs: &str, skip: usize, limit: usize)
     c.next += n;
     c.used = std::time::Instant::now();
     if ended {
-        log_ended(&mut c.child)?;
+        log_ended(&mut c.git)?;
     } else {
         let mut kept = lock(&LOG_CURSORS);
         if kept.len() >= LOG_CURSORS_KEPT {

@@ -86,17 +86,9 @@ pub const SUMMARY_CAP: usize = 10_000;
 /// number of changed files and conflicts, read as git writes them without keeping the records, up
 /// to `cap` files (then git is stopped; the third value is true).
 fn status_counts(repo: &Path, cap: usize) -> R<(RepoStatus, usize, usize, bool)> {
-    use std::io::{BufRead, BufReader, Read};
+    use std::io::BufRead;
     let args = ["--no-optional-locks", "status", "--porcelain=v2", "-z", "--branch", "--untracked-files=all"];
-    let mut child = git_command(repo, &args, false, &[]).spawn().map_err(spawn_error)?;
-    // stderr is read alongside: a full pipe would stop git before stdout ends
-    let mut stderr = child.stderr.take().unwrap();
-    let errs = std::thread::spawn(move || {
-        let mut e = Vec::new();
-        let _ = stderr.read_to_end(&mut e);
-        e
-    });
-    let mut out = BufReader::new(child.stdout.take().unwrap());
+    let mut out = start(git_command(repo, &args, false, &[]), None)?;
     let (mut st, mut changes, mut conflicts, mut capped) = (RepoStatus::default(), 0, 0, false);
     let mut rec = Vec::new();
     let mut skip_next = false;
@@ -125,18 +117,18 @@ fn status_counts(repo: &Path, cap: usize) -> R<(RepoStatus, usize, usize, bool)>
         }
         if changes >= cap {
             capped = true;
-            let _ = child.kill();
             break;
         }
     }
-    drop(out);
-    let status = child.wait().map_err(|e| e.to_string())?;
-    let stderr = lossy(&errs.join().unwrap_or_default());
-    if !capped && !status.success() {
+    if capped {
+        return Ok((st, changes, conflicts, true)); // dropping `out` stops git
+    }
+    let (ok, stderr) = out.end(None)?;
+    if !ok {
         let e = stderr.trim();
         return Err(if e.is_empty() { msg!("status.failed") } else { e.to_string() });
     }
-    Ok((st, changes, conflicts, capped))
+    Ok((st, changes, conflicts, false))
 }
 
 fn parse_status(raw: &[u8]) -> RepoStatus {

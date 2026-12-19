@@ -90,51 +90,223 @@ pub fn run_full(repo: &Path, args: &[&str], input: Option<Vec<u8>>) -> R<Out> {
 
 /// Like `run_full`, with extra environment variables that override the defaults below.
 fn run_full_env(repo: &Path, args: &[&str], input: Option<Vec<u8>>, envs: &[(&str, &str)]) -> R<Out> {
-    let mut child = git_command(repo, args, input.is_some(), envs).spawn().map_err(spawn_error)?;
-    let writer = if let Some(data) = input {
+    collect(start(git_command(repo, args, input.is_some(), envs), input)?, None)
+}
+
+/// How long git's output is still waited for once git itself has exited. git has written all of its
+/// output by then, so this only covers what is still on its way through the pipes. But a pipe ends
+/// only when every process that has it open has closed it, and a hook can leave one running
+/// (post-commit: `npm run watch &`): waiting for the end would make the commit last as long as
+/// that process does, holding the repository lock all the while.
+const PIPE_GRACE: std::time::Duration = std::time::Duration::from_millis(200);
+/// How often a waiting read looks whether git has exited, or the operation was cancelled.
+const RUN_TICK: std::time::Duration = std::time::Duration::from_millis(50);
+
+/// A started git (`start`). Two threads read its pipes, so that git never waits on a full one and
+/// this side never waits on a pipe that stays open after git has exited (PIPE_GRACE). Read its
+/// stdout with `next_chunk` or as a `BufRead`, then call `end`. Dropping it stops a git that still
+/// runs (git only, not what a hook left running).
+///
+/// When the output is given up after PIPE_GRACE, the two threads live on until the process that
+/// holds the pipes exits: they read and throw away what it writes. Closing the pipes instead would
+/// end that process at its next write (SIGPIPE), and it may be the user's dev server.
+struct Running {
+    child: std::process::Child,
+    /// stdout in pieces; at most 8 wait here, so a git that is read slowly (LogCursor) waits too
+    out: std::sync::mpsc::Receiver<Vec<u8>>,
+    /// stdout is over: the pipe ended, or PIPE_GRACE of waiting after git exited
+    out_ended: bool,
+    /// the piece `BufRead` reads from, and how much of it is read
+    chunk: Vec<u8>,
+    pos: usize,
+    /// stderr so far
+    err: Arc<Mutex<Vec<u8>>>,
+    /// disconnected once stderr has ended
+    err_done: std::sync::mpsc::Receiver<()>,
+    /// git's exit status, and when it was seen
+    exited: Option<(std::process::ExitStatus, std::time::Instant)>,
+    /// how long `next_chunk` has waited for output since git exited: PIPE_GRACE of it ends stdout
+    waited: std::time::Duration,
+}
+
+/// Start `cmd` (from `git_command`, which pipes stdout and stderr), writing `input` to its stdin.
+fn start(mut cmd: Command, input: Option<Vec<u8>>) -> R<Running> {
+    use std::io::{ErrorKind, Read};
+    let mut child = cmd.spawn().map_err(spawn_error)?;
+    if let Some(data) = input {
         let mut stdin = child.stdin.take().unwrap();
-        Some(std::thread::spawn(move || {
-            let _ = stdin.write_all(&data);
-        }))
-    } else {
-        None
-    };
-    let out = child.wait_with_output().map_err(|e| e.to_string())?;
-    if let Some(w) = writer {
-        let _ = w.join();
+        std::thread::spawn(move || stdin.write_all(&data));
     }
-    Ok(Out {
-        ok: out.status.success(),
-        stdout: out.stdout,
-        stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
-    })
+    let mut stdout = child.stdout.take().unwrap();
+    let (tx, out) = std::sync::mpsc::sync_channel::<Vec<u8>>(8);
+    std::thread::spawn(move || {
+        let mut buf = vec![0u8; 64 * 1024];
+        // None once nobody reads any more: the rest is thrown away
+        let mut tx = Some(tx);
+        loop {
+            match stdout.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => {
+                    if tx.as_ref().is_some_and(|t| t.send(buf[..n].to_vec()).is_err()) {
+                        tx = None;
+                    }
+                }
+                Err(e) if e.kind() == ErrorKind::Interrupted => {}
+                Err(_) => break,
+            }
+        }
+    });
+    let mut stderr = child.stderr.take().unwrap();
+    let err = Arc::new(Mutex::new(Vec::new()));
+    let kept = Arc::downgrade(&err);
+    let (done, err_done) = std::sync::mpsc::channel::<()>();
+    std::thread::spawn(move || {
+        let _done = done;
+        let mut buf = [0u8; 8 * 1024];
+        loop {
+            match stderr.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => {
+                    // gone once the Running is dropped: the rest is thrown away
+                    if let Some(e) = kept.upgrade() {
+                        lock(&e).extend_from_slice(&buf[..n]);
+                    }
+                }
+                Err(e) if e.kind() == ErrorKind::Interrupted => {}
+                Err(_) => break,
+            }
+        }
+    });
+    Ok(Running { child, out, out_ended: false, chunk: Vec::new(), pos: 0, err, err_done, exited: None, waited: std::time::Duration::ZERO })
+}
+
+impl Running {
+    /// The next piece of stdout; None at its end, or after PIPE_GRACE of waiting for more once git
+    /// exited with the pipe still open. With `cancelled`, git is stopped (`stop`) as soon as it says so (asked every
+    /// RUN_TICK), with the error `cancelled_error()`.
+    fn next_chunk(&mut self, cancelled: Option<&dyn Fn() -> bool>) -> R<Option<Vec<u8>>> {
+        use std::sync::mpsc::RecvTimeoutError::{Disconnected, Timeout};
+        while !self.out_ended {
+            if cancelled.is_some_and(|c| c()) {
+                stop(&mut self.child);
+                return Err(cancelled_error());
+            }
+            // After git exited, only the time spent waiting here counts towards PIPE_GRACE: what git
+            // wrote before it exited is all in the pipe, and a slow reader (LogCursor, a page at a
+            // time) still gets it however long it was away. A process a hook left running that keeps
+            // writing makes each wait short, but they add up.
+            let exited = self.exited.is_some();
+            if exited && self.waited >= PIPE_GRACE {
+                self.out_ended = true;
+                break;
+            }
+            let wait = if exited { PIPE_GRACE - self.waited } else { RUN_TICK };
+            let since = std::time::Instant::now();
+            let got = self.out.recv_timeout(wait);
+            if exited {
+                self.waited += since.elapsed();
+            } else if let Some(s) = self.child.try_wait().map_err(|e| e.to_string())? {
+                // looked at on every piece, not only when output pauses: that process may write
+                // more often than RUN_TICK
+                self.exited = Some((s, std::time::Instant::now()));
+            }
+            match got {
+                Ok(c) => return Ok(Some(c)),
+                Err(Disconnected) => self.out_ended = true,
+                Err(Timeout) => {}
+            }
+        }
+        Ok(None)
+    }
+
+    /// Wait for git to exit: whether it succeeded, and its stderr (what arrived up to PIPE_GRACE
+    /// after the exit). Call it after stdout was read to its end: a git that still has output to
+    /// write never exits. `cancelled` as for `next_chunk`.
+    fn end(&mut self, cancelled: Option<&dyn Fn() -> bool>) -> R<(bool, String)> {
+        let (status, at) = match self.exited {
+            Some(x) => x,
+            None => {
+                let status = match cancelled {
+                    None => self.child.wait().map_err(|e| e.to_string())?,
+                    // stdout has ended, so git is about to exit: a short sleep
+                    Some(c) => loop {
+                        if let Some(s) = self.child.try_wait().map_err(|e| e.to_string())? {
+                            break s;
+                        }
+                        if c() {
+                            stop(&mut self.child);
+                            return Err(cancelled_error());
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(5));
+                    },
+                };
+                (status, std::time::Instant::now())
+            }
+        };
+        self.exited = Some((status, at));
+        // returns at once when stderr has ended (the usual case)
+        let _ = self.err_done.recv_timeout(PIPE_GRACE.saturating_sub(at.elapsed()));
+        let stderr = lossy(&std::mem::take(&mut *lock(&self.err)));
+        Ok((status.success(), stderr))
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        // nothing to stop when git was waited for already (`end`, `stop`)
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+impl std::io::Read for Running {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        use std::io::BufRead;
+        let have = self.fill_buf()?;
+        let n = have.len().min(buf.len());
+        buf[..n].copy_from_slice(&have[..n]);
+        self.consume(n);
+        Ok(n)
+    }
+}
+
+impl std::io::BufRead for Running {
+    fn fill_buf(&mut self) -> std::io::Result<&[u8]> {
+        if self.pos >= self.chunk.len() {
+            self.chunk = self.next_chunk(None).map_err(std::io::Error::other)?.unwrap_or_default();
+            self.pos = 0;
+        }
+        Ok(&self.chunk[self.pos..])
+    }
+
+    fn consume(&mut self, n: usize) {
+        self.pos = (self.pos + n).min(self.chunk.len());
+    }
+}
+
+/// All of a started git's output, and whether it succeeded. `cancelled` as for `next_chunk`.
+fn collect(mut git: Running, cancelled: Option<&dyn Fn() -> bool>) -> R<Out> {
+    let mut stdout = Vec::new();
+    while let Some(c) = git.next_chunk(cancelled)? {
+        if stdout.is_empty() { stdout = c } else { stdout.extend_from_slice(&c) }
+    }
+    let (ok, stderr) = git.end(cancelled)?;
+    Ok(Out { ok, stdout, stderr })
 }
 
 /// Like `run`, reading at most `cap` bytes of output: None when there is more (git is stopped then,
 /// instead of holding all of a huge diff or file in memory first).
 fn run_capped(repo: &Path, args: &[&str], cap: usize) -> R<Option<Vec<u8>>> {
-    use std::io::Read;
-    let mut child = git_command(repo, args, false, &[]).spawn().map_err(spawn_error)?;
-    // stderr is read alongside: a full pipe would stop git before stdout ends
-    let mut stderr = child.stderr.take().unwrap();
-    let errs = std::thread::spawn(move || {
-        let mut e = Vec::new();
-        let _ = stderr.read_to_end(&mut e);
-        e
-    });
+    let mut git = start(git_command(repo, args, false, &[]), None)?;
     let mut stdout = Vec::new();
-    let read = child.stdout.take().unwrap().take(cap as u64 + 1).read_to_end(&mut stdout);
-    let over = stdout.len() > cap;
-    if over {
-        let _ = child.kill();
+    while let Some(c) = git.next_chunk(None)? {
+        stdout.extend_from_slice(&c);
+        if stdout.len() > cap {
+            return Ok(None); // dropping `git` stops it
+        }
     }
-    let status = child.wait().map_err(|e| e.to_string())?;
-    let stderr = lossy(&errs.join().unwrap_or_default());
-    read.map_err(|e| e.to_string())?;
-    if over {
-        return Ok(None);
-    }
-    let o = Out { ok: status.success(), stdout, stderr };
+    let (ok, stderr) = git.end(None)?;
+    let o = Out { ok, stdout, stderr };
     if o.ok { Ok(Some(o.stdout)) } else { Err(err_of(&o)) }
 }
 
@@ -149,38 +321,13 @@ fn run_cancellable(repo: &Path, args: &[&str], input: Option<Vec<u8>>, cancelled
 /// error `cancelled_error()`. On Unix git gets its own process group, so that the stop reaches its
 /// helpers (ssh, git-remote-https, upload-pack) too; see `stop`.
 fn run_full_cancellable(repo: &Path, args: &[&str], input: Option<Vec<u8>>, cancelled: impl Fn() -> bool) -> R<Out> {
-    use std::io::Read;
     if cancelled() {
         return Err(cancelled_error());
     }
     let mut cmd = git_command(repo, args, input.is_some(), &[]);
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
-    let mut child = cmd.spawn().map_err(spawn_error)?;
-    if let Some(data) = input {
-        let mut stdin = child.stdin.take().unwrap();
-        std::thread::spawn(move || stdin.write_all(&data));
-    }
-    let drain = |mut r: Box<dyn Read + Send>| {
-        std::thread::spawn(move || {
-            let mut b = Vec::new();
-            let _ = r.read_to_end(&mut b);
-            b
-        })
-    };
-    let out = drain(Box::new(child.stdout.take().unwrap()));
-    let errs = drain(Box::new(child.stderr.take().unwrap()));
-    let status = loop {
-        if let Some(s) = child.try_wait().map_err(|e| e.to_string())? {
-            break s;
-        }
-        if cancelled() {
-            stop(&mut child);
-            return Err(cancelled_error());
-        }
-        std::thread::sleep(std::time::Duration::from_millis(50));
-    };
-    Ok(Out { ok: status.success(), stdout: out.join().unwrap_or_default(), stderr: lossy(&errs.join().unwrap_or_default()) })
+    collect(start(cmd, input)?, Some(&cancelled))
 }
 
 /// Send `sig` to the process group of `pid`, a process started in a group of its own
@@ -580,6 +727,48 @@ mod tests {
         sh(&d, &["config", "core.fsmonitor", "touch x"]);
         assert!(!fsmonitor_allowed(&d, &["status"]), "the config change is noticed");
         assert!(!fsmonitor_allowed(&d, &["rev-parse", "HEAD"]));
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// A hook can leave a process running that keeps git's output pipes open (a watcher, a dev
+    /// server): the commit ends when git does, not when that process does, and leaves it running.
+    #[cfg(unix)]
+    #[test]
+    fn commit_does_not_wait_for_what_a_hook_left_running() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tmp_repo("hook-background");
+        let hooks = d.join(".git").join("hooks");
+        fs::create_dir_all(&hooks).unwrap();
+        // not the user's global core.hooksPath
+        sh(&d, &["config", "core.hooksPath", &hooks.display().to_string()]);
+        let hook = hooks.join("post-commit");
+        let pid_file = d.join(".git").join("sleep.pid");
+        // the loop inherits the hook's stdout and stderr, which are git's, and keeps writing to them:
+        // more often than git's exit is looked at while output is still coming
+        let script = format!(
+            "#!/bin/sh\necho from-hook\necho hook-warning >&2\n(while :; do echo tick; sleep 0.01; done) &\necho $! > '{}'\n",
+            pid_file.display()
+        );
+        fs::write(&hook, script).unwrap();
+        fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+        fs::write(d.join("a.txt"), "a\n").unwrap();
+        stage(&d, &["a.txt".into()]).unwrap();
+        let start = std::time::Instant::now();
+        let out = commit(&d, "with a hook", false, false).unwrap();
+        let took = start.elapsed();
+        let pid: libc::pid_t = fs::read_to_string(&pid_file).unwrap().trim().parse().unwrap();
+        // SAFETY: kill() only sends a signal (0: none, it asks whether the process exists)
+        let signal = |sig| unsafe { libc::kill(pid, sig) } == 0;
+        assert!(signal(0), "the hook's process was stopped");
+        signal(libc::SIGKILL);
+        // the loop never ends; alone the commit takes 0.3 s, but macOS can take seconds to start
+        // a new script while the other tests run
+        assert!(took < std::time::Duration::from_secs(20), "the commit waited for the hook's process: {took:?}");
+        // what git and the hook wrote before git exited is all there
+        assert!(out.contains("with a hook") && out.contains("from-hook") && out.contains("hook-warning"), "{out}");
+        assert_eq!(subjects_of(&d), ["with a hook"]);
+        // a git that fails is still seen to fail
+        assert!(commit(&d, "nothing to commit", false, false).is_err());
         let _ = fs::remove_dir_all(&d);
     }
 
