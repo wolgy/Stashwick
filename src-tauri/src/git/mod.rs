@@ -183,6 +183,16 @@ fn run_full_cancellable(repo: &Path, args: &[&str], input: Option<Vec<u8>>, canc
     Ok(Out { ok: status.success(), stdout: out.join().unwrap_or_default(), stderr: lossy(&errs.join().unwrap_or_default()) })
 }
 
+/// Send `sig` to the process group of `pid`, a process started in a group of its own
+/// (`process_group(0)`, so the group's id is its pid): it and what it started. False when the
+/// group is gone. libc::kill rather than running `kill -TERM -<pgid>`: nothing to start (or find
+/// on PATH) while something already hangs, and libc is in the build anyway (tauri, notify use it).
+#[cfg(unix)]
+pub(crate) fn signal_group(pid: u32, sig: libc::c_int) -> bool {
+    // SAFETY: kill() only sends a signal, to that group; it exists until all its processes are reaped
+    unsafe { libc::kill(-(pid as libc::pid_t), sig) == 0 }
+}
+
 /// Stop a git started by `run_full_cancellable` and wait for it. On Unix: SIGTERM to its process
 /// group, so that git's signal handlers remove its lock files (refs/…/*.lock, shallow.lock) and its
 /// helpers end too (SIGKILL would orphan them), then SIGKILL to what is left of the group after
@@ -190,12 +200,8 @@ fn run_full_cancellable(repo: &Path, args: &[&str], input: Option<Vec<u8>>, canc
 fn stop(child: &mut std::process::Child) {
     #[cfg(unix)]
     {
-        // libc::kill rather than running `kill -TERM -<pgid>`: nothing to start (or find on PATH)
-        // while something already hangs, and libc is in the build anyway (tauri, notify use it).
-        let group = -(child.id() as libc::pid_t);
-        // SAFETY: kill() only sends a signal, to the group git was started in (process_group(0):
-        // its id is git's pid); that group exists until all its processes are reaped.
-        let signal = |sig| unsafe { libc::kill(group, sig) } == 0;
+        let pid = child.id();
+        let signal = |sig| signal_group(pid, sig);
         if signal(libc::SIGTERM) {
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
             // git is reaped here once it exits (a zombie would keep the group alive); then wait
@@ -299,7 +305,8 @@ fn spawn_error(e: std::io::Error) -> String {
 
 /// The git command for `args` with the settings every call gets; stdout and stderr piped.
 fn git_command(repo: &Path, args: &[&str], input: bool, envs: &[(&str, &str)]) -> Command {
-    let mut cmd = Command::new(exe());
+    // the login shell's variables first: the settings below and `envs` override them
+    let mut cmd = crate::env::command_with_shell_env(&exe());
     cmd.arg("-C")
         .arg(repo)
         .args(["-c", "core.quotepath=false", "-c", "color.ui=never", "-c", "log.showSignature=false"])

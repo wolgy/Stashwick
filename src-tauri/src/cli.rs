@@ -252,43 +252,13 @@ pub fn install(dirs: &[PathBuf], script: &str) -> R<Option<PathBuf>> {
     Ok(None)
 }
 
-/// The PATH your terminal gets: the login shell's (`$SHELL -ilc env`), as GUI apps on macOS get
-/// a minimal one. None if the shell fails or takes more than 5 seconds.
+/// The PATH your terminal gets: the login shell's, as GUI apps on macOS get a minimal one. None
+/// if the shell fails or takes more than 5 seconds. Read again on each call: the user may have
+/// just changed a startup file.
 #[cfg(unix)]
 pub fn shell_path() -> Option<String> {
-    use std::io::Read;
-    use std::process::{Command, Stdio};
-    use std::time::{Duration, Instant};
-    const MARK: &str = "__STASHWICK_ENV__";
-    let shell = std::env::var("SHELL").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "/bin/sh".into());
-    let mut child = Command::new(shell)
-        .args(["-ilc", &format!("echo {MARK}; env")])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
-    let mut out = child.stdout.take()?;
-    let reader = std::thread::spawn(move || {
-        let mut s = String::new();
-        let _ = out.read_to_string(&mut s);
-        s
-    });
-    let start = Instant::now();
-    loop {
-        match child.try_wait() {
-            Ok(Some(_)) => break,
-            Ok(None) if start.elapsed() < Duration::from_secs(5) => std::thread::sleep(Duration::from_millis(30)),
-            _ => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return None;
-            }
-        }
-    }
-    let s = reader.join().ok()?;
-    let (_, env) = s.split_once(MARK)?;
-    env.lines().find_map(|l| l.strip_prefix("PATH=")).map(str::to_string)
+    let vars = crate::env::login_shell_vars()?;
+    vars.into_iter().find(|(k, _)| k == "PATH").map(|(_, v)| v)
 }
 
 /// Result of Install Command Line Tool.

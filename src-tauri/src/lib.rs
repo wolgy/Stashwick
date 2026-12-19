@@ -780,6 +780,8 @@ pub fn run() {
     if let Some(code) = cli::detach() {
         std::process::exit(code);
     }
+    // after `detach`: only the process that becomes the app needs it
+    env::load_shell_env();
     tauri::Builder::default()
         // first, so a second launch hands over its arguments and exits before anything else starts
         .plugin(tauri_plugin_single_instance::init(|app, args, cwd| on_launch(app, &args, &cwd, true)))

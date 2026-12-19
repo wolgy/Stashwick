@@ -70,6 +70,196 @@ pub unsafe fn clear_inherited_git_vars() {
     }
 }
 
+// ───────── the login shell's environment ─────────
+
+/// Around each of the two listings `shell_command` prints, so what the shell's startup files print stays out.
+#[cfg(unix)]
+const MARK: &str = "__STASHWICK_ENV__";
+
+/// `shell` as an interactive login shell (so it reads .zprofile and .zshrc, or .profile and
+/// .bashrc, …) that prints its environment twice: NUL-separated (`env -0`: values may have line
+/// breaks), then one per line for an `env` without `-0`. `command` skips an alias named env.
+/// These words mean the same in sh, bash, zsh and fish.
+#[cfg(unix)]
+fn shell_command(shell: &str) -> std::process::Command {
+    let mut c = std::process::Command::new(shell);
+    c.args(["-ilc", &format!("echo {MARK}; command env -0; echo {MARK}; command env")]);
+    c
+}
+
+/// The user's shell: $SHELL, else /bin/sh.
+#[cfg(unix)]
+fn user_shell() -> String {
+    std::env::var("SHELL").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "/bin/sh".into())
+}
+
+/// The variables of the user's login shell, read now. None if the shell fails or takes more than 5 seconds.
+#[cfg(unix)]
+pub fn login_shell_vars() -> Option<Vec<(String, String)>> {
+    read_shell_env(shell_command(&user_shell()), std::time::Duration::from_secs(5))
+}
+
+/// Run `cmd` (a `shell_command`) and return the variables it prints. None if the shell doesn't
+/// start, takes longer than `timeout` (it is killed) or prints no listing.
+#[cfg(unix)]
+fn read_shell_env(mut cmd: std::process::Command, timeout: std::time::Duration) -> Option<Vec<(String, String)>> {
+    use std::io::Read;
+    use std::process::Stdio;
+    // its own process group, so that a timeout can stop what the rc files started too (a hung
+    // `nvm` or network call) and not only the shell
+    std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
+    let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+    let mut out = child.stdout.take()?;
+    // read while it runs (a full pipe would block the shell), in pieces: a job the rc file starts
+    // in the background can keep the pipe open after the shell exits, so nothing waits for its end
+    let (tx, rx) = std::sync::mpsc::channel::<Vec<u8>>();
+    std::thread::spawn(move || {
+        let mut b = [0u8; 16384];
+        while let Ok(n) = out.read(&mut b) {
+            if n == 0 || tx.send(b[..n].to_vec()).is_err() {
+                break;
+            }
+        }
+    });
+    let mut buf = Vec::new();
+    let mut take = |wait: std::time::Duration| match rx.recv_timeout(wait) {
+        Ok(piece) => {
+            buf.extend_from_slice(&piece);
+            true
+        }
+        Err(_) => false,
+    };
+    let start = std::time::Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) if start.elapsed() < timeout => {
+                take(std::time::Duration::from_millis(10));
+            }
+            _ => {
+                crate::git::signal_group(child.id(), libc::SIGKILL);
+                let _ = child.wait();
+                return None;
+            }
+        }
+    }
+    // after the shell exits: what is still in the pipe, until 200 ms of quiet, and 1 s at most
+    // (a background job may go on writing)
+    let exited = std::time::Instant::now();
+    while exited.elapsed() < std::time::Duration::from_secs(1) && take(std::time::Duration::from_millis(200)) {}
+    let s = String::from_utf8_lossy(&buf).into_owned();
+    let (_, rest) = s.split_once(&format!("{MARK}\n"))?;
+    let (nul, lines) = rest.split_once(&format!("{MARK}\n"))?;
+    let entries: Vec<&str> = if nul.contains('\0') { nul.split('\0').collect() } else { lines.lines().collect() };
+    let vars: Vec<(String, String)> = entries
+        .into_iter()
+        .filter_map(|e| e.split_once('='))
+        .filter(|(k, _)| !k.is_empty() && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'))
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect();
+    (!vars.is_empty()).then_some(vars)
+}
+
+/// What git runs get of the login shell's variables `shell`: all but
+/// - the repository variables (`is_repo_var`), as at startup;
+/// - the shell's own state (PWD, OLDPWD, SHLVL, `_`).
+///
+/// PATH is the shell's, followed by the folders of this process's `own_path` it doesn't have
+/// (the fixed folders of lib.rs `extend_path`), so nothing found before is lost.
+#[cfg(unix)]
+fn shell_vars_for_git(shell: Vec<(String, String)>, own_path: &str) -> Vec<(String, String)> {
+    shell
+        .into_iter()
+        .filter(|(k, _)| !is_repo_var(k) && !matches!(k.as_str(), "PWD" | "OLDPWD" | "SHLVL" | "_"))
+        .map(|(k, mut v)| {
+            if k == "PATH" {
+                for d in own_path.split(':').filter(|d| !d.is_empty()) {
+                    if !v.split(':').any(|p| p == d) {
+                        v.push(':');
+                        v.push_str(d);
+                    }
+                }
+            }
+            (k, v)
+        })
+        .collect()
+}
+
+/// The thread of `load_shell_env`, until `shell_env` takes its result.
+static LOADING: std::sync::Mutex<Option<std::thread::JoinHandle<Vars>>> = std::sync::Mutex::new(None);
+static SHELL_ENV: std::sync::OnceLock<Vars> = std::sync::OnceLock::new();
+/// Environment variables: (name, value).
+type Vars = Vec<(String, String)>;
+
+/// Start reading the login shell's environment for the git runs (`apply_shell_env`). Opened from
+/// Finder, the Dock or a desktop launcher, the app has the session's environment, not the shell's:
+/// PATH lacks the folders the shell startup files add, so hooks that call node, npx, bun, cargo or
+/// go fail, and the proxy variables, SSH_AUTH_SOCK or GIT_SSH_COMMAND set there are missing.
+///
+/// Nothing to do when TERM is set: the app was started from a terminal (the `stashwick` command,
+/// or `tauri dev`) and has that shell's environment. Nothing on Windows: its apps get the user's
+/// variables whichever way they start.
+///
+/// The shell runs on a thread of its own, so the window opens meanwhile; the first git run waits
+/// for it (`shell_env`), at most 5 seconds. The process environment is not changed: other threads
+/// run by then, and changing it is not safe with them. If the shell fails or takes too long, git
+/// runs with the process environment as before.
+pub fn load_shell_env() {
+    #[cfg(unix)]
+    {
+        if std::env::var_os("TERM").is_some_and(|t| !t.is_empty()) {
+            return;
+        }
+        let handle = std::thread::spawn(|| {
+            let own_path = std::env::var("PATH").unwrap_or_default();
+            login_shell_vars().map(|v| shell_vars_for_git(v, &own_path)).unwrap_or_default()
+        });
+        *LOADING.lock().unwrap_or_else(|e| e.into_inner()) = Some(handle);
+    }
+}
+
+/// The variables of `load_shell_env`, waiting for them the first time; empty when not loaded.
+fn shell_env() -> &'static [(String, String)] {
+    SHELL_ENV.get_or_init(|| {
+        let handle = LOADING.lock().unwrap_or_else(|e| e.into_inner()).take();
+        handle.and_then(|h| h.join().ok()).unwrap_or_default()
+    })
+}
+
+/// A command for `program` with the login shell's variables (`load_shell_env`). The callers set
+/// their own variables after this, so those win.
+pub fn command_with_shell_env(program: &str) -> std::process::Command {
+    command_with(program, shell_env())
+}
+
+/// A command for `program` with the variables `vars`. A bare program name is looked up in the
+/// PATH of `vars` here: std would do the same, but with a changed PATH it starts the process
+/// with fork and exec in place of the faster posix_spawn.
+fn command_with(program: &str, vars: &[(String, String)]) -> std::process::Command {
+    let path = vars.iter().find(|(k, _)| k == "PATH").map(|(_, v)| v.as_str());
+    let found = path.filter(|_| cfg!(unix) && !program.contains('/')).and_then(|p| {
+        std::env::split_paths(p).filter(|d| d.is_absolute()).map(|d| d.join(program)).find(|f| is_executable(f))
+    });
+    let mut c = match found {
+        Some(f) => std::process::Command::new(f),
+        None => std::process::Command::new(program),
+    };
+    c.envs(vars.iter().map(|(k, v)| (k, v)));
+    c
+}
+
+fn is_executable(f: &std::path::Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::metadata(f).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+    }
+    #[cfg(not(unix))]
+    {
+        f.is_file()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -123,5 +313,79 @@ mod tests {
         assert!(unknown.is_empty(), "not in REPO_VARS: {unknown:?}");
         let _ = std::fs::remove_dir_all(&a);
         let _ = std::fs::remove_dir_all(&b);
+    }
+
+    /// A startup file that hangs in a program it runs (a network call, a slow `nvm`): the read gives
+    /// up at its timeout and stops that program too, not only the shell.
+    #[cfg(unix)]
+    #[test]
+    fn a_hanging_startup_file_is_stopped_whole() {
+        let home = std::env::temp_dir().join(format!("stashwick-env-hang-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(&home).unwrap();
+        // the shell's pid is its process group's id
+        let pgid_file = home.join("shell.pid");
+        std::fs::write(home.join(".profile"), format!("echo $$ > '{}'\nsleep 30 &\nwait\n", pgid_file.display())).unwrap();
+        let mut sh = shell_command("/bin/sh");
+        sh.env("HOME", &home).env_remove("ENV").env_remove("BASH_ENV");
+        assert_eq!(read_shell_env(sh, std::time::Duration::from_secs(1)), None);
+        let pgid: libc::pid_t = std::fs::read_to_string(&pgid_file).unwrap().trim().parse().unwrap();
+        assert!(!group_alive(pgid), "the startup file's program was left running");
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    /// A hook that calls a program only the login shell's PATH has: it fails with the process
+    /// environment and runs with the shell's variables, as read from a real `sh -ilc`.
+    #[cfg(unix)]
+    #[test]
+    fn hooks_find_the_programs_of_the_login_shell() {
+        use std::os::unix::fs::PermissionsExt;
+        let r = tmp_repo("env-shell");
+        // a home folder whose .profile adds a folder to PATH, as nvm, bun or cargo do
+        let home = r.with_file_name(format!("{}-home", r.file_name().unwrap().to_string_lossy()));
+        let _ = std::fs::remove_dir_all(&home);
+        let bin = home.join("tools");
+        std::fs::create_dir_all(&bin).unwrap();
+        let ran = home.join("ran");
+        let tool = bin.join("stashwick-test-tool");
+        std::fs::write(&tool, format!("#!/bin/sh\ntouch '{}'\n", ran.display())).unwrap();
+        std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::write(
+            home.join(".profile"),
+            format!("export PATH='{}':\"$PATH\"\nexport GIT_DIR=/nonexistent GIT_AUTHOR_DATE='@1 +0000'\nexport TWO_LINES='a\nb'\necho noise\nsleep 30 &\necho $! > '{}'\n", bin.display(), home.join("sleep.pid").display()),
+        )
+        .unwrap();
+        let hook = r.join(".git/hooks/pre-commit");
+        std::fs::write(&hook, "#!/bin/sh\nstashwick-test-tool\n").unwrap();
+        std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let mut sh = shell_command("/bin/sh");
+        sh.env("HOME", &home).env_remove("ENV").env_remove("BASH_ENV");
+        // its `sleep 30 &` keeps the shell's output open after the shell exits: no waiting for it
+        let start = std::time::Instant::now();
+        let read = read_shell_env(sh, std::time::Duration::from_secs(5)).expect("the shell's environment");
+        assert!(start.elapsed() < std::time::Duration::from_secs(4), "waited for the background job: {:?}", start.elapsed());
+        if let Ok(pid) = std::fs::read_to_string(home.join("sleep.pid")) {
+            let _ = std::process::Command::new("kill").arg(pid.trim()).status();
+        }
+        let vars = shell_vars_for_git(read, "/usr/bin:/stashwick-own");
+        let get = |k: &str| vars.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
+        let path = get("PATH").unwrap();
+        assert!(path.starts_with(&format!("{}:", bin.display())) && path.ends_with(":/stashwick-own"));
+        assert_eq!(path.split(':').filter(|d| *d == "/usr/bin").count(), 1, "a folder the shell has is not added again");
+        assert_eq!(get("TWO_LINES"), Some("a\nb"));
+        for k in ["GIT_DIR", "GIT_AUTHOR_DATE", "PWD", "SHLVL", "_"] {
+            assert_eq!(get(k), None, "{k}");
+        }
+
+        let commit = |vars: &[(String, String)]| {
+            let mut c = command_with("git", vars);
+            c.arg("-C").arg(&r).args(["commit", "-q", "--allow-empty", "-m", "x"]);
+            c.output().unwrap().status.success()
+        };
+        assert!(!commit(&[]), "the problem: the hook's program is not on the process PATH");
+        assert!(commit(&vars) && ran.exists());
+        let _ = std::fs::remove_dir_all(&home);
+        let _ = std::fs::remove_dir_all(&r);
     }
 }
