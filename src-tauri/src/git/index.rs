@@ -4,17 +4,12 @@ use super::*;
 use super::repo::has_head;
 
 pub fn stage(repo: &Path, paths: &[String]) -> R<String> {
-    let specs = lits(paths);
-    let mut a = vec!["add", "-A", "--"];
-    a.extend(specs.iter().map(String::as_str));
-    run_op(repo, &a)
+    run_op_paths(repo, &["add", "-A"], paths)
 }
 
 pub fn unstage(repo: &Path, paths: &[String]) -> R<String> {
-    let specs = lits(paths);
-    let mut a: Vec<&str> = if has_head(repo) { vec!["reset", "-q", "HEAD", "--"] } else { vec!["rm", "--cached", "-r", "-q", "--"] };
-    a.extend(specs.iter().map(String::as_str));
-    run_op(repo, &a)
+    let a: &[&str] = if has_head(repo) { &["reset", "-q", "HEAD"] } else { &["rm", "--cached", "-r", "-q"] };
+    run_op_paths(repo, a, paths)
 }
 
 /// IDEA-style "Rollback": bring files back to HEAD (index + worktree).
@@ -49,16 +44,10 @@ pub fn rollback(repo: &Path, files: &[FileStatus]) -> R<String> {
     }
     let mut out = String::new();
     if !remove_idx.is_empty() {
-        let specs = lits(remove_idx);
-        let mut a = vec!["rm", "-f", "-q", "--"];
-        a.extend(specs.iter().map(String::as_str));
-        out.push_str(&run_op(repo, &a)?);
+        out.push_str(&run_op_paths(repo, &["rm", "-f", "-q"], remove_idx)?);
     }
     if !restore.is_empty() {
-        let specs = lits(restore);
-        let mut a = vec!["restore", "--source=HEAD", "--staged", "--worktree", "--"];
-        a.extend(specs.iter().map(String::as_str));
-        out.push_str(&run_op(repo, &a)?);
+        out.push_str(&run_op_paths(repo, &["restore", "--source=HEAD", "--staged", "--worktree"], restore)?);
     }
     Ok(out)
 }
@@ -120,6 +109,62 @@ mod tests {
         assert_eq!(fs::read_to_string(d.join("a[12].txt")).unwrap(), "x\n");
         assert_eq!(fs::read_to_string(d.join("a1.txt")).unwrap(), "y\n", "rollback discarded another file's change");
         assert_eq!(fs::read_to_string(d.join("a2.txt")).unwrap(), "y\n", "rollback discarded another file's change");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// As arguments, this many paths are more than Windows lets one process take (32,767
+    /// characters), and a larger change set is more than macOS and Linux do.
+    #[test]
+    fn thousands_of_paths_are_staged_unstaged_and_rolled_back_in_one_go() {
+        let d = tmp_repo("many-paths");
+        let dir = "a-rather-long-folder-name/with a space";
+        fs::create_dir_all(d.join(dir)).unwrap();
+        // names git would take as patterns or options, were they not passed literally
+        let mut tracked: Vec<String> = ["*.txt", "a[1].txt", "-odd.txt", "名字.txt"].map(String::from).into();
+        tracked.extend((0..3000).map(|i| format!("{dir}/tracked-file-{i:05}.txt")));
+        let added: Vec<String> = (0..1000).map(|i| format!("{dir}/added-file-{i:05}.txt")).collect();
+        for f in &tracked {
+            fs::write(d.join(f), "x\n").unwrap();
+        }
+        // matched by the patterns above, and never passed: must stay as it is throughout
+        fs::write(d.join("a1.txt"), "x\n").unwrap();
+        sh(&d, &["add", "."]);
+        sh(&d, &["commit", "-q", "-m", "init"]);
+        for f in tracked.iter().chain(&added).chain(&["a1.txt".to_string()]) {
+            fs::write(d.join(f), "y\n").unwrap();
+        }
+        let all: Vec<String> = tracked.iter().chain(&added).cloned().collect();
+        assert!(all.iter().map(|p| p.len() + 1).sum::<usize>() > 200_000, "the paths must not fit in an argument list");
+        let staged = || run_s(&d, &["diff", "--cached", "--name-only", "-z"]).unwrap().split_terminator('\0').count();
+
+        stage(&d, &all).unwrap();
+        assert_eq!(staged(), all.len(), "a1.txt was staged too, or a file was left out");
+        unstage(&d, &all).unwrap();
+        assert_eq!(staged(), 0);
+
+        // roll back with every kind of entry: modified, added to the index, and untracked
+        stage(&d, &added[..500]).unwrap();
+        let files: Vec<FileStatus> = status(&d).unwrap().files.into_iter().filter(|f| f.path != "a1.txt").collect();
+        assert_eq!(files.len(), all.len());
+        rollback(&d, &files).unwrap();
+        let left: Vec<String> = status(&d).unwrap().files.into_iter().map(|f| f.path).collect();
+        assert_eq!(left, ["a1.txt"], "only the file that was not passed keeps its change");
+        assert_eq!(fs::read_to_string(d.join("a1.txt")).unwrap(), "y\n");
+        assert_eq!(fs::read_to_string(d.join("*.txt")).unwrap(), "x\n");
+        assert!(!d.join(&added[0]).exists() && !d.join(&added[999]).exists());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn many_paths_are_unstaged_before_the_first_commit() {
+        let d = tmp_repo("many-paths-no-head");
+        let all: Vec<String> = (0..1500).map(|i| format!("a-file-with-a-rather-long-name-{i:05}.txt")).chain(["a[1].txt".into()]).collect();
+        for f in all.iter().chain(&["a1.txt".to_string()]) {
+            fs::write(d.join(f), "x\n").unwrap();
+        }
+        sh(&d, &["add", "."]);
+        unstage(&d, &all).unwrap();
+        assert_eq!(run_s(&d, &["ls-files"]).unwrap().trim(), "a1.txt");
         let _ = fs::remove_dir_all(&d);
     }
 }

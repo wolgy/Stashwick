@@ -460,6 +460,24 @@ fn lits<S: AsRef<str>>(paths: impl IntoIterator<Item = S>) -> Vec<String> {
     paths.into_iter().map(|p| lit(p.as_ref())).collect()
 }
 
+/// `run_op` for a git command that works on `paths`, however many: git reads them from stdin
+/// (`--pathspec-from-file`, in add, reset and restore since git 2.25 and in rm since 2.26) instead
+/// of taking them as arguments. All arguments of one process share a size limit (about 1 MB on
+/// macOS, 32,767 characters on Windows, which a few hundred paths reach), and past it git does not
+/// start at all. Each path is still a literal pathspec, see `lit`. Like `git <args> --` with no
+/// path after it, an empty `paths` leaves the choice to git: add and reset take every file,
+/// restore and rm refuse.
+fn run_op_paths<S: AsRef<str>>(repo: &Path, args: &[&str], paths: impl IntoIterator<Item = S>) -> R<String> {
+    let mut input = Vec::new();
+    for p in paths {
+        input.extend_from_slice(lit(p.as_ref()).as_bytes());
+        input.push(0);
+    }
+    let mut a = args.to_vec();
+    a.extend(["--pathspec-from-file=-", "--pathspec-file-nul"]);
+    run_op_in(repo, &a, Some(input))
+}
+
 /// Refuse user-supplied names/revisions that git would parse as an option.
 fn not_option<'a>(what: &str, v: &'a str) -> R<&'a str> {
     if !v.starts_with('-') {
