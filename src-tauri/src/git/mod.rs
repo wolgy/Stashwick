@@ -312,6 +312,12 @@ fn git_command(repo: &Path, args: &[&str], input: bool, envs: &[(&str, &str)]) -
         // `diff.submodule` says: with `log` or `diff` git runs another git inside the submodule's
         // folder for every diff, for a log or diff that Stashwick doesn't show.
         .args(["-c", "diff.submodule=short"])
+        // Stashwick reads and writes commit messages as UTF-8. The user's config may say otherwise
+        // (`i18n.logOutputEncoding=gbk`, or `i18n.commitEncoding=gbk`, which is also the default
+        // for the log output): a Chinese subject then comes out of `git log` as GBK bytes. Both
+        // are set: with only the output forced, a message committed here as UTF-8 but labelled
+        // gbk by the user's `i18n.commitEncoding` would be converted a second time.
+        .args(["-c", "i18n.logOutputEncoding=UTF-8", "-c", "i18n.commitEncoding=UTF-8"])
         .args(if fsmonitor_allowed(repo, args) { &[][..] } else { &["-c", "core.fsmonitor=false"][..] })
         .args(args)
         .env("GIT_TERMINAL_PROMPT", "0")
@@ -515,6 +521,23 @@ mod tests {
     use super::*;
     use crate::git::test_util::*;
     use std::fs;
+
+    /// With `i18n.commitEncoding=gbk` in the user's config, a commit made in GBK by the git command
+    /// line and one made here both read back as UTF-8.
+    #[test]
+    fn log_is_utf8_whatever_the_configured_encoding() {
+        let d = tmp_repo("encoding");
+        sh(&d, &["config", "i18n.commitEncoding", "gbk"]);
+        // the command line's commit: the message in GBK ("中文"), recorded as `encoding gbk`
+        let mut c = Command::new("git");
+        c.arg("-C").arg(&d).args(["commit", "-q", "--allow-empty", "-F", "-"]).stdin(Stdio::piped());
+        let mut child = c.spawn().unwrap();
+        child.stdin.take().unwrap().write_all(&[0xD6, 0xD0, 0xCE, 0xC4, b'\n']).unwrap();
+        assert!(child.wait().unwrap().success());
+        commit_with(&d, &[("a.txt", "a\n")], "提交");
+        assert_eq!(subjects_of(&d), ["提交", "中文"]);
+        let _ = fs::remove_dir_all(&d);
+    }
 
     #[test]
     fn repository_fsmonitor_command_never_runs() {
