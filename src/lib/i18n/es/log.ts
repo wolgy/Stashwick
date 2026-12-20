@@ -22,6 +22,8 @@ export default {
   newTag: 'Nueva etiqueta…',
   cherryPick: 'Cherry-pick',
   revertCommit: 'Revert del commit',
+  cherryPickOptions: 'Cherry-pick con opciones…',
+  revertCommitOptions: 'Revert del commit con opciones…',
   resetHere: 'Reset de la rama actual hasta aquí…',
   compareWithCurrent: 'Comparar con la actual',
   compareWithWorkingTree: 'Comparar con el árbol de trabajo',

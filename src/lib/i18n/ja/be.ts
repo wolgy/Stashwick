@@ -23,6 +23,7 @@ export default {
   'git.badRevision': "無効なリビジョン \"{value}\": '-' で始めることはできません",
   'git.badStartPoint': "無効な開始点 \"{value}\": '-' で始めることはできません",
   'git.badStash': "無効なスタッシュ \"{value}\": '-' で始めることはできません",
+  'git.badParent': '親 {parent} はありません。このコミットの親は {count} 個です',
   // stash.rs
   'stash.gone': 'このスタッシュはもうありません。その間にポップまたは削除されました。',
   'git.badTagName': "無効なタグ名 \"{value}\": '-' で始めることはできません",

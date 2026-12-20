@@ -23,6 +23,8 @@ export default {
   cherryPick: 'Cherry-pick',
   // "Annuler le commit" is already Undo Commit; "Inverser" is the usual French for git revert
   revertCommit: 'Inverser le commit',
+  cherryPickOptions: 'Cherry-pick avec options…',
+  revertCommitOptions: 'Inverser le commit avec options…',
   resetHere: 'Réinitialiser la branche courante ici…',
   compareWithCurrent: 'Comparer avec l’actuel',
   compareWithWorkingTree: 'Comparer avec l’arbre de travail',

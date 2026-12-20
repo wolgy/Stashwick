@@ -1,6 +1,6 @@
 import { open } from '@tauri-apps/plugin-dialog'
 import { listen } from '@tauri-apps/api/event'
-import { api, type BranchScope, type CheckoutKind, type ErrorCode, type BulkProgress, type BulkResult, type PullGroup, type BlameCommit, type BranchInfo, type Commit, type CompareMode, type FinishMethod, type FinishPlan, type FinishResult, type RebaseStep, type Remote, type ResetMode, type SequencerAction, type Worktree, type WorktreeMode } from './api'
+import { api, type BranchScope, type CheckoutKind, type ErrorCode, type BulkProgress, type BulkResult, type PullGroup, type BlameCommit, type BranchInfo, type Commit, type CompareMode, type FinishMethod, type FinishPlan, type FinishResult, type RebaseStep, type PickOptions, type Remote, type ResetMode, type SequencerAction, type Worktree, type WorktreeMode } from './api'
 import {
   app, op, newOpId, cancelDone, dialog, confirm, promptText, repo, toast, openWorktree, forgetRepoPath, saveConfig, addRepoPaths, workspace, openCompare, logConsole, refreshAll, visibleWorktrees, stateOp, openInEditor, openInTerminal, logFilter, copyName, listedRepo, type MenuItem, type Field,
 } from './store.svelte'
@@ -1162,8 +1162,40 @@ export const copyCommitMessage = (c: Commit, message?: string) =>
 export const copyCommitPatch = (c: Commit) =>
   withRepo(async (r) => copyName(await api.commitPatch(r, c.hash), { copied: t('actions.copiedCommitPatch'), failed: t('actions.copyCommitPatchFailed') }))
 
-export const cherryPick = (c: Commit) => op(t('actions.opCherryPick', { hash: short(c.hash) }), (r) => api.cherryPick(r, c.hash))
-export const revertCommit = (c: Commit) => op(t('actions.opRevert', { hash: short(c.hash) }), (r) => api.revert(r, c.hash))
+/**
+ * Cherry-pick or revert `c`. `ask`: with options (record origin, don't commit); a merge commit
+ * always asks which parent its changes are taken relative to. `describe`: how a parent is shown
+ * (its subject and branch when the caller knows them).
+ */
+export async function pickCommit(kind: 'pick' | 'revert', c: Commit, ask = false, describe: (hash: string) => string = short) {
+  const merge = c.parents.length > 1
+  let options: PickOptions = {}
+  if (ask || merge) {
+    const fields: Field[] = []
+    if (kind === 'pick') fields.push({ key: 'recordOrigin', label: t('actions.pickRecordOrigin'), type: 'checkbox', value: false })
+    fields.push({ key: 'noCommit', label: t('actions.pickNoCommit'), type: 'checkbox', value: false })
+    if (merge)
+      fields.push({
+        key: 'mainline',
+        label: t('actions.pickParent'),
+        type: 'select',
+        value: '1',
+        options: c.parents.map((p, i) => ({ value: String(i + 1), label: t('actions.pickParentOption', { n: i + 1, commit: describe(p) }) })),
+      })
+    const res = await dialog({
+      title: kind === 'pick' ? t('actions.pickTitle', { hash: short(c.hash) }) : t('actions.revertTitle', { hash: short(c.hash) }),
+      message: merge ? t('actions.pickMergeHelp') : undefined,
+      fields,
+      ok: kind === 'pick' ? t('log.cherryPick') : t('log.revertCommit'),
+    })
+    if (!res) return
+    options = { recordOrigin: !!res.recordOrigin, noCommit: !!res.noCommit, mainline: merge ? Number(res.mainline) : null }
+  }
+  const title = kind === 'pick' ? t('actions.opCherryPick', { hash: short(c.hash) }) : t('actions.opRevert', { hash: short(c.hash) })
+  await op(title, (r) => (kind === 'pick' ? api.cherryPick(r, c.hash, options) : api.revert(r, c.hash, options)), {
+    success: options.noCommit ? t('actions.pickStaged') : undefined,
+  })
+}
 
 /** Resolve a conflicted file with one side's version (or its deletion). True when it worked. */
 export async function acceptSide(path: string, side: 'ours' | 'theirs') {

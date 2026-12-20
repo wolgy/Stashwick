@@ -23,6 +23,7 @@ export default {
   'git.badRevision': "无效的修订“{value}”：不能以 '-' 开头",
   'git.badStartPoint': "无效的起点“{value}”：不能以 '-' 开头",
   'git.badStash': "无效的储藏“{value}”：不能以 '-' 开头",
+  'git.badParent': '父提交 {parent} 不存在：该提交有 {count} 个父提交',
   // stash.rs
   'stash.gone': '这个储藏已经不在了：它在此期间被弹出或删除。',
   'git.badTagName': "无效的标签名“{value}”：不能以 '-' 开头",

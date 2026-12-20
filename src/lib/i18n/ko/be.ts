@@ -23,6 +23,7 @@ export default {
   'git.badRevision': "잘못된 리비전 \"{value}\": '-'로 시작할 수 없습니다",
   'git.badStartPoint': "잘못된 시작 지점 \"{value}\": '-'로 시작할 수 없습니다",
   'git.badStash': "잘못된 스태시 \"{value}\": '-'로 시작할 수 없습니다",
+  'git.badParent': '부모 {parent}이(가) 없습니다. 이 커밋의 부모는 {count}개입니다',
   // stash.rs
   'stash.gone': '이 스태시는 더 이상 없습니다. 그 사이에 팝되거나 삭제되었습니다.',
   'git.badTagName': "잘못된 태그 이름 \"{value}\": '-'로 시작할 수 없습니다",

@@ -22,6 +22,8 @@ export default {
   newTag: 'Neuer Tag…',
   cherryPick: 'Cherry-Pick',
   revertCommit: 'Commit revertieren',
+  cherryPickOptions: 'Cherry-Pick mit Optionen…',
+  revertCommitOptions: 'Commit mit Optionen revertieren…',
   resetHere: 'Aktuellen Branch hierher zurücksetzen…',
   compareWithCurrent: 'Mit aktuellem vergleichen',
   compareWithWorkingTree: 'Mit Arbeitsverzeichnis vergleichen',

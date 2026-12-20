@@ -23,6 +23,7 @@ export default {
   'git.badRevision': 'Ungültige Revision „{value}“: darf nicht mit „-“ beginnen',
   'git.badStartPoint': 'Ungültiger Startpunkt „{value}“: darf nicht mit „-“ beginnen',
   'git.badStash': 'Ungültiger Stash „{value}“: darf nicht mit „-“ beginnen',
+  'git.badParent': 'Elternteil {parent} existiert nicht: Der Commit hat {count} Elternteile',
   // stash.rs
   'stash.gone': 'Dieser Stash ist nicht mehr da: Er wurde inzwischen angewendet und entfernt oder gelöscht.',
   'git.badTagName': 'Ungültiger Tag-Name „{value}“: darf nicht mit „-“ beginnen',

@@ -22,6 +22,8 @@ export default {
   newTag: '新しいタグ…',
   cherryPick: 'チェリーピック',
   revertCommit: 'コミットをリバート',
+  cherryPickOptions: 'オプションを指定してチェリーピック…',
+  revertCommitOptions: 'オプションを指定してコミットをリバート…',
   resetHere: '現在のブランチをここにリセット…',
   compareWithCurrent: '現在と比較',
   compareWithWorkingTree: '作業ツリーと比較',

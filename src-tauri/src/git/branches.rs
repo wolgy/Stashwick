@@ -441,22 +441,56 @@ pub fn sequencer(repo: &Path, op: SequencerOp, action: SequencerAction) -> R<Str
     run_op(repo, &[op.as_str(), &format!("--{action}")])
 }
 
-pub fn cherry_pick(repo: &Path, hash: &str) -> R<String> {
-    not_option("commit", hash)?;
-    if commit_parents(repo, hash)?.len() > 1 {
-        run_op(repo, &["cherry-pick", "-m", "1", hash])
-    } else {
-        run_op(repo, &["cherry-pick", hash])
-    }
+/// How Cherry-Pick and Revert apply a commit.
+#[derive(Deserialize, Debug, Default, Clone)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct PickOptions {
+    /// cherry-pick only: add "(cherry picked from commit …)" to the message (`-x`)
+    #[serde(default)]
+    #[cfg_attr(test, ts(as = "Option<bool>", optional))]
+    pub record_origin: bool,
+    /// change the files and the index only, make no commit (`--no-commit`)
+    #[serde(default)]
+    #[cfg_attr(test, ts(as = "Option<bool>", optional))]
+    pub no_commit: bool,
+    /// a merge commit: take its changes relative to this parent (1 = the first, `-m`); None: 1
+    #[cfg_attr(test, ts(optional = nullable))]
+    pub mainline: Option<u32>,
 }
 
-pub fn revert(repo: &Path, hash: &str) -> R<String> {
+/// `git cherry-pick` or `git revert` (`op`) of `hash` with `o`. A merge commit needs a parent to
+/// take its changes relative to: `o.mainline`, else the first.
+fn pick(repo: &Path, op: &str, hash: &str, o: &PickOptions) -> R<String> {
     not_option("commit", hash)?;
-    if commit_parents(repo, hash)?.len() > 1 {
-        run_op(repo, &["revert", "--no-edit", "-m", "1", hash])
-    } else {
-        run_op(repo, &["revert", "--no-edit", hash])
+    let mut a: Vec<String> = vec![op.into()];
+    if op == "revert" && !o.no_commit {
+        a.push("--no-edit".into());
     }
+    if op == "cherry-pick" && o.record_origin {
+        a.push("-x".into());
+    }
+    if o.no_commit {
+        a.push("--no-commit".into());
+    }
+    let parents = commit_parents(repo, hash)?.len();
+    if parents > 1 {
+        let m = o.mainline.unwrap_or(1);
+        if m == 0 || m as usize > parents {
+            return Err(msg!("git.badParent", parent = m, count = parents));
+        }
+        a.extend(["-m".into(), m.to_string()]);
+    }
+    a.push(hash.into());
+    run_op(repo, &a.iter().map(String::as_str).collect::<Vec<_>>())
+}
+
+pub fn cherry_pick(repo: &Path, hash: &str, o: &PickOptions) -> R<String> {
+    pick(repo, "cherry-pick", hash, o)
+}
+
+pub fn revert(repo: &Path, hash: &str, o: &PickOptions) -> R<String> {
+    pick(repo, "revert", hash, o)
 }
 
 pub fn reset(repo: &Path, hash: &str, mode: ResetMode) -> R<String> {
@@ -698,11 +732,46 @@ mod tests {
 
         // one commit (no sequencer state to continue)
         sh(&r, &["reset", "-q", "--hard", "HEAD~2"]);
-        assert!(cherry_pick(&r, "side~1").is_err());
+        assert!(cherry_pick(&r, "side~1", &PickOptions::default()).is_err());
         resolve(&r);
         sequencer(&r, SequencerOp::CherryPick, SequencerAction::Continue).unwrap();
         assert_eq!(status(&r).unwrap().state.kind, "");
         assert_eq!(run_s(&r, &["log", "-1", "--format=%an%n%B"]).unwrap().trim_end(), "Orig\npick one\n\n#123 keep this line\nbody");
+        let _ = fs::remove_dir_all(&r);
+    }
+
+    #[test]
+    fn cherry_pick_and_revert_options() {
+        // M merges side (adds s.txt) into main (which added m.txt)
+        let r = tmp_repo("pick-options");
+        let base = commit_with(&r, &[("a.txt", "a\n")], "base");
+        sh(&r, &["checkout", "-q", "-b", "side"]);
+        commit_with(&r, &[("s.txt", "side\n")], "side change");
+        sh(&r, &["checkout", "-q", "main"]);
+        commit_with(&r, &[("m.txt", "main\n")], "main change");
+        sh(&r, &["merge", "-q", "--no-edit", "side"]);
+        let m = run_s(&r, &["rev-parse", "HEAD"]).unwrap().trim().to_string();
+        let o = |record_origin, no_commit, mainline| PickOptions { record_origin, no_commit, mainline };
+
+        // relative to parent 2 (side), the merge brought main's change
+        sh(&r, &["checkout", "-q", "-b", "t", &base]);
+        cherry_pick(&r, &m, &o(true, false, Some(2))).unwrap();
+        assert!(r.join("m.txt").exists() && !r.join("s.txt").exists());
+        assert!(run_s(&r, &["log", "-1", "--format=%B"]).unwrap().contains(&format!("(cherry picked from commit {m})")));
+        assert!(cherry_pick(&r, &m, &o(false, false, Some(3))).is_err(), "it has 2 parents");
+
+        // relative to parent 1, without committing: side's change staged, HEAD unchanged
+        sh(&r, &["reset", "-q", "--hard", &base]);
+        cherry_pick(&r, &m, &o(false, true, Some(1))).unwrap();
+        assert_eq!(run_s(&r, &["rev-parse", "HEAD"]).unwrap().trim(), base);
+        assert_eq!(run_s(&r, &["diff", "--cached", "--name-only"]).unwrap().trim(), "s.txt");
+
+        // revert of the merge relative to main, without committing: side's change taken out
+        sh(&r, &["reset", "-q", "--hard"]);
+        sh(&r, &["checkout", "-q", "main"]);
+        revert(&r, &m, &o(false, true, Some(1))).unwrap();
+        assert_eq!(run_s(&r, &["rev-parse", "HEAD"]).unwrap().trim(), m);
+        assert_eq!(run_s(&r, &["diff", "--cached", "--name-status"]).unwrap().trim(), "D\ts.txt");
         let _ = fs::remove_dir_all(&r);
     }
 

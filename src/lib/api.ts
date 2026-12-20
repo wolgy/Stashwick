@@ -57,6 +57,7 @@ import type { RepoDetails } from './bindings/RepoDetails'
 import type { RepoState } from './bindings/RepoState'
 import type { RepoStatus } from './bindings/RepoStatus'
 import type { RepoSummary } from './bindings/RepoSummary'
+import type { PickOptions } from './bindings/PickOptions'
 import type { ResetMode } from './bindings/ResetMode'
 import type { SequencerAction } from './bindings/SequencerAction'
 import type { SequencerOp } from './bindings/SequencerOp'
@@ -123,6 +124,7 @@ export type {
   RepoState,
   RepoStatus,
   RepoSummary,
+  PickOptions,
   ResetMode,
   SequencerAction,
   SequencerOp,
@@ -223,8 +225,8 @@ export const api = {
   merge: (repo: string, rev: string) => call<string>('merge', { repo, rev }),
   rebase: (repo: string, onto: string) => call<string>('rebase', { repo, onto }),
   sequencer: (repo: string, op: SequencerOp, action: SequencerAction) => call<string>('sequencer', { repo, op, action }),
-  cherryPick: (repo: string, hash: string) => call<string>('cherry_pick', { repo, hash }),
-  revert: (repo: string, hash: string) => call<string>('revert', { repo, hash }),
+  cherryPick: (repo: string, hash: string, options?: PickOptions) => call<string>('cherry_pick', { repo, hash, options }),
+  revert: (repo: string, hash: string, options?: PickOptions) => call<string>('revert', { repo, hash, options }),
   reset: (repo: string, hash: string, mode: ResetMode) => call<string>('reset', { repo, hash, mode }),
   squash: (repo: string, hashes: string[], message: string) => call<string>('squash', { repo, hashes, message }),
   reword: (repo: string, hash: string, message: string) => call<string>('reword', { repo, hash, message }),

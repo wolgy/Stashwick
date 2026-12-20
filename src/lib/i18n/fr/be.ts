@@ -24,6 +24,7 @@ export default {
   'git.badRevision': 'Révision « {value} » non valide : ne doit pas commencer par « - »',
   'git.badStartPoint': 'Point de départ « {value} » non valide : ne doit pas commencer par « - »',
   'git.badStash': 'Remise « {value} » non valide : ne doit pas commencer par « - »',
+  'git.badParent': 'Le parent {parent} n’existe pas : le commit a {count} parents',
   // stash.rs
   'stash.gone': 'Cette remise n’existe plus : elle a été appliquée et retirée ou supprimée entre-temps.',
   'git.badTagName': 'Nom de tag « {value} » non valide : ne doit pas commencer par « - »',

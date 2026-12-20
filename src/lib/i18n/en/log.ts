@@ -28,6 +28,8 @@ export default {
   newTag: 'New Tag…',
   cherryPick: 'Cherry-Pick',
   revertCommit: 'Revert Commit',
+  cherryPickOptions: 'Cherry-Pick with Options…',
+  revertCommitOptions: 'Revert Commit with Options…',
   resetHere: 'Reset Current Branch to Here…',
   compareWithCurrent: 'Compare with Current',
   compareWithWorkingTree: 'Compare with Working Tree',

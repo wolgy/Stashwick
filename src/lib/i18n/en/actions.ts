@@ -412,6 +412,16 @@ export default {
   copyCommitPatchFailed: 'Could not copy the commit as a patch',
   opCherryPick: 'Cherry-pick {hash}',
   opRevert: 'Revert {hash}',
+  /** {hash}: the commit */
+  pickTitle: 'Cherry-Pick {hash}',
+  revertTitle: 'Revert {hash}',
+  pickRecordOrigin: 'Record the original commit in the message (-x)',
+  pickNoCommit: 'Don\'t commit: only change the files and the index (--no-commit)',
+  pickParent: 'Changes relative to',
+  /** {n}: parent number; {commit}: its short hash, subject and branch */
+  pickParentOption: 'Parent {n}: {commit}',
+  pickMergeHelp: 'This is a merge commit: it has a parent for each side of the merge. Its changes are the difference from the parent you choose; parent 1 is usually the branch it was merged into, so its changes are what the merge brought in.',
+  pickStaged: 'Changes applied to the files and the index, not committed',
   /** "ours" / "theirs": git's names for the two sides of a conflict */
   opAcceptOurs: 'Accept ours for {path}',
   opAcceptTheirs: 'Accept theirs for {path}',

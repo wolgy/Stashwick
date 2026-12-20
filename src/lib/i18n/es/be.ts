@@ -24,6 +24,7 @@ export default {
   'git.badRevision': "Revisión no válida \"{value}\": no puede empezar por '-'",
   'git.badStartPoint': "Punto de partida no válido \"{value}\": no puede empezar por '-'",
   'git.badStash': "Stash no válido \"{value}\": no puede empezar por '-'",
+  'git.badParent': 'El padre {parent} no existe: el commit tiene {count} padres',
   // stash.rs
   'stash.gone': 'Este stash ya no existe: se hizo pop o se eliminó mientras tanto.',
   'git.badTagName': "Nombre de etiqueta no válido \"{value}\": no puede empezar por '-'",

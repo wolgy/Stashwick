@@ -3,7 +3,7 @@
   import { api, noteDiff, type BranchInfo, type Commit, type CommitDetail, type FileDiff, type ChangedFile, type LogQuery, type ContainingBranches } from '../lib/api'
   import { app, repo, op, showMenu, setCopySource, saveConfig, toast, type MenuItem } from '../lib/store.svelte'
   import { layoutGraph, newGraphState, laneColor, mainColor, MAIN, LOCAL_MAIN, type GraphRow, type GraphState } from '../lib/graph'
-  import { branchMenuItems, tagMenuItems, chosenBase, annotate, compareWithCurrent, compareWithWorkingTree, compareTwoCommits, checkout, checkoutTag, newBranch, newTag, resetTo, rebaseOnto, newWorktree, otherWorktree, squashCommits, rewordCommit, interactiveRebaseFrom, cherryPick, revertCommit, undoCommit, fixupCommit, openCommitOnRemote, copyCommitMessage, copyCommitPatch, copyPathMenu, openInEditorItem } from '../lib/actions'
+  import { branchMenuItems, tagMenuItems, chosenBase, annotate, compareWithCurrent, compareWithWorkingTree, compareTwoCommits, checkout, checkoutTag, newBranch, newTag, resetTo, rebaseOnto, newWorktree, otherWorktree, squashCommits, rewordCommit, interactiveRebaseFrom, pickCommit, undoCommit, fixupCommit, openCommitOnRemote, copyCommitMessage, copyCommitPatch, copyPathMenu, openInEditorItem } from '../lib/actions'
   import { commitMenuRefs, nestIfMore } from '../lib/commitMenu'
   import { splitter, sizeStore, copyText, splitRemote, fmtDate, short, mod, isModKey, fileLabel } from '../lib/ui'
   import { resizable } from '../lib/resizable.svelte'
@@ -540,6 +540,12 @@
           { label: t('log.fixupCommit'), disabled: merge || busy, action: () => fixupCommit(c) },
           { label: t('log.rebaseFromHere'), disabled: merge || busy, action: () => interactiveRebaseFrom(c) },
         ]
+    /** a parent of the merge commit in the pick / revert dialog: hash, subject and first branch when loaded */
+    const describeCommit = (h: string) => {
+      const p = commits.find((x) => x.hash === h)
+      const ref = p?.refs.find((r) => r.kind !== 'tag')
+      return p ? `${short(h)} ${p.subject}${ref ? ` (${ref.name})` : ''}` : short(h)
+    }
     // IntelliJ IDEA's order (see GitHub issue #5)
     const items: (MenuItem | '-')[] = [
       { label: t('log.copyRevisionNumber'), action: () => copyText(c.hash) },
@@ -551,14 +557,16 @@
           { label: t('log.copyPatch'), disabled: merge, action: () => copyCommitPatch(c) },
         ],
       },
-      { label: t('log.cherryPick'), action: () => cherryPick(c) },
+      { label: t('log.cherryPick'), action: () => pickCommit('pick', c, false, describeCommit) },
+      { label: t('log.cherryPickOptions'), action: () => pickCommit('pick', c, true, describeCommit) },
       '-',
       { label: t('log.checkoutRevision'), action: () => checkout({ name: c.hash, kind: 'commit' }) },
       { label: t('log.compareWithCurrent'), action: () => compareWithCurrent(c.hash, 'direct') },
       { label: t('log.compareWithWorkingTree'), action: () => compareWithWorkingTree(c.hash) },
       '-',
       { label: t('log.resetHere'), danger: true, action: () => resetTo(c.hash) },
-      { label: t('log.revertCommit'), action: () => revertCommit(c) },
+      { label: t('log.revertCommit'), action: () => pickCommit('revert', c, false, describeCommit) },
+      { label: t('log.revertCommitOptions'), action: () => pickCommit('revert', c, true, describeCommit) },
       ...rewrite,
       '-',
       ...refItems(c),

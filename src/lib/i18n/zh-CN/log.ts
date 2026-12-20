@@ -22,6 +22,8 @@ export default {
   newTag: '新建标签…',
   cherryPick: '拣选',
   revertCommit: '还原提交',
+  cherryPickOptions: '带选项的拣选…',
+  revertCommitOptions: '带选项的还原提交…',
   resetHere: '将当前分支重置到此处…',
   compareWithCurrent: '与当前比较',
   compareWithWorkingTree: '与工作树比较',

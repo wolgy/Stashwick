@@ -22,6 +22,8 @@ export default {
   newTag: '새 태그…',
   cherryPick: '체리픽',
   revertCommit: '커밋 리버트',
+  cherryPickOptions: '옵션을 지정하여 체리픽…',
+  revertCommitOptions: '옵션을 지정하여 커밋 리버트…',
   resetHere: '현재 브랜치를 여기로 리셋…',
   compareWithCurrent: '현재와 비교',
   compareWithWorkingTree: '워킹 트리와 비교',
