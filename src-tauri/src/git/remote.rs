@@ -364,6 +364,65 @@ pub fn commit_web_url(repo: &Path, hash: &str) -> R<String> {
     Ok(format!("{base}/{path}/{hash}"))
 }
 
+/// Where Create Pull Request goes for a local branch.
+#[derive(Serialize, Debug, Clone)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct PullRequestLink {
+    /// the hosting site's page for a new pull request, both branches filled in
+    pub url: String,
+    /// the remote the branch is pushed to, where the pull request is made
+    pub remote: String,
+    /// the branch on that remote the pull request merges into: the base branch's name
+    pub target: String,
+    /// commits of the branch not on the remote yet; None: the branch isn't on the remote at all
+    #[cfg_attr(test, ts(type = "number | null"))]
+    pub unpushed: Option<usize>,
+}
+
+/// `s` for a URL: percent-encoded except letters, digits, `-._~` and `/`.
+fn url_part(s: &str) -> String {
+    s.bytes()
+        .map(|b| if b.is_ascii_alphanumeric() || b"-._~/".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") })
+        .collect()
+}
+
+/// Create Pull Request for local branch `branch`: the page on its push remote's hosting site
+/// (GitHub, GitLab, Bitbucket, Azure DevOps, Gitea / Forgejo / Codeberg) that opens one into the
+/// base branch, and whether the branch is pushed.
+pub fn pull_request_link(repo: &Path, branch: &str) -> R<PullRequestLink> {
+    not_option("branch", branch)?;
+    let (remote, dest, _) = push_target(repo, branch)?;
+    let source = dest.strip_prefix("refs/heads/").unwrap_or(&dest).to_string();
+    let base = super::workspace::base_ref(repo).ok_or_else(|| msg!("remote.noBaseBranch"))?;
+    let target = match base.strip_prefix("refs/remotes/") {
+        Some(b) => split_remote_ref(repo, b)?.1,
+        None => base.strip_prefix("refs/heads/").unwrap_or(&base).to_string(),
+    };
+    if target == source {
+        return Err(msg!("remote.prIsBase", branch = source));
+    }
+    let url = run_s(repo, &["remote", "get-url", "--", &remote])?.trim().to_string();
+    let (host, web) = web_base(&url).ok_or_else(|| msg!("remote.unknownWebPage", remote = remote, url = url))?;
+    let (src, tgt) = (url_part(&source), url_part(&target));
+    let url = if host.contains("gitlab") {
+        format!("{web}/-/merge_requests/new?merge_request%5Bsource_branch%5D={src}&merge_request%5Btarget_branch%5D={tgt}")
+    } else if host.contains("bitbucket") {
+        format!("{web}/pull-requests/new?source={src}&dest={tgt}")
+    } else if host == "dev.azure.com" || host.ends_with(".visualstudio.com") {
+        format!("{web}/pullrequestcreate?sourceRef={src}&targetRef={tgt}")
+    } else if ["github", "gitea", "forgejo", "codeberg"].iter().any(|h| host.contains(h)) {
+        format!("{web}/compare/{tgt}...{src}?expand=1")
+    } else {
+        return Err(msg!("remote.noPullRequestPage", host = host));
+    };
+    let tracking = format!("refs/remotes/{remote}/{source}");
+    // fails when the branch isn't on the remote: no tracking ref
+    let counted = run_full(repo, &["rev-list", "--count", &format!("{tracking}..refs/heads/{branch}"), "--"], None)?;
+    let unpushed = counted.ok.then(|| String::from_utf8_lossy(&counted.stdout).trim().parse().unwrap_or(0));
+    Ok(PullRequestLink { url, remote, target, unpushed })
+}
+
 /// The web host and `https://host/owner/repo` for a clone URL: `https://`, `ssh://`, `git://`
 /// or scp-like `git@host:owner/repo.git`. None for local paths and anything that doesn't look like a host.
 fn web_base(url: &str) -> Option<(String, String)> {
@@ -606,6 +665,28 @@ mod tests {
         assert_eq!(base("../repo"), None);
         assert_eq!(base("C:\\src\\repo"), None);
         assert_eq!(base("file:///home/me/repo"), None);
+    }
+
+    #[test]
+    fn pull_request_link_targets_the_base_branch() {
+        let r = tmp_repo("pr-link");
+        let h = commit_with(&r, &[("a.txt", "a\n")], "c1");
+        sh(&r, &["remote", "add", "origin", "git@github.com:acme/shop.git"]);
+        sh(&r, &["update-ref", "refs/remotes/origin/main", &h]);
+        sh(&r, &["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main"]);
+        sh(&r, &["checkout", "-q", "-b", "feature/log+in"]);
+        commit_with(&r, &[("b.txt", "b\n")], "c2");
+        let l = pull_request_link(&r, "feature/log+in").unwrap();
+        assert_eq!(l.url, "https://github.com/acme/shop/compare/main...feature/log%2Bin?expand=1");
+        assert_eq!((l.remote.as_str(), l.target.as_str(), l.unpushed), ("origin", "main", None));
+        // pushed, then one more commit
+        sh(&r, &["update-ref", "refs/remotes/origin/feature/log+in", "HEAD"]);
+        commit_with(&r, &[("c.txt", "c\n")], "c3");
+        assert_eq!(pull_request_link(&r, "feature/log+in").unwrap().unpushed, Some(1));
+        sh(&r, &["remote", "set-url", "origin", "https://gitlab.example.com/acme/shop.git"]);
+        assert!(pull_request_link(&r, "feature/log+in").unwrap().url.ends_with("/acme/shop/-/merge_requests/new?merge_request%5Bsource_branch%5D=feature/log%2Bin&merge_request%5Btarget_branch%5D=main"));
+        assert!(pull_request_link(&r, "main").is_err(), "the base branch itself");
+        let _ = fs::remove_dir_all(&r);
     }
 
     #[test]

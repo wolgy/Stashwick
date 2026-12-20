@@ -25,6 +25,10 @@ export default {
   'git.badStartPoint': "Punto de partida no válido \"{value}\": no puede empezar por '-'",
   'git.badStash': "Stash no válido \"{value}\": no puede empezar por '-'",
   'git.badParent': 'El padre {parent} no existe: el commit tiene {count} padres',
+  'remote.noBaseBranch': 'No se encontró la rama base: no hay HEAD remoto, main ni master. Elige una con Usar como rama base… en una rama remota.',
+  'remote.prIsBase': '{branch} es la rama base: un pull request va de otra rama hacia ella',
+  'remote.noPullRequestPage': 'Stashwick no conoce la página de pull requests de {host} (conoce GitHub, GitLab, Bitbucket, Azure DevOps, Gitea, Forgejo y Codeberg)',
+  'app.notWebAddress': 'No es una dirección web: {url}',
   // stash.rs
   'stash.gone': 'Este stash ya no existe: se hizo pop o se eliminó mientras tanto.',
   'git.badTagName': "Nombre de etiqueta no válido \"{value}\": no puede empezar por '-'",

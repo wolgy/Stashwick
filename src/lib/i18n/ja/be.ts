@@ -24,6 +24,10 @@ export default {
   'git.badStartPoint': "無効な開始点 \"{value}\": '-' で始めることはできません",
   'git.badStash': "無効なスタッシュ \"{value}\": '-' で始めることはできません",
   'git.badParent': '親 {parent} はありません。このコミットの親は {count} 個です',
+  'remote.noBaseBranch': 'ベースブランチが見つかりません（リモートの HEAD、main、master がありません）。リモートブランチの「ベースブランチとして使用…」で選んでください。',
+  'remote.prIsBase': '{branch} はベースブランチです。プルリクエストは別のブランチからこのブランチへ作ります',
+  'remote.noPullRequestPage': 'Stashwick は {host} のプルリクエストページを知りません（対応: GitHub、GitLab、Bitbucket、Azure DevOps、Gitea、Forgejo、Codeberg）',
+  'app.notWebAddress': 'Web アドレスではありません: {url}',
   // stash.rs
   'stash.gone': 'このスタッシュはもうありません。その間にポップまたは削除されました。',
   'git.badTagName': "無効なタグ名 \"{value}\": '-' で始めることはできません",

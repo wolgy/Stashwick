@@ -27,6 +27,10 @@ export default {
   'git.badStartPoint': "Invalid start point \"{value}\": must not start with '-'",
   'git.badStash': "Invalid stash \"{value}\": must not start with '-'",
   'git.badParent': 'Parent {parent} doesn\'t exist: the commit has {count} parents',
+  'remote.noBaseBranch': 'No base branch found: no remote HEAD, main or master. Choose one with Use as Base Branch… on a remote branch.',
+  'remote.prIsBase': '{branch} is the base branch: a pull request goes from another branch into it',
+  'remote.noPullRequestPage': 'Stashwick doesn\'t know the pull request page of {host} (it knows GitHub, GitLab, Bitbucket, Azure DevOps, Gitea, Forgejo and Codeberg)',
+  'app.notWebAddress': 'Not a web address: {url}',
   // stash.rs
   'stash.gone': 'This stash is no longer there: it was popped or dropped meanwhile.',
   'git.badTagName': "Invalid tag name \"{value}\": must not start with '-'",

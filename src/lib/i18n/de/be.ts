@@ -24,6 +24,10 @@ export default {
   'git.badStartPoint': 'Ungültiger Startpunkt „{value}“: darf nicht mit „-“ beginnen',
   'git.badStash': 'Ungültiger Stash „{value}“: darf nicht mit „-“ beginnen',
   'git.badParent': 'Elternteil {parent} existiert nicht: Der Commit hat {count} Elternteile',
+  'remote.noBaseBranch': 'Kein Basis-Branch gefunden: kein Remote-HEAD, main oder master. Wähle einen mit „Als Basis-Branch verwenden…“ auf einem Remote-Branch.',
+  'remote.prIsBase': '{branch} ist der Basis-Branch: ein Pull Request geht von einem anderen Branch in ihn',
+  'remote.noPullRequestPage': 'Stashwick kennt die Pull-Request-Seite von {host} nicht (es kennt GitHub, GitLab, Bitbucket, Azure DevOps, Gitea, Forgejo und Codeberg)',
+  'app.notWebAddress': 'Keine Webadresse: {url}',
   // stash.rs
   'stash.gone': 'Dieser Stash ist nicht mehr da: Er wurde inzwischen angewendet und entfernt oder gelöscht.',
   'git.badTagName': 'Ungültiger Tag-Name „{value}“: darf nicht mit „-“ beginnen',

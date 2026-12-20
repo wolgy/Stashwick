@@ -59,6 +59,7 @@ import type { RepoStatus } from './bindings/RepoStatus'
 import type { RepoSummary } from './bindings/RepoSummary'
 import type { MergeMethod } from './bindings/MergeMethod'
 import type { PickOptions } from './bindings/PickOptions'
+import type { PullRequestLink } from './bindings/PullRequestLink'
 import type { ResetMode } from './bindings/ResetMode'
 import type { SequencerAction } from './bindings/SequencerAction'
 import type { SequencerOp } from './bindings/SequencerOp'
@@ -127,6 +128,7 @@ export type {
   RepoSummary,
   MergeMethod,
   PickOptions,
+  PullRequestLink,
   ResetMode,
   SequencerAction,
   SequencerOp,
@@ -241,6 +243,10 @@ export const api = {
   commitPatch: (repo: string, hash: string) => call<string>('commit_patch', { repo, hash }),
   /** open the commit's page on the remote's hosting service in the browser */
   openCommitOnRemote: (repo: string, hash: string) => call<void>('open_commit_on_remote', { repo, hash }),
+  /** Create Pull Request for local branch `branch`: the page, and whether it is pushed */
+  pullRequestLink: (repo: string, branch: string) => call<PullRequestLink>('pull_request_link', { repo, branch }),
+  /** open an http(s) page in the browser */
+  openUrl: (url: string) => call<void>('open_url', { url }),
   /** commits from `from` (inclusive) to HEAD, oldest first, for the interactive rebase dialog */
   rebasePlan: (repo: string, from: string) => call<RebaseCommit[]>('rebase_plan', { repo, from }),
   interactiveRebase: (repo: string, from: string, steps: RebaseStep[]) => call<string>('interactive_rebase', { repo, from, steps }),

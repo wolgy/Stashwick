@@ -24,6 +24,10 @@ export default {
   'git.badStartPoint': "无效的起点“{value}”：不能以 '-' 开头",
   'git.badStash': "无效的储藏“{value}”：不能以 '-' 开头",
   'git.badParent': '父提交 {parent} 不存在：该提交有 {count} 个父提交',
+  'remote.noBaseBranch': '未找到基准分支：没有远程 HEAD、main 或 master。可在远程分支上用“用作基准分支…”选择一个。',
+  'remote.prIsBase': '{branch} 是基准分支：拉取请求是从其他分支合并进它',
+  'remote.noPullRequestPage': 'Stashwick 不知道 {host} 的拉取请求页面（支持 GitHub、GitLab、Bitbucket、Azure DevOps、Gitea、Forgejo 和 Codeberg）',
+  'app.notWebAddress': '不是网址：{url}',
   // stash.rs
   'stash.gone': '这个储藏已经不在了：它在此期间被弹出或删除。',
   'git.badTagName': "无效的标签名“{value}”：不能以 '-' 开头",

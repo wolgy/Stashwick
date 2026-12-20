@@ -306,6 +306,12 @@ export default {
   pullRefInto: "Pull '{ref}' into '{current}'",
   pullFfOnly: 'Pull (fast-forward only)',
   pushEllipsis: 'Push…',
+  createPullRequestEllipsis: 'Create Pull Request…',
+  createPullRequest: 'Create Pull Request',
+  prNotOnRemote: '{branch} isn\'t on {remote} yet: a pull request needs it there. Push it first?',
+  /** {count}: commits of {branch} not on {remote} yet */
+  prUnpushed: '{branch} has {count} commits that aren\'t on {remote} yet: the pull request won\'t have them. Push them first?',
+  prOpenAnyway: 'Open Anyway',
   renameEllipsis: 'Rename…',
   showInLog: 'Show in Log',
   compareWithCurrent: 'Compare with Current',

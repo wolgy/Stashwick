@@ -24,6 +24,10 @@ export default {
   'git.badStartPoint': "잘못된 시작 지점 \"{value}\": '-'로 시작할 수 없습니다",
   'git.badStash': "잘못된 스태시 \"{value}\": '-'로 시작할 수 없습니다",
   'git.badParent': '부모 {parent}이(가) 없습니다. 이 커밋의 부모는 {count}개입니다',
+  'remote.noBaseBranch': '기준 브랜치를 찾을 수 없습니다(원격 HEAD, main, master 없음). 원격 브랜치에서 \'기준 브랜치로 사용…\'으로 선택하세요.',
+  'remote.prIsBase': '{branch}은(는) 기준 브랜치입니다. 풀 리퀘스트는 다른 브랜치에서 이 브랜치로 만듭니다',
+  'remote.noPullRequestPage': 'Stashwick은 {host}의 풀 리퀘스트 페이지를 모릅니다(지원: GitHub, GitLab, Bitbucket, Azure DevOps, Gitea, Forgejo, Codeberg)',
+  'app.notWebAddress': '웹 주소가 아닙니다: {url}',
   // stash.rs
   'stash.gone': '이 스태시는 더 이상 없습니다. 그 사이에 팝되거나 삭제되었습니다.',
   'git.badTagName': "잘못된 태그 이름 \"{value}\": '-'로 시작할 수 없습니다",

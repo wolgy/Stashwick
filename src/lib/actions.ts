@@ -1194,6 +1194,37 @@ async function withRepo(f: (r: string) => Promise<unknown>) {
   if (r) await f(r).catch((e) => toast('error', String(e)))
 }
 
+/**
+ * Create Pull Request: open the hosting site's page for a new pull request from local branch
+ * `branch` into the base branch. When the branch isn't pushed (or has commits that aren't), offer
+ * to push it first.
+ */
+export async function createPullRequest(branch: string) {
+  const r = repo()
+  if (!r) return
+  const link = await api.pullRequestLink(r, branch).catch((e) => void toast('error', String(e)))
+  if (!link) return
+  if (link.unpushed !== 0) {
+    const res = await dialog({
+      title: t('actions.createPullRequest'),
+      message:
+        link.unpushed === null
+          ? t('actions.prNotOnRemote', { branch, remote: link.remote })
+          : t('actions.prUnpushed', { branch, remote: link.remote, count: link.unpushed }),
+      ok: t('actions.pushEllipsis'),
+      alt: { label: t('actions.prOpenAnyway') },
+    })
+    if (!res) return
+    if (!res.alt) {
+      await pushDialog(branch)
+      // opened only once the push went through
+      const after = await api.pullRequestLink(r, branch).catch(() => null)
+      if (after?.unpushed !== 0) return
+    }
+  }
+  await api.openUrl(link.url).catch((e) => toast('error', String(e)))
+}
+
 /** Open the commit's page on the remote (GitHub, GitLab, Bitbucket…) in the browser. */
 export const openCommitOnRemote = (c: Commit) => withRepo((r) => api.openCommitOnRemote(r, c.hash))
 /** `message`: the full message when the caller already has it; else it's loaded (the log row has only the subject) */
@@ -1297,7 +1328,11 @@ export function branchMenuItems(b: BranchInfo, extra: (MenuItem | '-')[] = []): 
     items.push('-')
     if (b.upstream && !b.gone)
       items.push({ label: isCur || otherWorktree(b) ? t('actions.pull') : t('actions.pullFfOnly'), action: () => pullBranch(b) })
-    items.push({ label: t('actions.pushEllipsis'), action: () => pushDialog(b.name) }, { label: t('actions.renameEllipsis'), action: () => renameBranch(b) })
+    items.push(
+      { label: t('actions.pushEllipsis'), action: () => pushDialog(b.name) },
+      { label: t('actions.createPullRequestEllipsis'), action: () => createPullRequest(b.name) },
+      { label: t('actions.renameEllipsis'), action: () => renameBranch(b) },
+    )
   }
   items.push('-')
   if (!isCur) items.push({ label: t('actions.compareWithCurrent'), action: () => compareWithCurrent(b.name) })

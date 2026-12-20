@@ -25,6 +25,10 @@ export default {
   'git.badStartPoint': 'Point de départ « {value} » non valide : ne doit pas commencer par « - »',
   'git.badStash': 'Remise « {value} » non valide : ne doit pas commencer par « - »',
   'git.badParent': 'Le parent {parent} n’existe pas : le commit a {count} parents',
+  'remote.noBaseBranch': 'Aucune branche de base trouvée : pas de HEAD distant, ni main ni master. Choisissez-en une avec Utiliser comme branche de base… sur une branche distante.',
+  'remote.prIsBase': '{branch} est la branche de base : une pull request va d’une autre branche vers elle',
+  'remote.noPullRequestPage': 'Stashwick ne connaît pas la page de pull request de {host} (il connaît GitHub, GitLab, Bitbucket, Azure DevOps, Gitea, Forgejo et Codeberg)',
+  'app.notWebAddress': 'Pas une adresse web : {url}',
   // stash.rs
   'stash.gone': 'Cette remise n’existe plus : elle a été appliquée et retirée ou supprimée entre-temps.',
   'git.badTagName': 'Nom de tag « {value} » non valide : ne doit pas commencer par « - »',
