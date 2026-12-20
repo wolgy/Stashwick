@@ -106,10 +106,23 @@ pub fn stash_push(repo: &Path, message: &str, untracked: bool) -> R<String> {
 /// Pop, apply or drop the stash whose commit is `hash` (StashEntry::hash): found by it at the
 /// time, since its `stash@{n}` shifts when another tool adds or drops a stash.
 pub fn stash_action(repo: &Path, action: StashAction, hash: &str) -> R<String> {
+    run_op(repo, &["stash", action.as_str(), &stash_ref(repo, hash)?])
+}
+
+/// The current `stash@{n}` of the stash whose commit is `hash`.
+fn stash_ref(repo: &Path, hash: &str) -> R<String> {
     let Some(s) = stash_list(repo)?.into_iter().find(|s| s.hash == hash) else {
         return Err(msg!("stash.gone"));
     };
-    run_op(repo, &["stash", action.as_str(), not_option("stash", &s.r#ref)?])
+    Ok(not_option("stash", &s.r#ref)?.to_string())
+}
+
+/// `git stash branch`: a new branch `name` at the commit the stash was made on, checked out, with
+/// the stash applied there (always cleanly) and then dropped. For a stash that no longer applies
+/// to the current branch. Git refuses when there are uncommitted changes in the way.
+pub fn stash_branch(repo: &Path, hash: &str, name: &str) -> R<String> {
+    let r = stash_ref(repo, hash)?;
+    run_op(repo, &["stash", "branch", not_option("branch", name)?, &r])
 }
 
 #[cfg(test)]
@@ -157,6 +170,17 @@ mod tests {
         assert_eq!(left.len(), 1);
         assert!(left[0].ends_with("newest"), "{left:?}");
         assert!(stash_action(&d, StashAction::Drop, &wip.hash).is_err(), "gone: nothing else is dropped");
+
+        // a branch from a stash that no longer applies to the current branch: it starts where the
+        // stash was made, so it applies there
+        commit_with(&d, &[("a.txt", "changed on main\n")], "main moves on");
+        let newest = stash_list(&d).unwrap().remove(0);
+        let base = run_s(&d, &["rev-parse", &format!("{}^1", newest.hash)]).unwrap();
+        stash_branch(&d, &newest.hash, "wip/rescue").unwrap();
+        assert_eq!(run_s(&d, &["branch", "--show-current"]).unwrap().trim(), "wip/rescue");
+        assert_eq!(run_s(&d, &["rev-parse", "HEAD"]).unwrap(), base);
+        assert_eq!(fs::read_to_string(d.join("a.txt")).unwrap(), "four\n");
+        assert!(stash_list(&d).unwrap().is_empty(), "applied cleanly, so dropped");
         let _ = fs::remove_dir_all(&d);
     }
 }

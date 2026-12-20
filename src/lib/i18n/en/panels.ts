@@ -39,6 +39,16 @@ export default {
   stashNoFiles: 'This stash changes no files',
   /** below a stash's file list; {count} untracked files were not listed */
   stashUntrackedOmitted: '{count} more untracked files not listed',
+  /** button: git stash branch */
+  stashBranch: 'Branch…',
+  stashBranchTooltip: 'New branch where this stash was made, with the stash applied there: for a stash that no longer applies to the current branch',
+  /** {ref} is the stash (stash@{1}) */
+  stashBranchTitle: 'New Branch from {ref}',
+  stashBranchHelp: 'The branch starts at the commit the stash was made on and is checked out; the stash is applied there and removed from the list. Git refuses if uncommitted changes are in the way.',
+  stashBranchOk: 'Create Branch',
+  /** Console entry title */
+  stashBranchOp: 'Stash branch {branch} from {ref}',
+  stashBranchDone: 'Checked out {branch} with the stash applied',
   dropStashTitle: 'Drop Stash',
   /** {ref} is the stash (stash@{0}), {message} its message */
   dropStashConfirm: 'Delete {ref} "{message}"? This cannot be undone.',

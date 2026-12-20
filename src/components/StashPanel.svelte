@@ -1,7 +1,7 @@
 <script lang="ts">
   import Icon from './Icon.svelte'
   import { api, noteDiff, type ChangedFile, type FileDiff, type StashAction, type StashContent, type StashEntry } from '../lib/api'
-  import { app, repo, op, confirm } from '../lib/store.svelte'
+  import { app, repo, op, confirm, dialog } from '../lib/store.svelte'
   import { stashChanges } from '../lib/actions'
   import { fmtDate, fileLabel, short, splitter } from '../lib/ui'
   import { resizable } from '../lib/resizable.svelte'
@@ -30,6 +30,19 @@
     const title = { pop: t('panels.stashPopOp', { ref: s.ref }), apply: t('panels.stashApplyOp', { ref: s.ref }), drop: t('panels.stashDropOp', { ref: s.ref }) }[action]
     await op(title, (r) => api.stashAction(r, action, s.hash))
     if (action !== 'apply') stashesEdited++
+  }
+  /** git stash branch: for a stash that no longer applies to the current branch */
+  async function stashBranch(s: StashEntry) {
+    const r = await dialog({
+      title: t('panels.stashBranchTitle', { ref: s.ref }),
+      message: t('panels.stashBranchHelp'),
+      fields: [{ key: 'name', label: t('actions.branchName'), type: 'text', placeholder: 'wip/…' }],
+      ok: t('panels.stashBranchOk'),
+    })
+    const name = r?.name?.trim()
+    if (!name) return
+    await op(t('panels.stashBranchOp', { ref: s.ref, branch: name }), (x) => api.stashBranch(x, s.hash, name), { success: t('panels.stashBranchDone', { branch: name }) })
+    stashesEdited++
   }
 
   // ───── one stash's content: its files, and the diff of the one picked ─────
@@ -101,6 +114,7 @@
   {#snippet actions()}
     {#if open}
       {@render stashButtons(open)}
+      <button onclick={() => stashBranch(open)} title={t('panels.stashBranchTooltip')}>{t('panels.stashBranch')}</button>
     {:else}
       <button onclick={stashChanges}>{t('panels.stashChanges')}</button>
     {/if}

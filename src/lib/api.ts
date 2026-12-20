@@ -262,6 +262,8 @@ export const api = {
   stashPush: (repo: string, message: string, untracked: boolean) => call<string>('stash_push', { repo, message, untracked }),
   /** hash: StashEntry.hash (its stash@{n} may have shifted) */
   stashAction: (repo: string, action: StashAction, hash: string) => call<string>('stash_action', { repo, action, hash }),
+  /** git stash branch: `name` at the stash's base, checked out, the stash applied and dropped */
+  stashBranch: (repo: string, hash: string, name: string) => call<string>('stash_branch', { repo, hash, name }),
   conflictVersions: (repo: string, path: string) => call<ConflictVersions>('conflict_versions', { repo, path }),
   resolveConflict: (repo: string, path: string, content: string) => call<string>('resolve_conflict', { repo, path, content }),
   acceptSide: (repo: string, path: string, side: ConflictSide) => call<string>('accept_side', { repo, path, side }),
