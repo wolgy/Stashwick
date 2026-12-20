@@ -90,7 +90,7 @@ mod tests {
         stage(&r, &["f.txt".into()]).unwrap();
         commit(&r, "main change", false, false).unwrap();
 
-        assert!(merge(&r, "feature").is_err());
+        assert!(merge(&r, "feature", MergeMethod::Merge, "").is_err());
         let st = status(&r).unwrap();
         assert_eq!(st.state.kind, "merging");
         assert!(st.files[0].conflict);
@@ -126,7 +126,7 @@ mod tests {
         fs::write(r.join("f.txt"), b"a\nMAIN\n").unwrap();
         stage(&r, &["f.txt".into()]).unwrap();
         commit(&r, "main", false, false).unwrap();
-        assert!(merge(&r, "feature").is_err());
+        assert!(merge(&r, "feature", MergeMethod::Merge, "").is_err());
         assert!(conflict_versions(&r, "f.txt").unwrap().binary);
         fs::remove_dir_all(&r).ok();
     }

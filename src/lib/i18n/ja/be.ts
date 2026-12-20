@@ -117,6 +117,7 @@ export default {
   'remote.badExpected': '強制プッシュのコミットが無効です: "{value}" は完全なコミットハッシュではありません。',
   'branches.notRemote': '{name}: リモートブランチではありません',
   'branches.mergeNoSkip': 'マージはスキップできません。',
+  'branches.squashStaged': 'スカッシュにはステージが空である必要があります。ステージ済みの変更を先にコミットするかステージ解除してください。そのままではスカッシュコミットに含まれます。',
   'branches.noTagName': 'タグ名が指定されていません。',
   'log.inMainFailed': 'main に含まれるかの確認に失敗しました。',
   'log.failed': 'git log が失敗しました',

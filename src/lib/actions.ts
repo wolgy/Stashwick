@@ -1,6 +1,6 @@
 import { open } from '@tauri-apps/plugin-dialog'
 import { listen } from '@tauri-apps/api/event'
-import { api, type BranchScope, type CheckoutKind, type ErrorCode, type BulkProgress, type BulkResult, type PullGroup, type BlameCommit, type BranchInfo, type Commit, type CompareMode, type FinishMethod, type FinishPlan, type FinishResult, type RebaseStep, type PickOptions, type Remote, type ResetMode, type SequencerAction, type Worktree, type WorktreeMode } from './api'
+import { api, type BranchScope, type CheckoutKind, type ErrorCode, type BulkProgress, type BulkResult, type PullGroup, type BlameCommit, type BranchInfo, type Commit, type CompareMode, type FinishMethod, type FinishPlan, type FinishResult, type RebaseStep, type MergeMethod, type PickOptions, type Remote, type ResetMode, type SequencerAction, type Worktree, type WorktreeMode } from './api'
 import {
   app, op, newOpId, cancelDone, dialog, confirm, promptText, repo, toast, openWorktree, forgetRepoPath, saveConfig, addRepoPaths, workspace, openCompare, logConsole, refreshAll, visibleWorktrees, stateOp, openInEditor, openInTerminal, logFilter, copyName, listedRepo, type MenuItem, type Field,
 } from './store.svelte'
@@ -403,10 +403,50 @@ export async function renameBranch(b: BranchInfo) {
   if (n && n !== b.name) await op(t('actions.opRename', { branch: b.name }), (r) => api.renameBranch(r, b.name, n))
 }
 
+/** Merge `rev` into the current branch: plain (fast-forward when possible), always a merge commit, or squashed. */
 export async function mergeInto(rev: string) {
+  const r0 = repo()
+  if (!r0) return
+  if (app.status?.state.kind) return toast('error', t('actions.finishCurrentFirst'))
   const cur = app.status?.branch ?? 'HEAD'
-  if (!(await confirm(t('actions.merge'), t('actions.mergeConfirm', { rev, current: cur }), t('actions.merge')))) return
-  await op(t('actions.opMerge', { rev }), (r) => api.merge(r, rev), { success: t('actions.merged', { rev }) })
+  // its commits not in the current branch, oldest first: the count, and a squash's message
+  const incoming = await api.compareCommits(r0, 'HEAD', rev).then((c) => c.onlyB.map((x) => x.subject).reverse(), () => null)
+  const res = await dialog({
+    title: t('actions.merge'),
+    message:
+      (incoming ? t('actions.mergeIntoCount', { rev, current: cur, count: incoming.length }) : t('actions.mergeConfirm', { rev, current: cur })) +
+      '\n\n' +
+      t('actions.mergeMethodsHelp'),
+    fields: [
+      {
+        key: 'method',
+        label: t('actions.method'),
+        type: 'select',
+        value: 'merge',
+        options: [
+          { value: 'merge', label: t('actions.mergeMethodMerge') },
+          { value: 'no-ff', label: t('actions.mergeMethodNoFf') },
+          { value: 'squash', label: t('actions.mergeMethodSquash') },
+        ],
+      },
+    ],
+    ok: t('actions.merge'),
+  })
+  if (!res) return
+  const method = res.method as MergeMethod
+  let message = ''
+  if (method === 'squash') {
+    // the backend refuses too; asked here before the message is written
+    if ((app.status?.files ?? []).some((f) => !f.conflict && !f.untracked && f.index !== ' ')) return toast('error', t('be.branches.squashStaged'))
+    const m = await dialog({
+      title: t('actions.squashMergeTitle', { rev, current: cur }),
+      fields: [{ key: 'message', label: t('actions.commitMessage'), type: 'textarea', value: squashMessage(rev, incoming ?? []) }],
+      ok: t('actions.merge'),
+    })
+    message = String(m?.message ?? '').trim()
+    if (!message) return
+  }
+  await op(t('actions.opMerge', { rev }), (r) => api.merge(r, rev, method, message), { success: t('actions.merged', { rev }) })
 }
 
 export async function rebaseOnto(rev: string) {
@@ -834,6 +874,9 @@ export async function finishWorktree(path: string) {
   toast('success', done.join(', '))
 }
 
+/** Whether a merge / rebase / cherry-pick / revert is stopped in the current repository: Merge and Rebase wait for it. */
+const stopped = () => !!app.status?.state.kind
+
 /** Context-menu items for a tag (Branches popup, Log branch tree). */
 export function tagMenuItems(tag: TagRef, extra: (MenuItem | '-')[] = []): (MenuItem | '-')[] {
   const cur = app.status?.branch
@@ -841,7 +884,7 @@ export function tagMenuItems(tag: TagRef, extra: (MenuItem | '-')[] = []): (Menu
     { label: t('actions.checkoutEllipsis'), action: () => checkoutTag(tag) },
     { label: t('actions.newBranchFromRef', { ref: tag.name }), action: () => newBranch(tag.name, tag.name) },
   ]
-  if (cur) items.push({ label: t('actions.mergeRefInto', { ref: tag.name, current: cur }), action: () => mergeInto(tag.name) })
+  if (cur) items.push({ label: t('actions.mergeRefInto', { ref: tag.name, current: cur }), disabled: stopped(), action: () => mergeInto(tag.name) })
   items.push(
     '-',
     { label: t('actions.showInLog'), action: () => showInLog(tag.hash, `refs/tags/${tag.name}`) },
@@ -1232,8 +1275,8 @@ export function branchMenuItems(b: BranchInfo, extra: (MenuItem | '-')[] = []): 
   if (!isCur && cur) {
     items.push(
       '-',
-      { label: t('actions.mergeRefInto', { ref: b.name, current: cur }), action: () => mergeInto(b.name) },
-      { label: t('actions.rebaseOntoRef', { ref: b.name, current: cur }), action: () => rebaseOnto(b.name) },
+      { label: t('actions.mergeRefInto', { ref: b.name, current: cur }), disabled: stopped(), action: () => mergeInto(b.name) },
+      { label: t('actions.rebaseOntoRef', { ref: b.name, current: cur }), disabled: stopped(), action: () => rebaseOnto(b.name) },
     )
   }
   const wt = otherWorktree(b)

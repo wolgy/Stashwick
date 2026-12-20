@@ -17,7 +17,7 @@ fn sh_quote(s: &str) -> String {
 }
 
 /// Refuse to rewrite history while a merge / rebase / cherry-pick / revert is in progress.
-fn ensure_idle(repo: &Path) -> R<()> {
+pub(super) fn ensure_idle(repo: &Path) -> R<()> {
     if repo_state(repo)?.kind.in_progress() {
         return Err(msg!("rebase.busy"));
     }
@@ -443,7 +443,7 @@ mod tests {
         let side = h("HEAD");
         checkout(&r, "main", CheckoutKind::Local).unwrap();
         assert!(has_msg(&squash(&r, &[side.clone(), h("HEAD")], "x").unwrap_err(), "rebase.notOnBranch"));
-        merge(&r, "side").unwrap();
+        merge(&r, "side", MergeMethod::Merge, "").unwrap();
         let e = squash(&r, &[h("HEAD~1"), h("HEAD~2")], "x").unwrap_err();
         assert!(has_msg(&e, "rebase.mergeNoSquash") || has_msg(&e, "rebase.mergeBetweenSquash"), "{e}");
         fs::remove_dir_all(&r).ok();
@@ -636,7 +636,7 @@ mod tests {
         create_branch(&r, "side", &ids[1], true).unwrap();
         commit_with(&r, &[("side.txt", "s\n")], "side");
         checkout(&r, "main", CheckoutKind::Local).unwrap();
-        merge(&r, "side").unwrap();
+        merge(&r, "side", MergeMethod::Merge, "").unwrap();
         let e = rebase_plan(&r, &ids[0]).unwrap_err();
         assert!(has_msg(&e, "rebase.mergeNoRebase") || has_msg(&e, "rebase.mergeBetweenRebase"), "{e}");
         assert!(has_msg(&rebase_plan(&r, "HEAD").unwrap_err(), "rebase.mergeNoRebase"));

@@ -137,6 +137,7 @@ export default {
   'remote.badExpected': 'Commit no válido para el push forzado: "{value}" no es un hash de commit completo.',
   'branches.notRemote': '{name}: no es una rama remota',
   'branches.mergeNoSkip': 'No se puede omitir un merge.',
+  'branches.squashStaged': 'Squash necesita un índice vacío: confirma o quita del stage tus cambios preparados primero, o irían al commit de squash.',
   'branches.noTagName': 'No se indicó ningún nombre de etiqueta.',
   'log.inMainFailed': 'Falló la comprobación de si está en main.',
   'log.failed': 'Falló git log',

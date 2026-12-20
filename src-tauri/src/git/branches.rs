@@ -1,7 +1,7 @@
 //! Branches and tags: list, check out, create, delete, merge, rebase, reset.
 
 use super::*;
-use super::finish::end_pending_squash;
+use super::finish::{current_branch, end_pending_squash, leave_pending_squash};
 use super::log::{commit_parents, default_branches};
 use super::remote::{split_remote, split_remote_ref};
 use super::repo::{has_branch, has_conflicts};
@@ -282,8 +282,8 @@ pub fn checkout_carry(repo: &Path, name: &str, kind: CheckoutKind, carry: bool) 
     not_option("branch", name)?;
     let top = || run_s(repo, &["rev-parse", "-q", "--verify", "refs/stash"]).unwrap_or_default();
     let before = top();
-    let current = run_s(repo, &["rev-parse", "--abbrev-ref", "HEAD"]).unwrap_or_default();
-    let message = format!("Stashwick: changes on {} before checking out {name}", current.trim());
+    let current = current_branch(repo).unwrap_or_else(|| "HEAD".into());
+    let message = format!("Stashwick: changes on {current} before checking out {name}");
     let mut output = stash_push(repo, &message, true)?;
     let stashed = top() != before;
     // HEAD's file (`ref: refs/heads/x`, or a hash when detached) changes with any checkout
@@ -362,8 +362,54 @@ pub fn rename_branch(repo: &Path, old: &str, new: &str) -> R<String> {
     run_op(repo, &["branch", "-m", "--", old, not_option("branch name", new)?])
 }
 
-pub fn merge(repo: &Path, rev: &str) -> R<String> {
-    run_op(repo, &["merge", "--no-edit", not_option("revision", rev)?])
+str_enum!(
+    /// How Merge brings a branch into the current one.
+    MergeMethod {
+        /// fast-forward when possible, else a merge commit (git's default)
+        #[default]
+        Merge = "merge",
+        /// always a merge commit (`--no-ff`)
+        NoFf = "no-ff",
+        /// all its changes as one new commit (`--squash`, then a commit with the given message)
+        Squash = "squash",
+    }
+);
+
+/// Merge `rev` into the current branch with `method`. `message`: the squash commit's message.
+/// A squash that stops (conflicts, or a commit hook refusing) is left as Finish Worktree leaves
+/// one: the banner shows it as a merge, Continue commits it with `message`, Abort resets it.
+pub fn merge(repo: &Path, rev: &str, method: MergeMethod, message: &str) -> R<String> {
+    let rev = not_option("revision", rev)?;
+    match method {
+        MergeMethod::Merge => run_op(repo, &["merge", "--no-edit", rev]),
+        MergeMethod::NoFf => run_op(repo, &["merge", "--no-edit", "--no-ff", rev]),
+        MergeMethod::Squash => {
+            // everything staged afterwards is taken as the squash: nothing else may be staged, nor
+            // another operation stopped (its conflicts would look like the squash's, its message lost)
+            super::rebase::ensure_idle(repo)?;
+            if !run_full(repo, &["diff", "--cached", "--quiet"], None)?.ok {
+                return Err(msg!("branches.squashStaged"));
+            }
+            let gd = git_dir(repo)?;
+            let _ = std::fs::remove_file(gd.join(super::finish::SQUASH_MARKER)); // a leftover from an earlier squash
+            let merged = run_op(repo, &["merge", "--squash", rev]);
+            let current = current_branch(repo).unwrap_or_else(|| "HEAD".into());
+            match merged {
+                Err(e) if !has_conflicts(repo)? => Err(e),
+                Err(e) => {
+                    leave_pending_squash(&gd, rev, &current, message)?;
+                    Err(e)
+                }
+                Ok(out) if run_full(repo, &["diff", "--cached", "--quiet"], None)?.ok => {
+                    let _ = std::fs::remove_file(gd.join("SQUASH_MSG"));
+                    Ok(out)
+                }
+                Ok(_) => super::index::commit(repo, message, false, false).inspect_err(|_| {
+                    let _ = leave_pending_squash(&gd, rev, &current, message);
+                }),
+            }
+        }
+    }
 }
 
 pub fn rebase(repo: &Path, onto: &str) -> R<String> {
@@ -704,7 +750,7 @@ mod tests {
             if let Some(c) = comment {
                 sh(&r, &["config", "core.commentChar", c]);
             }
-            assert!(merge(&r, "side").is_err());
+            assert!(merge(&r, "side", MergeMethod::Merge, "").is_err());
             let prepared = fs::read_to_string(git_dir(&r).unwrap().join("MERGE_MSG")).unwrap();
             assert!(prepared.contains(&format!("{} Conflicts:\n{}\tf.txt", comment.unwrap_or("#"), comment.unwrap_or("#"))), "{prepared}");
             resolve(&r);
@@ -737,6 +783,49 @@ mod tests {
         sequencer(&r, SequencerOp::CherryPick, SequencerAction::Continue).unwrap();
         assert_eq!(status(&r).unwrap().state.kind, "");
         assert_eq!(run_s(&r, &["log", "-1", "--format=%an%n%B"]).unwrap().trim_end(), "Orig\npick one\n\n#123 keep this line\nbody");
+        let _ = fs::remove_dir_all(&r);
+    }
+
+    #[test]
+    fn merge_methods() {
+        let r = tmp_repo("merge-methods");
+        commit_with(&r, &[("a.txt", "a\n")], "base");
+        sh(&r, &["checkout", "-q", "-b", "side"]);
+        commit_with(&r, &[("s1.txt", "1\n")], "side one");
+        let side = commit_with(&r, &[("s2.txt", "2\n")], "side two");
+        sh(&r, &["checkout", "-q", "main"]);
+        let head = || run_s(&r, &["rev-parse", "HEAD"]).unwrap().trim().to_string();
+        let parents = || run_s(&r, &["log", "-1", "--format=%P"]).unwrap().split_whitespace().count();
+        let start = head();
+
+        merge(&r, "side", MergeMethod::Merge, "").unwrap();
+        assert_eq!(head(), side, "fast-forward");
+        sh(&r, &["reset", "-q", "--hard", &start]);
+        merge(&r, "side", MergeMethod::NoFf, "").unwrap();
+        assert_eq!(parents(), 2, "a merge commit although a fast-forward was possible");
+        sh(&r, &["reset", "-q", "--hard", &start]);
+        // something staged would go into the squash commit: refused, the staged file left alone
+        fs::write(r.join("mine.txt"), "mine\n").unwrap();
+        sh(&r, &["add", "mine.txt"]);
+        assert!(merge(&r, "side", MergeMethod::Squash, "Side work").is_err());
+        assert_eq!((head(), run_s(&r, &["diff", "--cached", "--name-only"]).unwrap().trim()), (start.clone(), "mine.txt"));
+        sh(&r, &["reset", "-q", "--hard", &start]);
+        merge(&r, "side", MergeMethod::Squash, "Side work\n\n* side one\n* side two").unwrap();
+        assert_eq!((parents(), subjects_of(&r)[0].as_str()), (1, "Side work"));
+        assert!(r.join("s1.txt").exists() && r.join("s2.txt").exists());
+        assert!(!is_ancestor(&r, "side", "main").unwrap(), "the branch's commits are not in main");
+        let _ = fs::remove_dir_all(&r);
+
+        // a squash with conflicts waits for the banner; Continue commits it with the message
+        let r = conflicting_repo("merge-squash-conflict");
+        assert!(merge(&r, "side", MergeMethod::Squash, "Squashed side").is_err());
+        assert_eq!(status(&r).unwrap().state.kind, "merging");
+        // a second squash while that one waits is refused and leaves its message alone
+        assert!(merge(&r, "side", MergeMethod::Squash, "Another").is_err());
+        resolve(&r);
+        sequencer(&r, SequencerOp::Merge, SequencerAction::Continue).unwrap();
+        assert_eq!(status(&r).unwrap().state.kind, "");
+        assert_eq!(subjects_of(&r)[0], "Squashed side");
         let _ = fs::remove_dir_all(&r);
     }
 

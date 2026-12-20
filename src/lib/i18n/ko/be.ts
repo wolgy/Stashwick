@@ -117,6 +117,7 @@ export default {
   'remote.badExpected': '강제 푸시의 커밋이 잘못되었습니다: "{value}"은(는) 전체 커밋 해시가 아닙니다.',
   'branches.notRemote': '{name}: 원격 브랜치가 아닙니다',
   'branches.mergeNoSkip': '병합은 건너뛸 수 없습니다.',
+  'branches.squashStaged': '스쿼시하려면 인덱스가 비어 있어야 합니다. 스테이징된 변경을 먼저 커밋하거나 스테이징 해제하세요. 그대로 두면 스쿼시 커밋에 들어갑니다.',
   'branches.noTagName': '태그 이름을 입력하지 않았습니다.',
   'log.inMainFailed': 'main 포함 여부 확인에 실패했습니다.',
   'log.failed': 'git log 실패',

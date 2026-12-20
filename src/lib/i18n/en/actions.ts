@@ -162,6 +162,13 @@ export default {
   mergeConfirm: 'Merge {rev} into {current}?',
   opMerge: 'Merge {rev}',
   merged: 'Merged {rev}',
+  /** {count}: the commits of {rev} not in {current} */
+  mergeIntoCount: 'Merge {rev} ({count} commits not in {current}) into {current}',
+  mergeMethodsHelp: 'Merge: when the current branch has no commits of its own, it just moves forward (fast-forward); else a merge commit is made.\nAlways a merge commit (--no-ff): keeps the merged commits visible as a group, revertible as one.\nSquash: all the changes as one new commit; the merged branch\'s commits stay out of this branch, so deleting it later needs Force Delete.',
+  mergeMethodMerge: 'Merge (fast-forward when possible)',
+  mergeMethodNoFf: 'Always a merge commit (--no-ff)',
+  mergeMethodSquash: 'Squash into one commit',
+  squashMergeTitle: 'Squash {rev} into {current}',
   /** verb: dialog title and button */
   rebase: 'Rebase',
   rebaseConfirm: 'Rebase {current} onto {rev}?',

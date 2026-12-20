@@ -137,6 +137,7 @@ export default {
   'remote.badExpected': 'Commit non valide pour le push forcé : « {value} » n’est pas un hash de commit complet.',
   'branches.notRemote': '{name} : n’est pas une branche distante',
   'branches.mergeNoSkip': 'Une fusion ne peut pas être passée.',
+  'branches.squashStaged': "Le squash demande un index vide : commitez ou retirez de l'index vos modifications indexées d'abord, sinon elles iraient dans le commit de squash.",
   'branches.noTagName': 'Aucun nom de tag indiqué.',
   'log.inMainFailed': 'La vérification de présence dans main a échoué.',
   'log.failed': 'Échec de git log',

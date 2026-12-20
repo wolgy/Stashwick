@@ -125,6 +125,7 @@ export default {
   'remote.badExpected': 'Ungültiger Commit für den Force-Push: „{value}“ ist kein vollständiger Commit-Hash.',
   'branches.notRemote': '{name}: kein Remote-Branch',
   'branches.mergeNoSkip': 'Ein Merge kann nicht übersprungen werden.',
+  'branches.squashStaged': 'Squash braucht einen leeren Index: Committe deine gestagten Änderungen zuerst oder nimm sie aus dem Stage, sonst kämen sie in den Squash-Commit.',
   'branches.noTagName': 'Kein Tag-Name angegeben.',
   'log.inMainFailed': 'Die Prüfung, ob Commits in main liegen, ist fehlgeschlagen.',
   'log.failed': 'git log fehlgeschlagen',

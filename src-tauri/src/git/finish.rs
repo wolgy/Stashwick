@@ -42,7 +42,7 @@ pub(super) fn pending_squash(git_dir: &Path) -> Option<(String, String)> {
 
 /// Leave a stopped squash merge of `branch` into `target` for the banner: Continue commits it with
 /// `message` (SQUASH_MSG; MERGE_MSG would win over it), Abort resets it (end_pending_squash).
-fn leave_pending_squash(git_dir: &Path, branch: &str, target: &str, message: &str) -> R<()> {
+pub(super) fn leave_pending_squash(git_dir: &Path, branch: &str, target: &str, message: &str) -> R<()> {
     std::fs::write(git_dir.join("SQUASH_MSG"), format!("{}\n", message.trim_end())).map_err(|e| e.to_string())?;
     let _ = std::fs::remove_file(git_dir.join("MERGE_MSG"));
     std::fs::write(git_dir.join(SQUASH_MARKER), format!("{branch}\n{target}\n")).map_err(|e| e.to_string())

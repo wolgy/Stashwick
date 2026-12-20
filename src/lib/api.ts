@@ -57,6 +57,7 @@ import type { RepoDetails } from './bindings/RepoDetails'
 import type { RepoState } from './bindings/RepoState'
 import type { RepoStatus } from './bindings/RepoStatus'
 import type { RepoSummary } from './bindings/RepoSummary'
+import type { MergeMethod } from './bindings/MergeMethod'
 import type { PickOptions } from './bindings/PickOptions'
 import type { ResetMode } from './bindings/ResetMode'
 import type { SequencerAction } from './bindings/SequencerAction'
@@ -124,6 +125,7 @@ export type {
   RepoState,
   RepoStatus,
   RepoSummary,
+  MergeMethod,
   PickOptions,
   ResetMode,
   SequencerAction,
@@ -222,7 +224,8 @@ export const api = {
   deleteBranch: (repo: string, name: string, kind: BranchScope, force: boolean) =>
     call<string>('delete_branch', { repo, name, kind, force }),
   renameBranch: (repo: string, old: string, newName: string) => call<string>('rename_branch', { repo, old, new: newName }),
-  merge: (repo: string, rev: string) => call<string>('merge', { repo, rev }),
+  /** message: the squash commit's message */
+  merge: (repo: string, rev: string, method: MergeMethod = 'merge', message = '') => call<string>('merge', { repo, rev, method, message }),
   rebase: (repo: string, onto: string) => call<string>('rebase', { repo, onto }),
   sequencer: (repo: string, op: SequencerOp, action: SequencerAction) => call<string>('sequencer', { repo, op, action }),
   cherryPick: (repo: string, hash: string, options?: PickOptions) => call<string>('cherry_pick', { repo, hash, options }),

@@ -107,6 +107,7 @@ export default {
   'remote.badExpected': '强制推送的提交无效：“{value}”不是完整的提交哈希。',
   'branches.notRemote': '{name}：不是远程分支',
   'branches.mergeNoSkip': '合并无法跳过。',
+  'branches.squashStaged': '压缩合并需要暂存区为空：请先提交或取消暂存已暂存的更改，否则它们会进入压缩提交。',
   'branches.noTagName': '未提供标签名。',
   'log.inMainFailed': '检查是否已在 main 中失败。',
   'log.failed': 'git log 失败',

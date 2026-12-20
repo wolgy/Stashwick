@@ -131,6 +131,7 @@ export default {
   // branches (git/branches.rs)
   'branches.notRemote': '{name}: not a remote branch',
   'branches.mergeNoSkip': "A merge can't be skipped.",
+  'branches.squashStaged': 'Squash needs an empty index: commit or unstage your staged changes first, or they would go into the squash commit.',
   'branches.noTagName': 'No tag name given.',
   // log (git/log.rs)
   'log.inMainFailed': 'The in-main check failed.',

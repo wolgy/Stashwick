@@ -231,7 +231,8 @@ cmd_mut!(create_branch(name: String, start: String, checkout: bool) -> String =>
 cmd_mut!(delete_branch(name: String, kind: git::BranchScope, force: bool) -> String => |r| git::delete_branch(r, &name, kind, force));
 cmd_mut!(delete_tag(name: String) -> String => |r| git::delete_tag(r, &name));
 cmd_mut!(rename_branch(old: String, new: String) -> String => |r| git::rename_branch(r, &old, &new));
-cmd_mut!(merge(rev: String) -> String => |r| git::merge(r, &rev));
+cmd_mut!(merge(rev: String, method: Option<git::MergeMethod>, message: Option<String>) -> String
+    => |r| git::merge(r, &rev, method.unwrap_or_default(), message.as_deref().unwrap_or("")));
 cmd_mut!(rebase(onto: String) -> String => |r| git::rebase(r, &onto));
 cmd_mut!(sequencer(op: git::SequencerOp, action: git::SequencerAction) -> String => |r| git::sequencer(r, op, action));
 cmd_mut!(cherry_pick(hash: String, options: Option<git::PickOptions>) -> String => |r| git::cherry_pick(r, &hash, &options.unwrap_or_default()));
