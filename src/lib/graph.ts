@@ -22,8 +22,20 @@ export interface GraphState {
   lanes: (string | null)[]
   colors: number[]
   nextColor: number
+  /**
+   * The next commit of the main line, which keeps the first lane: the base branch's tip, then
+   * each one's first parent. While set, lane 0 is kept for it (other branches start at lane 1),
+   * so main is the leftmost straight line on every page. Null: no lane is kept.
+   */
+  mainNext: string | null
 }
-export const newGraphState = (): GraphState => ({ lanes: [], colors: [], nextColor: 0 })
+/** `mainTip`: the commit the main line starts at (the base branch's tip), or null for none. */
+export const newGraphState = (mainTip: string | null = null): GraphState => ({
+  lanes: mainTip ? [null] : [],
+  colors: mainTip ? [MAIN] : [],
+  nextColor: 0,
+  mainNext: mainTip,
+})
 
 /**
  * Lanes whose straight-through lines are kept per row. The graph column is at most a few hundred px
@@ -51,17 +63,24 @@ export const mainColor = (c: Commit) => (c.mainUnpushed ? LOCAL_MAIN : c.inMain 
 export function layoutGraph(commits: Commit[], state: GraphState = newGraphState()): GraphRow[] {
   const { lanes, colors } = state
   const rows: GraphRow[] = []
+  // lane 0 is kept for the main line while there is one
   const firstFree = () => {
-    const i = lanes.indexOf(null)
-    return i === -1 ? lanes.length : i
+    const from = state.mainNext ? 1 : 0
+    const i = lanes.indexOf(null, from)
+    return i === -1 ? Math.max(lanes.length, from) : i
   }
 
   for (const c of commits) {
     const main = mainColor(c)
     const top = lanes.slice()
     const topColors = colors.slice()
-    let col = lanes.indexOf(c.hash)
-    if (col === -1) {
+    const onMainLine = c.hash === state.mainNext
+    let col = onMainLine ? 0 : lanes.indexOf(c.hash)
+    if (onMainLine) {
+      lanes[0] = c.hash
+      // the main line continues with the first parent (none: it ends here, lane 0 is free again)
+      state.mainNext = c.parents[0] ?? null
+    } else if (col === -1) {
       col = firstFree()
       lanes[col] = c.hash
       colors[col] = main ?? state.nextColor++
@@ -77,7 +96,12 @@ export function layoutGraph(commits: Commit[], state: GraphState = newGraphState
     const outgoing: GraphRow['outgoing'] = []
     c.parents.forEach((p, k) => {
       let idx = lanes.indexOf(p)
-      if (k === 0 && idx > col) {
+      if (p === state.mainNext && idx === -1) {
+        // a parent on the main line: its lane is the first one
+        idx = 0
+        lanes[0] = p
+        colors[0] = main ?? MAIN
+      } else if (k === 0 && idx > col) {
         // keep the first-parent line straight; lanes converge at the parent
         lanes[col] = p
         colors[col] = color
@@ -94,7 +118,7 @@ export function layoutGraph(commits: Commit[], state: GraphState = newGraphState
       }
       outgoing.push({ to: idx, color: main ?? colors[idx] })
     })
-    while (lanes.length && lanes[lanes.length - 1] === null) {
+    while (lanes.length > (state.mainNext ? 1 : 0) && lanes[lanes.length - 1] === null) {
       lanes.pop()
       colors.pop()
     }

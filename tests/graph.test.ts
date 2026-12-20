@@ -66,7 +66,8 @@ test('random histories: lanes connect, and two pages lay out like one', () => {
       }
       return seen
     }
-    const main = ancestors(`c${rnd(n)}`)
+    const mainTip = `c${rnd(n)}`
+    const main = ancestors(mainTip)
     const pushedTip = rnd(3) ? [...main][rnd(main.size)] : null
     const pushed = pushedTip ? ancestors(pushedTip) : new Set<string>()
     for (const c of made) {
@@ -87,7 +88,28 @@ test('random histories: lanes connect, and two pages lay out like one', () => {
     const state = newGraphState()
     const paged = [...layoutGraph(commits.slice(0, cut), state), ...layoutGraph(commits.slice(cut), state)]
     assert.deepEqual(paged, whole, `round ${round}, cut at ${cut}`)
+
+    // with the main line pinned: still connected, the tip and its first parents in lane 0 and
+    // nothing else there, and two pages again like one
+    const pinned = layoutGraph(commits, newGraphState(mainTip))
+    assertConnected(pinned)
+    const line = new Set<string>()
+    for (let h: string | undefined = mainTip; h; h = byHash.get(h)!.parents[0]) line.add(h)
+    pinned.forEach((row, i) => assert.equal(row.col === 0, line.has(commits[i].hash), `round ${round}, ${commits[i].hash}`))
+    const pinnedState = newGraphState(mainTip)
+    const pinnedPaged = [...layoutGraph(commits.slice(0, cut), pinnedState), ...layoutGraph(commits.slice(cut), pinnedState)]
+    assert.deepEqual(pinnedPaged, pinned, `round ${round}, pinned, cut at ${cut}`)
   }
+})
+
+test('the main line keeps the first lane when a branch has newer commits', () => {
+  // f2, f1: a feature branch newer than main's tip m2; m1 is main's previous commit
+  const rows = layoutGraph([commit('f2', ['f1']), commit('m2', ['m1']), commit('f1', ['m1']), commit('m1', [])], newGraphState('m2'))
+  assert.deepEqual(rows.map((r) => r.col), [1, 0, 1, 0])
+  assert.equal(rows[0].incoming.length, 0)
+  assertConnected(rows)
+  // without pinning the feature branch, being newest, takes the first lane
+  assert.deepEqual(layoutGraph([commit('f2', ['f1']), commit('m2', ['m1']), commit('f1', ['m1']), commit('m1', [])]).map((r) => r.col), [0, 1, 0, 0])
 })
 
 test('lanes past MAX_PASS_LANES keep no straight-through lines', () => {

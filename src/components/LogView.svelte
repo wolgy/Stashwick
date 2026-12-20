@@ -248,6 +248,32 @@
       firstParent: app.config.settings.logFirstParent,
     }
   }
+  /**
+   * Where the main line starts, which the graph keeps in its first lane: the base branch's tip, or
+   * its local branch's when that is only ahead of it (commits not pushed yet). None when the Log
+   * doesn't list the base branch, or a text, user or path filter leaves gaps in its line.
+   */
+  function mainLineTip(q: LogQuery): string | null {
+    const base = app.branches.find((b) => b.base)
+    if (!base || q.author || q.text || q.path) return null
+    // the base's own local branch (origin/main → main), as git/workspace.rs local_base: not any branch tracking it
+    const own = base.kind === 'remote' ? splitRemote(base).branch : base.name
+    const local = app.branches.find((b) => b.kind === 'local' && b.name === own && b.upstream === base.name && b.ahead > 0 && b.behind === 0)
+    // with a branch filter, only what it lists
+    const listed = (b: BranchInfo) => !q.branches?.length || q.branches.includes(b.name) || q.branches.includes(b.full)
+    return [local, base].find((b) => b && listed(b))?.hash ?? null
+  }
+  /** the main line's tip the graph was laid out with (undefined: nothing laid out yet) */
+  let laidTip: string | null | undefined
+  // the branches (which one is the base) load beside the Log: when they say the main line starts
+  // elsewhere than the graph has it, lay it out again
+  $effect(() => {
+    const tip = mainLineTip(query())
+    if (laidTip === undefined || tip === laidTip) return
+    due ??= 'refs'
+    clearTimeout(debounce)
+    if (untrack(() => active)) debounce = setTimeout(reload, 200)
+  })
   /** `upTo` (with reset false): load the next pages up to that row (a jump to a branch head) */
   async function load(reset: boolean, upTo?: number) {
     const r = repo()
@@ -270,7 +296,10 @@
       const q = query(reset ? 0 : commits.length, limit)
       const page = await api.log(r, q)
       if (id !== reqId) return
-      if (reset) graphState = newGraphState()
+      if (reset) {
+        laidTip = mainLineTip(q)
+        graphState = newGraphState(laidTip)
+      }
       // first parents only: the other parents of a merge aren't listed, so no lines go to them
       const rows = layoutGraph(q.firstParent ? page.map((c) => ({ ...c, parents: c.parents.slice(0, 1) })) : page, graphState)
       commits = reset ? page : [...commits, ...page]
@@ -418,6 +447,7 @@
 
   /** Another repository: drop the previous one's commits right away instead of showing them until the load. */
   function clear() {
+    laidTip = undefined
     reqId++
     detailReq++
     fileReq++
