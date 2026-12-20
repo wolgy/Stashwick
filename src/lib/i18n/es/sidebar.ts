@@ -72,6 +72,7 @@ export default {
   openInEditor: 'Abrir en el editor',
   openInTerminal: 'Abrir en la terminal',
   remotes: 'Remotos…',
+  issueLinks: 'Enlaces a incidencias…',
   moveToWorkspace: 'Mover a «{workspace}»',
   alsoAddToWorkspace: 'Añadir también a «{workspace}»',
   moveToTop: 'Mover al principio',

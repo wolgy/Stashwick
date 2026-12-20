@@ -60,6 +60,7 @@ export default {
   openInEditor: '在编辑器中打开',
   openInTerminal: '在终端中打开',
   remotes: '远程…',
+  issueLinks: '问题链接…',
   moveToWorkspace: '移动到“{workspace}”',
   alsoAddToWorkspace: '同时添加到“{workspace}”',
   moveToTop: '移到顶部',

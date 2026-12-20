@@ -86,6 +86,8 @@ export default {
   refGroupTag: '태그: {names}',
   commit: '커밋',
   copyHash: '복사',
+  openLink: '링크 열기',
+  copyLink: '링크 복사',
   committer: '커미터',
   refs: '참조',
   parents: '부모',

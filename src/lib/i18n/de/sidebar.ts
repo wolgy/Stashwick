@@ -60,6 +60,7 @@ export default {
   openInEditor: 'Im Editor öffnen',
   openInTerminal: 'Im Terminal öffnen',
   remotes: 'Remotes…',
+  issueLinks: 'Issue-Links…',
   moveToWorkspace: 'Nach „{workspace}“ verschieben',
   alsoAddToWorkspace: 'Auch zu „{workspace}“ hinzufügen',
   moveToTop: 'Ganz nach oben',

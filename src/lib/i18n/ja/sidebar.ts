@@ -60,6 +60,7 @@ export default {
   openInEditor: 'エディターで開く',
   openInTerminal: 'ターミナルで開く',
   remotes: 'リモート…',
+  issueLinks: '課題リンク…',
   moveToWorkspace: '「{workspace}」に移動',
   alsoAddToWorkspace: '「{workspace}」にも追加',
   moveToTop: '先頭へ移動',

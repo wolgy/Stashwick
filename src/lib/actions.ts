@@ -5,6 +5,7 @@ import {
   app, op, newOpId, cancelDone, dialog, confirm, promptText, repo, toast, openWorktree, forgetRepoPath, saveConfig, addRepoPaths, workspace, openCompare, logConsole, refreshAll, visibleWorktrees, stateOp, openInEditor, openInTerminal, logFilter, copyName, listedRepo, type MenuItem, type Field,
 } from './store.svelte'
 import { t } from './i18n'
+import type { TrackerLink } from './links'
 import { reposIn, mapRepos, sectionById } from './sections'
 import { samePath, normPath, joinPath, parentDir, resolvePath, splitRemote, short, repoName, splitPath, sourceRoot, jvmReference, deletableUpstream } from './ui'
 
@@ -611,6 +612,38 @@ export async function compareBranches() {
   const upstream = app.status?.upstream
   const a = base && base !== app.status?.branch ? base : upstream && has(upstream) ? upstream : currentRev()
   openCompare(r, a, currentRev())
+}
+
+// ───────── issue links ─────────
+
+/** `path`'s repository's own tracker references in commit messages, or null (see links.ts). */
+export const trackerLink = (path: string | null): TrackerLink | null => (path ? (app.config.issueLinks[baseKey(path)] ?? null) : null)
+
+/** Issue Links…: the pattern of a repository's tracker references and where they link to. */
+export async function editIssueLinks(path: string) {
+  const cur = trackerLink(path)
+  const r = await dialog({
+    title: t('actions.issueLinksTitle', { repo: repoName(path) }),
+    message: t('actions.issueLinksHelp'),
+    fields: [
+      { key: 'pattern', label: t('actions.issueLinksPattern'), type: 'text', value: cur?.pattern ?? '', placeholder: '[A-Z]+-\\d+' },
+      { key: 'url', label: t('actions.issueLinksUrl'), type: 'text', value: cur?.url ?? '', placeholder: 'https://acme.atlassian.net/browse/$0' },
+    ],
+    ok: t('common.save'),
+  })
+  if (!r) return
+  const pattern = String(r.pattern ?? '').trim()
+  const url = String(r.url ?? '').trim()
+  if (pattern) {
+    try {
+      new RegExp(pattern)
+    } catch (e) {
+      return toast('error', t('actions.issueLinksBadPattern', { error: String(e) }))
+    }
+    if (!/^https?:\/\//i.test(url)) return toast('error', t('actions.issueLinksBadUrl'))
+  }
+  app.config.issueLinks = withRepoEntry(app.config.issueLinks, path, pattern ? { pattern, url } : null)
+  saveConfig()
 }
 
 // ───────── base branch ─────────

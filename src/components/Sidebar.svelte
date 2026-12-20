@@ -7,7 +7,7 @@
   import { api, type Worktree } from '../lib/api'
   import { samePath, repoName, summaryBranch, modLabel, headLabel, changesLabel, stateLabel } from '../lib/ui'
   import { formatLocale, t } from '../lib/i18n'
-  import { removeWorktree, lockWorktree, cloneRepository, initRepository, fetchWorkspace, pullWorkspace, worktreeMenuItems, copyItems } from '../lib/actions'
+  import { removeWorktree, lockWorktree, cloneRepository, initRepository, fetchWorkspace, pullWorkspace, worktreeMenuItems, copyItems, editIssueLinks } from '../lib/actions'
   import { groupRepos, numberedRepos, reposIn, sectionIdOf, placeRepo, setSection, moveInSection, moveSection, addSection, deleteSection, foldState, setAllFolded, type Section } from '../lib/sections'
 
   let filter = $state('')
@@ -330,6 +330,7 @@
       '-',
       { label: t('sidebar.worktrees'), action: () => { setActiveRepo(path); app.worktreesOpen = true } },
       { label: t('sidebar.remotes'), action: () => { setActiveRepo(path); app.remotesOpen = true } },
+      { label: t('sidebar.issueLinks'), action: () => editIssueLinks(path) },
       '-',
       ...others.map((w) => ({
         label: t('sidebar.moveToWorkspace', { workspace: w.name }),

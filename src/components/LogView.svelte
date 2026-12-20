@@ -1,9 +1,9 @@
 <script lang="ts">
   import Icon from './Icon.svelte'
-  import { api, noteDiff, type BranchInfo, type Commit, type CommitDetail, type FileDiff, type ChangedFile, type LogQuery, type ContainingBranches } from '../lib/api'
+  import { api, noteDiff, type BranchInfo, type Commit, type CommitDetail, type FileDiff, type ChangedFile, type LogQuery, type ContainingBranches, type IssueLinks } from '../lib/api'
   import { app, repo, op, showMenu, setCopySource, saveConfig, toast, type MenuItem } from '../lib/store.svelte'
   import { layoutGraph, newGraphState, laneColor, mainColor, MAIN, LOCAL_MAIN, type GraphRow, type GraphState } from '../lib/graph'
-  import { branchMenuItems, tagMenuItems, chosenBase, annotate, compareWithCurrent, compareWithWorkingTree, compareTwoCommits, checkout, checkoutTag, newBranch, newTag, resetTo, rebaseOnto, newWorktree, otherWorktree, squashCommits, rewordCommit, interactiveRebaseFrom, pickCommit, undoCommit, fixupCommit, openCommitOnRemote, copyCommitMessage, copyCommitPatch, copyPathMenu, openInEditorItem } from '../lib/actions'
+  import { branchMenuItems, tagMenuItems, chosenBase, annotate, compareWithCurrent, compareWithWorkingTree, compareTwoCommits, checkout, checkoutTag, newBranch, newTag, resetTo, rebaseOnto, newWorktree, otherWorktree, squashCommits, rewordCommit, interactiveRebaseFrom, pickCommit, undoCommit, fixupCommit, openCommitOnRemote, copyCommitMessage, copyCommitPatch, copyPathMenu, openInEditorItem, trackerLink } from '../lib/actions'
   import { commitMenuRefs, nestIfMore } from '../lib/commitMenu'
   import { splitter, sizeStore, copyText, splitRemote, fmtDate, short, mod, isModKey, fileLabel } from '../lib/ui'
   import { resizable } from '../lib/resizable.svelte'
@@ -11,6 +11,7 @@
   import { untrack } from 'svelte'
   import { folderRows, type FolderRow } from '../lib/branchFolders'
   import { t } from '../lib/i18n'
+  import { linkify } from '../lib/links'
   import { rowLabels, labelText, labelRefs, type RowLabel } from '../lib/refLabels'
   import type { RefKind } from '../lib/bindings/RefKind'
   import DiffView from './DiffView.svelte'
@@ -47,6 +48,27 @@
   const markedSet = $derived(new Set(marked))
   // raw: only ever replaced, and a commit can list tens of thousands of files
   let detail = $state.raw<CommitDetail | null>(null)
+  /** where #123 / !123 link to in this repository (its remote's site); read once per repository */
+  let issueLinks = $state.raw<{ repo: string; links: IssueLinks } | null>(null)
+  $effect(() => {
+    const r = repo()
+    if (!r || issueLinks?.repo === r) return
+    api.issueLinks(r).then((links) => repo() === r && (issueLinks = { repo: r, links }), () => {})
+  })
+  /** the details' message, with its web addresses, issue numbers and tracker references as links */
+  const messageParts = $derived(detail ? linkify(detail.message, issueLinks?.repo === repo() ? issueLinks.links : null, trackerLink(repo())) : [])
+  const openLink = (url: string) => api.openUrl(url).catch((err) => toast('error', String(err)))
+  /** A message link opens in the browser on a left or middle click, never in the app's own window. */
+  function linkClick(e: MouseEvent, url: string) {
+    e.preventDefault()
+    if (e.button <= 1) openLink(url)
+  }
+  function linkMenu(url: string, e: MouseEvent) {
+    showMenu(e, [
+      { label: t('log.openLink'), action: () => openLink(url) },
+      { label: t('log.copyLink'), action: () => copyText(url) },
+    ])
+  }
   // the log row can only show the labels that fit; the details list them all (from the loaded rows, so
   // they follow ref moves; a commit outside the loaded rows shows none)
   const detailRefs = $derived.by(() => {
@@ -963,7 +985,14 @@
     {#if detail}
       <ChangedFiles bind:this={fileList} files={detail.files} selected={diffFile?.path ?? null} onOpen={openFile} onMenu={fileMenu} />
       <div class="meta selectable">
-        <div class="msg">{detail.message}</div>
+        <div class="msg">{#each messageParts as part}{#if part.url}<a
+                href={part.url}
+                title={part.url}
+                draggable="false"
+                onclick={(e) => linkClick(e, part.url!)}
+                onauxclick={(e) => linkClick(e, part.url!)}
+                oncontextmenu={(e) => linkMenu(part.url!, e)}>{part.text}</a
+              >{:else}{part.text}{/if}{/each}</div>
         <div class="kv">
           <span class="dim">{t('log.commit')}</span>
           <span class="mono">{detail.hash.slice(0, 12)} <button class="flat tiny" onclick={() => copyText(detail!.hash)}>{t('log.copyHash')}</button></span>
@@ -1312,6 +1341,12 @@
     white-space: pre-wrap;
     margin-bottom: 10px;
     word-break: break-word;
+  }
+  .msg a {
+    color: var(--accent);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    cursor: pointer;
   }
   .kv {
     display: grid;

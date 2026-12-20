@@ -57,6 +57,7 @@ import type { RepoDetails } from './bindings/RepoDetails'
 import type { RepoState } from './bindings/RepoState'
 import type { RepoStatus } from './bindings/RepoStatus'
 import type { RepoSummary } from './bindings/RepoSummary'
+import type { IssueLinks } from './bindings/IssueLinks'
 import type { MergeMethod } from './bindings/MergeMethod'
 import type { PickOptions } from './bindings/PickOptions'
 import type { PullRequestLink } from './bindings/PullRequestLink'
@@ -126,6 +127,7 @@ export type {
   RepoState,
   RepoStatus,
   RepoSummary,
+  IssueLinks,
   MergeMethod,
   PickOptions,
   PullRequestLink,
@@ -245,6 +247,8 @@ export const api = {
   openCommitOnRemote: (repo: string, hash: string) => call<void>('open_commit_on_remote', { repo, hash }),
   /** Create Pull Request for local branch `branch`: the page, and whether it is pushed */
   pullRequestLink: (repo: string, branch: string) => call<PullRequestLink>('pull_request_link', { repo, branch }),
+  /** where #123 / !123 in commit messages link to (the remote's hosting site) */
+  issueLinks: (repo: string) => call<IssueLinks>('issue_links', { repo }),
   /** open an http(s) page in the browser */
   openUrl: (url: string) => call<void>('open_url', { url }),
   /** commits from `from` (inclusive) to HEAD, oldest first, for the interactive rebase dialog */

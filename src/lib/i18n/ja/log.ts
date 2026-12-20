@@ -86,6 +86,8 @@ export default {
   refGroupTag: 'タグ: {names}',
   commit: 'コミット',
   copyHash: 'コピー',
+  openLink: 'リンクを開く',
+  copyLink: 'リンクをコピー',
   committer: 'コミッター',
   refs: '参照',
   parents: '親',

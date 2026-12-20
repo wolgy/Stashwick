@@ -86,6 +86,8 @@ export default {
   refGroupTag: '标签：{names}',
   commit: '提交',
   copyHash: '复制',
+  openLink: '打开链接',
+  copyLink: '复制链接',
   committer: '提交者',
   refs: '引用',
   parents: '父提交',

@@ -126,6 +126,9 @@ export default {
   commit: 'Commit',
   /** Button: copies the commit hash */
   copyHash: 'copy',
+  /** context menu of a link in a commit message */
+  openLink: 'Open Link',
+  copyLink: 'Copy Link',
   committer: 'Committer',
   refs: 'Refs',
   parents: 'Parents',

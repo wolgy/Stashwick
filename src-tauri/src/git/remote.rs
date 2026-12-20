@@ -341,27 +341,84 @@ fn default_remote(names: &[String]) -> Option<String> {
     names.iter().find(|n| *n == "origin").or(names.first()).cloned()
 }
 
-/// The web page of commit `hash` on the hosting service of the current branch's
-/// remote (else `origin`, else the first remote): GitHub, GitLab, Bitbucket, Gitea…
-pub fn commit_web_url(repo: &Path, hash: &str) -> R<String> {
-    not_option("commit", hash)?;
+/// The hosting site of the current branch's remote (else `origin`, else the first remote): its
+/// web host and `https://host/owner/repo`.
+fn web_remote(repo: &Path) -> R<(String, String)> {
     let names = remote_names(repo)?;
     let remote = current_branch(repo)
         .and_then(|b| branch_config(repo, &b, "remote"))
         .filter(|r| names.contains(r))
         .or_else(|| default_remote(&names))
         .ok_or_else(|| msg!("remote.noRemote"))?;
+    web_of(repo, &remote)
+}
+
+/// The web host and `https://host/owner/repo` of `remote`.
+fn web_of(repo: &Path, remote: &str) -> R<(String, String)> {
     // get-url applies `insteadOf` rewriting
-    let url = run_s(repo, &["remote", "get-url", "--", &remote])?.trim().to_string();
-    let (host, base) = web_base(&url).ok_or_else(|| msg!("remote.unknownWebPage", remote = remote, url = url))?;
-    let path = if host.contains("gitlab") {
-        "-/commit"
+    let url = run_s(repo, &["remote", "get-url", "--", remote])?.trim().to_string();
+    web_base(&url).ok_or_else(|| msg!("remote.unknownWebPage", remote = remote, url = url))
+}
+
+/// The kind of hosting site a web host is, which decides its page paths.
+enum Forge {
+    GitLab,
+    Bitbucket,
+    Azure,
+    /// GitHub and the sites that copy its paths: Gitea, Forgejo, Codeberg
+    GitHubLike,
+    Unknown,
+}
+
+fn forge(host: &str) -> Forge {
+    if host.contains("gitlab") {
+        Forge::GitLab
     } else if host.contains("bitbucket") {
-        "commits"
+        Forge::Bitbucket
+    } else if host == "dev.azure.com" || host.ends_with(".visualstudio.com") {
+        Forge::Azure
+    } else if ["github", "gitea", "forgejo", "codeberg"].iter().any(|h| host.contains(h)) {
+        Forge::GitHubLike
     } else {
-        "commit"
+        Forge::Unknown
+    }
+}
+
+/// The web page of commit `hash` on the hosting service of the current branch's
+/// remote (else `origin`, else the first remote): GitHub, GitLab, Bitbucket, Gitea…
+pub fn commit_web_url(repo: &Path, hash: &str) -> R<String> {
+    not_option("commit", hash)?;
+    let (host, base) = web_remote(repo)?;
+    let path = match forge(&host) {
+        Forge::GitLab => "-/commit",
+        Forge::Bitbucket => "commits",
+        _ => "commit",
     };
     Ok(format!("{base}/{path}/{hash}"))
+}
+
+/// Where `#123` and `!123` in a commit message link to, on the hosting site of the remote that
+/// commit_web_url uses; `{n}` stands for the number. Both None when the site is unknown.
+#[derive(Serialize, Debug, Clone, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct IssueLinks {
+    /// `#123`: an issue (GitHub forwards to the pull request when 123 is one)
+    pub issue: Option<String>,
+    /// `!123`: a GitLab merge request
+    pub merge_request: Option<String>,
+}
+
+pub fn issue_links(repo: &Path) -> R<IssueLinks> {
+    let Ok((host, base)) = web_remote(repo) else { return Ok(IssueLinks::default()) };
+    Ok(match forge(&host) {
+        Forge::GitLab => IssueLinks {
+            issue: Some(format!("{base}/-/issues/{{n}}")),
+            merge_request: Some(format!("{base}/-/merge_requests/{{n}}")),
+        },
+        Forge::GitHubLike => IssueLinks { issue: Some(format!("{base}/issues/{{n}}")), merge_request: None },
+        _ => IssueLinks::default(),
+    })
 }
 
 /// Where Create Pull Request goes for a local branch.
@@ -402,19 +459,16 @@ pub fn pull_request_link(repo: &Path, branch: &str) -> R<PullRequestLink> {
     if target == source {
         return Err(msg!("remote.prIsBase", branch = source));
     }
-    let url = run_s(repo, &["remote", "get-url", "--", &remote])?.trim().to_string();
-    let (host, web) = web_base(&url).ok_or_else(|| msg!("remote.unknownWebPage", remote = remote, url = url))?;
+    let (host, web) = web_of(repo, &remote)?;
     let (src, tgt) = (url_part(&source), url_part(&target));
-    let url = if host.contains("gitlab") {
-        format!("{web}/-/merge_requests/new?merge_request%5Bsource_branch%5D={src}&merge_request%5Btarget_branch%5D={tgt}")
-    } else if host.contains("bitbucket") {
-        format!("{web}/pull-requests/new?source={src}&dest={tgt}")
-    } else if host == "dev.azure.com" || host.ends_with(".visualstudio.com") {
-        format!("{web}/pullrequestcreate?sourceRef={src}&targetRef={tgt}")
-    } else if ["github", "gitea", "forgejo", "codeberg"].iter().any(|h| host.contains(h)) {
-        format!("{web}/compare/{tgt}...{src}?expand=1")
-    } else {
-        return Err(msg!("remote.noPullRequestPage", host = host));
+    let url = match forge(&host) {
+        Forge::GitLab => format!(
+            "{web}/-/merge_requests/new?merge_request%5Bsource_branch%5D={src}&merge_request%5Btarget_branch%5D={tgt}"
+        ),
+        Forge::Bitbucket => format!("{web}/pull-requests/new?source={src}&dest={tgt}"),
+        Forge::Azure => format!("{web}/pullrequestcreate?sourceRef={src}&targetRef={tgt}"),
+        Forge::GitHubLike => format!("{web}/compare/{tgt}...{src}?expand=1"),
+        Forge::Unknown => return Err(msg!("remote.noPullRequestPage", host = host)),
     };
     let tracking = format!("refs/remotes/{remote}/{source}");
     // fails when the branch isn't on the remote: no tracking ref
@@ -686,6 +740,21 @@ mod tests {
         sh(&r, &["remote", "set-url", "origin", "https://gitlab.example.com/acme/shop.git"]);
         assert!(pull_request_link(&r, "feature/log+in").unwrap().url.ends_with("/acme/shop/-/merge_requests/new?merge_request%5Bsource_branch%5D=feature/log%2Bin&merge_request%5Btarget_branch%5D=main"));
         assert!(pull_request_link(&r, "main").is_err(), "the base branch itself");
+        let _ = fs::remove_dir_all(&r);
+    }
+
+    #[test]
+    fn issue_links_follow_the_hosting_site() {
+        let r = tmp_repo("issue-links");
+        commit_with(&r, &[("a.txt", "a\n")], "c1");
+        assert_eq!(issue_links(&r).unwrap(), IssueLinks::default());
+        sh(&r, &["remote", "add", "origin", "git@github.com:acme/shop.git"]);
+        assert_eq!(issue_links(&r).unwrap().issue.as_deref(), Some("https://github.com/acme/shop/issues/{n}"));
+        sh(&r, &["remote", "set-url", "origin", "https://gitlab.example.com/acme/shop.git"]);
+        let l = issue_links(&r).unwrap();
+        assert_eq!(l.merge_request.as_deref(), Some("https://gitlab.example.com/acme/shop/-/merge_requests/{n}"));
+        sh(&r, &["remote", "set-url", "origin", "git@bitbucket.org:acme/shop.git"]);
+        assert_eq!(issue_links(&r).unwrap(), IssueLinks::default());
         let _ = fs::remove_dir_all(&r);
     }
 

@@ -72,6 +72,7 @@ export default {
   openInEditor: 'Open in Editor',
   openInTerminal: 'Open in Terminal',
   remotes: 'Remotes…',
+  issueLinks: 'Issue Links…',
   /** `{workspace}` is another workspace's name */
   moveToWorkspace: 'Move to "{workspace}"',
   alsoAddToWorkspace: 'Also add to "{workspace}"',

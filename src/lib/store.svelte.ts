@@ -1,6 +1,7 @@
 import { isTauri } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { api, IpcError, type ErrorCode, type LogOrder, type Launch, type WatchFailure, type BranchInfo, type BulkResult, type CompareMode, type RebaseCommit, type RepoStatus, type RepoSummary, type SequencerOp, type Worktree, type AskpassPrompt } from './api'
+import type { TrackerLink } from './links'
 import { singleFlight } from './singleFlight'
 import { existingRefs } from './branchSet'
 import { setLocale, t, type LocaleSetting } from './i18n'
@@ -68,6 +69,9 @@ export interface Config {
   /** the ignored files to copy into a new worktree (New Worktree → Copy ignored files): main checkout
    * path → patterns such as `.env *.local.yml`, separated by spaces or new lines */
   worktreeCopy: Record<string, string>
+  /** a repository's own tracker references in commit messages (e.g. Jira's `SHOP-45`): main
+   * checkout path → pattern and link (see links.ts) */
+  issueLinks: Record<string, TrackerLink>
   settings: Settings
 }
 
@@ -81,6 +85,7 @@ const defaultConfig = (): Config => ({
   cloneParent: '',
   baseBranches: {},
   worktreeCopy: {},
+  issueLinks: {},
   settings: { gitPath: '', editor: 'zed', findEditors: true, terminal: '', terminalCommand: '', pullRebase: false, logPageSize: 1000, logOrder: 'date', logFirstParent: false, logLabelsFirst: false, logCompactLabels: true, logTagLabels: false, treeClick: 'jump', theme: 'auto', groupByDir: false, hiddenWorktreeDirs: '', watchFiles: true, language: 'auto' },
 })
 

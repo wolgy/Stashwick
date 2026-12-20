@@ -91,6 +91,8 @@ export default {
   refGroupTag: 'Tags : {names}',
   commit: 'Commit',
   copyHash: 'copier',
+  openLink: 'Ouvrir le lien',
+  copyLink: 'Copier le lien',
   committer: 'Commiteur',
   refs: 'Réfs',
   parents: 'Parents',

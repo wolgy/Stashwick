@@ -246,6 +246,7 @@ cmd!(commit_patch(hash: String) -> String => |r| git::commit_patch(r, &hash));
 // the commit's page on the remote's hosting service, in the browser
 cmd!(open_commit_on_remote(hash: String) -> () => |r| git::commit_web_url(r, &hash).and_then(|url| launch_url(&url)));
 cmd!(pull_request_link(branch: String) -> git::PullRequestLink => |r| git::pull_request_link(r, &branch));
+cmd!(issue_links() -> git::IssueLinks => |r| git::issue_links(r));
 
 /// Open a web page (a link in a commit message, Create Pull Request): http(s) only, so a link
 /// can't open a local file or another app.
@@ -823,7 +824,7 @@ pub fn run() {
             system_locales,
             status, file_diff, apply_lines, stage, unstage, rollback, commit, last_message, protected_branch_of, add_to_ignore, ignore_patterns, log, log_row, commit_detail, containing_branches,
             commit_file_diff, blame, line_history, compare_commits, compare_files, compare_file_diff, branches, remote_names, remote_list, remote_add, remote_rename, remote_remove, remote_set_url, checkout, checkout_carry, create_branch, delete_branch, delete_tag, rename_branch, merge, rebase,
-            sequencer, cherry_pick, revert, reset, squash, reword, undo_commit, fixup_commit, commit_patch, open_commit_on_remote, pull_request_link, open_url, rebase_plan, interactive_rebase, create_tag, push_tag, delete_remote_tag, fetch, pull, pull_branch, push, push_diagnosis, stash_list, stash_content, stash_file_diff, stash_push, stash_action, stash_branch,
+            sequencer, cherry_pick, revert, reset, squash, reword, undo_commit, fixup_commit, commit_patch, open_commit_on_remote, pull_request_link, issue_links, open_url, rebase_plan, interactive_rebase, create_tag, push_tag, delete_remote_tag, fetch, pull, pull_branch, push, push_diagnosis, stash_list, stash_content, stash_file_diff, stash_push, stash_action, stash_branch,
             conflict_versions, resolve_conflict, accept_side, worktree_list, worktree_add, copy_ignored, worktree_action, finish_plan, finish_worktree, finish_delete_branch, open_repo, summaries, save_index, watch_repos, repo_details, fetch_repos, pull_repos, cancel_op, scan_repos, existing_dirs, path_exists, content_roots, clone_dir_name, clone_repo,
             init_repo, set_git_path, set_base_branches, askpass_reply,
             git_version, find_editors, editor_command_for, open_in_editor, terminal_choices, open_in_terminal, load_config, save_config, take_launches, cli_info, install_cli

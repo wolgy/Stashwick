@@ -60,6 +60,7 @@ export default {
   openInEditor: '편집기에서 열기',
   openInTerminal: '터미널에서 열기',
   remotes: '원격…',
+  issueLinks: '이슈 링크…',
   moveToWorkspace: '"{workspace}"(으)로 이동',
   alsoAddToWorkspace: '"{workspace}"에도 추가',
   moveToTop: '맨 위로 이동',

@@ -72,6 +72,7 @@ export default {
   openInEditor: 'Ouvrir dans l’éditeur',
   openInTerminal: 'Ouvrir dans le terminal',
   remotes: 'Dépôts distants…',
+  issueLinks: 'Liens vers les tickets…',
   moveToWorkspace: 'Déplacer vers « {workspace} »',
   alsoAddToWorkspace: 'Ajouter aussi à « {workspace} »',
   moveToTop: 'Placer en haut',

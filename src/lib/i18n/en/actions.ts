@@ -482,6 +482,13 @@ export default {
   wtOpen: 'Open the new worktree in Stashwick',
   /** New Worktree dialog: a text field of patterns such as `.env *.local.yml` */
   wtCopy: 'Copy ignored files (e.g. .env), patterns separated by spaces',
+  /** {repo}: the repository's name */
+  issueLinksTitle: 'Issue Links in {repo}',
+  issueLinksHelp: 'In commit messages, web addresses and #123 (and GitLab\'s !123) are links already, to the remote\'s site. Here you can add your tracker\'s references, e.g. Jira\'s SHOP-45: a pattern (a regular expression) and the link, where $0 is the whole match and $1 to $9 its groups. Leave the pattern empty to remove it.',
+  issueLinksPattern: 'Pattern',
+  issueLinksUrl: 'Link',
+  issueLinksBadPattern: 'Not a valid pattern: {error}',
+  issueLinksBadUrl: 'The link must start with https:// or http://',
   createWorktree: 'Create Worktree',
   enterBranchName: 'Enter a branch name.',
   enterRemoteStart: 'Enter the remote branch (e.g. origin/feature) as start point.',
