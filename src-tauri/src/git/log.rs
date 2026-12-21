@@ -526,6 +526,13 @@ pub fn commit_detail(repo: &Path, hash: &str) -> R<CommitDetail> {
     })
 }
 
+/// The subjects of the commits `to` has and `from` doesn't, oldest first (`git log from..to`):
+/// what merging `to` into `from` brings in, and a squash's default message.
+pub fn incoming_subjects(repo: &Path, from: &str, to: &str) -> R<Vec<String>> {
+    let range = format!("{}..{}", not_option("revision", from)?, not_option("revision", to)?);
+    Ok(run_s(repo, &["log", "--reverse", "--format=%s", &range, "--"])?.lines().map(String::from).collect())
+}
+
 /// The branches whose history includes a commit: where it has got to (`test`, `origin/pre`…).
 #[derive(Serialize, Debug, Clone, Default, PartialEq)]
 #[serde(rename_all = "camelCase")]

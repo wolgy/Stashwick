@@ -186,13 +186,16 @@ export async function pullOne(path: string) {
 
 // ───────── push ─────────
 
-/** IDEA-style push dialog: shows outgoing commits before pushing. */
-export async function pushDialog(branch: string | null = null, presetForce = false) {
+/** IDEA-style push dialog: shows outgoing commits before pushing. Whether the branch was pushed. */
+export async function pushDialog(branch: string | null = null, presetForce = false): Promise<boolean> {
   const r = repo()
-  if (!r) return
+  if (!r) return false
   const st = app.status
   const br = branch ?? st?.branch
-  if (!br) return toast('error', t('actions.pushDetached'))
+  if (!br) {
+    toast('error', t('actions.pushDetached'))
+    return false
+  }
   const info = app.branches.find((b) => b.kind === 'local' && b.name === br)
   // where it goes: the upstream, else the same name on the default remote (as the backend pushes);
   // a protected branch is never force-pushed (the backend refuses it too)
@@ -222,7 +225,7 @@ export async function pushDialog(branch: string | null = null, presetForce = fal
     }
   } else {
     const remotes = await loadRemotes(t('actions.pushNoRemote'))
-    if (!remotes) return
+    if (!remotes) return false
     message = t('actions.pushNewBranch', { branch: br, remote: remotes.def })
     dest ??= `${remotes.def}/${br}`
   }
@@ -238,23 +241,26 @@ export async function pushDialog(branch: string | null = null, presetForce = fal
     ],
     ok: t('actions.push'),
   })
-  if (!res) return
+  if (!res) return false
   if (res.force && !(await confirm(t('actions.forcePush'), t('actions.forcePushConfirm', { branch: br }), t('actions.forcePush'), true)))
-    return
-  await pushOp(branch, br, !!res.force, !!res.tags)
+    return false
+  return pushOp(branch, br, !!res.force, !!res.tags)
 }
 
 /** The push rejections the push flow explains in a dialog instead of an error toast (pushRejected). */
 const PUSH_REJECTED: ErrorCode[] = ['push-diverged', 'push-stale-lease', 'push-remote-rejected']
 
-/** Push `branch` (null = current; `br` its name); `expected`: the lease of a force push (api.push). */
-async function pushOp(branch: string | null, br: string, force: boolean, tags: boolean, expected: string | null = null) {
+/** Push `branch` (null = current; `br` its name); `expected`: the lease of a force push (api.push).
+ *  Whether it was pushed, here or by a Force Push from the rejection dialog. */
+async function pushOp(branch: string | null, br: string, force: boolean, tags: boolean, expected: string | null = null): Promise<boolean> {
   const out = await opOutcome(t('actions.pushTitle', { branch: br }), (x, cancel) => api.push(x, branch, force, tags, expected, cancel), {
     success: t('actions.pushed', { branch: br }),
     cancellable: true,
     expect: PUSH_REJECTED,
   })
-  if (out && !out.ok && out.code && PUSH_REJECTED.includes(out.code)) await pushRejected(branch, br, tags, out.err, out.code)
+  if (out?.ok) return true
+  if (out?.code && PUSH_REJECTED.includes(out.code)) return pushRejected(branch, br, tags, out.err, out.code)
+  return false
 }
 
 /**
@@ -263,16 +269,16 @@ async function pushOp(branch: string | null, br: string, force: boolean, tags: b
  * and Force Push (not on a protected branch), which is pinned to the fetched tip: a commit pushed
  * after this dialog showed makes it fail (and come back here) rather than be deleted unseen.
  */
-async function pushRejected(branch: string | null, br: string, tags: boolean, err: string, code: ErrorCode) {
+async function pushRejected(branch: string | null, br: string, tags: boolean, err: string, code: ErrorCode): Promise<boolean> {
   const title = t('actions.pushRejectedTitle', { branch: br })
   if (code === 'push-remote-rejected') {
     await dialog({ title, message: t('actions.pushServerRefused'), detail: err, ok: t('common.close'), cancel: null })
-    return
+    return false
   }
   const d = await op(t('actions.opPushDiagnose', { branch: br }), (x, cancel) => api.pushDiagnosis(x, branch, cancel), {
     cancellable: true,
   })
-  if (!d) return
+  if (!d) return false
   const rebase = app.config.settings.pullRebase
   const canPull = br === app.status?.branch
   const canForce = !d.protected
@@ -292,11 +298,12 @@ async function pushRejected(branch: string | null, br: string, tags: boolean, er
     cancel: main ? undefined : null,
     alt: canPull && canForce ? force : undefined,
   })
-  if (!r || !main) return
+  if (!r || !main) return false
   if (r.alt || main === force) return pushOp(branch, br, true, tags, d.remoteTip)
   // the branch pushed to, which may not be the upstream (a new branch whose name was taken)
   const target = app.branches.find((b) => b.kind === 'remote' && b.name === d.target)
   await (target ? pullBranch(target) : pull())
+  return false // pulled: what was to be pushed still is
 }
 
 /** Why the push of `br` was rejected (`code`, looked into by pushDiagnosis), and what Pull and Force Push would do. */

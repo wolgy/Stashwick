@@ -212,6 +212,7 @@ cmd_mut!(add_to_ignore(patterns: Vec<String>, local: bool) -> String => |r| git:
 cmd!(log(query: LogQuery) -> Vec<git::Commit> => |r| git::log(r, &query));
 cmd!(log_row(query: LogQuery, hash: String) -> Option<usize> => |r| git::log_row(r, &query, &hash));
 cmd!(commit_detail(hash: String) -> git::CommitDetail => |r| git::commit_detail(r, &hash));
+cmd!(incoming_subjects(from: String, to: String) -> Vec<String> => |r| git::incoming_subjects(r, &from, &to));
 cmd!(containing_branches(hash: String) -> git::ContainingBranches => |r| git::containing_branches(r, &hash));
 cmd!(commit_file_diff(hash: String, parents: Option<Vec<String>>, path: String, orig_path: Option<String>) -> patch::FileDiff
     => |r| git::commit_file_diff(r, &hash, parents, &path, orig_path.as_deref()));
@@ -674,6 +675,7 @@ pub fn run() {
             log,
             log_row,
             commit_detail,
+            incoming_subjects,
             containing_branches,
             commit_file_diff,
             line_history,

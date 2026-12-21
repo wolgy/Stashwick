@@ -239,8 +239,7 @@ pub fn finish_plan(wt: &Path, target: Option<&str>) -> R<FinishPlan> {
             p.target_problems.push(msg!("finish.targetIsBranch", target = t));
         } else {
             (p.behind, p.ahead) = left_right(wt, &format!("refs/heads/{t}...refs/heads/{b}"))?;
-            let only_b = format!("refs/heads/{t}..refs/heads/{b}");
-            p.subjects = run_s(wt, &["log", "--reverse", "--format=%s", &only_b, "--"])?.lines().map(String::from).collect();
+            p.subjects = incoming_subjects(wt, &format!("refs/heads/{t}"), &format!("refs/heads/{b}"))?;
         }
     }
     match wts.iter().find(|w| w.branch.as_deref() == Some(t.as_str()) && !w.bare) {

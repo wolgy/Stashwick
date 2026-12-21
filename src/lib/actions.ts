@@ -177,10 +177,7 @@ export async function mergeInto(rev: string) {
   if (stopped()) return toast('error', t('actions.finishCurrentFirst'))
   const cur = currentLabel()
   // its commits not in the current branch, oldest first: the count, and a squash's message
-  const incoming = await api.compareCommits(r0, 'HEAD', rev).then(
-    (c) => c.onlyB.map((x) => x.subject).reverse(),
-    () => null,
-  )
+  const incoming = await api.incomingSubjects(r0, 'HEAD', rev).catch(() => null)
   const res = await dialog({
     title: t('actions.merge'),
     message:
@@ -719,12 +716,8 @@ export async function createPullRequest(branch: string) {
       alt: { label: t('actions.prOpenAnyway') },
     })
     if (!res) return
-    if (!res.alt) {
-      await pushDialog(branch)
-      // opened only once the push went through
-      const after = await api.pullRequestLink(r, branch).catch(() => null)
-      if (after?.unpushed !== 0) return
-    }
+    // opened only once the push went through
+    if (!res.alt && !(await pushDialog(branch))) return
   }
   await api.openUrl(link.url).catch((e) => toast('error', String(e)))
 }

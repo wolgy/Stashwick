@@ -208,6 +208,8 @@ export const api = {
   logRow: (repo: string, query: LogQuery, hash: string) => call<number | null>('log_row', { repo, query, hash }),
   commitDetail: (repo: string, hash: string) => call<CommitDetail>('commit_detail', { repo, hash }),
   /** the local and remote branches whose history includes commit `hash` */
+  /** subjects of the commits `to` has and `from` doesn't, oldest first */
+  incomingSubjects: (repo: string, from: string, to: string) => call<string[]>('incoming_subjects', { repo, from, to }),
   containingBranches: (repo: string, hash: string) => call<ContainingBranches>('containing_branches', { repo, hash }),
   /** parents: the commit's parents when known (empty for a root commit), saves looking them up */
   commitFileDiff: (repo: string, hash: string, parents: string[] | null, path: string, origPath: string | null) =>
