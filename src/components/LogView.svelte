@@ -541,6 +541,14 @@
     if (!exhausted && !loading && scrollTop + viewH > commits.length * ROW - ROW * 30) load(false)
   }
 
+  /** A cut-off subject gets its whole text as a tooltip (lib/tooltip.ts), one that fits gets none. Set as
+   * the pointer comes over it: before the tooltip code, which listens on the document, reads the title. */
+  function subjectTip(e: MouseEvent) {
+    const el = e.currentTarget as HTMLElement
+    if (el.scrollWidth > el.clientWidth) el.title = el.textContent ?? ''
+    else el.removeAttribute('title')
+  }
+
   function onKey(e: KeyboardEvent) {
     if (e.key === 'F2') {
       const c = commits.find((c) => c.hash === selected)
@@ -994,7 +1002,8 @@
                 <circle cx="9" cy={ROW / 2} r="3.5" fill={m === null ? 'var(--accent)' : laneColor(m)}><title>{mainTip(c)}</title></circle>
               {/if}
             </svg>
-            <span class="subject ellipsis" class:dim={c.parents.length > 1}>{c.subject}</span>
+            <!-- svelte-ignore a11y_no_static_element_interactions, a11y_mouse_events_have_key_events -->
+            <span class="subject ellipsis" class:dim={c.parents.length > 1} onmouseover={subjectTip}>{c.subject}</span>
             <span class="refs" title={labelsTip(ls)}>
               {#each ls as l}
                 {@const refs = labelRefs(l)}
