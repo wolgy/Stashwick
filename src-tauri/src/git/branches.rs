@@ -1,11 +1,10 @@
 //! Branches and tags: list, check out, create, delete, merge, rebase, reset.
 
-use super::finish::{Squashed, current_branch, end_pending_squash, squash_merge};
-use super::log::{commit_parents, default_branches};
+use super::base::{base_ref, default_branches};
+use super::finish::{Squashed, end_pending_squash, squash_merge};
 use super::protect::{ensure_rebase_keeps_protected, protected_names};
 use super::remote::{split_remote, split_remote_ref};
-use super::repo::{has_branch, has_conflicts, nothing_staged, run_checkout};
-use super::workspace::base_ref;
+use super::repo::{commit_parents, current_branch, has_branch, has_conflicts, nothing_staged, run_checkout};
 use super::*;
 
 str_enum!(
@@ -61,12 +60,12 @@ pub struct BranchInfo {
     #[cfg_attr(test, ts(as = "Option<bool>", optional))]
     pub protected: bool,
     /// the base branch work is compared with and merged into (the chosen one, else the automatic
-    /// one: see workspace.rs base_ref), marked in the branch tree
+    /// one: see base.rs base_ref), marked in the branch tree
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     #[cfg_attr(test, ts(as = "Option<bool>", optional))]
     pub base: bool,
     /// local branches only: the remote base branch's own local branch (origin/main → main), whether
-    /// or not it tracks it; as workspace.rs local_base, without its main/master fallback
+    /// or not it tracks it; as base.rs local_base, without its MAIN_BRANCH_NAMES fallback
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     #[cfg_attr(test, ts(as = "Option<bool>", optional))]
     pub base_local: bool,

@@ -13,6 +13,7 @@ use std::sync::{Arc, LazyLock, Mutex, RwLock};
 
 pub type R<T> = Result<T, String>;
 
+mod base;
 mod blame;
 mod branches;
 mod clone;
@@ -35,6 +36,7 @@ pub(crate) mod test_util;
 mod workspace;
 mod worktrees;
 
+pub use base::*;
 pub use blame::*;
 pub use branches::*;
 pub use clone::*;
@@ -76,6 +78,11 @@ pub fn version() -> R<String> {
 /// `p` with links resolved, or as given when it doesn't exist (for comparing paths).
 fn canonical(p: &Path) -> PathBuf {
     std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf())
+}
+
+/// Whether two paths lead to the same place (links resolved).
+fn same_path(a: &str, b: &str) -> bool {
+    canonical(Path::new(a)) == canonical(Path::new(b))
 }
 
 pub struct Out {
@@ -638,6 +645,19 @@ fn lit(path: &str) -> String {
     format!(":(literal){path}")
 }
 
+/// `s` with the glob characters `*`, `?`, `[` and `\` escaped: in a `.gitignore` line or a
+/// `:(glob)` pathspec it then matches only itself.
+fn escape_glob(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        if matches!(c, '*' | '?' | '[' | '\\') {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
 fn lits<S: AsRef<str>>(paths: impl IntoIterator<Item = S>) -> Vec<String> {
     paths.into_iter().map(|p| lit(p.as_ref())).collect()
 }
@@ -685,6 +705,11 @@ fn not_option<'a>(what: &str, v: &'a str) -> R<&'a str> {
     })
 }
 
+/// `refs/remotes/origin/main` → `origin/main`, `refs/heads/main` → `main`
+fn short_ref(r: &str) -> &str {
+    r.strip_prefix("refs/remotes/").or_else(|| r.strip_prefix("refs/heads/")).unwrap_or(r)
+}
+
 /// A hash shortened to 8 characters for messages.
 fn short(h: &str) -> &str {
     h.char_indices().nth(8).map_or(h, |(i, _)| &h[..i])
@@ -692,7 +717,7 @@ fn short(h: &str) -> &str {
 
 #[cfg(test)]
 mod tests {
-    use super::finish::changed_count;
+    use super::repo::changed_count;
     use super::*;
     use crate::git::test_util::*;
     use std::fs;

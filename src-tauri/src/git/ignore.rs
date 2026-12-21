@@ -2,15 +2,9 @@
 
 use super::*;
 
-/// Escape gitignore glob characters so a file name matches literally.
+/// A file name as a gitignore pattern that matches it literally.
 fn ignore_escape(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for c in s.chars() {
-        if matches!(c, '*' | '?' | '[' | '\\') {
-            out.push('\\');
-        }
-        out.push(c);
-    }
+    let mut out = escape_glob(s);
     // trailing spaces are dropped by git unless escaped
     let kept = out.trim_end_matches(' ').len();
     let spaces = out.len() - kept;

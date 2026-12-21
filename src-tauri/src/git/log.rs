@@ -1,8 +1,8 @@
 //! The Log: commits, their refs and details.
 
+use super::base::{MAIN_BRANCH_NAMES, base_override, default_branches};
 use super::protect::protected_names;
-use super::remote::split_remote_ref;
-use super::workspace::base_override;
+use super::repo::commit_parents;
 use super::*;
 
 str_enum!(
@@ -405,44 +405,7 @@ fn main_marks(repo: &Path, revs: &[String], refs: &str) -> R<Arc<MainMarks>> {
 
 /// refs/heads/main or master (a remote's: see protect.rs)
 fn is_main_ref(r: &str) -> bool {
-    r == "refs/heads/main" || r == "refs/heads/master"
-}
-
-/// The remotes' default branches (`origin/HEAD` → `refs/remotes/origin/develop`) and the base
-/// branch chosen with "Use as Base Branch…" (base_override), each with the local branch of the same
-/// name (`refs/heads/develop`): a repository whose main line is `develop` or `trunk` has it as base
-/// branch in Compare and Finish (base_branch), so the Log greys it too and protect.rs protects it.
-pub(super) fn default_branches(repo: &Path) -> Vec<String> {
-    let mut out = remote_default_branches(repo);
-    if let Some(base) = base_override(repo) {
-        // its remote may have been removed since: then it has no local branch to add
-        if let Ok((_, local)) = split_remote_ref(repo, &base) {
-            out.push(format!("refs/heads/{local}"));
-        }
-        out.push(format!("refs/remotes/{base}"));
-    }
-    out
-}
-
-/// default_branches without the chosen base branch: what the remotes' `HEAD`s point to.
-fn remote_default_branches(repo: &Path) -> Vec<String> {
-    let raw = run_s(repo, &["for-each-ref", "--format=%(refname)%00%(symref)", "refs/remotes/*/HEAD"]).unwrap_or_default();
-    let mut out = Vec::new();
-    for (head, target) in raw.lines().filter_map(|l| l.split_once('\0')) {
-        let Some(branch) = head.strip_suffix("HEAD").and_then(|remote| target.strip_prefix(remote)) else {
-            continue;
-        };
-        if !branch.is_empty() {
-            out.push(format!("refs/heads/{branch}"));
-            out.push(target.to_string());
-        }
-    }
-    out
-}
-
-pub(super) fn commit_parents(repo: &Path, hash: &str) -> R<Vec<String>> {
-    let s = run_s(repo, &["rev-list", "--parents", "-n", "1", hash])?;
-    Ok(s.split_whitespace().skip(1).map(String::from).collect())
+    r.strip_prefix("refs/heads/").is_some_and(|b| MAIN_BRANCH_NAMES.contains(&b))
 }
 
 #[derive(Serialize, Debug, Clone, Default)]

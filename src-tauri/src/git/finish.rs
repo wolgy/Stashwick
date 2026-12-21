@@ -1,10 +1,9 @@
 //! Finish Worktree: land a worktree's branch on its target branch.
 
+use super::base::local_base;
 use super::compare::resolve_commit;
 use super::protect::ensure_rebase_keeps_protected;
-use super::remote::left_right;
-use super::repo::{has_conflicts, nothing_staged, run_checkout};
-use super::workspace::local_base;
+use super::repo::{changed_count, current_branch, has_conflicts, is_ancestor, left_right, nothing_staged, run_checkout};
 use super::*;
 
 str_enum!(
@@ -179,25 +178,6 @@ fn finish_main_checkout(plan: &FinishPlan, method: FinishMethod, no_ff: bool) ->
     plan.target_checkout.is_none() && plan.ahead > 0 && !finish_fast_forward(plan, method, no_ff)
 }
 
-pub(super) fn current_branch(repo: &Path) -> Option<String> {
-    run_s(repo, &["symbolic-ref", "--short", "-q", "HEAD"]).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
-}
-
-/// Files `git status` lists: tracked changes, plus untracked files with `untracked`.
-pub(super) fn changed_count(repo: &Path, untracked: bool) -> R<usize> {
-    let mode = if untracked { "--untracked-files=normal" } else { "--untracked-files=no" };
-    let raw = run(repo, &["status", "--porcelain", "-z", mode])?;
-    let mut recs = raw.split(|b| *b == 0).filter(|r| !r.is_empty());
-    let mut n = 0;
-    while let Some(r) = recs.next() {
-        n += 1;
-        if matches!(r.first(), Some(b'R' | b'C')) {
-            recs.next(); // the old path of a rename / copy
-        }
-    }
-    Ok(n)
-}
-
 /// Why a checkout can't take a merge now: an operation in progress or changes to tracked files.
 /// Untracked files are fine: git itself refuses a merge that would overwrite one.
 enum Busy {
@@ -214,10 +194,6 @@ fn checkout_problem(repo: &Path) -> R<Option<Busy>> {
     }
     let n = changed_count(repo, false)?;
     Ok((n > 0).then_some(Busy::Dirty(n)))
-}
-
-pub(super) fn is_ancestor(repo: &Path, a: &str, b: &str) -> R<bool> {
-    Ok(run_full(repo, &["merge-base", "--is-ancestor", a, b], None)?.ok)
 }
 
 /// Everything Finish Worktree needs to know about worktree `wt` and target `target` (None = the base).

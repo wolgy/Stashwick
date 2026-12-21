@@ -1,6 +1,6 @@
 //! File diffs, and staging, unstaging or discarding single lines.
 
-use super::log::commit_parents;
+use super::repo::commit_parents;
 use super::*;
 use crate::patch::{Base64, ImageDiff, ImageSide};
 

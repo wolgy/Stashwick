@@ -5,8 +5,8 @@
 //! pull with rebase, Finish Worktree by rebase), force-push to such a branch or delete it on the
 //! remote. A local `main` is not protected: commits on it that aren't pushed yet can still be changed.
 
-use super::finish::is_ancestor;
-use super::log::default_branches;
+use super::base::{MAIN_BRANCH_NAMES, default_branches};
+use super::repo::is_ancestor;
 use super::*;
 
 /// The protected branches' full ref names, whether they exist or not: `main` and `master` of each
@@ -15,7 +15,7 @@ use super::*;
 pub(super) fn protected_names(defaults: &[String], remotes: &[String]) -> HashSet<String> {
     let mut set: HashSet<String> = defaults.iter().filter(|r| r.starts_with("refs/remotes/")).cloned().collect();
     for r in remotes {
-        set.extend(["main", "master"].map(|b| format!("refs/remotes/{r}/{b}")));
+        set.extend(MAIN_BRANCH_NAMES.map(|b| format!("refs/remotes/{r}/{b}")));
     }
     set
 }
@@ -37,11 +37,6 @@ fn protected_refs(repo: &Path) -> R<Vec<String>> {
     Ok(raw.lines().filter(|r| names.contains(*r)).map(String::from).collect())
 }
 
-/// `refs/remotes/origin/main` → `origin/main`
-fn short_remote_ref(r: &str) -> &str {
-    r.strip_prefix("refs/remotes/").unwrap_or(r)
-}
-
 /// The protected branch that has commit `rev` (`origin/main`), or None.
 pub fn protected_branch_of(repo: &Path, rev: &str) -> R<Option<String>> {
     not_option("commit", rev)?;
@@ -54,7 +49,7 @@ pub fn protected_branch_of(repo: &Path, rev: &str) -> R<Option<String>> {
     // names of branches that don't exist match nothing
     a.extend(names.iter().map(String::as_str));
     // a ref is also a pattern for the refs below it: keep the exact names
-    Ok(run_s(repo, &a)?.lines().find(|r| names.contains(*r)).map(|r| short_remote_ref(r).to_string()))
+    Ok(run_s(repo, &a)?.lines().find(|r| names.contains(*r)).map(|r| short_ref(r).to_string()))
 }
 
 /// Refuse when commit `rev` is on a protected branch: it is about to be rewritten.
@@ -106,7 +101,7 @@ fn ensure_replay_keeps_protected(repo: &Path, onto: &str, onto_stays: bool) -> R
     // refused: name a protected branch that has some of them
     for p in &all {
         if count(&[p])? < replayed {
-            return Err(msg!("protect.rebase", onto = onto, branch = short_remote_ref(p)));
+            return Err(msg!("protect.rebase", onto = onto, branch = short_ref(p)));
         }
     }
     Ok(())

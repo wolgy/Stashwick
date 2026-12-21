@@ -59,10 +59,6 @@ pub fn main_worktree(repo: &Path) -> Option<String> {
     worktree_list(repo).ok()?.into_iter().find(|w| w.main && !w.bare).map(|w| w.path)
 }
 
-pub(super) fn same_path(a: &str, b: &str) -> bool {
-    canonical(Path::new(a)) == canonical(Path::new(b))
-}
-
 pub fn parse_worktrees(raw: &[u8], current: &str) -> Vec<Worktree> {
     let mut out: Vec<Worktree> = Vec::new();
     for rec in raw.split(|&b| b == 0).collect::<Vec<_>>().split(|l| l.is_empty()) {
@@ -146,14 +142,7 @@ impl CopySpec {
             }
             pat[at.len()..].join("/")
         };
-        let mut lit = String::new();
-        for c in dir.chars() {
-            if matches!(c, '*' | '?' | '[' | '\\') {
-                lit.push('\\');
-            }
-            lit.push(c);
-        }
-        Some(format!(":(glob){lit}/{rest}"))
+        Some(format!(":(glob){}/{rest}", escape_glob(dir)))
     }
 }
 

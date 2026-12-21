@@ -1,7 +1,8 @@
 //! Fetch, pull, push, and the list of remotes.
 
-use super::finish::current_branch;
+use super::base::base_ref;
 use super::protect::{ensure_pull_keeps_protected, is_protected};
+use super::repo::{branch_config, current_branch};
 use super::*;
 
 pub fn fetch(repo: &Path) -> R<String> {
@@ -22,11 +23,6 @@ pub fn pull(repo: &Path, rebase: bool) -> R<String> {
     run_op(repo, pull_args(rebase))
 }
 
-/// `branch.<branch>.<key>` from the config (None when unset or empty).
-pub(super) fn branch_config(repo: &Path, branch: &str, key: &str) -> Option<String> {
-    run_s(repo, &["config", "--get", &format!("branch.{branch}.{key}")]).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
-}
-
 /// Split `<remote>/<branch>` at the longest configured remote that prefixes it (remote names may
 /// contain '/'), or None when no remote does.
 pub(super) fn split_remote<'a>(remotes: &[String], name: &'a str) -> Option<(&'a str, &'a str)> {
@@ -42,13 +38,6 @@ pub(super) fn split_remote_ref(repo: &Path, name: &str) -> R<(String, String)> {
     let rs = remote_names(repo)?;
     let (r, b) = split_remote(&rs, name).ok_or_else(|| msg!("remote.noRemoteFor", name = name))?;
     Ok((r.to_string(), b.to_string()))
-}
-
-/// Commits only on the left and only on the right of `range` (`A...B`).
-pub(super) fn left_right(repo: &Path, range: &str) -> R<(usize, usize)> {
-    let counts = run_s(repo, &["rev-list", "--left-right", "--count", range])?;
-    let mut n = counts.split_whitespace().map(|x| x.parse::<usize>().unwrap_or(0));
-    Ok((n.next().unwrap_or(0), n.next().unwrap_or(0)))
 }
 
 /// Pull from the branch context menu.
@@ -449,7 +438,7 @@ pub fn pull_request_link(repo: &Path, branch: &str) -> R<PullRequestLink> {
     not_option("branch", branch)?;
     let (remote, dest, _) = push_target(repo, branch)?;
     let source = dest.strip_prefix("refs/heads/").unwrap_or(&dest).to_string();
-    let base = super::workspace::base_ref(repo).ok_or_else(|| msg!("remote.noBaseBranch"))?;
+    let base = base_ref(repo).ok_or_else(|| msg!("remote.noBaseBranch"))?;
     let target = match base.strip_prefix("refs/remotes/") {
         Some(b) => split_remote_ref(repo, b)?.1,
         None => base.strip_prefix("refs/heads/").unwrap_or(&base).to_string(),

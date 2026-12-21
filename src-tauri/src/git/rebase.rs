@@ -1,9 +1,8 @@
 //! Rewriting history: squash, reword and the interactive rebase.
 
 use super::compare::resolve_commit;
-use super::finish::is_ancestor;
-use super::log::commit_parents;
 use super::protect::ensure_not_protected;
+use super::repo::{commit_parents, is_ancestor};
 use super::*;
 
 str_enum!(

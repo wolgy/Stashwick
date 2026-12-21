@@ -1,4 +1,5 @@
-//! A checkout's git dirs and what is in progress in it.
+//! A checkout's git dirs, what is in progress in it, and the questions about it that several
+//! features ask (the current branch, whether one commit contains another…).
 
 use super::finish::pending_squash;
 use super::*;
@@ -107,6 +108,49 @@ pub(super) fn run_checkout(repo: &Path, checkout: impl FnOnce() -> R<String>) ->
 
 pub(super) fn has_branch(repo: &Path, name: &str) -> bool {
     run(repo, &["rev-parse", "--verify", "-q", &format!("refs/heads/{name}")]).is_ok()
+}
+
+/// The current branch's short name; None when HEAD is detached.
+pub(super) fn current_branch(repo: &Path) -> Option<String> {
+    run_s(repo, &["symbolic-ref", "--short", "-q", "HEAD"]).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+}
+
+/// Files `git status` lists: tracked changes, plus untracked files with `untracked`.
+pub(super) fn changed_count(repo: &Path, untracked: bool) -> R<usize> {
+    let mode = if untracked { "--untracked-files=normal" } else { "--untracked-files=no" };
+    let raw = run(repo, &["status", "--porcelain", "-z", mode])?;
+    let mut recs = raw.split(|b| *b == 0).filter(|r| !r.is_empty());
+    let mut n = 0;
+    while let Some(r) = recs.next() {
+        n += 1;
+        if matches!(r.first(), Some(b'R' | b'C')) {
+            recs.next(); // the old path of a rename / copy
+        }
+    }
+    Ok(n)
+}
+
+/// Whether commit `a` is in the history of `b` (or is `b`).
+pub(super) fn is_ancestor(repo: &Path, a: &str, b: &str) -> R<bool> {
+    Ok(run_full(repo, &["merge-base", "--is-ancestor", a, b], None)?.ok)
+}
+
+/// The parents of commit `hash` (none for a root commit).
+pub(super) fn commit_parents(repo: &Path, hash: &str) -> R<Vec<String>> {
+    let s = run_s(repo, &["rev-list", "--parents", "-n", "1", hash])?;
+    Ok(s.split_whitespace().skip(1).map(String::from).collect())
+}
+
+/// `branch.<branch>.<key>` from the config (None when unset or empty).
+pub(super) fn branch_config(repo: &Path, branch: &str, key: &str) -> Option<String> {
+    run_s(repo, &["config", "--get", &format!("branch.{branch}.{key}")]).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+}
+
+/// Commits only on the left and only on the right of `range` (`A...B`).
+pub(super) fn left_right(repo: &Path, range: &str) -> R<(usize, usize)> {
+    let counts = run_s(repo, &["rev-list", "--left-right", "--count", range])?;
+    let mut n = counts.split_whitespace().map(|x| x.parse::<usize>().unwrap_or(0));
+    Ok((n.next().unwrap_or(0), n.next().unwrap_or(0)))
 }
 
 /// Which of `paths` (relative to `repo`; a folder with a trailing `/`) git ignores, as given.
