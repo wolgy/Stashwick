@@ -159,16 +159,13 @@ pub fn detach() -> Option<i32> {
             return Some(1);
         }
     };
-    unsafe extern "C" {
-        fn setsid() -> i32;
-    }
     let mut c = Command::new(&exe);
     c.arg(&path).env(CHILD_ENV, "1").current_dir("/").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     // SAFETY: setsid is async-signal-safe. In a session of its own the app has no controlling
     // terminal, so closing the terminal (SIGHUP) or Ctrl+C doesn't reach it.
     unsafe {
         c.pre_exec(|| {
-            setsid();
+            libc::setsid();
             Ok(())
         });
     }
@@ -309,6 +306,7 @@ pub fn install_tool(_fallback: &Path) -> R<Installed> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::git::test_util::{commit_with, sh, tmp_repo};
     use crate::i18n::has_msg;
     use std::fs;
 
@@ -317,10 +315,6 @@ mod tests {
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
         fs::canonicalize(&d).unwrap()
-    }
-
-    fn git(dir: &Path, args: &[&str]) {
-        git::run(dir, args).unwrap_or_else(|e| panic!("git {args:?}: {e}"));
     }
 
     fn canon(p: &str) -> PathBuf {
@@ -355,40 +349,44 @@ mod tests {
 
     #[test]
     fn resolves_repos_and_worktrees() {
-        let base = tmp("resolve");
-        let r = base.join("repo");
+        let r = canon(&tmp_repo("cli-resolve").to_string_lossy());
+        // the launch folder; the worktree and the plain folder go beside the repository in it
+        let base = r.parent().unwrap().to_path_buf();
+        let name = r.file_name().unwrap().to_string_lossy().into_owned();
         fs::create_dir_all(r.join("sub/deeper")).unwrap();
-        git(&r, &["init", "-q", "-b", "main"]);
-        fs::write(r.join("sub/file.txt"), "x\n").unwrap();
-        git(&r, &["add", "."]);
-        git(&r, &["-c", "user.name=T", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "first"]);
+        commit_with(&r, &[("sub/file.txt", "x\n")], "first");
 
         // the top level itself, a subfolder (relative to the launch folder), a file in it
-        for arg in ["repo", "repo/sub/deeper", "./repo/sub/file.txt"] {
-            let t = resolve(&absolute(arg, &base)).unwrap();
+        for arg in [name.clone(), format!("{name}/sub/deeper"), format!("./{name}/sub/file.txt")] {
+            let t = resolve(&absolute(&arg, &base)).unwrap();
             assert_eq!(canon(&t.path), r, "{arg}");
             assert_eq!(t.main, None, "{arg}");
         }
 
         // a linked worktree opens itself, listed under its main working tree
-        git(&r, &["worktree", "add", "-q", "-b", "feat", "../wt"]);
-        let t = resolve(&absolute("wt/sub", &base)).unwrap();
-        assert_eq!(canon(&t.path), base.join("wt"));
+        let wt = base.join(format!("{name}-wt"));
+        let _ = fs::remove_dir_all(&wt);
+        sh(&r, &["worktree", "add", "-q", "-b", "feat", &wt.to_string_lossy()]);
+        let t = resolve(&absolute(&format!("{name}-wt/sub"), &base)).unwrap();
+        assert_eq!(canon(&t.path), wt);
         assert_eq!(canon(t.main.as_deref().unwrap()), r);
-        let l = launch(&base.join("wt"));
+        let l = launch(&wt);
         assert!(l.path.is_some() && l.main.is_some() && l.error.is_none());
 
         // not a repository, or missing
-        let plain = base.join("plain");
+        let plain = base.join(format!("{name}-plain"));
+        let _ = fs::remove_dir_all(&plain);
         fs::create_dir(&plain).unwrap();
         assert_eq!(resolve(&plain).unwrap_err(), Unresolved::NotInRepo);
         assert!(Unresolved::NotInRepo.english(&plain).ends_with("is not inside a git repository"));
-        let missing = base.join("missing");
+        let missing = base.join(format!("{name}-missing"));
         assert_eq!(resolve(&missing).unwrap_err(), Unresolved::Missing);
         assert!(Unresolved::Missing.english(&missing).ends_with(": no such file or folder"));
         let l = launch(&plain);
         assert!(l.path.is_none() && has_msg(l.error.as_deref().unwrap(), "repo.notInRepo"));
-        fs::remove_dir_all(&base).ok();
+        for d in [&r, &wt, &plain] {
+            fs::remove_dir_all(d).ok();
+        }
     }
 
     #[test]
