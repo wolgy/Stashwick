@@ -70,6 +70,45 @@ pub unsafe fn clear_inherited_git_vars() {
     }
 }
 
+// ───────── PATH ─────────
+
+/// GUI apps on macOS/Linux don't inherit the shell PATH, so git/zed from
+/// Homebrew or ~/.local/bin would not be found. Append the usual locations.
+pub fn extend_path() {
+    #[cfg(not(windows))]
+    {
+        let mut path = std::env::var("PATH").unwrap_or_default();
+        let home = std::env::var("HOME").unwrap_or_default();
+        for extra in ["/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin", &format!("{home}/.local/bin"), &format!("{home}/bin")] {
+            append_missing(&mut path, extra);
+        }
+        // SAFETY: called once at startup before any threads are spawned.
+        unsafe { std::env::set_var("PATH", path) };
+    }
+}
+
+/// Add folder `dir` at the end of the `:`-separated PATH value `path`, unless it is there already.
+#[cfg_attr(windows, allow(dead_code))]
+fn append_missing(path: &mut String, dir: &str) {
+    if path.split(':').any(|p| p == dir) {
+        return;
+    }
+    if !path.is_empty() {
+        path.push(':');
+    }
+    path.push_str(dir);
+}
+
+/// The absolute folders of a PATH value: a relative one would depend on the current folder.
+pub fn absolute_dirs(path: &std::ffi::OsStr) -> Vec<std::path::PathBuf> {
+    std::env::split_paths(path).filter(|d| d.is_absolute()).collect()
+}
+
+/// The absolute folders of this process's PATH.
+pub fn path_dirs() -> Vec<std::path::PathBuf> {
+    std::env::var_os("PATH").map(|p| absolute_dirs(&p)).unwrap_or_default()
+}
+
 // ───────── the login shell's environment ─────────
 
 /// Around each of the two listings `shell_command` prints, so what the shell's startup files print stays out.
@@ -95,14 +134,14 @@ fn user_shell() -> String {
 
 /// The variables of the user's login shell, read now. None if the shell fails or takes more than 5 seconds.
 #[cfg(unix)]
-pub fn login_shell_vars() -> Option<Vec<(String, String)>> {
+pub fn login_shell_vars() -> Option<Vars> {
     read_shell_env(shell_command(&user_shell()), std::time::Duration::from_secs(5))
 }
 
 /// Run `cmd` (a `shell_command`) and return the variables it prints. None if the shell doesn't
 /// start, takes longer than `timeout` (it is killed) or prints no listing.
 #[cfg(unix)]
-fn read_shell_env(mut cmd: std::process::Command, timeout: std::time::Duration) -> Option<Vec<(String, String)>> {
+fn read_shell_env(mut cmd: std::process::Command, timeout: std::time::Duration) -> Option<Vars> {
     use std::io::Read;
     use std::process::Stdio;
     // its own process group, so that a timeout can stop what the rc files started too (a hung
@@ -147,11 +186,18 @@ fn read_shell_env(mut cmd: std::process::Command, timeout: std::time::Duration) 
     // (a background job may go on writing)
     let exited = std::time::Instant::now();
     while exited.elapsed() < std::time::Duration::from_secs(1) && take(std::time::Duration::from_millis(200)) {}
-    let s = String::from_utf8_lossy(&buf).into_owned();
-    let (_, rest) = s.split_once(&format!("{MARK}\n"))?;
+    parse_listing(&String::from_utf8_lossy(&buf))
+}
+
+/// The variables in the output of a `shell_command`: the NUL-separated listing, or the line listing
+/// when the shell's `env` has no `-0` (the first is then empty). What the startup files print
+/// before the first marker is skipped. None without both markers or without a variable.
+#[cfg(unix)]
+fn parse_listing(out: &str) -> Option<Vars> {
+    let (_, rest) = out.split_once(&format!("{MARK}\n"))?;
     let (nul, lines) = rest.split_once(&format!("{MARK}\n"))?;
     let entries: Vec<&str> = if nul.contains('\0') { nul.split('\0').collect() } else { lines.lines().collect() };
-    let vars: Vec<(String, String)> = entries
+    let vars: Vars = entries
         .into_iter()
         .filter_map(|e| e.split_once('='))
         .filter(|(k, _)| !k.is_empty() && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'))
@@ -165,19 +211,16 @@ fn read_shell_env(mut cmd: std::process::Command, timeout: std::time::Duration) 
 /// - the shell's own state (PWD, OLDPWD, SHLVL, `_`).
 ///
 /// PATH is the shell's, followed by the folders of this process's `own_path` it doesn't have
-/// (the fixed folders of lib.rs `extend_path`), so nothing found before is lost.
+/// (the fixed folders of `extend_path`), so nothing found before is lost.
 #[cfg(unix)]
-fn shell_vars_for_git(shell: Vec<(String, String)>, own_path: &str) -> Vec<(String, String)> {
+fn shell_vars_for_git(shell: Vars, own_path: &str) -> Vars {
     shell
         .into_iter()
         .filter(|(k, _)| !is_repo_var(k) && !matches!(k.as_str(), "PWD" | "OLDPWD" | "SHLVL" | "_"))
         .map(|(k, mut v)| {
             if k == "PATH" {
                 for d in own_path.split(':').filter(|d| !d.is_empty()) {
-                    if !v.split(':').any(|p| p == d) {
-                        v.push(':');
-                        v.push_str(d);
-                    }
+                    append_missing(&mut v, d);
                 }
             }
             (k, v)
@@ -214,14 +257,14 @@ pub fn load_shell_env() {
             let own_path = std::env::var("PATH").unwrap_or_default();
             login_shell_vars().map(|v| shell_vars_for_git(v, &own_path)).unwrap_or_default()
         });
-        *LOADING.lock().unwrap_or_else(|e| e.into_inner()) = Some(handle);
+        *crate::lock(&LOADING) = Some(handle);
     }
 }
 
 /// The variables of `load_shell_env`, waiting for them the first time; empty when not loaded.
 fn shell_env() -> &'static [(String, String)] {
     SHELL_ENV.get_or_init(|| {
-        let handle = LOADING.lock().unwrap_or_else(|e| e.into_inner()).take();
+        let handle = crate::lock(&LOADING).take();
         handle.and_then(|h| h.join().ok()).unwrap_or_default()
     })
 }
@@ -239,7 +282,7 @@ fn command_with(program: &str, vars: &[(String, String)]) -> std::process::Comma
     let path = vars.iter().find(|(k, _)| k == "PATH").map(|(_, v)| v.as_str());
     let found = path
         .filter(|_| cfg!(unix) && !program.contains('/'))
-        .and_then(|p| std::env::split_paths(p).filter(|d| d.is_absolute()).map(|d| d.join(program)).find(|f| is_executable(f)));
+        .and_then(|p| absolute_dirs(p.as_ref()).into_iter().map(|d| d.join(program)).find(|f| is_executable(f)));
     let mut c = match found {
         Some(f) => std::process::Command::new(f),
         None => std::process::Command::new(program),
@@ -316,6 +359,24 @@ mod tests {
         assert!(unknown.is_empty(), "not in REPO_VARS: {unknown:?}");
         let _ = std::fs::remove_dir_all(&a);
         let _ = std::fs::remove_dir_all(&b);
+    }
+
+    /// The two listings a login shell prints: NUL-separated when its `env` has `-0` (values may have
+    /// line breaks), else one per line; whatever the startup files print comes before the marker.
+    #[cfg(unix)]
+    #[test]
+    fn shell_listings() {
+        let v = |pairs: &[(&str, &str)]| Some(pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect::<Vars>());
+        let nul = format!("noise\n{MARK}\nA=1\0TWO=a\nb\0{MARK}\nA=1\nTWO=a\nb\n");
+        assert_eq!(parse_listing(&nul), v(&[("A", "1"), ("TWO", "a\nb")]));
+        // an `env` without -0 lists nothing the first time
+        let lines = format!("{MARK}\n{MARK}\nA=1\nB=x=y\n");
+        assert_eq!(parse_listing(&lines), v(&[("A", "1"), ("B", "x=y")]));
+        // not variables: a line without `=`, a name with other characters
+        assert_eq!(parse_listing(&format!("{MARK}\n{MARK}\nplain line\nBAD-NAME=1\nOK_1=2\n")), v(&[("OK_1", "2")]));
+        assert_eq!(parse_listing("A=1\nB=2\n"), None, "no marker");
+        assert_eq!(parse_listing(&format!("{MARK}\nA=1\0")), None, "the second marker is missing");
+        assert_eq!(parse_listing(&format!("{MARK}\n{MARK}\n")), None, "no variable");
     }
 
     /// A startup file that hangs in a program it runs (a network call, a slow `nvm`): the read gives

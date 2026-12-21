@@ -135,9 +135,7 @@ const KNOWN: &[Known] = &[
 pub fn find() -> Vec<FoundEditor> {
     let mac = cfg!(target_os = "macos");
     let home = std::env::var_os("HOME").map(PathBuf::from);
-    let path_dirs: Vec<PathBuf> = std::env::var_os("PATH")
-        .map(|p| std::env::split_paths(&p).filter(|d| may_look_in(d, mac, home.as_deref())).collect())
-        .unwrap_or_default();
+    let path_dirs: Vec<PathBuf> = crate::env::path_dirs().into_iter().filter(|d| may_look_in(d, mac, home.as_deref())).collect();
     let installed = Installed::read(home.as_deref());
     KNOWN
         .iter()
@@ -251,18 +249,17 @@ fn find_on_path(dirs: &[PathBuf], name: &str) -> Option<PathBuf> {
 /// and editors install their command as `code.cmd`, `cursor.cmd`…
 pub fn program(word: &str) -> PathBuf {
     let bare = Path::new(word).extension().is_none() && !word.contains(['/', '\\']);
-    if cfg!(windows) && bare {
-        let dirs: Vec<PathBuf> =
-            std::env::var_os("PATH").map(|p| std::env::split_paths(&p).filter(|d| d.is_absolute()).collect()).unwrap_or_default();
-        if let Some(p) = find_on_path(&dirs, word) {
-            return p;
-        }
+    if cfg!(windows)
+        && bare
+        && let Some(p) = find_on_path(&crate::env::path_dirs(), word)
+    {
+        return p;
     }
     PathBuf::from(word)
 }
 
 fn quote(p: &Path) -> String {
-    crate::quote_word(&p.to_string_lossy())
+    crate::launch::quote_word(&p.to_string_lossy())
 }
 
 // ───── macOS: Launch Services ─────
@@ -427,10 +424,10 @@ fn parse_desktop(text: &str) -> Option<(String, String)> {
 /// and its `@@` marks around the files): the files are given as they are.
 fn exec_command(exec: &str) -> String {
     let field_code = |w: &str| w.len() == 2 && w.starts_with('%') && w != "%%";
-    let words: Vec<String> = crate::split_command(exec)
+    let words: Vec<String> = crate::launch::split_command(exec)
         .into_iter()
         .filter(|w| !field_code(w) && !w.starts_with("@@") && w != "--file-forwarding")
-        .map(|w| crate::quote_word(&w.replace("%%", "%")))
+        .map(|w| crate::launch::quote_word(&w.replace("%%", "%")))
         .collect();
     words.join(" ")
 }
@@ -465,7 +462,7 @@ mod tests {
         );
         let toolbox = "[Desktop Entry]\nName=IntelliJ IDEA Ultimate 2025.2\nExec=\"/home/u/.local/share/JetBrains/Toolbox/apps/intellij idea/bin/idea\" %u\n";
         let (_, cmd) = parse_desktop(toolbox).unwrap();
-        assert_eq!(crate::split_command(&cmd), vec!["/home/u/.local/share/JetBrains/Toolbox/apps/intellij idea/bin/idea"]);
+        assert_eq!(crate::launch::split_command(&cmd), vec!["/home/u/.local/share/JetBrains/Toolbox/apps/intellij idea/bin/idea"]);
         // what the apps menu hides is not an app to offer (VS Code's URL handler)
         assert_eq!(
             parse_desktop("[Desktop Entry]\nName=Visual Studio Code - URL Handler\nExec=code --open-url %U\nNoDisplay=true\n"),
@@ -540,7 +537,7 @@ mod tests {
         assert_eq!(command_for(Path::new("/opt/My Editor/edit")), "\"/opt/My Editor/edit\"");
         // quotes in a path: still one word of the editor command
         for p in ["/opt/o'neil/edit", "/opt/say \"hi\"/edit"] {
-            assert_eq!(crate::split_command(&command_for(Path::new(p))), vec![p]);
+            assert_eq!(crate::launch::split_command(&command_for(Path::new(p))), vec![p]);
         }
         std::fs::remove_dir_all(&d).unwrap();
     }

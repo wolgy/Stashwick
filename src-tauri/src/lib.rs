@@ -44,14 +44,18 @@ macro_rules! str_enum {
 mod i18n;
 mod askpass;
 mod cli;
+mod config;
+mod content_root;
 mod editors;
 mod env;
 mod git;
+mod launch;
 mod patch;
 mod terminals;
 mod watch;
 
 use git::{FileStatus, LineSel, LogQuery, R};
+use launch::launch_url;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use tauri::{Emitter, Manager};
@@ -72,7 +76,11 @@ struct IpcError {
 str_enum!(
     /// The errors the UI offers something for (error_code).
     ErrorCode {
-        #[default] BranchNotMerged = "branch-not-merged", WorktreeDirty = "worktree-dirty", InsideRepository = "inside-repository",
+        // only because str_enum! derives Default; nothing uses it
+        #[default]
+        BranchNotMerged = "branch-not-merged",
+        WorktreeDirty = "worktree-dirty",
+        InsideRepository = "inside-repository",
         /// a push rejected because the remote branch has commits the local one lacks
         PushDiverged = "push-diverged",
         /// a `--force-with-lease` push refused because the remote branch moved since the last fetch
@@ -248,19 +256,10 @@ cmd!(open_commit_on_remote(hash: String) -> () => |r| git::commit_web_url(r, &ha
 cmd!(pull_request_link(branch: String) -> git::PullRequestLink => |r| git::pull_request_link(r, &branch));
 cmd!(issue_links() -> git::IssueLinks => |r| git::issue_links(r));
 
-/// Open a web page (a link in a commit message, Create Pull Request): http(s) only, so a link
-/// can't open a local file or another app.
+/// Open a web page (see launch::open_web_page).
 #[tauri::command]
 async fn open_url(url: String) -> Ipc<()> {
-    bg(move || {
-        let lower = url.to_ascii_lowercase();
-        let web = lower.starts_with("https://") || lower.starts_with("http://");
-        if !web || url.chars().any(|c| c.is_whitespace() || c.is_control()) {
-            return Err(msg!("app.notWebAddress", url = url));
-        }
-        launch_url(&url)
-    })
-    .await
+    bg(move || launch::open_web_page(&url)).await
 }
 cmd!(rebase_plan(from: String) -> Vec<git::RebaseCommit> => |r| git::rebase_plan(r, &from));
 cmd_mut!(interactive_rebase(from: String, steps: Vec<git::RebaseStep>) -> String => |r| git::interactive_rebase(r, &from, &steps));
@@ -453,72 +452,15 @@ async fn path_exists(root: String, path: String) -> Ipc<bool> {
     bg(move || Ok(git::in_repo(Path::new(&root), &path).is_ok_and(|p| p.exists()))).await
 }
 
-/// Each file's content root, as IntelliJ IDEA's Copy Path From Content Root uses it: the closest
-/// folder above the file (at most the repository `root`) that has a module's build file or an
-/// IDEA or .NET project file (`*.iml`, `*.csproj`), or that holds the file's `src/<set>/<dir>`
-/// source root (a module without a build file of its own: a Gradle subproject set up from the root
-/// project), relative to `root` with `/` ('' = the root itself). A `src` folder and the folders in it
-/// don't count: a `package.json` in
-/// `src/main/resources/static` is a module's resources, not a module. Read from the working tree.
-/// `paths` are relative to `root`; a file that no longer exists is fine (its folders are looked at).
+/// Each file's content root (see content_root.rs), relative to the repository `root`; `paths` are
+/// relative to `root` too.
 #[tauri::command]
 async fn content_roots(root: String, paths: Vec<String>) -> Ipc<Vec<String>> {
     bg(move || {
         let mut modules = std::collections::HashMap::new();
-        Ok(paths.iter().map(|p| content_root(Path::new(&root), p, &mut modules)).collect())
+        Ok(paths.iter().map(|p| content_root::content_root(Path::new(&root), p, &mut modules)).collect())
     })
     .await
-}
-
-/// Files that make their folder a module (Maven, Gradle, sbt, Ant, npm, Cargo, Go, Python, PHP, Ruby, Elixir, Dart, .NET, Swift).
-const MODULE_FILES: &[&str] = &[
-    "pom.xml",
-    "build.gradle",
-    "build.gradle.kts",
-    "settings.gradle",
-    "settings.gradle.kts",
-    "build.sbt",
-    "build.xml",
-    "package.json",
-    "Cargo.toml",
-    "go.mod",
-    "pyproject.toml",
-    "setup.py",
-    "composer.json",
-    "Gemfile",
-    "mix.exs",
-    "pubspec.yaml",
-    "Package.swift",
-];
-
-/// Folders in `src/<set>/` that IDEA marks as source or resource roots (as `CODE_DIRS` and
-/// `RESOURCE_DIRS` in ui.ts).
-const SOURCE_DIRS: &[&str] = &["java", "kotlin", "scala", "groovy", "resources", "res", "assets", "proto", "antlr"];
-
-/// `modules` remembers which folders are modules, as many files share their folders.
-fn content_root(root: &Path, path: &str, modules: &mut std::collections::HashMap<String, bool>) -> String {
-    // one listing per folder: a module file, or an IDEA / .NET project file
-    let is_module = |dir: &str| {
-        std::fs::read_dir(root.join(dir)).is_ok_and(|es| {
-            es.flatten().any(|e| {
-                let n = e.file_name();
-                let n = n.to_string_lossy();
-                MODULE_FILES.contains(&n.as_ref()) || n.ends_with(".iml") || n.ends_with(".csproj")
-            })
-        })
-    };
-    let parts: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
-    // the file is below `src/<set>/<dir>/` of folder `parts[..n]`
-    let has_layout = |n: usize| n + 3 < parts.len() && parts[n] == "src" && SOURCE_DIRS.contains(&parts[n + 2]);
-    // a folder (a nested repository, an untracked folder) can be a module itself
-    let end = if root.join(path).is_dir() { parts.len() } else { parts.len().saturating_sub(1) };
-    // the folders above the file, closest first; the root itself ('') is the fallback
-    (1..=end)
-        .rev()
-        .filter(|&n| !parts[..n].contains(&"src"))
-        .find(|&n| has_layout(n) || *modules.entry(parts[..n].join("/")).or_insert_with_key(|d| is_module(d)))
-        .map(|n| parts[..n].join("/"))
-        .unwrap_or_default()
 }
 
 #[tauri::command]
@@ -567,35 +509,6 @@ async fn git_version() -> Ipc<String> {
     bg(git::version).await
 }
 
-/// Open a web address in the default browser.
-fn launch_url(url: &str) -> R<()> {
-    #[cfg(target_os = "macos")]
-    let mut c = std::process::Command::new("open");
-    #[cfg(windows)]
-    let mut c = {
-        // not `cmd /c start`: cmd would treat `&` in the URL as a command separator
-        let mut c = std::process::Command::new("rundll32");
-        c.arg("url.dll,FileProtocolHandler");
-        c
-    };
-    #[cfg(all(unix, not(target_os = "macos")))]
-    let mut c = std::process::Command::new("xdg-open");
-    spawn_detached(c.arg(url)).map_err(|e| msg!("app.browserFailed", error = e.to_string()))
-}
-
-/// Start a program without a console window (Windows) and reap it when it exits,
-/// so it doesn't linger as a zombie process (Unix).
-fn spawn_detached(c: &mut std::process::Command) -> std::io::Result<()> {
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        c.creation_flags(0x0800_0000);
-    }
-    let mut child = c.spawn()?;
-    std::thread::spawn(move || child.wait());
-    Ok(())
-}
-
 /// The editors installed, for the quick picks under Settings → Editor command.
 #[tauri::command]
 async fn find_editors() -> Ipc<Vec<editors::FoundEditor>> {
@@ -611,18 +524,7 @@ async fn editor_command_for(path: String) -> Ipc<String> {
 /// Launch an editor command (e.g. `zed`) with the given file/dir arguments.
 #[tauri::command]
 fn open_in_editor(command: String, args: Vec<String>, cwd: String) -> Ipc<()> {
-    launch_editor(&command, &args, &cwd).map_err(IpcError::from)
-}
-
-fn launch_editor(command: &str, args: &[String], cwd: &str) -> R<()> {
-    let parts = split_command(command);
-    let mut parts = parts.iter();
-    let prog = parts.next().ok_or_else(|| msg!("app.noEditor"))?;
-    let mut c = std::process::Command::new(editors::program(prog));
-    // Absolute paths, so a repo file named e.g. `--some-flag` can't become an editor option.
-    let base = Path::new(cwd);
-    c.args(parts).args(args.iter().map(|a| base.join(a))).current_dir(cwd);
-    spawn_detached(&mut c).map_err(|e| msg!("app.editorFailed", prog = prog, error = e.to_string()))
+    launch::launch_editor(&command, &args, &cwd).map_err(IpcError::from)
 }
 
 /// The terminal setting's choices: the system's terminal and the others installed here (and
@@ -639,55 +541,15 @@ async fn open_in_terminal(terminal: String, command: String, dir: String) -> Ipc
     bg(move || terminals::open(&terminal, &command, &dir)).await
 }
 
-/// The editor command's words: split at spaces, except inside "double" or 'single' quotes, so a
-/// program in `C:\Program Files\…` or an argument with spaces can be given. No other shell syntax.
-pub(crate) fn split_command(command: &str) -> Vec<String> {
-    let mut words = Vec::new();
-    let mut word: Option<String> = None;
-    let mut quote: Option<char> = None;
-    for ch in command.chars() {
-        match (quote, ch) {
-            (Some(q), c) if c == q => quote = None,
-            (Some(_), c) => word.get_or_insert_default().push(c),
-            (None, '"' | '\'') => {
-                quote = Some(ch);
-                word.get_or_insert_default();
-            }
-            (None, c) if c.is_whitespace() => words.extend(word.take()),
-            (None, c) => word.get_or_insert_default().push(c),
-        }
-    }
-    words.extend(word);
-    words
+/// The app's config folder, where config.json is.
+fn config_dir(app: &tauri::AppHandle) -> R<PathBuf> {
+    app.path().app_config_dir().map_err(|e| e.to_string())
 }
-
-/// `word` as one word of an editor command, the way `split_command` reads it back: in quotes when
-/// it has a space or a quote (in '…' when it has a ", else in "…"). There is no escape, so a word
-/// with both kinds of quote can't be given.
-pub(crate) fn quote_word(word: &str) -> String {
-    if word.contains('"') {
-        format!("'{word}'")
-    } else if word.contains(|c: char| c.is_whitespace() || c == '\'') {
-        format!("\"{word}\"")
-    } else {
-        word.to_string()
-    }
-}
-
-fn config_path(app: &tauri::AppHandle) -> R<PathBuf> {
-    let dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    Ok(dir.join("config.json"))
-}
-
-/// Config reads and writes run one at a time (they share the temporary file).
-static CONFIG_IO: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 #[tauri::command]
 async fn load_config(app: tauri::AppHandle) -> Ipc<serde_json::Value> {
     bg(move || {
-        let _io = lock(&CONFIG_IO);
-        let config = read_config(&app)?;
+        let config = config::read(&config_dir(&app)?)?;
         // here and not by a call of the frontend's after it: the frontend learns its repositories
         // from this config, so no git command can run for one before its base branch is known
         git::set_base_branches(serde_json::from_value(config["baseBranches"].clone()).unwrap_or_default());
@@ -696,56 +558,9 @@ async fn load_config(app: tauri::AppHandle) -> Ipc<serde_json::Value> {
     .await
 }
 
-fn read_config(app: &tauri::AppHandle) -> R<serde_json::Value> {
-    let p = config_path(app)?;
-    let s = match std::fs::read_to_string(&p) {
-        Ok(s) => s,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(serde_json::Value::Null),
-        // not "no config yet": the frontend would save its defaults over the file
-        Err(e) => return Err(e.to_string()),
-    };
-    serde_json::from_str(&s).map_err(|e| {
-        // Move the unreadable file aside so the next save (with defaults)
-        // doesn't silently destroy the user's workspaces.
-        let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-        let bak = p.with_extension(format!("json.broken-{secs}"));
-        match std::fs::rename(&p, &bak) {
-            Ok(()) => msg!("app.configMovedAside", error = e.to_string(), path = bak.display().to_string()),
-            Err(re) => msg!("app.configBackupFailed", error = e.to_string(), reason = re.to_string()),
-        }
-    })
-}
-
 #[tauri::command]
 async fn save_config(app: tauri::AppHandle, config: serde_json::Value) -> Ipc<()> {
-    bg(move || {
-        let _io = lock(&CONFIG_IO);
-        let p = config_path(&app)?;
-        let tmp = p.with_extension("json.tmp");
-        std::fs::write(&tmp, serde_json::to_vec_pretty(&config).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
-        std::fs::rename(&tmp, &p).map_err(|e| e.to_string())
-    })
-    .await
-}
-
-/// GUI apps on macOS/Linux don't inherit the shell PATH, so git/zed from
-/// Homebrew or ~/.local/bin would not be found. Append the usual locations.
-fn extend_path() {
-    #[cfg(not(windows))]
-    {
-        let mut path = std::env::var("PATH").unwrap_or_default();
-        let home = std::env::var("HOME").unwrap_or_default();
-        for extra in ["/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin", &format!("{home}/.local/bin"), &format!("{home}/bin")] {
-            if !path.split(':').any(|p| p == extra) {
-                if !path.is_empty() {
-                    path.push(':');
-                }
-                path.push_str(extra);
-            }
-        }
-        // SAFETY: called once at startup before any threads are spawned.
-        unsafe { std::env::set_var("PATH", path) };
-    }
+    bg(move || config::write(&config_dir(&app)?, &config)).await
 }
 
 // ───────── command line: `stashwick [path]` (see cli.rs) ─────────
@@ -800,7 +615,7 @@ fn cli_info() -> CliInfo {
 /// Settings → Install Command Line Tool… (macOS); see cli::install_tool.
 #[tauri::command]
 async fn install_cli(app: tauri::AppHandle) -> Ipc<cli::Installed> {
-    let fallback = app.path().app_config_dir().map_err(|e| e.to_string())?.join("bin");
+    let fallback = config_dir(&app)?.join("bin");
     bg(move || cli::install_tool(&fallback)).await
 }
 
@@ -813,7 +628,7 @@ pub fn run() {
     // SAFETY: before anything else starts (the askpass helper above exits); no other thread
     // exists yet.
     unsafe { env::clear_inherited_git_vars() };
-    extend_path();
+    env::extend_path();
     // `stashwick .` from a terminal: check the path, start the app detached, return at once
     if let Some(code) = cli::detach() {
         std::process::exit(code);
@@ -826,13 +641,13 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .setup(|app| {
-            let (h, h2) = (app.handle().clone(), app.handle().clone());
+            let (shows_prompt, withdraws_prompt) = (app.handle().clone(), app.handle().clone());
             askpass::start(
                 move |p| {
-                    let _ = h.emit("askpass", p);
+                    let _ = shows_prompt.emit("askpass", p);
                 },
                 move |id| {
-                    let _ = h2.emit("askpass-withdrawn", id);
+                    let _ = withdraws_prompt.emit("askpass-withdrawn", id);
                 },
             );
             let cwd = std::env::current_dir().unwrap_or_default();
@@ -840,7 +655,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            system_locales,
+            // status, diff and commit
             status,
             file_diff,
             apply_lines,
@@ -852,23 +667,28 @@ pub fn run() {
             protected_branch_of,
             add_to_ignore,
             ignore_patterns,
+            // merge conflicts
+            conflict_versions,
+            resolve_conflict,
+            accept_side,
+            // log, blame, compare and links
             log,
             log_row,
             commit_detail,
             containing_branches,
             commit_file_diff,
-            blame,
             line_history,
+            blame,
             compare_commits,
             compare_files,
             compare_file_diff,
+            commit_patch,
+            open_commit_on_remote,
+            pull_request_link,
+            issue_links,
+            open_url,
+            // branches, tags and history editing
             branches,
-            remote_names,
-            remote_list,
-            remote_add,
-            remote_rename,
-            remote_remove,
-            remote_set_url,
             checkout,
             checkout_carry,
             create_branch,
@@ -885,14 +705,16 @@ pub fn run() {
             reword,
             undo_commit,
             fixup_commit,
-            commit_patch,
-            open_commit_on_remote,
-            pull_request_link,
-            issue_links,
-            open_url,
             rebase_plan,
             interactive_rebase,
             create_tag,
+            // remotes
+            remote_names,
+            remote_list,
+            remote_add,
+            remote_rename,
+            remote_remove,
+            remote_set_url,
             push_tag,
             delete_remote_tag,
             fetch,
@@ -900,30 +722,30 @@ pub fn run() {
             pull_branch,
             push,
             push_diagnosis,
+            // stash
             stash_list,
             stash_content,
             stash_file_diff,
             stash_push,
             stash_action,
             stash_branch,
-            conflict_versions,
-            resolve_conflict,
-            accept_side,
+            // worktrees
             worktree_list,
             worktree_add,
             copy_ignored,
             worktree_action,
             finish_plan,
-            finish_worktree,
             finish_delete_branch,
+            finish_worktree,
+            // repositories and workspaces
             open_repo,
-            summaries,
             save_index,
-            watch_repos,
+            summaries,
             repo_details,
             fetch_repos,
             pull_repos,
             cancel_op,
+            watch_repos,
             scan_repos,
             existing_dirs,
             path_exists,
@@ -931,9 +753,11 @@ pub fn run() {
             clone_dir_name,
             clone_repo,
             init_repo,
+            // app: settings, editor, terminal, command line
             set_git_path,
             set_base_branches,
             askpass_reply,
+            system_locales,
             git_version,
             find_editors,
             editor_command_for,
@@ -953,6 +777,7 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use git::test_util::{sh, tmp_repo};
     use git::{BranchScope, WorktreeAction, WorktreeMode};
 
     #[test]
@@ -966,15 +791,11 @@ mod tests {
     /// differently fails here rather than in the UI.
     #[test]
     fn error_codes_from_real_failures() {
-        let d = std::env::temp_dir().join(format!("stashwick-test-codes-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
-        let git = |args: &[&str]| git::run(&d, args).unwrap_or_else(|e| panic!("git {args:?}: {e}"));
-        git(&["init", "-q", "-b", "main"]);
-        git(&["-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "one"]);
-        git(&["checkout", "-q", "-b", "side"]);
-        git(&["-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "two"]);
-        git(&["checkout", "-q", "main"]);
+        let d = tmp_repo("codes");
+        sh(&d, &["commit", "-q", "--allow-empty", "-m", "one"]);
+        sh(&d, &["checkout", "-q", "-b", "side"]);
+        sh(&d, &["commit", "-q", "--allow-empty", "-m", "two"]);
+        sh(&d, &["checkout", "-q", "main"]);
         let code = |r: R<String>| IpcError::from(r.unwrap_err()).code;
         assert_eq!(code(git::delete_branch(&d, "side", BranchScope::Local, false)), Some(ErrorCode::BranchNotMerged));
 
@@ -995,53 +816,5 @@ mod tests {
         let _ = git::worktree_action(&d, WorktreeAction::ForceRemove, &wts, "");
         let _ = std::fs::remove_dir_all(&wt);
         let _ = std::fs::remove_dir_all(&d);
-    }
-
-    #[test]
-    fn content_root_is_the_closest_module_folder() {
-        let d = std::env::temp_dir().join(format!("stashwick-test-roots-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        for (f, body) in [
-            ("pom.xml", ""),
-            ("svc/pom.xml", ""),
-            ("svc/src/main/A.java", ""),
-            ("web/app.iml", ""),
-            ("web/src/b.ts", ""),
-            ("docs/x.md", ""),
-            ("svc/src/main/resources/static/package.json", ""),
-            ("svc/src/main/resources/static/app.js", ""),
-            ("lib/core/src/main/java/C.java", ""),
-            ("lib/core/src/build.xml", ""),
-        ] {
-            let f = d.join(f);
-            std::fs::create_dir_all(f.parent().unwrap()).unwrap();
-            std::fs::write(f, body).unwrap();
-        }
-        let mut modules = std::collections::HashMap::new();
-        let mut r = |p: &str| content_root(&d, p, &mut modules);
-        assert_eq!(r("svc/src/main/A.java"), "svc");
-        assert_eq!(r("svc/pom.xml"), "svc");
-        assert_eq!(r("svc/src/gone/Deleted.java"), "svc");
-        assert_eq!(r("web/src/b.ts"), "web");
-        assert_eq!(r("docs/x.md"), "");
-        assert_eq!(r("svc/src/main/resources/static/app.js"), "svc");
-        assert_eq!(r("pom.xml"), "");
-        assert_eq!(r("lib/core/src/main/java/C.java"), "lib/core"); // no build file of its own
-        assert_eq!(r("lib/src/lib/x.ts"), ""); // not a source root layout
-        assert_eq!(r("svc/"), "svc"); // a module folder is its own content root
-        assert_eq!(r("docs"), "");
-        let _ = std::fs::remove_dir_all(&d);
-    }
-
-    #[test]
-    fn editor_command_words() {
-        let w = |s: &str| split_command(s);
-        assert_eq!(w("zed"), ["zed"]);
-        assert_eq!(w("  code   --goto "), ["code", "--goto"]);
-        assert_eq!(w(r#""C:\Program Files\Sublime Text\subl.exe" -n"#), [r"C:\Program Files\Sublime Text\subl.exe", "-n"]);
-        assert_eq!(w("'/Applications/My Editor.app/bin/ed' --wait"), ["/Applications/My Editor.app/bin/ed", "--wait"]);
-        assert_eq!(w(r#"ed --title="a b""#), ["ed", "--title=a b"]);
-        assert_eq!(w(r#"ed """#), ["ed", ""]);
-        assert!(w("   ").is_empty());
     }
 }

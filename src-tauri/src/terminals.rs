@@ -139,7 +139,7 @@ fn default_terminal(env: &Env) -> Option<Terminal> {
         Os::Windows => env.known("wt").filter(|k| (env.installed)(k.program())).or_else(|| env.known("cmd")).map(Terminal::from),
         Os::Linux => {
             if let Some(var) = env.terminal_var.map(str::trim).filter(|v| !v.is_empty()) {
-                return Some(Terminal { name: var.into(), words: crate::split_command(var) });
+                return Some(Terminal { name: var.into(), words: crate::launch::split_command(var) });
             }
             let desktop: Vec<&str> = env.desktop.split(':').collect();
             let desktop_ids: Vec<&str> = DESKTOPS
@@ -165,7 +165,7 @@ pub fn command(choice: &str, custom: &str, dir: &str, env: &Env) -> R<Vec<String
     let terminal = match choice {
         "" => default_terminal(env).ok_or_else(|| msg!("app.noTerminal"))?,
         CUSTOM => {
-            let words = crate::split_command(custom);
+            let words = crate::launch::split_command(custom);
             if words.is_empty() {
                 return Err(msg!("app.noTerminal"));
             }
@@ -228,9 +228,7 @@ pub fn this_computer(chosen: &str) -> TerminalChoices {
 fn on_path(name: &str) -> bool {
     let files: Vec<String> =
         if cfg!(windows) && Path::new(name).extension().is_none() { vec![format!("{name}.exe"), name.into()] } else { vec![name.into()] };
-    let dirs =
-        std::env::var_os("PATH").map(|p| std::env::split_paths(&p).filter(|d| d.is_absolute()).collect::<Vec<_>>()).unwrap_or_default();
-    dirs.iter().flat_map(|d| files.iter().map(move |f| d.join(f))).any(|p| p.symlink_metadata().is_ok())
+    crate::env::path_dirs().iter().flat_map(|d| files.iter().map(move |f| d.join(f))).any(|p| p.symlink_metadata().is_ok())
 }
 
 /// Whether app `name` is in one of the macOS app folders (Terminal is in the system's Utilities).
@@ -254,15 +252,8 @@ pub fn open(choice: &str, custom: &str, dir: &str) -> R<()> {
         let out = c.output().map_err(|e| failed(e.to_string()))?;
         return if out.status.success() { Ok(()) } else { Err(failed(String::from_utf8_lossy(&out.stderr).trim().to_string())) };
     }
-    #[cfg(windows)]
-    {
-        // a console of its own for Command Prompt and PowerShell (CREATE_NEW_CONSOLE)
-        use std::os::windows::process::CommandExt;
-        c.creation_flags(0x10);
-    }
-    let mut child = c.spawn().map_err(|e| failed(e.to_string()))?;
-    std::thread::spawn(move || child.wait());
-    Ok(())
+    // a console of its own for Command Prompt and PowerShell
+    crate::launch::spawn_detached(&mut c, crate::launch::CREATE_NEW_CONSOLE).map_err(|e| failed(e.to_string()))
 }
 
 #[cfg(test)]
@@ -364,6 +355,14 @@ mod tests {
         let programs = |p: &str| p == "cmd.exe" || p == "powershell.exe" || p == "wezterm-gui";
         assert_eq!(ids("", &env(Os::Windows, &programs)), ["cmd", "powershell", "wezterm"]);
         assert!(ids("", &env(Os::Linux, NONE)).is_empty());
+    }
+
+    /// `Known::program` reads a macOS terminal's app name as the third word of `open -a <App>`.
+    #[test]
+    fn every_macos_terminal_starts_with_open_and_its_app() {
+        for k in KNOWN.iter().filter(|k| k.os == Os::Mac) {
+            assert!(matches!(k.words, ["open", "-a" | "-na", app, ..] if !app.starts_with('-') && *app != DIR), "{}", k.id);
+        }
     }
 
     #[test]
