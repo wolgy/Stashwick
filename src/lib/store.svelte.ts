@@ -264,6 +264,15 @@ export const workspace = () => app.config.workspaces.find((w) => w.id === app.co
 
 // ───────── config persistence ─────────
 let saveTimer: ReturnType<typeof setTimeout> | undefined
+/**
+ * A dialog, popup, panel or menu covers the views: a tab's own keys must not act behind it (typing
+ * would go to a filter, n / p step through files the user can't see).
+ */
+export function overlayOpen() {
+  return !!(app.dialog || app.mergeFile || app.rebase || app.menu || app.branchesOpen
+    || app.settingsOpen || app.stashOpen || app.worktreesOpen || app.remotesOpen || app.consoleOpen)
+}
+
 export function saveConfig() {
   clearTimeout(saveTimer)
   saveTimer = setTimeout(() => api.saveConfig($state.snapshot(app.config)).catch((e) => toast('error', String(e))), 300)

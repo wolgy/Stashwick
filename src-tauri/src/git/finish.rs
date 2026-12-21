@@ -472,7 +472,6 @@ mod tests {
     use crate::i18n::has_msg;
     use std::fs;
 
-    /// A repository on main (a.txt, b.txt) with a linked worktree on `agent`: a1 changes a.txt, a2 adds n.txt.
     fn all_problems(p: &FinishPlan) -> Vec<String> {
         [p.problems.as_slice(), &p.target_problems].concat()
     }

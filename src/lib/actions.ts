@@ -601,13 +601,13 @@ export function compareTwoCommits(older: string, newer: string) {
   if (r) openCompare(r, older, newer, 'direct')
 }
 
+/** The branch work in `path` is compared with and merged into (see repo_details), or null. */
+const baseBranch = async (path: string) => (await api.repoDetails([path]))[0]?.base ?? null
+
 /**
  * Compare… : the current branch against its base branch (as Review Changes uses: see repo_details),
  * else its upstream; either side can be changed in the tab.
  */
-/** The branch work in `path` is compared with and merged into (see repo_details), or null. */
-const baseBranch = async (path: string) => (await api.repoDetails([path]))[0]?.base ?? null
-
 export async function compareBranches() {
   const r = repo()
   if (!r) return
@@ -1577,8 +1577,8 @@ export async function lockWorktree(w: Worktree) {
 
 export async function moveWorktree(w: Worktree) {
   const to = await promptText(t('actions.moveWorktreeTitle'), t('actions.newFolder'), w.path, t('actions.move'))
-  if (!to || samePath(to, w.path)) return
-  const r = repo()!
+  const r = repo()
+  if (!r || !to || samePath(to, w.path)) return
   const main = await mainWorktree(r)
   const wasActive = samePath(r, w.path)
   if (wasActive) await openWorktree(main)

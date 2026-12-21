@@ -204,8 +204,10 @@ export const api = {
   /** the commits that changed lines start–end (1-based) of `path` at `rev` (null: the working tree), newest first */
   lineHistory: (repo: string, path: string, rev: string | null, start: number, end: number) =>
     call<LineHistory>('line_history', { repo, path, rev, start, end }),
-  /** rev null = the working tree, with uncommitted lines */
-  /** slot: where the blame is shown; a newer blame in the same slot cancels the one still running */
+  /**
+   * rev null = the working tree, with uncommitted lines. slot: where the blame is shown; a newer
+   * blame in the same slot cancels the one still running
+   */
   blame: (repo: string, path: string, rev: string | null, slot: string) => call<Blame>('blame', { repo, path, rev, slot }),
   compareCommits: (repo: string, a: string, b: string | null) => call<CompareCommits>('compare_commits', { repo, a, b }),
   compareFiles: (repo: string, a: string, b: string | null, mode: CompareMode) => call<CompareFiles>('compare_files', { repo, a, b, mode }),

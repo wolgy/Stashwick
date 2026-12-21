@@ -2,7 +2,7 @@
   import Icon from './Icon.svelte'
   import { untrack } from 'svelte'
   import { api, type ChangedFile, type Commit, type CompareCommits, type CompareFiles, type CompareMode, type FileDiff, noteDiff } from '../lib/api'
-  import { app, showMenu, closeTab, toast, viewedKey, loadViewed, saveViewed, type CompareTarget } from '../lib/store.svelte'
+  import { app, overlayOpen, showMenu, closeTab, toast, viewedKey, loadViewed, saveViewed, type CompareTarget } from '../lib/store.svelte'
   import { showInLog, showHistory, annotate, reviewWorktree, copyPathMenu, openInEditorItem } from '../lib/actions'
   import { splitter, copyText, splitRemote, short, fmtDate, revLabel, fileLabel, isTyping } from '../lib/ui'
   import { resizable } from '../lib/resizable.svelte'
@@ -161,7 +161,7 @@
     saveViewed(viewedKey(c.repo, c.a, c.b), c.repo, next)
   }
   function onKey(e: KeyboardEvent) {
-    if (app.view !== 'compare' || app.dialog || app.menu || app.mergeFile || app.rebase || app.branchesOpen) return
+    if (app.view !== 'compare' || overlayOpen()) return
     if (e.metaKey || e.ctrlKey || e.altKey) return
     if (isTyping(e.target as Element | null)) return
     const k = e.key.toLowerCase()

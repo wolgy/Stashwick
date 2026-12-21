@@ -88,8 +88,10 @@ export function fuzzyMatch(q: string, s: string) {
   return true
 }
 
-/** Branches and tags matching `q` for the pickers: local ones (current first, then newest), then remote ones and tags (40 each, 200 when searching). */
-/** Local branches (current first, then newest), remote branches and tags of `branches` matching `q`. */
+/**
+ * Local branches (current first, then newest), remote branches and tags of `branches` matching `q`,
+ * for the pickers: 40 of each, 200 when searching.
+ */
 export function filterRefs(branches: BranchInfo[], q: string) {
   const lim = q ? 200 : 40
   const match = (b: { name: string }) => fuzzyMatch(q, b.name)
@@ -168,10 +170,10 @@ export const resolvePath = (dir: string, p: string) => {
 }
 /** A changed file for display: `old → new` after a rename. */
 export const fileLabel = (f: { path: string; origPath?: string | null }) => (f.origPath ? `${f.origPath} → ${f.path}` : f.path)
-/** The last part of a path (a repository's folder name), with either separator. */
 /** A summary's branch, or null when detached (the summary then holds "(short hash)"). */
 export const summaryBranch = (b: string | null | undefined) => (b && !b.startsWith('(') ? b : null)
 
+/** The last part of a path (a repository's folder name), with either separator. */
 export const repoName = (p: string) => p.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || p
 /** The folder `p` is in. */
 export const parentDir = (p: string) => p.replace(/[\\/]+$/, '').replace(/[\\/][^\\/]*$/, '')

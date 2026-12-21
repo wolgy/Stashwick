@@ -684,7 +684,12 @@ async fn load_config(app: tauri::AppHandle) -> Ipc<serde_json::Value> {
 
 fn read_config(app: &tauri::AppHandle) -> R<serde_json::Value> {
     let p = config_path(app)?;
-    let Ok(s) = std::fs::read_to_string(&p) else { return Ok(serde_json::Value::Null) };
+    let s = match std::fs::read_to_string(&p) {
+        Ok(s) => s,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(serde_json::Value::Null),
+        // not "no config yet": the frontend would save its defaults over the file
+        Err(e) => return Err(e.to_string()),
+    };
     serde_json::from_str(&s).map_err(|e| {
         // Move the unreadable file aside so the next save (with defaults)
         // doesn't silently destroy the user's workspaces.
@@ -838,8 +843,6 @@ mod tests {
     use super::*;
     use git::{BranchScope, WorktreeAction, WorktreeMode};
 
-    /// The error codes come from git's own messages: run the commands, so a git that words them
-    /// differently fails here rather than in the UI.
     #[test]
     fn system_locales_come_from_the_os() {
         let l = super::system_locales();
@@ -847,6 +850,8 @@ mod tests {
         assert!(!l.is_empty() && l.iter().all(|t| !t.is_empty()));
     }
 
+    /// The error codes come from git's own messages: run the commands, so a git that words them
+    /// differently fails here rather than in the UI.
     #[test]
     fn error_codes_from_real_failures() {
         let d = std::env::temp_dir().join(format!("stashwick-test-codes-{}", std::process::id()));

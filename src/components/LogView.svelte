@@ -1,7 +1,7 @@
 <script lang="ts">
   import Icon from './Icon.svelte'
   import { api, noteDiff, type BranchInfo, type Commit, type CommitDetail, type FileDiff, type ChangedFile, type LogQuery, type ContainingBranches, type IssueLinks } from '../lib/api'
-  import { app, repo, op, showMenu, setCopySource, saveConfig, toast, type MenuItem } from '../lib/store.svelte'
+  import { app, overlayOpen, repo, op, showMenu, setCopySource, saveConfig, toast, type MenuItem } from '../lib/store.svelte'
   import { layoutGraph, newGraphState, laneColor, mainColor, MAIN, LOCAL_MAIN, type GraphRow, type GraphState } from '../lib/graph'
   import { branchMenuItems, tagMenuItems, chosenBase, annotate, compareWithCurrent, compareWithWorkingTree, compareTwoCommits, checkout, checkoutTag, newBranch, newTag, resetTo, rebaseOnto, newWorktree, otherWorktree, squashCommits, rewordCommit, interactiveRebaseFrom, pickCommit, undoCommit, fixupCommit, openCommitOnRemote, copyCommitMessage, copyCommitPatch, copyPathMenu, openInEditorItem, trackerLink } from '../lib/actions'
   import { commitMenuRefs, nestIfMore } from '../lib/commitMenu'
@@ -123,10 +123,7 @@
       if (e.key === 'Escape') diffFile = null
       return
     }
-    // not from under a dialog, popup, panel or menu: typing would go to the filter behind it
-    const covered = app.dialog || app.mergeFile || app.rebase || app.menu || app.branchesOpen
-      || app.settingsOpen || app.stashOpen || app.worktreesOpen || app.remotesOpen || app.consoleOpen
-    if (covered || !isModKey(e, 'f')) return
+    if (overlayOpen() || !isModKey(e, 'f')) return
     e.preventDefault()
     textFilter?.focus()
     textFilter?.select()

@@ -58,7 +58,7 @@ export const mainColor = (c: Commit) => (c.mainUnpushed ? LOCAL_MAIN : c.inMain 
 
 /**
  * Assign commits (each listed above its parents) to lanes, IDEA/gitk style.
- * Pass the state returned for the previous page to continue where it ended.
+ * `state` is updated in place: pass the same object for the next page to continue where it ended.
  */
 export function layoutGraph(commits: Commit[], state: GraphState = newGraphState()): GraphRow[] {
   const { lanes, colors } = state
