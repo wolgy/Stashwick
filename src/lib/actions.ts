@@ -1,383 +1,47 @@
 import { open } from '@tauri-apps/plugin-dialog'
-import { listen } from '@tauri-apps/api/event'
 import {
   api,
-  type BranchScope,
-  type CheckoutKind,
-  type ErrorCode,
-  type BulkProgress,
-  type BulkResult,
-  type PullGroup,
   type BlameCommit,
   type BranchInfo,
+  type BranchScope,
+  type CheckoutKind,
   type Commit,
   type CompareMode,
-  type FinishMethod,
-  type FinishPlan,
-  type FinishResult,
-  type RebaseStep,
   type MergeMethod,
   type PickOptions,
+  type RebaseStep,
   type Remote,
   type ResetMode,
   type SequencerAction,
-  type Worktree,
-  type WorktreeMode,
 } from './api'
 import {
   app,
   op,
   opOutcome,
-  newOpId,
-  cancelDone,
   dialog,
   confirm,
   promptText,
   repo,
   toast,
   openWorktree,
-  forgetRepoPath,
   saveConfig,
   addRepoPaths,
   workspace,
   openCompare,
-  logConsole,
   refreshAll,
-  visibleWorktrees,
   stateOp,
-  openInEditor,
-  openInTerminal,
   logFilter,
   copyName,
-  listedRepo,
-  type MenuItem,
   type Field,
 } from './store.svelte'
 import { t } from './i18n'
-import type { TrackerLink } from './links'
-import { reposIn, mapRepos, sectionById } from './sections'
+import { samePath, joinPath, parentDir, repoName, splitPath } from './paths'
 import { splitRemote, short, deletableUpstream } from './ui'
-import { samePath, normPath, joinPath, parentDir, resolvePath, repoName, splitPath } from './paths'
-import { sourceRoot, jvmReference } from './sourceRoots'
+import { repoConfigKey, trackerLink, withRepoEntry } from './repoConfig'
+import { squashMessage } from './squashMessage'
+import { fetchAll, loadRemotes, pickRemote, pushDialog } from './syncActions'
 
-export async function fetchAll() {
-  await op(t('actions.opFetch'), (r, cancel) => api.fetch(r, cancel), { success: t('actions.fetchedAll'), cancellable: true })
-}
-
-export async function pull() {
-  const rebase = app.config.settings.pullRebase
-  await op(rebase ? t('actions.opPullRebase') : t('actions.opPullMerge'), (r) => api.pull(r, rebase), { success: t('actions.pulled') })
-}
-
-export async function pullDialog() {
-  const r = await dialog({
-    title: t('actions.pullDialogTitle'),
-    fields: [
-      {
-        key: 'mode',
-        label: t('actions.pullStrategy'),
-        type: 'select',
-        value: app.config.settings.pullRebase ? 'rebase' : 'merge',
-        options: [
-          { value: 'merge', label: t('actions.pullMergeOption') },
-          { value: 'rebase', label: t('actions.pullRebaseOption') },
-        ],
-      },
-    ],
-    ok: t('actions.pull'),
-  })
-  if (!r) return
-  await op(t('actions.pull'), (x) => api.pull(x, r.mode === 'rebase'), { success: t('actions.pulled') })
-}
-
-/**
- * Pull from a branch's context menu: the current branch pulls normally, another local branch is
- * fast-forwarded from its upstream without checkout, a remote branch is pulled into the current one.
- */
-export async function pullBranch(b: BranchInfo) {
-  const rebase = app.config.settings.pullRebase
-  if (b.kind === 'remote') {
-    const p = { branch: b.name, current: app.status?.branch ?? 'HEAD' }
-    const title = rebase ? t('actions.opPullIntoRebase', p) : t('actions.opPullIntoMerge', p)
-    return op(title, (r) => api.pullBranch(r, b.name, 'remote', rebase), { success: t('actions.pulledInto', p) })
-  }
-  if (b.current) return pull()
-  // git won't update a branch that's checked out elsewhere — pull in that worktree instead
-  const wt = otherWorktree(b)
-  if (wt) {
-    const p = { branch: b.name, worktree: repoName(wt) }
-    const title = rebase ? t('actions.opPullInWorktreeRebase', p) : t('actions.opPullInWorktreeMerge', p)
-    return op(title, () => api.pull(wt, rebase), { success: t('actions.pulledBranch', { branch: b.name }), affects: [wt] })
-  }
-  await op(t('actions.opUpdateBranch', { branch: b.name }), (r) => api.pullBranch(r, b.name, 'local', rebase), {
-    success: t('actions.updatedFrom', { branch: b.name, upstream: b.upstream ?? '' }),
-  })
-}
-
-// ───────── workspace: Fetch All / Pull All ─────────
-// The run itself happens in the backend (fetch_repos / pull_repos: Rust threads, 4 repos at a time,
-// each under its repo lock); this side only shows progress from `bulk-progress` events and the results.
-// app.busy is left alone, so the rest of the app stays usable meanwhile. The status bar's Cancel
-// stops it by its `run` id (cancelOp): the fetches running stop, the repositories left are skipped.
-
-async function runBulk(title: string, paths: string[], call: (run: number) => Promise<BulkResult[]>) {
-  if (app.bulk) {
-    toast('info', t('actions.bulkStillRunning', { title: app.bulk.title }))
-    return null
-  }
-  const run = newOpId()
-  app.bulk = { run, title, done: 0, total: paths.length, pending: [...paths] }
-  for (const p of paths) delete app.bulkNotes[p]
-  const unlisten = await listen<BulkProgress>('bulk-progress', ({ payload: e }) => {
-    if (e.run !== run || !app.bulk) return
-    app.bulk.done = e.done
-    app.bulk.pending = app.bulk.pending.filter((p) => p !== e.path)
-  })
-  try {
-    const res = await call(run)
-    report(title, res, app.cancelling.includes(run))
-    return res
-  } catch (e) {
-    logConsole(title, String(e), false, '')
-    toast('error', t('store.opFailed', { title, error: String(e) }))
-    return null
-  } finally {
-    unlisten()
-    cancelDone(run)
-    app.bulk = null
-    await refreshAll()
-  }
-}
-
-/** Console title of one repository's result in a Fetch All / Pull All run. */
-const outcomeTitle = (o: BulkResult['outcome'], p: { title: string; repo: string }) =>
-  t(
-    (
-      {
-        fetched: 'actions.bulkRepoFetched',
-        updated: 'actions.bulkRepoUpdated',
-        'up-to-date': 'actions.bulkRepoUpToDate',
-        skipped: 'actions.bulkRepoSkipped',
-        error: 'actions.bulkRepoFailed',
-      } as const
-    )[o],
-    p,
-  )
-
-/** How many repositories had an outcome, for the result toast ("2 updated"). */
-const outcomeCount = (o: BulkResult['outcome'], count: number) =>
-  t(
-    (
-      {
-        fetched: 'actions.bulkCountFetched',
-        updated: 'actions.bulkCountUpdated',
-        'up-to-date': 'actions.bulkCountUpToDate',
-        skipped: 'actions.bulkCountSkipped',
-        error: 'actions.bulkCountFailed',
-      } as const
-    )[o],
-    { count },
-  )
-
-/**
- * One Console entry per repository that did something worth reading, flags on skipped/failed rows,
- * one toast. `cancelled`: the user stopped the run (the repositories it didn't do are skipped).
- */
-function report(title: string, res: BulkResult[], cancelled: boolean) {
-  const n = (o: BulkResult['outcome']) => res.filter((r) => r.outcome === o).length
-  for (const r of res) {
-    if (r.outcome === 'error' || r.outcome === 'skipped') app.bulkNotes[r.path] = r
-    if (r.outcome === 'up-to-date' || (r.outcome === 'fetched' && !r.message)) continue
-    logConsole(outcomeTitle(r.outcome, { title, repo: repoName(r.path) }), r.message, r.outcome !== 'error', r.path)
-  }
-  const quiet = res.filter((r) => r.outcome === 'up-to-date' || (r.outcome === 'fetched' && !r.message))
-  if (quiet.length) {
-    const qp = { title, count: quiet.length }
-    const quietTitle = quiet[0].outcome === 'fetched' ? t('actions.bulkQuietFetched', qp) : t('actions.bulkQuietUpToDate', qp)
-    logConsole(quietTitle, quiet.map((r) => `${repoName(r.path)}  ${r.message}`.trim()).join('\n'), true, '')
-  }
-  const parts = (['updated', 'fetched', 'up-to-date', 'skipped', 'error'] as const).filter((o) => n(o)).map((o) => outcomeCount(o, n(o)))
-  const failed = n('error')
-  const summary = parts.join(' · ')
-  if (cancelled) return toast('info', t('actions.bulkCancelled', { title, summary }))
-  const text = !summary
-    ? t('actions.bulkNothing', { title })
-    : failed || n('skipped')
-      ? t('actions.bulkSummaryDetails', { title, summary })
-      : t('actions.bulkSummary', { title, summary })
-  toast(failed ? 'error' : 'success', text)
-}
-
-/** What Fetch All / Pull All work on: section `section` of the workspace (`sec`), or all of it when there is no such section. */
-function bulkScope(section: string | null) {
-  const ws = workspace()
-  const sec = sectionById(ws, section)
-  return { sec, repos: sec ? reposIn(ws, sec.id) : ws.repos }
-}
-
-/** Fetch All: every repository of the workspace or of one section (once per repo; its worktrees share the refs). */
-export async function fetchWorkspace(section: string | null = null) {
-  const { sec, repos } = bulkScope(section)
-  if (!repos.length) return
-  const title = sec ? t('actions.fetchSectionTitle', { section: sec.name }) : t('actions.fetchAllTitle')
-  await runBulk(title, repos, (run) => api.fetchRepos(run, repos))
-}
-
-/**
- * Pull All: fetch each repository (of the workspace or of one section) once, then fast-forward it and
- * each linked worktree the sidebar shows (each has its own branch). Skipped: detached, no upstream,
- * merge/rebase in progress, diverged.
- */
-export async function pullWorkspace(section: string | null = null) {
-  const { sec, repos } = bulkScope(section)
-  if (!repos.length) return
-  const title = sec ? t('actions.pullSectionTitle', { section: sec.name }) : t('actions.pullAllTitle')
-  const groups: PullGroup[] = repos.map((r) => ({ repo: r, worktrees: visibleWorktrees(r).map((w) => w.path) }))
-  await runBulk(
-    title,
-    groups.flatMap((g) => [g.repo, ...g.worktrees]),
-    (run) => api.pullRepos(run, groups),
-  )
-}
-
-/** Fetch one repository or worktree (Overview row). */
-export async function fetchOne(path: string) {
-  await runBulk(t('actions.fetchRepo', { repo: repoName(path) }), [path], (run) => api.fetchRepos(run, [path]))
-}
-
-/** Fast-forward one repository or worktree when safe, like Pull All (Overview row). */
-export async function pullOne(path: string) {
-  await runBulk(t('actions.pullRepo', { repo: repoName(path) }), [path], (run) => api.pullRepos(run, [{ repo: path, worktrees: [] }]))
-}
-
-/** IDEA-style push dialog: shows outgoing commits before pushing. */
-export async function pushDialog(branch: string | null = null, presetForce = false) {
-  const r = repo()
-  if (!r) return
-  const st = app.status
-  const br = branch ?? st?.branch
-  if (!br) return toast('error', t('actions.pushDetached'))
-  const info = app.branches.find((b) => b.kind === 'local' && b.name === br)
-  // where it goes: the upstream, else the same name on the default remote (as the backend pushes);
-  // a protected branch is never force-pushed (the backend refuses it too)
-  let dest = info?.upstream ?? null
-  let detail = ''
-  let message = ''
-  if (info?.upstream && !info.gone) {
-    try {
-      const shown = 200
-      const commits: Commit[] = await api.log(r, { branches: [`${info.upstream}..${br}`], skip: 0, limit: shown + 1 })
-      if (!commits.length) message = t('actions.pushNothing', { branch: br, upstream: info.upstream })
-      else {
-        const p = { branch: br, upstream: info.upstream }
-        message =
-          commits.length > shown
-            ? t('actions.pushOutgoingMore', { ...p, count: shown })
-            : t('actions.pushOutgoing', { ...p, count: commits.length })
-        detail = commits
-          .slice(0, shown)
-          .map((c) => `${short(c.hash)}  ${c.subject}`)
-          .join('\n')
-        if (commits.length > shown) detail += '\n…'
-      }
-      if (info.behind) message += '\n' + t('actions.pushBehind', { count: info.behind })
-    } catch (e) {
-      message = String(e)
-    }
-  } else {
-    const remotes = await loadRemotes(t('actions.pushNoRemote'))
-    if (!remotes) return
-    message = t('actions.pushNewBranch', { branch: br, remote: remotes.def })
-    dest ??= `${remotes.def}/${br}`
-  }
-  const noForce = isProtectedBranch(dest)
-  if (noForce) message += '\n' + t('be.protect.forcePush', { branch: dest! })
-  const res = await dialog({
-    title: t('actions.pushTitle', { branch: br }),
-    message,
-    detail: detail || undefined,
-    fields: [
-      ...(noForce ? [] : [{ key: 'force', label: t('actions.pushForce'), type: 'checkbox' as const, value: presetForce }]),
-      { key: 'tags', label: t('actions.pushTags'), type: 'checkbox', value: false },
-    ],
-    ok: t('actions.push'),
-  })
-  if (!res) return
-  if (res.force && !(await confirm(t('actions.forcePush'), t('actions.forcePushConfirm', { branch: br }), t('actions.forcePush'), true)))
-    return
-  await pushOp(branch, br, !!res.force, !!res.tags)
-}
-
-/** The push rejections the push flow explains in a dialog instead of an error toast (pushRejected). */
-const PUSH_REJECTED: ErrorCode[] = ['push-diverged', 'push-stale-lease', 'push-remote-rejected']
-
-/** Push `branch` (null = current; `br` its name); `expected`: the lease of a force push (api.push). */
-async function pushOp(branch: string | null, br: string, force: boolean, tags: boolean, expected: string | null = null) {
-  const out = await opOutcome(t('actions.pushTitle', { branch: br }), (x, cancel) => api.push(x, branch, force, tags, expected, cancel), {
-    success: t('actions.pushed', { branch: br }),
-    cancellable: true,
-    expect: PUSH_REJECTED,
-  })
-  if (out && !out.ok && out.code && PUSH_REJECTED.includes(out.code)) await pushRejected(branch, br, tags, out.err, out.code)
-}
-
-/**
- * A push the remote refused. The server's own refusal is only shown (forcing doesn't help). Else the
- * branch pushed to is fetched and its commits that `br` lacks listed, with Pull (current branch only)
- * and Force Push (not on a protected branch), which is pinned to the fetched tip: a commit pushed
- * after this dialog showed makes it fail (and come back here) rather than be deleted unseen.
- */
-async function pushRejected(branch: string | null, br: string, tags: boolean, err: string, code: ErrorCode) {
-  const title = t('actions.pushRejectedTitle', { branch: br })
-  if (code === 'push-remote-rejected') {
-    await dialog({ title, message: t('actions.pushServerRefused'), detail: err, ok: t('common.close'), cancel: null })
-    return
-  }
-  const d = await op(t('actions.opPushDiagnose', { branch: br }), (x, cancel) => api.pushDiagnosis(x, branch, cancel), {
-    cancellable: true,
-  })
-  if (!d) return
-  const p = { target: d.target, branch: br, count: d.remoteOnlyCount }
-  const rebase = app.config.settings.pullRebase
-  const canPull = br === app.status?.branch
-  const canForce = !d.protected
-  const lines = [
-    !d.remoteOnlyCount
-      ? t('actions.pushRemoteMoved', p)
-      : code === 'push-stale-lease'
-        ? t('actions.pushStaleLease', p)
-        : t('actions.pushDiverged', p),
-    canPull ? t(rebase ? 'actions.pushHintPullRebase' : 'actions.pushHintPullMerge', p) : t('actions.pushHintCheckout', p),
-    !canForce
-      ? t('be.protect.forcePush', { branch: d.target })
-      : !d.remoteOnlyCount
-        ? ''
-        : d.allMine
-          ? t('actions.pushHintForceMine', p)
-          : t('actions.pushHintForceTheirs', p),
-  ]
-  const more = d.remoteOnlyCount - d.remoteOnly.length
-  const detail =
-    d.remoteOnly.map((c) => `${short(c.hash)}  ${c.author}  ${c.subject}`).join('\n') +
-    (more > 0 ? '\n' + t('actions.pushMoreCommits', { count: more }) : '')
-  const pullLabel = t(rebase ? 'actions.opPullRebase' : 'actions.opPullMerge')
-  const force = { label: t('actions.forcePush'), danger: true }
-  const main = canPull ? { label: pullLabel } : canForce ? force : null
-  const r = await dialog({
-    title,
-    message: lines.filter(Boolean).join('\n\n'),
-    detail: detail || undefined,
-    ok: main?.label ?? t('common.close'),
-    danger: main === force,
-    cancel: main ? undefined : null,
-    alt: canPull && canForce ? force : undefined,
-  })
-  if (!r || !main) return
-  if (r.alt || main === force) return pushOp(branch, br, true, tags, d.remoteTip)
-  // the branch pushed to, which may not be the upstream (a new branch whose name was taken)
-  const target = app.branches.find((b) => b.kind === 'remote' && b.name === d.target)
-  await (target ? pullBranch(target) : pull())
-}
+// ───────── the current repository ─────────
 
 /** The current repository's files with staged changes (a conflicted file's index entry isn't one). */
 function stagedFiles() {
@@ -389,6 +53,16 @@ export function otherWorktree(b: { kind: string; worktree?: string | null }) {
   const r = repo()
   return b.kind === 'local' && b.worktree && r && !samePath(b.worktree, r) ? b.worktree : null
 }
+
+/** Whether a merge / rebase / cherry-pick / revert is stopped in the current repository: Merge, Rebase and Interactive Rebase wait for it. */
+export const stopped = () => !!app.status?.state.kind
+
+/** The current branch, or HEAD's commit when detached: a revision to compare with. */
+const currentRev = () => app.status?.branch ?? app.status?.head ?? 'HEAD'
+/** The current branch, or `HEAD` when detached: how a title or dialog names it ("Merge x into HEAD"). */
+export const currentLabel = () => app.status?.branch ?? 'HEAD'
+
+// ───────── branches ─────────
 
 export async function checkout(b: { name: string; kind: BranchInfo['kind'] | 'commit'; worktree?: string | null; remote?: string | null }) {
   const kind = b.kind
@@ -479,12 +153,8 @@ export async function deleteBranch(b: BranchInfo) {
   if ((await deleteBranchNamed(b.name, 'local')) && up && res.remote) await deleteBranchNamed(up, 'remote')
 }
 
-/** Whether `name` is a protected remote branch (a remote's main, master or default branch, e.g. origin/main). */
-const isProtectedBranch = (name: string | null | undefined) =>
-  !!name && app.branches.some((x) => x.kind === 'remote' && x.name === name && x.protected)
-
 /** Delete a branch (`-d`); when it isn't fully merged, offer to force it. True when it was deleted. */
-async function deleteBranchNamed(name: string, kind: BranchScope) {
+export async function deleteBranchNamed(name: string, kind: BranchScope) {
   const out = await opOutcome(t('actions.opDelete', { branch: name }), (r) => api.deleteBranch(r, name, kind, false), {
     expect: ['branch-not-merged'],
   })
@@ -504,8 +174,8 @@ export async function renameBranch(b: BranchInfo) {
 export async function mergeInto(rev: string) {
   const r0 = repo()
   if (!r0) return
-  if (app.status?.state.kind) return toast('error', t('actions.finishCurrentFirst'))
-  const cur = app.status?.branch ?? 'HEAD'
+  if (stopped()) return toast('error', t('actions.finishCurrentFirst'))
+  const cur = currentLabel()
   // its commits not in the current branch, oldest first: the count, and a squash's message
   const incoming = await api.compareCommits(r0, 'HEAD', rev).then(
     (c) => c.onlyB.map((x) => x.subject).reverse(),
@@ -552,13 +222,15 @@ export async function mergeInto(rev: string) {
 }
 
 export async function rebaseOnto(rev: string) {
-  const cur = app.status?.branch ?? 'HEAD'
+  const cur = currentLabel()
   if (!(await confirm(t('actions.rebase'), t('actions.rebaseConfirm', { rev, current: cur }), t('actions.rebase')))) return
   await op(t('actions.opRebaseOnto', { rev }), (r) => api.rebase(r, rev), { success: t('actions.rebasedOnto', { rev }) })
 }
 
+// ───────── tags ─────────
+
 export async function newTag(rev: string, label: string) {
-  const { list: remotes, def } = (await loadRemotes())!
+  const { list: remotes, def } = await loadRemotes()
   const fields: Field[] = [
     { key: 'name', label: t('actions.tagName'), type: 'text', placeholder: 'v1.0.0' },
     { key: 'message', label: t('actions.tagMessage'), type: 'text' },
@@ -587,45 +259,8 @@ export async function newTag(rev: string, label: string) {
     })
 }
 
-// ───────── tags ─────────
-
 /** a tag: its name and the commit it points to */
-type TagRef = Pick<BranchInfo, 'name' | 'hash'>
-
-/**
- * The repository's remotes and the one to preselect (origin, else the first). With `none`, having
- * no remote instead asks that question (offering to add one) and returns null.
- */
-async function loadRemotes(none?: string) {
-  const list = await api.remoteNames(repo() ?? '').catch(() => [] as string[])
-  if (!list.length && none) {
-    if (await confirm(t('actions.noRemoteTitle'), none, t('actions.addRemoteEllipsis'))) await addRemote()
-    return null
-  }
-  return { list, def: list.includes('origin') ? 'origin' : list[0] }
-}
-
-/** Ask for a remote (origin preselected); offers to add one when there is none. null = cancelled. */
-async function pickRemote(title: string, message: string, ok: string, danger = false) {
-  const remotes = await loadRemotes(t('actions.noRemote'))
-  if (!remotes) return null
-  const res = await dialog({
-    title,
-    message,
-    fields: [
-      {
-        key: 'remote',
-        label: t('actions.remote'),
-        type: 'select',
-        value: remotes.def,
-        options: remotes.list.map((x) => ({ value: x, label: x })),
-      },
-    ],
-    ok,
-    danger,
-  })
-  return res ? String(res.remote) : null
-}
+export type TagRef = Pick<BranchInfo, 'name' | 'hash'>
 
 export async function checkoutTag(tag: TagRef) {
   const msg = t('actions.checkoutTagConfirm', { tag: tag.name, hash: short(tag.hash) })
@@ -646,7 +281,7 @@ export async function pushTag(tag: TagRef) {
     })
 }
 
-async function deleteTag(tag: TagRef) {
+export async function deleteTag(tag: TagRef) {
   const msg = t('actions.deleteTagConfirm', { tag: tag.name })
   if (!(await confirm(t('actions.deleteTagTitle'), msg, t('common.delete'), true))) return
   await op(t('actions.opDeleteTag', { tag: tag.name }), (r) => api.deleteTag(r, tag.name), {
@@ -663,6 +298,8 @@ export async function deleteRemoteTag(tag: TagRef) {
     })
 }
 
+// ───────── Log / annotate ─────────
+
 /** Switch to the Log and select a commit; if it isn't loaded, the Log filters on `ref` (default: the commit itself). */
 export function showInLog(hash: string, ref = hash) {
   app.logFilter = logFilter()
@@ -675,8 +312,6 @@ export function showHistory(path: string) {
   app.logFilter = logFilter(path)
   app.view = 'log'
 }
-
-// ───────── annotate ─────────
 
 /** Open the Annotate tab for a file: in the working tree (rev null) or at a revision. */
 export function annotate(path: string, rev: string | null = null, line?: number) {
@@ -699,9 +334,6 @@ export function annotateBack() {
 
 // ───────── compare ─────────
 
-/** The current branch, or HEAD's commit when detached. */
-const currentRev = () => app.status?.branch ?? app.status?.head ?? 'HEAD'
-
 /** Compare the current branch (A) with a branch, tag or commit (B): what B has that the current branch doesn't. */
 export function compareWithCurrent(rev: string, mode: CompareMode = 'merge-base') {
   const r = repo()
@@ -721,7 +353,7 @@ export function compareTwoCommits(older: string, newer: string) {
 }
 
 /** The branch work in `path` is compared with and merged into (see repo_details), or null. */
-const baseBranch = async (path: string) => (await api.repoDetails([path]))[0]?.base ?? null
+export const baseBranch = async (path: string) => (await api.repoDetails([path]))[0]?.base ?? null
 
 /**
  * Compare… : the current branch against its base branch (as Review Changes uses: see repo_details),
@@ -739,9 +371,6 @@ export async function compareBranches() {
 }
 
 // ───────── issue links ─────────
-
-/** `path`'s repository's own tracker references in commit messages, or null (see links.ts). */
-export const trackerLink = (path: string | null): TrackerLink | null => (path ? (app.config.issueLinks[baseKey(path)] ?? null) : null)
 
 /** Issue Links…: the pattern of a repository's tracker references and where they link to. */
 export async function editIssueLinks(path: string) {
@@ -778,21 +407,6 @@ export async function editIssueLinks(path: string) {
 
 // ───────── base branch ─────────
 
-/** The key of `path`'s repository in Config.baseBranches: its main checkout (a worktree shares it),
- *  written one way (normPath: git gives a worktree's main checkout with `/` on Windows too). */
-const baseKey = (path: string) => normPath(app.summaries[path]?.main ?? path)
-
-/** `map` (a per-repository config map) with `value` for `path`'s repository, or without its entry when null. */
-function withRepoEntry<T>(map: Record<string, T>, path: string, value: T | null): Record<string, T> {
-  const all = { ...map }
-  if (value) all[baseKey(path)] = value
-  else delete all[baseKey(path)]
-  return all
-}
-
-/** The base branch chosen for `path`'s repository with Use as Base Branch…, or undefined (automatic). */
-export const chosenBase = (path: string | null) => (path ? app.config.baseBranches[baseKey(path)] : undefined)
-
 /** Store the chosen base branches (null: automatic again), tell the backend at once, and reload the branches (their marks) and the Log's graph. */
 async function setChosenBase(path: string, branch: string | null) {
   const bases = (app.config.baseBranches = withRepoEntry(app.config.baseBranches, path, branch))
@@ -815,7 +429,7 @@ export async function useAsBaseBranch(b: BranchInfo) {
   if (!r || b.kind !== 'remote') return
   const current = app.branches.find((x) => x.base)
   const local = b.remote ? b.name.slice(b.remote.length + 1) : b.name
-  const repoLabel = repoName(baseKey(r))
+  const repoLabel = repoName(repoConfigKey(r))
   const intro = current
     ? t('actions.useAsBaseIntro', { repo: repoLabel, branch: b.name, current: current.name })
     : t('actions.useAsBaseIntroNone', { repo: repoLabel, branch: b.name })
@@ -840,387 +454,10 @@ export async function resetBaseBranch() {
   if (r) await setChosenBase(r, null)
 }
 
-// ───────── review a worktree ─────────
-
-/**
- * Review Changes: the Compare tab for a worktree (or any checkout) with A = its base branch (the
- * one chosen with Use as Base Branch…, else the remote's default branch, else main/master: see
- * repo_details) and B = its working tree, since the
- * merge base: its commits plus uncommitted and untracked changes. A can be changed in the tab;
- * files can be marked as viewed.
- */
-export async function reviewWorktree(path: string) {
-  let base: string | null
-  try {
-    base = await baseBranch(path)
-  } catch (e) {
-    return toast('error', String(e))
-  }
-  if (!base) toast('info', t('actions.noBaseBranch'), 7000)
-  app.worktreesOpen = false
-  await openCompare(path, base ?? 'HEAD', null, 'merge-base')
-}
-
-// ───────── finish a worktree ─────────
-
-const methodLabel = (m: FinishMethod) =>
-  m === 'merge' ? t('actions.methodMerge') : m === 'squash' ? t('actions.methodSquash') : t('actions.methodRebase')
-
-/** Squash message offered: the only subject, or the oldest as the title with every subject listed. */
-function squashMessage(branch: string, subjects: string[]) {
-  if (subjects.length <= 1) return subjects[0] ?? branch
-  return `${subjects[0]}\n\n${subjects.map((x) => `* ${x}`).join('\n')}`
-}
-
-/** Where the target is updated, for the dialogs. */
-function finishWhere(p: FinishPlan) {
-  const target = p.target ?? ''
-  if (p.targetCheckout) return t('actions.finishWhereCheckedOut', { target, checkout: repoName(p.targetCheckout) })
-  if (p.mainProblem) return t('actions.finishWhereMainProblem', { target, problem: p.mainProblem })
-  return p.mainBranch
-    ? t('actions.finishWhereMain', { target, mainBranch: p.mainBranch })
-    : t('actions.finishWhereMainDetached', { target })
-}
-
-/** Show why a worktree can't be finished; with uncommitted changes, offer to open it to commit. */
-async function finishRefused(path: string, p: FinishPlan, reasons: string[]) {
-  const message = t('actions.cantFinish', { worktree: repoName(path), reasons: reasons.map((r) => `• ${r}`).join('\n') })
-  if (p.dirty && p.problems.length === 1) {
-    if (await confirm(t('actions.finishWorktree'), message, t('actions.openToCommit'))) {
-      await openWorktree(path)
-      app.view = 'commit'
-    }
-  } else await dialog({ title: t('actions.finishWorktree'), message, ok: t('common.ok'), cancel: null })
-}
-
-/**
- * Finish Worktree: land a linked worktree's branch on a target branch (default: the local base
- * branch) by merge, squash or rebase + fast-forward, then remove the worktree, delete the branch
- * and push the target as chosen. Everything is checked first (see finish_plan); a conflict stops
- * with the checkout left in its merge / rebase state for the banner, keeping worktree and branch.
- */
-export async function finishWorktree(path: string) {
-  let plan: FinishPlan
-  try {
-    plan = await api.finishPlan(path, null)
-  } catch (e) {
-    return toast('error', String(e))
-  }
-  if (plan.problems.length) return finishRefused(path, plan, plan.problems)
-  const branch = plan.branch!
-  const targets = plan.branches.filter((b) => b !== branch)
-  if (!targets.length) return finishRefused(path, plan, [t('actions.noOtherBranch', { branch })])
-  const warn = plan.targetProblems.length ? `\n\n⚠ ${plan.targetProblems.join('\n⚠ ')}` : ''
-  const res = await dialog({
-    title: t('actions.finishWorktreeTitle', { worktree: repoName(path) }),
-    message:
-      (plan.target
-        ? t('actions.finishLand', { branch, count: plan.ahead, target: plan.target })
-        : t('actions.finishLandNoTarget', { branch, count: plan.ahead })) +
-      '\n' +
-      t('actions.finishMethodsHelp', { branch }) +
-      '\n\n' +
-      (plan.target ? finishWhere(plan) + '\n' : '') +
-      t('actions.finishConflictNote') +
-      warn,
-    detail: plan.subjects.length ? plan.subjects.join('\n') : undefined,
-    fields: [
-      {
-        key: 'target',
-        label: t('actions.targetBranch'),
-        type: 'select',
-        value: plan.target && targets.includes(plan.target) ? plan.target : targets[0],
-        options: targets.map((b) => ({ value: b, label: b === plan.base ? t('actions.baseBranchOption', { branch: b }) : b })),
-      },
-      {
-        key: 'method',
-        label: t('actions.method'),
-        type: 'select',
-        value: 'merge',
-        options: (['merge', 'squash', 'rebase'] as FinishMethod[]).map((m) => ({ value: m, label: methodLabel(m) })),
-      },
-      { key: 'noFf', label: t('actions.finishNoFf'), type: 'checkbox', value: true },
-      { key: 'remove', label: t('actions.finishRemove'), type: 'checkbox', value: true },
-      { key: 'deleteBranch', label: t('actions.finishDeleteBranch', { branch }), type: 'checkbox', value: true },
-      { key: 'push', label: t('actions.finishPush'), type: 'checkbox', value: false },
-    ],
-    ok: t('actions.continueEllipsis'),
-  })
-  if (!res) return
-  const target = String(res.target)
-  const method = res.method as FinishMethod
-  const noFf = !!res.noFf
-  let deleteBranch = !!res.deleteBranch
-  if (target !== plan.target) {
-    try {
-      plan = await api.finishPlan(path, target)
-    } catch (e) {
-      return toast('error', String(e))
-    }
-  }
-  const reasons = [...plan.problems, ...plan.targetProblems]
-  if (reasons.length) return finishRefused(path, plan, reasons)
-  if (res.remove && plan.locked) return toast('error', t('actions.worktreeLockedUntick', { worktree: repoName(path) }))
-  if (deleteBranch && !res.remove) {
-    deleteBranch = false
-    toast('info', t('actions.branchKept', { branch }))
-  }
-  // decided by the backend (finish_plan), which does what it says
-  const checkoutMain = method === 'merge' ? (noFf ? plan.mainCheckout.mergeNoFf : plan.mainCheckout.merge) : plan.mainCheckout[method]
-  if (checkoutMain && plan.mainProblem)
-    return finishRefused(path, plan, [t('actions.mainCantCheckout', { target, problem: plan.mainProblem })])
-  let message = ''
-  if (method === 'squash' && plan.ahead > 0) {
-    const m = await dialog({
-      title: t('actions.squashIntoTitle', { branch, target }),
-      message:
-        t('actions.squashIntoMessage', { target, count: plan.ahead }) +
-        ' ' +
-        finishWhere(plan) +
-        (deleteBranch ? '\n' + t('actions.squashDeleteNote', { branch, target }) : ''),
-      fields: [{ key: 'message', label: t('actions.commitMessage'), type: 'textarea', value: squashMessage(branch, plan.subjects) }],
-      ok: t('actions.squashAndFinish'),
-    })
-    if (!m) return
-    message = String(m.message ?? '')
-    if (!message.trim()) return toast('error', t('actions.emptyMessage'))
-  } else if (checkoutMain && target !== plan.base) {
-    const msg = plan.mainBranch
-      ? t('actions.checkoutInMainConfirm', { target, mainBranch: plan.mainBranch })
-      : t('actions.checkoutInMainConfirmDetached', { target })
-    if (!(await confirm(t('actions.finishWorktree'), msg, t('common.continue')))) return
-  }
-
-  // run the branch and worktree commands from the target's checkout (or the main worktree), never from the worktree itself
-  const home = plan.targetCheckout ?? plan.main
-  const cur = repo()
-  if (res.remove && home && cur && samePath(cur, path)) await openWorktree(home)
-  const name = repoName(path)
-  let result: FinishResult | undefined
-  const fp = { worktree: name, branch, target }
-  const finishTitle =
-    method === 'merge'
-      ? t('actions.opFinishMerge', fp)
-      : method === 'squash'
-        ? t('actions.opFinishSquash', fp)
-        : t('actions.opFinishRebase', fp)
-  await op(
-    finishTitle,
-    async () => {
-      result = await api.finishWorktree(path, target, method, noFf, message)
-      return result.log
-    },
-    { affects: [path] },
-  ) // started from the sidebar, the active repository may be another one
-  if (!result) return
-  if (result.stopped) {
-    const where = result.stopped
-    if (!samePath(repo() ?? '', where)) await openWorktree(where)
-    app.view = 'commit'
-    const wp = { worktree: repoName(where) }
-    const stopped =
-      method === 'rebase'
-        ? t('actions.stoppedRebase', wp)
-        : method === 'squash'
-          ? t('actions.stoppedSquash', wp)
-          : t('actions.stoppedMerge', wp)
-    const again = method === 'rebase' ? t('actions.stoppedAgainRebase', { branch, target }) : t('actions.stoppedAgain', { branch })
-    await dialog({
-      title: t('actions.finishStopped'),
-      message: `${stopped}\n\n${again}`,
-      ok: t('common.ok'),
-      cancel: null,
-    })
-    return
-  }
-  const at = result.checkout ?? plan.main
-  const affects = [at ?? path]
-  const bt = { branch, target }
-  const done = [
-    !plan.ahead
-      ? t('actions.doneAlreadyHad', bt)
-      : method === 'merge'
-        ? t('actions.doneMerged', bt)
-        : method === 'squash'
-          ? t('actions.doneSquashed', bt)
-          : t('actions.doneRebased', bt),
-  ]
-  if (res.remove && at) {
-    if (!(await removeWorktreeAt(at, path, affects))) {
-      deleteBranch = false
-      done.push(t('actions.doneKept', { branch }))
-    } else {
-      forgetRepoPath(path, at)
-      done.push(t('actions.doneRemoved'))
-    }
-  }
-  if (deleteBranch && at) {
-    const ok = await op(
-      t('actions.opDeleteBranch', { branch }),
-      () => api.finishDeleteBranch(at, branch, target, method === 'squash' && plan.ahead > 0),
-      { affects },
-    )
-    if (ok !== undefined) done.push(t('actions.doneDeleted', { branch }))
-  }
-  if (res.push) {
-    const ok = await op(
-      t('actions.pushTitle', { branch: target }),
-      (_, cancel) => api.push(at ?? path, target, false, false, null, cancel),
-      { affects, cancellable: true },
-    )
-    if (ok !== undefined) done.push(t('actions.donePushed', { branch: target }))
-  }
-  toast('success', done.join(', '))
-}
-
-/** Whether a merge / rebase / cherry-pick / revert is stopped in the current repository: Merge and Rebase wait for it. */
-const stopped = () => !!app.status?.state.kind
-
-/** Context-menu items for a tag (Branches popup, Log branch tree). */
-export function tagMenuItems(tag: TagRef, extra: (MenuItem | '-')[] = []): (MenuItem | '-')[] {
-  const cur = app.status?.branch
-  const items: (MenuItem | '-')[] = [
-    { label: t('actions.checkoutEllipsis'), action: () => checkoutTag(tag) },
-    { label: t('actions.newBranchFromRef', { ref: tag.name }), action: () => newBranch(tag.name, tag.name) },
-  ]
-  if (cur)
-    items.push({
-      label: t('actions.mergeRefInto', { ref: tag.name, current: cur }),
-      disabled: stopped(),
-      action: () => mergeInto(tag.name),
-    })
-  items.push(
-    '-',
-    { label: t('actions.showInLog'), action: () => showInLog(tag.hash, `refs/tags/${tag.name}`) },
-    { label: t('actions.compareWithCurrent'), action: () => compareWithCurrent(tag.name) },
-    { label: t('actions.copyName'), action: () => copyName(tag.name) },
-    { label: t('actions.pushTagEllipsis'), action: () => pushTag(tag) },
-    ...extra,
-    '-',
-    { label: t('actions.deleteEllipsis'), danger: true, action: () => deleteTag(tag) },
-    { label: t('actions.deleteOnRemoteEllipsis'), danger: true, action: () => deleteRemoteTag(tag) },
-  )
-  return items
-}
-
-/** Open in Editor for a file of a past commit or a compared revision: it opens the working-tree
- * file, greyed out when the working tree has no such file. */
-export function openInEditorItem(path: string, root = repo() ?? ''): MenuItem {
-  const there = root ? api.pathExists(root, path).catch(() => false) : Promise.resolve(false)
-  return { label: t('actions.openInEditor'), disabled: there.then((t) => !t), action: () => openInEditor([path], root) }
-}
-
-/**
- * Copy Path/Reference (as in IntelliJ IDEA): a submenu that copies, for files given by their paths
- * from the repository `root`:
- * - the absolute path, the file name;
- * - the path from the content root (the module folder, see `api.contentRoots`), from the source
- *   root (`src/main/java`…, see `sourceRoot`) and from the repository root;
- * - the Copy Reference (`com.acme.Foo`) of a JVM source file.
- * Several files are copied one per line (each once). Each item shows what it copies (the first
- * file's); an item that doesn't apply to every file is left out (e.g. the path from the content root
- * of a folder that is a module itself). Folders (a nested repository, an untracked folder) may be
- * listed with a trailing `/`, which is dropped. The content roots are looked up when the submenu is
- * first opened.
- */
-export function copyPathMenu(selected: string[], root = repo() ?? ''): MenuItem {
-  const paths = [...new Set(selected.map((p) => p.replace(/\/+$/, '')))]
-  const hint = (values: string[]) => elide(values[0] + (values.length > 1 ? ` (+${values.length - 1})` : ''))
-  /** an item, or nothing when a file has no such value (or an empty one) */
-  const item = (label: string, values: (string | null)[]): MenuItem[] =>
-    values.every((v): v is string => !!v) ? [{ label, hint: hint(values), action: () => copyValues(values) }] : []
-  const copyValues = (values: string[]) => {
-    const name = hint(values)
-    copyName(values.join('\n'), { copied: t('store.copied', { name }), failed: t('store.copyFailed', { name }) })
-  }
-  const after = (dir: string, p: string) => (dir ? p.slice(dir.length + 1) : p)
-
-  const load = async (): Promise<(MenuItem | '-')[]> => {
-    const none = paths.map(() => '')
-    const dirs = root ? await api.contentRoots(root, paths).catch(() => none) : none
-    const fromContent = paths.map((p, i) => after(dirs[i], p))
-    const fromSource = fromContent.map((p) => {
-      const s = sourceRoot(p)
-      return s === null ? null : after(s, p)
-    })
-    return [
-      ...item(
-        t('actions.copyAbsolutePath'),
-        paths.map((p) => (root ? joinPath(root, p) : null)),
-      ),
-      ...item(
-        t('actions.copyFileName'),
-        paths.map((p) => splitPath(p).name),
-      ),
-      '-',
-      ...item(t('actions.copyPathFromContentRoot'), fromContent),
-      ...item(t('actions.copyPathFromSourceRoot'), fromSource),
-      ...item(t('actions.copyPathFromRoot'), paths),
-      '-',
-      ...item(t('actions.copyReference'), fromContent.map(jvmReference)),
-    ]
-  }
-  let items: Promise<(MenuItem | '-')[]> | undefined
-  // a failed load is tried again when the submenu next opens
-  const retry = (e: unknown): never => {
-    items = undefined
-    throw e
-  }
-  return { label: t('actions.copyPathReference'), disabled: !paths.length, submenu: () => (items ??= load().catch(retry)) }
-}
-/** A long path cut at the front, keeping the end (the file name), for a menu hint. */
-const elide = (s: string, max = 48) => (s.length > max ? '…' + s.slice(s.length - max + 1) : s)
-
-/** Copy Name / Copy Branch Name / Copy Path for a checkout; Copy Branch Name is disabled without a branch (detached, unknown). */
-export function copyItems(path: string, branch?: string | null): MenuItem[] {
-  return [
-    { label: t('actions.copyName'), action: () => copyName(repoName(path)) },
-    { label: t('actions.copyBranchName'), disabled: !branch, action: () => copyName(branch!) },
-    { label: t('actions.copyPath'), action: () => copyName(path) },
-  ]
-}
-
-/**
- * Context-menu items for a worktree or checkout at `path` (Worktrees panel, sidebar, Overview):
- * `open`, Open in Editor, Open in Terminal, Copy Name / Branch Name / Path, then `extra`, Review Changes, Finish Worktree… and `tail`.
- * `branch` is the checked-out branch, for Copy Branch Name.
- * The `no…` flags disable an item (`noFolder`, the folder is gone: Open in Editor and Open in Terminal); `beforeFinish` runs before Finish Worktree.
- */
-export function worktreeMenuItems(
-  path: string,
-  o: {
-    open: MenuItem
-    branch?: string | null
-    noFolder?: boolean
-    noReview?: boolean
-    noFinish?: boolean
-    beforeFinish?: () => void
-    extra?: (MenuItem | '-')[]
-    tail?: (MenuItem | '-')[]
-  },
-): (MenuItem | '-')[] {
-  return [
-    o.open,
-    { label: t('actions.openInEditor'), disabled: o.noFolder, action: () => openInEditor([path]) },
-    { label: t('actions.openInTerminal'), disabled: o.noFolder, action: () => openInTerminal(path) },
-    ...copyItems(path, o.branch),
-    '-',
-    ...(o.extra ?? []),
-    { label: t('actions.reviewChanges'), disabled: o.noReview, action: () => reviewWorktree(path) },
-    {
-      label: t('actions.finishWorktreeEllipsis'),
-      disabled: o.noFinish,
-      action: () => {
-        o.beforeFinish?.()
-        finishWorktree(path)
-      },
-    },
-    ...(o.tail ?? []),
-  ]
-}
+// ───────── commits ─────────
 
 export async function resetTo(hash: string) {
-  const cur = app.status?.branch ?? 'HEAD'
+  const cur = currentLabel()
   const r = await dialog({
     title: t('actions.resetTitle', { branch: cur, hash: short(hash) }),
     fields: [
@@ -1332,7 +569,7 @@ export async function squashCommits(commits: Commit[]) {
 export async function interactiveRebaseFrom(c: Commit) {
   const r = repo()
   if (!r) return
-  if (app.status?.state.kind) return toast('error', t('actions.finishCurrentFirst'))
+  if (stopped()) return toast('error', t('actions.finishCurrentFirst'))
   let commits
   try {
     commits = await api.rebasePlan(r, c.hash)
@@ -1360,15 +597,22 @@ export async function runInteractiveRebase(from: string, steps: RebaseStep[]) {
   return out?.ok !== false || paused
 }
 
+/** The Commit tab's state for commitChanges: its checkboxes and what its file lists hold. */
+interface CommitRequest {
+  amend: boolean
+  signoff: boolean
+  andPush: boolean
+  conflicts: number
+  staged: number
+  unstaged: string[]
+}
+
 /**
  * Commit with `message` what is staged (`staged` files). With nothing staged it offers to stage the
  * `unstaged` paths first; an empty message during a merge concludes the merge. Then the push dialog
  * if `andPush`. True when it committed.
  */
-export async function commitChanges(
-  message: string,
-  o: { amend: boolean; signoff: boolean; andPush: boolean; conflicts: number; staged: number; unstaged: string[] },
-): Promise<boolean> {
+export async function commitChanges(message: string, o: CommitRequest): Promise<boolean> {
   const st = app.status
   if (!st) return false
   if (o.conflicts) {
@@ -1487,6 +731,7 @@ export async function createPullRequest(branch: string) {
 
 /** Open the commit's page on the remote (GitHub, GitLab, Bitbucket…) in the browser. */
 export const openCommitOnRemote = (c: Commit) => withRepo((r) => api.openCommitOnRemote(r, c.hash))
+
 /** `message`: the full message when the caller already has it; else it's loaded (the log row has only the subject) */
 export const copyCommitMessage = (c: Commit, message?: string) =>
   withRepo(async (r) =>
@@ -1495,6 +740,7 @@ export const copyCommitMessage = (c: Commit, message?: string) =>
       failed: t('actions.copyCommitMessageFailed'),
     }),
   )
+
 /** the commit as a patch that `git am` can apply */
 export const copyCommitPatch = (c: Commit) =>
   withRepo(async (r) =>
@@ -1539,6 +785,8 @@ export async function pickCommit(kind: 'pick' | 'revert', c: Commit, ask = false
   })
 }
 
+// ───────── conflicts, in-progress operations, stash ─────────
+
 /** Resolve a conflicted file with one side's version (or its deletion). True when it worked. */
 export async function acceptSide(path: string, side: 'ours' | 'theirs') {
   return (
@@ -1570,54 +818,6 @@ export async function stashChanges() {
     ok: t('actions.stash'),
   })
   if (r) await op(t('actions.stash'), (x) => api.stashPush(x, r.message ?? '', !!r.untracked), { success: t('actions.changesStashed') })
-}
-
-/** Context-menu items for a local or remote branch, shared by the Log branch tree and Branches popup (tags: tagMenuItems). */
-export function branchMenuItems(b: BranchInfo, extra: (MenuItem | '-')[] = []): (MenuItem | '-')[] {
-  const cur = app.status?.branch
-  const isCur = b.kind === 'local' && b.current
-  const items: (MenuItem | '-')[] = []
-  if (!isCur) items.push({ label: t('actions.checkout'), action: () => checkout(b) })
-  items.push({ label: t('actions.newBranchFromRef', { ref: b.name }), action: () => newBranch(b.name, b.name) })
-  if (!isCur && cur) {
-    items.push(
-      '-',
-      { label: t('actions.mergeRefInto', { ref: b.name, current: cur }), disabled: stopped(), action: () => mergeInto(b.name) },
-      { label: t('actions.rebaseOntoRef', { ref: b.name, current: cur }), disabled: stopped(), action: () => rebaseOnto(b.name) },
-    )
-  }
-  const wt = otherWorktree(b)
-  if (wt) items.unshift({ label: t('actions.openWorktreeNamed', { worktree: repoName(wt) }), action: () => openWorktree(wt) }, '-')
-  if (!isCur && !wt) items.push({ label: t('actions.checkoutInNewWorktree'), action: () => newWorktree(b) })
-  if (b.kind === 'remote' && cur) {
-    items.push('-', { label: t('actions.pullRefInto', { ref: b.name, current: cur }), action: () => pullBranch(b) })
-  }
-  if (b.kind === 'remote') {
-    const chosen = chosenBase(repo())
-    items.push('-')
-    if (chosen !== b.name) items.push({ label: t('actions.useAsBaseBranch'), action: () => useAsBaseBranch(b) })
-    // on the chosen branch only; on all of them once it is gone (deleted on the remote), or there would be no way back
-    if (chosen && (chosen === b.name || !app.branches.some((x) => x.kind === 'remote' && x.name === chosen)))
-      items.push({ label: t('actions.resetBaseBranch'), action: () => resetBaseBranch() })
-  }
-  if (b.kind === 'local') {
-    items.push('-')
-    if (b.upstream && !b.gone)
-      items.push({ label: isCur || otherWorktree(b) ? t('actions.pull') : t('actions.pullFfOnly'), action: () => pullBranch(b) })
-    items.push(
-      { label: t('actions.pushEllipsis'), action: () => pushDialog(b.name) },
-      { label: t('actions.createPullRequestEllipsis'), action: () => createPullRequest(b.name) },
-      { label: t('actions.renameEllipsis'), action: () => renameBranch(b) },
-    )
-  }
-  items.push('-')
-  if (!isCur) items.push({ label: t('actions.compareWithCurrent'), action: () => compareWithCurrent(b.name) })
-  items.push({ label: t('actions.copyName'), action: () => copyName(b.name) }, ...extra)
-  if (!isCur && !wt && !b.protected) items.push('-', { label: t('common.delete'), danger: true, action: () => deleteBranch(b) })
-  // checked out in a linked worktree (this one or another): git can't delete it without removing that first
-  else if (b.kind === 'local' && b.worktree && !samePath(b.worktree, listedRepo(repo()) ?? ''))
-    items.push('-', { label: t('actions.deleteBranchAndWorktree'), danger: true, action: () => removeWorktreeOf(b) })
-  return items
 }
 
 // ───────── ignore ─────────
@@ -1677,183 +877,6 @@ export async function addToGitignore(files: string[], dirs: string[] = []) {
   const local = res!.where === 'local'
   const out = await op(local ? t('actions.addToExclude') : t('actions.addToGitignore'), (x) => api.addToIgnore(x, c.patterns, local))
   if (out) toast('success', out)
-}
-
-// ───────── worktrees ─────────
-
-const slug = (s: string) => s.replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '')
-
-async function mainWorktree(r: string) {
-  const list = await api.worktreeList(r).catch(() => [] as Worktree[])
-  return list.find((w) => w.main)?.path ?? r
-}
-
-/**
- * New worktree dialog. With `from` (a branch or tag) the matching mode is preselected;
- * a commit hash can be passed as `{ name: hash, kind: 'commit' }`.
- */
-export async function newWorktree(from?: { name: string; kind: string; remote?: string | null }) {
-  const r = repo()
-  if (!r) return
-  const main = await mainWorktree(r)
-  const base = repoName(main)
-  const kind = from?.kind
-  const mode: WorktreeMode = !from ? 'new' : kind === 'local' ? 'existing' : kind === 'remote' ? 'remote' : 'detached'
-  const local = kind === 'remote' ? splitRemote(from!).branch : (from?.name ?? '')
-  const branchExists = (n: string) => app.branches.some((b) => b.kind === 'local' && b.name === n)
-  const res = await dialog({
-    title: from ? t('actions.newWorktreeFrom', { ref: kind === 'commit' ? short(from.name) : from.name }) : t('actions.newWorktree'),
-    message: t('actions.newWorktreeExplain'),
-    fields: [
-      {
-        key: 'mode',
-        label: t('actions.branch'),
-        type: 'select',
-        value: mode === 'remote' && branchExists(local) ? 'existing' : mode,
-        options: [
-          { value: 'new', label: t('actions.wtModeNew') },
-          { value: 'existing', label: t('actions.wtModeExisting') },
-          { value: 'remote', label: t('actions.wtModeRemote') },
-          { value: 'detached', label: t('actions.wtModeDetached') },
-        ],
-      },
-      { key: 'branch', label: t('actions.wtBranchName'), type: 'text', value: mode === 'detached' ? '' : local, placeholder: 'feature/…' },
-      { key: 'start', label: t('actions.wtStart'), type: 'text', value: mode === 'existing' ? '' : (from?.name ?? '') },
-      { key: 'path', label: t('actions.wtFolder'), type: 'text', placeholder: joinPath(parentDir(main), `${base}-…`) },
-      {
-        key: 'copy',
-        label: t('actions.wtCopy'),
-        type: 'text',
-        value: app.config.worktreeCopy[baseKey(r)] ?? '',
-        placeholder: '.env  *.local.yml  .idea/',
-      },
-      { key: 'open', label: t('actions.wtOpen'), type: 'checkbox', value: true },
-    ],
-    ok: t('actions.createWorktree'),
-  })
-  if (!res) return
-  const m = res.mode as WorktreeMode
-  const branch = String(res.branch ?? '').trim()
-  const start = String(res.start ?? '').trim()
-  if (m !== 'detached' && !branch) return toast('error', t('actions.enterBranchName'))
-  if (m === 'remote' && !start) return toast('error', t('actions.enterRemoteStart'))
-  const tail = slug(m === 'detached' ? (start ? short(start) : 'detached') : branch) || 'worktree'
-  // git runs in the repository, so a typed relative folder is taken from there; copy and open need it too
-  const typed = String(res.path ?? '').trim()
-  const path = typed ? resolvePath(r, typed) : joinPath(parentDir(main), `${base}-${tail}`)
-  // remembered per repository, also when cleared
-  const copy = String(res.copy ?? '').trim()
-  if (copy !== (app.config.worktreeCopy[baseKey(r)] ?? '')) {
-    app.config.worktreeCopy = withRepoEntry(app.config.worktreeCopy, r, copy || null)
-    saveConfig()
-  }
-  const out = await op(t('actions.opAddWorktree', { worktree: repoName(path) }), (x) => api.worktreeAdd(x, path, m, branch, start), {
-    success: copy ? undefined : t('actions.worktreeCreated', { path }),
-  })
-  if (out === undefined) return
-  if (copy) {
-    try {
-      const n = await api.copyIgnored(r, path, copy.split(/\s+/))
-      toast('success', t('actions.worktreeCreatedCopied', { path, count: n }))
-    } catch (e) {
-      toast('error', t('actions.worktreeCopyFailed', { path, error: String(e) }))
-    }
-  }
-  if (res.open) await openWorktree(path)
-}
-
-/** git worktree remove, run in `main`; offers a force remove when it has local changes. undefined: not removed. */
-async function removeWorktreeAt(main: string, path: string, affects?: string[]) {
-  const name = repoName(path)
-  const out = await opOutcome(t('actions.opRemoveWorktree', { worktree: name }), () => api.worktreeAction(main, 'remove', path), {
-    expect: ['worktree-dirty'],
-    affects,
-  })
-  if (out?.ok) return true
-  if (
-    out?.code !== 'worktree-dirty' ||
-    !(await confirm(t('actions.worktreeDirtyTitle'), t('actions.worktreeDirty', { worktree: name }), t('actions.forceRemove'), true))
-  )
-    return false
-  const forced = await op(t('actions.opForceRemoveWorktree', { worktree: name }), () => api.worktreeAction(main, 'force-remove', path), {
-    affects,
-  })
-  return forced !== undefined
-}
-
-/** Remove a linked worktree and, if ticked in the dialog (it is by default), the branch it has checked out. */
-export async function removeWorktree(w: Worktree) {
-  const r = repo()
-  if (!r || w.main) return
-  const label = repoName(w.path)
-  if (w.locked !== null)
-    return toast(
-      'error',
-      w.locked
-        ? t('actions.worktreeLockedReason', { worktree: label, reason: w.locked })
-        : t('actions.worktreeLocked', { worktree: label }),
-    )
-  const branch = w.branch
-  // the Sidebar may have just switched to this repository, its branch list not loaded yet: read it
-  const branches = app.branches.length ? app.branches : await api.branches(r).catch(() => [])
-  const up = branch ? deletableUpstream(branch, branches) : null
-  const fields: Field[] = branch ? [{ key: 'branch', label: t('actions.alsoDeleteBranch', { branch }), type: 'checkbox', value: true }] : []
-  if (up) fields.push({ key: 'remote', label: t('actions.alsoDeleteRemoteBranch', { branch: up }), type: 'checkbox', value: false })
-  const res = await dialog({
-    title: t('actions.removeWorktreeTitle'),
-    message: branch ? t('actions.removeWorktreeConfirmBranch', { path: w.path }) : t('actions.removeWorktreeConfirm', { path: w.path }),
-    fields,
-    ok: t('common.remove'),
-    danger: true,
-  })
-  if (!res) return
-  // run from the main worktree (and step out of it first), so removing the worktree you are in also works
-  const main = await mainWorktree(r)
-  if (samePath(r, w.path)) await openWorktree(main)
-  if (!(await removeWorktreeAt(main, w.path))) return
-  forgetRepoPath(w.path, main)
-  // the remote branch only goes when the local one is gone too (or was meant to stay)
-  let keptLocal = false
-  if (branch && res.branch) {
-    if (await deleteBranchNamed(branch, 'local')) toast('success', t('actions.removedWorktreeAndBranch', { worktree: label, branch }))
-    else keptLocal = true
-  } else toast('success', t('actions.removedWorktree', { worktree: label }))
-  if (up && res.remote && !keptLocal) await deleteBranchNamed(up, 'remote')
-}
-
-/** Branch menu: remove the linked worktree that has `b` checked out, and the branch with it. */
-async function removeWorktreeOf(b: BranchInfo) {
-  const r = repo()
-  if (!r || !b.worktree) return
-  const w = (await api.worktreeList(r).catch(() => [] as Worktree[])).find((x) => samePath(x.path, b.worktree!))
-  if (!w || w.main) return toast('error', t('actions.notInLinkedWorktree', { branch: b.name }))
-  await removeWorktree(w)
-}
-
-export async function lockWorktree(w: Worktree) {
-  const worktree = repoName(w.path)
-  if (w.locked !== null) return op(t('actions.opUnlockWorktree', { worktree }), (r) => api.worktreeAction(r, 'unlock', w.path))
-  const reason = await promptText(t('actions.lockWorktreeTitle'), t('actions.lockReason'), '', t('actions.lock'))
-  if (reason !== null) await op(t('actions.opLockWorktree', { worktree }), (r) => api.worktreeAction(r, 'lock', w.path, reason))
-}
-
-export async function moveWorktree(w: Worktree) {
-  const to = await promptText(t('actions.moveWorktreeTitle'), t('actions.newFolder'), w.path, t('actions.move'))
-  const r = repo()
-  if (!r || !to || samePath(to, w.path)) return
-  const main = await mainWorktree(r)
-  const wasActive = samePath(r, w.path)
-  if (wasActive) await openWorktree(main)
-  const ok = await op(t('actions.opMoveWorktree', { worktree: repoName(w.path) }), () => api.worktreeAction(main, 'move', w.path, to))
-  if (ok === undefined) return
-  const dest = await api.openRepo(to).catch(() => to)
-  for (const ws of app.config.workspaces) mapRepos(ws, (p) => (samePath(p, w.path) ? dest : p))
-  if (wasActive) await openWorktree(dest)
-  else saveConfig()
-}
-
-export async function pruneWorktrees() {
-  await op(t('actions.opPruneWorktrees'), (r) => api.worktreeAction(r, 'prune', ''), { success: t('actions.prunedWorktrees') })
 }
 
 // ───────── remotes ─────────

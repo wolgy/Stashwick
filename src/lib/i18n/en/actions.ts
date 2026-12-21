@@ -1,7 +1,7 @@
 import type { Area } from '../types'
 
 /**
- * Flows in src/lib/actions.ts (push, pull, branches, tags, worktrees…) and their dialogs.
+ * Flows in src/lib/actions.ts, syncActions.ts, worktreeActions.ts and menus.ts (push, pull, branches, tags, worktrees…) and their dialogs.
  * Keys starting with `op` are Console entry titles (and the busy indicator) of operations.
  * Branch, tag, remote and worktree names, hashes, paths and git commands are parameters or kept as is.
  */

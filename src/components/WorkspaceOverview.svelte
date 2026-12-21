@@ -13,7 +13,9 @@
     visibleWorktrees,
     refreshSummaries,
   } from '../lib/store.svelte'
-  import { fetchWorkspace, pullWorkspace, fetchOne, pullOne, reviewWorktree, finishWorktree, worktreeMenuItems } from '../lib/actions'
+  import { fetchWorkspace, pullWorkspace, fetchOne, pullOne } from '../lib/syncActions'
+  import { reviewWorktree, finishWorktree } from '../lib/worktreeActions'
+  import { worktreeMenuItems } from '../lib/menus'
   import { summaryBranch, fmtDate, stateLabel } from '../lib/ui'
   import { samePath, repoName } from '../lib/paths'
   import { t } from '../lib/i18n'

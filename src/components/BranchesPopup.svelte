@@ -1,17 +1,9 @@
 <script lang="ts">
   import { app, showMenu, copyName } from '../lib/store.svelte'
   import type { BranchInfo } from '../lib/api'
-  import {
-    branchMenuItems,
-    tagMenuItems,
-    newBranch,
-    checkoutRevision,
-    checkout,
-    checkoutTag,
-    newWorktree,
-    otherWorktree,
-    compareBranches,
-  } from '../lib/actions'
+  import { newBranch, checkoutRevision, checkout, checkoutTag, otherWorktree, compareBranches } from '../lib/actions'
+  import { branchMenuItems, tagMenuItems } from '../lib/menus'
+  import { newWorktree } from '../lib/worktreeActions'
   import { filterRefs, listNav, fmtDate, short, isCopyKey } from '../lib/ui'
   import { tick } from 'svelte'
   import { t } from '../lib/i18n'

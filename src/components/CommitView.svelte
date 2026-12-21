@@ -14,7 +14,8 @@
     toggleGroupByDir,
     type MenuItem,
   } from '../lib/store.svelte'
-  import { addToGitignore, annotate, showHistory, acceptSide, commitChanges, copyPathMenu } from '../lib/actions'
+  import { addToGitignore, annotate, showHistory, acceptSide, commitChanges } from '../lib/actions'
+  import { copyPathMenu } from '../lib/menus'
   import { splitter, statusLetter, statusClass, mod, modLabel, maybeChanged } from '../lib/ui'
   import { splitPath, fileLabel } from '../lib/paths'
   import { fileTree, inDir, type TreeRow } from '../lib/filetree'

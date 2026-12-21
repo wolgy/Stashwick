@@ -24,18 +24,9 @@
     onAskpassWithdrawn,
   } from './lib/store.svelte'
   import { numberedRepos } from './lib/sections'
-  import {
-    fetchAll,
-    pull,
-    pullDialog,
-    pushDialog,
-    sequencer,
-    stashChanges,
-    fetchWorkspace,
-    pullWorkspace,
-    reviewWorktree,
-    finishWorktree,
-  } from './lib/actions'
+  import { sequencer, stashChanges } from './lib/actions'
+  import { fetchAll, pull, pullDialog, pushDialog, fetchWorkspace, pullWorkspace } from './lib/syncActions'
+  import { reviewWorktree, finishWorktree } from './lib/worktreeActions'
   import { splitter, mod, isCopyKey, modLabel, revLabel, headLabel } from './lib/ui'
   import { repoName, splitPath } from './lib/paths'
   import { resizable } from './lib/resizable.svelte'

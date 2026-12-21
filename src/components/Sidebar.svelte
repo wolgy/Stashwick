@@ -27,17 +27,10 @@
   import { summaryBranch, modLabel, headLabel, changesLabel, stateLabel } from '../lib/ui'
   import { samePath, repoName } from '../lib/paths'
   import { formatLocale, t } from '../lib/i18n'
-  import {
-    removeWorktree,
-    lockWorktree,
-    cloneRepository,
-    initRepository,
-    fetchWorkspace,
-    pullWorkspace,
-    worktreeMenuItems,
-    copyItems,
-    editIssueLinks,
-  } from '../lib/actions'
+  import { cloneRepository, initRepository, editIssueLinks } from '../lib/actions'
+  import { removeWorktree, lockWorktree } from '../lib/worktreeActions'
+  import { fetchWorkspace, pullWorkspace } from '../lib/syncActions'
+  import { worktreeMenuItems, copyItems } from '../lib/menus'
   import {
     groupRepos,
     numberedRepos,

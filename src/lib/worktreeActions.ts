@@ -1,0 +1,491 @@
+// Linked worktrees: create, review, finish, remove, lock, move and prune them.
+import { api, type BranchInfo, type FinishMethod, type FinishPlan, type FinishResult, type Worktree, type WorktreeMode } from './api'
+import {
+  app,
+  op,
+  opOutcome,
+  dialog,
+  confirm,
+  promptText,
+  repo,
+  toast,
+  openWorktree,
+  forgetRepoPath,
+  saveConfig,
+  openCompare,
+  type Field,
+} from './store.svelte'
+import { t, type Key } from './i18n'
+import { mapRepos } from './sections'
+import { samePath, joinPath, parentDir, resolvePath, repoName } from './paths'
+import { short, splitRemote, deletableUpstream } from './ui'
+import { repoConfigKey, withRepoEntry } from './repoConfig'
+import { squashMessage } from './squashMessage'
+import { baseBranch, deleteBranchNamed } from './actions'
+
+// ───────── create and review ─────────
+
+const slug = (s: string) => s.replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '')
+
+async function mainWorktree(r: string) {
+  const list = await api.worktreeList(r).catch(() => [] as Worktree[])
+  return list.find((w) => w.main)?.path ?? r
+}
+
+/**
+ * New worktree dialog. With `from` (a branch or tag) the matching mode is preselected;
+ * a commit hash can be passed as `{ name: hash, kind: 'commit' }`.
+ */
+export async function newWorktree(from?: { name: string; kind: string; remote?: string | null }) {
+  const r = repo()
+  if (!r) return
+  const main = await mainWorktree(r)
+  const base = repoName(main)
+  const kind = from?.kind
+  const mode: WorktreeMode = !from ? 'new' : kind === 'local' ? 'existing' : kind === 'remote' ? 'remote' : 'detached'
+  const local = kind === 'remote' ? splitRemote(from!).branch : (from?.name ?? '')
+  const branchExists = (n: string) => app.branches.some((b) => b.kind === 'local' && b.name === n)
+  const res = await dialog({
+    title: from ? t('actions.newWorktreeFrom', { ref: kind === 'commit' ? short(from.name) : from.name }) : t('actions.newWorktree'),
+    message: t('actions.newWorktreeExplain'),
+    fields: [
+      {
+        key: 'mode',
+        label: t('actions.branch'),
+        type: 'select',
+        value: mode === 'remote' && branchExists(local) ? 'existing' : mode,
+        options: [
+          { value: 'new', label: t('actions.wtModeNew') },
+          { value: 'existing', label: t('actions.wtModeExisting') },
+          { value: 'remote', label: t('actions.wtModeRemote') },
+          { value: 'detached', label: t('actions.wtModeDetached') },
+        ],
+      },
+      { key: 'branch', label: t('actions.wtBranchName'), type: 'text', value: mode === 'detached' ? '' : local, placeholder: 'feature/…' },
+      { key: 'start', label: t('actions.wtStart'), type: 'text', value: mode === 'existing' ? '' : (from?.name ?? '') },
+      { key: 'path', label: t('actions.wtFolder'), type: 'text', placeholder: joinPath(parentDir(main), `${base}-…`) },
+      {
+        key: 'copy',
+        label: t('actions.wtCopy'),
+        type: 'text',
+        value: app.config.worktreeCopy[repoConfigKey(r)] ?? '',
+        placeholder: '.env  *.local.yml  .idea/',
+      },
+      { key: 'open', label: t('actions.wtOpen'), type: 'checkbox', value: true },
+    ],
+    ok: t('actions.createWorktree'),
+  })
+  if (!res) return
+  const m = res.mode as WorktreeMode
+  const branch = String(res.branch ?? '').trim()
+  const start = String(res.start ?? '').trim()
+  if (m !== 'detached' && !branch) return toast('error', t('actions.enterBranchName'))
+  if (m === 'remote' && !start) return toast('error', t('actions.enterRemoteStart'))
+  const tail = slug(m === 'detached' ? (start ? short(start) : 'detached') : branch) || 'worktree'
+  // git runs in the repository, so a typed relative folder is taken from there; copy and open need it too
+  const typed = String(res.path ?? '').trim()
+  const path = typed ? resolvePath(r, typed) : joinPath(parentDir(main), `${base}-${tail}`)
+  // remembered per repository, also when cleared
+  const copy = String(res.copy ?? '').trim()
+  if (copy !== (app.config.worktreeCopy[repoConfigKey(r)] ?? '')) {
+    app.config.worktreeCopy = withRepoEntry(app.config.worktreeCopy, r, copy || null)
+    saveConfig()
+  }
+  const out = await op(t('actions.opAddWorktree', { worktree: repoName(path) }), (x) => api.worktreeAdd(x, path, m, branch, start), {
+    success: copy ? undefined : t('actions.worktreeCreated', { path }),
+  })
+  if (out === undefined) return
+  if (copy) {
+    try {
+      const n = await api.copyIgnored(r, path, copy.split(/\s+/))
+      toast('success', t('actions.worktreeCreatedCopied', { path, count: n }))
+    } catch (e) {
+      toast('error', t('actions.worktreeCopyFailed', { path, error: String(e) }))
+    }
+  }
+  if (res.open) await openWorktree(path)
+}
+
+/**
+ * Review Changes: the Compare tab for a worktree (or any checkout) with A = its base branch (the
+ * one chosen with Use as Base Branch…, else the remote's default branch, else main/master: see
+ * repo_details) and B = its working tree, since the
+ * merge base: its commits plus uncommitted and untracked changes. A can be changed in the tab;
+ * files can be marked as viewed.
+ */
+export async function reviewWorktree(path: string) {
+  let base: string | null
+  try {
+    base = await baseBranch(path)
+  } catch (e) {
+    return toast('error', String(e))
+  }
+  if (!base) toast('info', t('actions.noBaseBranch'), 7000)
+  app.worktreesOpen = false
+  await openCompare(path, base ?? 'HEAD', null, 'merge-base')
+}
+
+// ───────── finish a worktree ─────────
+
+/** How each method of Finish Worktree is named: in the dialog, as the Console title, when it stopped and when it is done. */
+const FINISH_TEXTS: Record<FinishMethod, { label: Key; opTitle: Key; stopped: Key; stoppedAgain: Key; done: Key }> = {
+  merge: {
+    label: 'actions.methodMerge',
+    opTitle: 'actions.opFinishMerge',
+    stopped: 'actions.stoppedMerge',
+    stoppedAgain: 'actions.stoppedAgain',
+    done: 'actions.doneMerged',
+  },
+  squash: {
+    label: 'actions.methodSquash',
+    opTitle: 'actions.opFinishSquash',
+    stopped: 'actions.stoppedSquash',
+    stoppedAgain: 'actions.stoppedAgain',
+    done: 'actions.doneSquashed',
+  },
+  rebase: {
+    label: 'actions.methodRebase',
+    opTitle: 'actions.opFinishRebase',
+    stopped: 'actions.stoppedRebase',
+    stoppedAgain: 'actions.stoppedAgainRebase',
+    done: 'actions.doneRebased',
+  },
+}
+
+/** What the Finish Worktree dialogs settled on. */
+interface FinishChoice {
+  /** the plan (finish_plan) for `target` */
+  plan: FinishPlan
+  branch: string
+  target: string
+  method: FinishMethod
+  noFf: boolean
+  remove: boolean
+  deleteBranch: boolean
+  push: boolean
+  /** the squash commit's message; '' for the other methods */
+  message: string
+}
+
+/** Where the target is updated, for the dialogs. */
+function finishWhere(p: FinishPlan) {
+  const target = p.target ?? ''
+  if (p.targetCheckout) return t('actions.finishWhereCheckedOut', { target, checkout: repoName(p.targetCheckout) })
+  if (p.mainProblem) return t('actions.finishWhereMainProblem', { target, problem: p.mainProblem })
+  return p.mainBranch
+    ? t('actions.finishWhereMain', { target, mainBranch: p.mainBranch })
+    : t('actions.finishWhereMainDetached', { target })
+}
+
+/** Show why a worktree can't be finished; with uncommitted changes, offer to open it to commit. */
+async function finishRefused(path: string, p: FinishPlan, reasons: string[]) {
+  const message = t('actions.cantFinish', { worktree: repoName(path), reasons: reasons.map((r) => `• ${r}`).join('\n') })
+  if (p.dirty && p.problems.length === 1) {
+    if (await confirm(t('actions.finishWorktree'), message, t('actions.openToCommit'))) {
+      await openWorktree(path)
+      app.view = 'commit'
+    }
+  } else await dialog({ title: t('actions.finishWorktree'), message, ok: t('common.ok'), cancel: null })
+}
+
+/**
+ * Finish Worktree: land a linked worktree's branch on a target branch (default: the local base
+ * branch) by merge, squash or rebase + fast-forward, then remove the worktree, delete the branch
+ * and push the target as chosen. Everything is checked first (see finish_plan); a conflict stops
+ * with the checkout left in its merge / rebase state for the banner, keeping worktree and branch.
+ */
+export async function finishWorktree(path: string) {
+  const options = await askFinishOptions(path)
+  const choice = options && (await confirmFinish(path, options))
+  if (!choice) return
+  const result = await runFinish(path, choice)
+  if (!result) return
+  if (result.stopped) await explainFinishStopped(result.stopped, choice)
+  else await cleanUpAfterFinish(path, choice, result)
+}
+
+/** The Finish Worktree dialog, after checking the worktree can be finished at all. null: it can't, or cancelled. */
+async function askFinishOptions(path: string): Promise<Omit<FinishChoice, 'message'> | null> {
+  let plan: FinishPlan
+  try {
+    plan = await api.finishPlan(path, null)
+  } catch (e) {
+    toast('error', String(e))
+    return null
+  }
+  if (plan.problems.length) {
+    await finishRefused(path, plan, plan.problems)
+    return null
+  }
+  const branch = plan.branch!
+  const targets = plan.branches.filter((b) => b !== branch)
+  if (!targets.length) {
+    await finishRefused(path, plan, [t('actions.noOtherBranch', { branch })])
+    return null
+  }
+  const warn = plan.targetProblems.length ? `\n\n⚠ ${plan.targetProblems.join('\n⚠ ')}` : ''
+  const res = await dialog({
+    title: t('actions.finishWorktreeTitle', { worktree: repoName(path) }),
+    message:
+      (plan.target
+        ? t('actions.finishLand', { branch, count: plan.ahead, target: plan.target })
+        : t('actions.finishLandNoTarget', { branch, count: plan.ahead })) +
+      '\n' +
+      t('actions.finishMethodsHelp', { branch }) +
+      '\n\n' +
+      (plan.target ? finishWhere(plan) + '\n' : '') +
+      t('actions.finishConflictNote') +
+      warn,
+    detail: plan.subjects.length ? plan.subjects.join('\n') : undefined,
+    fields: [
+      {
+        key: 'target',
+        label: t('actions.targetBranch'),
+        type: 'select',
+        value: plan.target && targets.includes(plan.target) ? plan.target : targets[0],
+        options: targets.map((b) => ({ value: b, label: b === plan.base ? t('actions.baseBranchOption', { branch: b }) : b })),
+      },
+      {
+        key: 'method',
+        label: t('actions.method'),
+        type: 'select',
+        value: 'merge',
+        options: (['merge', 'squash', 'rebase'] as FinishMethod[]).map((m) => ({ value: m, label: t(FINISH_TEXTS[m].label) })),
+      },
+      { key: 'noFf', label: t('actions.finishNoFf'), type: 'checkbox', value: true },
+      { key: 'remove', label: t('actions.finishRemove'), type: 'checkbox', value: true },
+      { key: 'deleteBranch', label: t('actions.finishDeleteBranch', { branch }), type: 'checkbox', value: true },
+      { key: 'push', label: t('actions.finishPush'), type: 'checkbox', value: false },
+    ],
+    ok: t('actions.continueEllipsis'),
+  })
+  if (!res) return null
+  return {
+    plan,
+    branch,
+    target: String(res.target),
+    method: res.method as FinishMethod,
+    noFf: !!res.noFf,
+    remove: !!res.remove,
+    deleteBranch: !!res.deleteBranch,
+    push: !!res.push,
+  }
+}
+
+/**
+ * Check the options against the plan for the target chosen, and ask what they still need: the
+ * squash commit's message, or whether the main worktree may check out the target. null: they can't
+ * be done, or cancelled.
+ */
+async function confirmFinish(path: string, options: Omit<FinishChoice, 'message'>): Promise<FinishChoice | null> {
+  const { branch, target, method, noFf, remove } = options
+  let { plan, deleteBranch } = options
+  if (target !== plan.target) {
+    try {
+      plan = await api.finishPlan(path, target)
+    } catch (e) {
+      toast('error', String(e))
+      return null
+    }
+  }
+  const reasons = [...plan.problems, ...plan.targetProblems]
+  if (reasons.length) {
+    await finishRefused(path, plan, reasons)
+    return null
+  }
+  if (remove && plan.locked) {
+    toast('error', t('actions.worktreeLockedUntick', { worktree: repoName(path) }))
+    return null
+  }
+  if (deleteBranch && !remove) {
+    deleteBranch = false
+    toast('info', t('actions.branchKept', { branch }))
+  }
+  // decided by the backend (finish_plan), which does what it says
+  const checkoutMain = method === 'merge' ? (noFf ? plan.mainCheckout.mergeNoFf : plan.mainCheckout.merge) : plan.mainCheckout[method]
+  if (checkoutMain && plan.mainProblem) {
+    await finishRefused(path, plan, [t('actions.mainCantCheckout', { target, problem: plan.mainProblem })])
+    return null
+  }
+  let message = ''
+  if (method === 'squash' && plan.ahead > 0) {
+    const m = await dialog({
+      title: t('actions.squashIntoTitle', { branch, target }),
+      message:
+        t('actions.squashIntoMessage', { target, count: plan.ahead }) +
+        ' ' +
+        finishWhere(plan) +
+        (deleteBranch ? '\n' + t('actions.squashDeleteNote', { branch, target }) : ''),
+      fields: [{ key: 'message', label: t('actions.commitMessage'), type: 'textarea', value: squashMessage(branch, plan.subjects) }],
+      ok: t('actions.squashAndFinish'),
+    })
+    if (!m) return null
+    message = String(m.message ?? '')
+    if (!message.trim()) {
+      toast('error', t('actions.emptyMessage'))
+      return null
+    }
+  } else if (checkoutMain && target !== plan.base) {
+    const msg = plan.mainBranch
+      ? t('actions.checkoutInMainConfirm', { target, mainBranch: plan.mainBranch })
+      : t('actions.checkoutInMainConfirmDetached', { target })
+    if (!(await confirm(t('actions.finishWorktree'), msg, t('common.continue')))) return null
+  }
+  return { ...options, plan, deleteBranch, message }
+}
+
+/** Land the branch on the target (finish_worktree). undefined: it failed. */
+async function runFinish(path: string, c: FinishChoice) {
+  // run the branch and worktree commands from the target's checkout (or the main worktree), never from the worktree itself
+  const home = c.plan.targetCheckout ?? c.plan.main
+  const cur = repo()
+  if (c.remove && home && cur && samePath(cur, path)) await openWorktree(home)
+  const title = t(FINISH_TEXTS[c.method].opTitle, { worktree: repoName(path), branch: c.branch, target: c.target })
+  // its log is git's output for the Console
+  const land = () => api.finishWorktree(path, c.target, c.method, c.noFf, c.message).then((r) => ({ ...r, output: r.log }))
+  // started from the sidebar, the active repository may be another one
+  return op(title, land, { affects: [path] })
+}
+
+/** A conflict stopped it in checkout `where`: show that checkout, and how to go on. */
+async function explainFinishStopped(where: string, c: FinishChoice) {
+  if (!samePath(repo() ?? '', where)) await openWorktree(where)
+  app.view = 'commit'
+  const texts = FINISH_TEXTS[c.method]
+  const stopped = t(texts.stopped, { worktree: repoName(where) })
+  const again = t(texts.stoppedAgain, { branch: c.branch, target: c.target })
+  await dialog({
+    title: t('actions.finishStopped'),
+    message: `${stopped}\n\n${again}`,
+    ok: t('common.ok'),
+    cancel: null,
+  })
+}
+
+/** After landing: remove the worktree, delete the branch and push the target as chosen; one toast tells what was done. */
+async function cleanUpAfterFinish(path: string, c: FinishChoice, result: FinishResult) {
+  const { branch, target } = c
+  const at = result.checkout ?? c.plan.main
+  const affects = [at ?? path]
+  const done = [c.plan.ahead ? t(FINISH_TEXTS[c.method].done, { branch, target }) : t('actions.doneAlreadyHad', { branch, target })]
+  let deleteBranch = c.deleteBranch
+  if (c.remove && at) {
+    if (await removeWorktreeAt(at, path, affects)) {
+      forgetRepoPath(path, at)
+      done.push(t('actions.doneRemoved'))
+    } else {
+      deleteBranch = false
+      done.push(t('actions.doneKept', { branch }))
+    }
+  }
+  if (deleteBranch && at) {
+    const squashed = c.method === 'squash' && c.plan.ahead > 0
+    const ok = await op(t('actions.opDeleteBranch', { branch }), () => api.finishDeleteBranch(at, branch, target, squashed), { affects })
+    if (ok !== undefined) done.push(t('actions.doneDeleted', { branch }))
+  }
+  if (c.push) {
+    const ok = await op(
+      t('actions.pushTitle', { branch: target }),
+      (_, cancel) => api.push(at ?? path, target, false, false, null, cancel),
+      { affects, cancellable: true },
+    )
+    if (ok !== undefined) done.push(t('actions.donePushed', { branch: target }))
+  }
+  toast('success', done.join(', '))
+}
+
+// ───────── remove, lock, move, prune ─────────
+
+/** git worktree remove, run in `main`; offers a force remove when it has local changes. undefined: not removed. */
+async function removeWorktreeAt(main: string, path: string, affects?: string[]) {
+  const name = repoName(path)
+  const out = await opOutcome(t('actions.opRemoveWorktree', { worktree: name }), () => api.worktreeAction(main, 'remove', path), {
+    expect: ['worktree-dirty'],
+    affects,
+  })
+  if (out?.ok) return true
+  if (
+    out?.code !== 'worktree-dirty' ||
+    !(await confirm(t('actions.worktreeDirtyTitle'), t('actions.worktreeDirty', { worktree: name }), t('actions.forceRemove'), true))
+  )
+    return false
+  const forced = await op(t('actions.opForceRemoveWorktree', { worktree: name }), () => api.worktreeAction(main, 'force-remove', path), {
+    affects,
+  })
+  return forced !== undefined
+}
+
+/** Remove a linked worktree and, if ticked in the dialog (it is by default), the branch it has checked out. */
+export async function removeWorktree(w: Worktree) {
+  const r = repo()
+  if (!r || w.main) return
+  const label = repoName(w.path)
+  if (w.locked !== null)
+    return toast(
+      'error',
+      w.locked
+        ? t('actions.worktreeLockedReason', { worktree: label, reason: w.locked })
+        : t('actions.worktreeLocked', { worktree: label }),
+    )
+  const branch = w.branch
+  // the Sidebar may have just switched to this repository, its branch list not loaded yet: read it
+  const branches = app.branches.length ? app.branches : await api.branches(r).catch(() => [])
+  const up = branch ? deletableUpstream(branch, branches) : null
+  const fields: Field[] = branch ? [{ key: 'branch', label: t('actions.alsoDeleteBranch', { branch }), type: 'checkbox', value: true }] : []
+  if (up) fields.push({ key: 'remote', label: t('actions.alsoDeleteRemoteBranch', { branch: up }), type: 'checkbox', value: false })
+  const res = await dialog({
+    title: t('actions.removeWorktreeTitle'),
+    message: branch ? t('actions.removeWorktreeConfirmBranch', { path: w.path }) : t('actions.removeWorktreeConfirm', { path: w.path }),
+    fields,
+    ok: t('common.remove'),
+    danger: true,
+  })
+  if (!res) return
+  // run from the main worktree (and step out of it first), so removing the worktree you are in also works
+  const main = await mainWorktree(r)
+  if (samePath(r, w.path)) await openWorktree(main)
+  if (!(await removeWorktreeAt(main, w.path))) return
+  forgetRepoPath(w.path, main)
+  // the remote branch only goes when the local one is gone too (or was meant to stay)
+  let keptLocal = false
+  if (branch && res.branch) {
+    if (await deleteBranchNamed(branch, 'local')) toast('success', t('actions.removedWorktreeAndBranch', { worktree: label, branch }))
+    else keptLocal = true
+  } else toast('success', t('actions.removedWorktree', { worktree: label }))
+  if (up && res.remote && !keptLocal) await deleteBranchNamed(up, 'remote')
+}
+
+/** Branch menu: remove the linked worktree that has `b` checked out, and the branch with it. */
+export async function removeWorktreeOf(b: BranchInfo) {
+  const r = repo()
+  if (!r || !b.worktree) return
+  const w = (await api.worktreeList(r).catch(() => [] as Worktree[])).find((x) => samePath(x.path, b.worktree!))
+  if (!w || w.main) return toast('error', t('actions.notInLinkedWorktree', { branch: b.name }))
+  await removeWorktree(w)
+}
+
+export async function lockWorktree(w: Worktree) {
+  const worktree = repoName(w.path)
+  if (w.locked !== null) return op(t('actions.opUnlockWorktree', { worktree }), (r) => api.worktreeAction(r, 'unlock', w.path))
+  const reason = await promptText(t('actions.lockWorktreeTitle'), t('actions.lockReason'), '', t('actions.lock'))
+  if (reason !== null) await op(t('actions.opLockWorktree', { worktree }), (r) => api.worktreeAction(r, 'lock', w.path, reason))
+}
+
+export async function moveWorktree(w: Worktree) {
+  const to = await promptText(t('actions.moveWorktreeTitle'), t('actions.newFolder'), w.path, t('actions.move'))
+  const r = repo()
+  if (!r || !to || samePath(to, w.path)) return
+  const main = await mainWorktree(r)
+  const wasActive = samePath(r, w.path)
+  if (wasActive) await openWorktree(main)
+  const ok = await op(t('actions.opMoveWorktree', { worktree: repoName(w.path) }), () => api.worktreeAction(main, 'move', w.path, to))
+  if (ok === undefined) return
+  const dest = await api.openRepo(to).catch(() => to)
+  for (const ws of app.config.workspaces) mapRepos(ws, (p) => (samePath(p, w.path) ? dest : p))
+  if (wasActive) await openWorktree(dest)
+  else saveConfig()
+}
+
+export async function pruneWorktrees() {
+  await op(t('actions.opPruneWorktrees'), (r) => api.worktreeAction(r, 'prune', ''), { success: t('actions.prunedWorktrees') })
+}

@@ -15,9 +15,6 @@
   import { app, overlayOpen, repo, op, showMenu, setCopySource, saveConfig, toast, type MenuItem } from '../lib/store.svelte'
   import { layoutGraph, newGraphState, laneColor, mainColor, MAIN, LOCAL_MAIN, type GraphRow, type GraphState } from '../lib/graph'
   import {
-    branchMenuItems,
-    tagMenuItems,
-    chosenBase,
     annotate,
     compareWithCurrent,
     compareWithWorkingTree,
@@ -28,7 +25,6 @@
     newTag,
     resetTo,
     rebaseOnto,
-    newWorktree,
     otherWorktree,
     squashCommits,
     rewordCommit,
@@ -39,10 +35,10 @@
     openCommitOnRemote,
     copyCommitMessage,
     copyCommitPatch,
-    copyPathMenu,
-    openInEditorItem,
-    trackerLink,
   } from '../lib/actions'
+  import { branchMenuItems, tagMenuItems, copyPathMenu, openInEditorItem } from '../lib/menus'
+  import { chosenBase, trackerLink } from '../lib/repoConfig'
+  import { newWorktree } from '../lib/worktreeActions'
   import { commitMenuRefs, nestIfMore } from '../lib/commitMenu'
   import { splitter, sizeStore, copyText, splitRemote, fmtDate, short, mod, isModKey } from '../lib/ui'
   import { fileLabel } from '../lib/paths'
