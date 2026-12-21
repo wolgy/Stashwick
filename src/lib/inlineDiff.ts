@@ -25,6 +25,10 @@ const MIN_SIMILARITY = 0.4
 const MAX_WORD_DIFF_TOKENS = 500
 /** The same for the modified lines of a block diffed together (a larger one is diffed pair by pair). */
 const MAX_BLOCK_DIFF_TOKENS = 1500
+/** Two changes on a line are folded into one across at most this many tokens… */
+const MAX_FOLD_GAP_TOKENS = 3
+/** …of which at most this many are words (see isFiller). */
+const MAX_FOLD_GAP_WORDS = 1
 
 // marks and joiners stay inside words so highlights never split a grapheme cluster
 const W = '\\p{L}\\p{N}\\p{M}\\p{Extended_Pictographic}_\\u200D\\uFE0F'
@@ -111,29 +115,30 @@ function tokenKinds(a: string[], b: string[]): [(FragKind | null)[], (FragKind |
   const scan = (ts: string[], s: number, e: number) => {
     let text = false
     let brk = false
-    for (let i = s; i < e; i++) isBreak(ts[i]) ? (brk = true) : isBlank(ts[i]) || (text = true)
+    for (let i = s; i < e; i++) {
+      if (isBreak(ts[i])) brk = true
+      else if (!isBlank(ts[i])) text = true
+    }
     return { text, brk }
   }
   // a short run of punctuation and spaces between two changes is noise (`foo(a)` → `bar(b)`
   // matches only "("), so fold it into one replacement; two insertions (or deletions) stay apart,
   // the text between them being unchanged on the other side
-  const gaps = diffChanges(a, b)
-    .flatMap((g) => {
-      const sa = scan(a, g.aStart, g.aEnd)
-      const sb = scan(b, g.bStart, g.bEnd)
-      if (!sa.text && !sb.text && (sa.brk || sb.brk)) return []
-      const k: FragKind = sa.text && sb.text ? 'mod' : sa.text ? 'del' : 'add'
-      return [{ ...g, k }]
-    })
-    .reduce<(Change & { k: FragKind })[]>((acc, g) => {
-      const prev = acc[acc.length - 1]
-      const k = g.k
-      const between = prev && g.aStart - prev.aEnd <= 3 ? a.slice(prev.aEnd, g.aStart) : null
-      if (prev && !(k === prev.k && k !== 'mod') && between?.every(isFiller) && between.filter(isWord).length <= 1)
-        Object.assign(prev, { aEnd: g.aEnd, bEnd: g.bEnd, k: 'mod' })
-      else acc.push(g)
-      return acc
-    }, [])
+  const gaps: (Change & { k: FragKind })[] = []
+  for (const g of diffChanges(a, b)) {
+    const sa = scan(a, g.aStart, g.aEnd)
+    const sb = scan(b, g.bStart, g.bEnd)
+    if (!sa.text && !sb.text && (sa.brk || sb.brk)) continue
+    const k: FragKind = sa.text && sb.text ? 'mod' : sa.text ? 'del' : 'add'
+    const prev = gaps.at(-1)
+    const between = prev && g.aStart - prev.aEnd <= MAX_FOLD_GAP_TOKENS ? a.slice(prev.aEnd, g.aStart) : null
+    const fold = prev && !(k === prev.k && k !== 'mod') && between?.every(isFiller) && between.filter(isWord).length <= MAX_FOLD_GAP_WORDS
+    if (fold) {
+      prev.aEnd = g.aEnd
+      prev.bEnd = g.bEnd
+      prev.k = 'mod'
+    } else gaps.push({ ...g, k })
+  }
   const ka = new Array<FragKind | null>(a.length).fill(null)
   const kb = new Array<FragKind | null>(b.length).fill(null)
   for (const g of gaps) {
@@ -200,7 +205,8 @@ function leaderSegs(old: string, neu: string): [Seg[], Seg[]] {
  */
 function segments(lead: Seg[], toks: string[], kinds: (FragKind | null)[]): Seg[] | null {
   if (!toks.some((t, i) => kinds[i] === null && !isBlank(t))) return null
-  const segs = lead
+  // copies: the runs below grow by appending text to the last one
+  const segs = lead.map((s) => ({ ...s }))
   toks.forEach((t, i) => {
     const last = segs[segs.length - 1]
     if (last && last.k === kinds[i]) last.t += t
@@ -244,6 +250,7 @@ export function decorateHunk(lines: Pick<DiffLine, 'kind' | 'text'>[], limit = l
     )
     let x = 0
     let y = 0
+    // a last pair past both ends (never drawn) also lays out the unpaired lines after the real last pair
     for (const [pi, [px, py]] of [...pairs, [dels.length, adds.length]].entries()) {
       for (let k = 0; k < Math.max(px - x, py - y); k++) rows.push([x + k < px ? dels[x + k] : null, y + k < py ? adds[y + k] : null])
       if (px < dels.length) {
