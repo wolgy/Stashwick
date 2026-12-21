@@ -1,6 +1,7 @@
 import { writeText } from '@tauri-apps/plugin-clipboard-manager'
 import type { BranchInfo } from './api'
 import { formatLocale, t } from './i18n'
+import { stateText } from './stateLabels'
 
 /** A short random id (workspaces, sections). */
 export const newId = () => Math.random().toString(36).slice(2, 10)
@@ -184,14 +185,8 @@ export const short = (h: string) => h.slice(0, 8)
 export const headLabel = (branch: string | null | undefined, head: string | null | undefined) => branch ?? (head ? `(${short(head)})` : '…')
 /** A compare side for display: the ref name, a short hash, or "Working tree" (null). */
 export const revLabel = (rev: string | null) => (rev === null ? t('common.workingTree') : /^[0-9a-f]{40}$/i.test(rev) ? short(rev) : rev)
-/** What is in progress in a checkout (a `StateKind`), as a small label: "merging". */
-export const stateLabel = (k: string) =>
-  ({
-    merging: t('common.stateMerging'),
-    rebasing: t('common.stateRebasing'),
-    'cherry-picking': t('common.stateCherryPicking'),
-    reverting: t('common.stateReverting'),
-  })[k] ?? k
+/** What is in progress in a checkout (a `StateKind`), as a small label: "merging" (see stateLabels.ts). */
+export const stateLabel = (k: string) => stateText(k, 'badge')
 export const isMac = (globalThis.navigator?.platform ?? '').toLowerCase().includes('mac')
 export const mod = (e: KeyboardEvent | MouseEvent) => (isMac ? e.metaKey : e.ctrlKey)
 export const modLabel = isMac ? '⌘' : 'Ctrl+'
