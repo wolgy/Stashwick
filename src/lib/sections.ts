@@ -81,6 +81,28 @@ export function placeRepo(ws: SectionedWorkspace, path: string, id: string | nul
   return moved || oldId !== id
 }
 
+/** A row of the sidebar's list: a section's header, or a repository (`sectionId`: the section it heads or is in). */
+export type ListRow = { kind: 'section'; sectionId: string } | { kind: 'repo'; sectionId: string | null; path: string }
+
+/**
+ * Where a repository dragged from row `from` of the sidebar's `rows` lands when dropped in gap `to`
+ * (0: before the first row): in the section of the row above the gap (a header: its section; none
+ * above: no section), before the repository below the gap when that one is in the same section, else
+ * at the section's end (see placeRepo). Null when it was dropped back next to itself: nothing moves,
+ * where placing it anyway could change the hidden order of a folded section.
+ */
+export function dropTarget(rows: readonly ListRow[], from: number, to: number): { sectionId: string | null; before: string | null } | null {
+  if (from < 0 || to === from || to === from + 1) return null
+  // the rows around the gap, without the dragged repository itself
+  const others = rows.filter((_, i) => i !== from)
+  const at = to > from ? to - 1 : to
+  const above = others[at - 1]
+  const below = others[at]
+  const sectionId = above?.sectionId ?? null
+  const before = below?.kind === 'repo' && below.sectionId === sectionId ? below.path : null
+  return { sectionId, before }
+}
+
 /** Put `path` at the end of section `id` (null: none), unless it is in that section already. */
 export function setSection(ws: SectionedWorkspace, path: string, id: string | null): boolean {
   return sectionIdOf(ws, path) !== id && placeRepo(ws, path, id, null)

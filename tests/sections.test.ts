@@ -14,6 +14,8 @@ import {
   mapRepos,
   foldState,
   setAllFolded,
+  dropTarget,
+  type ListRow,
   type SectionedWorkspace,
 } from '../src/lib/sections.ts'
 
@@ -74,6 +76,32 @@ test('placeRepo into an empty section keeps the repository where it is in the li
   assert.equal(placeRepo(ws, 'c', id, null), true)
   assert.deepEqual(ws.repos, ['a', 'b', 'c', 'd', 'e'])
   assert.deepEqual(shape(ws), ['-: a', 'One: b d', 'Two: e', 'New: c'])
+})
+
+test('a drop lands in the section above the gap, before the repository below it in that section', () => {
+  // the sidebar's rows for sample(): a c [One] b d [Two] e
+  const rows: ListRow[] = [
+    { kind: 'repo', sectionId: null, path: 'a' },
+    { kind: 'repo', sectionId: null, path: 'c' },
+    { kind: 'section', sectionId: 's1' },
+    { kind: 'repo', sectionId: 's1', path: 'b' },
+    { kind: 'repo', sectionId: 's1', path: 'd' },
+    { kind: 'section', sectionId: 's2' },
+    { kind: 'repo', sectionId: 's2', path: 'e' },
+  ]
+  assert.deepEqual(dropTarget(rows, 0, 4), { sectionId: 's1', before: 'd' })
+  // right below a header: the header's section, first in it
+  assert.deepEqual(dropTarget(rows, 6, 3), { sectionId: 's1', before: 'b' })
+  assert.deepEqual(dropTarget(rows, 0, 6), { sectionId: 's2', before: 'e' })
+  // at the very top: no section
+  assert.deepEqual(dropTarget(rows, 6, 0), { sectionId: null, before: 'a' })
+  // right above a header: the end of the section above
+  assert.deepEqual(dropTarget(rows, 0, 2), { sectionId: null, before: null })
+  assert.deepEqual(dropTarget(rows, 3, 7), { sectionId: 's2', before: null })
+  // back next to itself, or not a row: nothing moves
+  assert.equal(dropTarget(rows, 3, 3), null)
+  assert.equal(dropTarget(rows, 3, 4), null)
+  assert.equal(dropTarget(rows, -1, 2), null)
 })
 
 test('moveInSection moves among the repositories of the same section only', () => {

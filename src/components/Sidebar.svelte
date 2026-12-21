@@ -44,8 +44,11 @@
     deleteSection,
     foldState,
     setAllFolded,
+    dropTarget,
     type Section,
   } from '../lib/sections'
+  import { dragOver, dragStarted } from '../lib/reorder'
+  import { attentionOf, NEEDS_ATTENTION } from '../lib/attention'
 
   let filter = $state('')
   const ws = $derived(workspace())
@@ -64,11 +67,8 @@
     /** attention: counted for a folded section only (its header shows it) */
     | { kind: 'section'; sectionId: string; section: Section; count: number; folded: boolean; attention: number }
     | { kind: 'repo'; sectionId: string | null; path: string }
-  /** what needs a look (as the Overview's dot, behind or worse): shown on a folded section's header */
-  const needsAttention = (p: string) => {
-    const s = app.summaries[p]
-    return !!(s?.error || s?.conflicts || s?.state || s?.behind || bulkError(p))
-  }
+  /** what needs a look (as the Overview counts it): shown on a folded section's header */
+  const needsAttention = (p: string) => attentionOf(app.summaries[p], app.bulkNotes[p]).level >= NEEDS_ATTENTION
   /** The list's rows in order: the repositories in no section, then each section's header and repositories. */
   const rows = $derived.by(() => {
     const out: Row[] = []
@@ -131,6 +131,13 @@
     if (setSection(ws, path, id)) saveConfig()
   }
 
+  /** The Overview tab, of section `id` (null: the whole workspace). */
+  function openOverview(id: string | null) {
+    app.overviewSection = id
+    app.overview = true
+    app.view = 'overview'
+  }
+
   function sectionMenu(e: MouseEvent, sec: Section) {
     const list = ws.sections ?? []
     const i = list.indexOf(sec)
@@ -143,11 +150,7 @@
       {
         label: t('sidebar.sectionOverview'),
         disabled: !n,
-        action: () => {
-          app.overviewSection = sec.id
-          app.overview = true
-          app.view = 'overview'
-        },
+        action: () => openOverview(sec.id),
       },
       { label: t('sidebar.fetchSection'), disabled: !n || !!app.bulk, action: () => fetchWorkspace(sec.id) },
       { label: t('sidebar.pullSection'), disabled: !n || !!app.bulk, action: () => pullWorkspace(sec.id) },
@@ -185,10 +188,9 @@
   }
 
   function shownWorktrees(r: string) {
-    // the active worktree is always shown, even inside a hidden folder
     const all = visibleWorktrees(r)
     const open = !app.config.collapsedRepos.includes(r)
-    // folded away, the active worktree (if any) stays visible
+    // the active worktree stays visible, folded away or in one of the hidden worktree folders (Settings)
     return all.filter((w) => (open || isActive(w.path)) && (!filter || matches(r) || matches(w.path)))
   }
   function toggleCollapsed(e: MouseEvent, r: string) {
@@ -198,6 +200,11 @@
     saveConfig()
   }
   function wtMenu(e: MouseEvent, main: string, w: Worktree) {
+    // the worktree actions run against the active repo; make it this repo first
+    const onThisRepo = (act: () => void) => () => {
+      if (!isActive(w.path)) setActiveRepo(main)
+      act()
+    }
     showMenu(
       e,
       worktreeMenuItems(w.path, {
@@ -205,30 +212,10 @@
         branch: w.branch,
         tail: [
           '-',
-          // the worktree actions run against the active repo; make it this repo first
-          {
-            label: w.locked !== null ? t('sidebar.unlock') : t('sidebar.lock'),
-            action: () => {
-              if (!isActive(w.path)) setActiveRepo(main)
-              lockWorktree(w)
-            },
-          },
-          {
-            label: t('sidebar.worktrees'),
-            action: () => {
-              if (!isActive(w.path)) setActiveRepo(main)
-              app.worktreesOpen = true
-            },
-          },
+          { label: w.locked !== null ? t('sidebar.unlock') : t('sidebar.lock'), action: onThisRepo(() => lockWorktree(w)) },
+          { label: t('sidebar.worktrees'), action: onThisRepo(() => (app.worktreesOpen = true)) },
           '-',
-          {
-            label: t('sidebar.removeWorktree'),
-            danger: true,
-            action: () => {
-              if (!isActive(w.path)) setActiveRepo(main)
-              removeWorktree(w)
-            },
-          },
+          { label: t('sidebar.removeWorktree'), danger: true, action: onThisRepo(() => removeWorktree(w)) },
         ],
       }),
     )
@@ -246,22 +233,9 @@
   }
   function dragMove(e: PointerEvent) {
     if (!drag || !listEl) return
-    if (!drag.active && Math.abs(e.clientY - drag.startY) < 5) return
+    if (!drag.active && !dragStarted(drag.startY, e.clientY)) return
     drag.active = true
-    // insertion index: before the first item whose middle is below the pointer
-    const items = [...listEl.querySelectorAll<HTMLElement>('[data-row]')]
-    let to = items.length
-    for (let i = 0; i < items.length; i++) {
-      const r = items[i].getBoundingClientRect()
-      if (e.clientY < r.top + r.height / 2) {
-        to = i
-        break
-      }
-    }
-    drag.to = to
-    const lr = listEl.getBoundingClientRect()
-    if (e.clientY < lr.top + 20) listEl.scrollTop -= 8
-    else if (e.clientY > lr.bottom - 20) listEl.scrollTop += 8
+    drag.to = dragOver(listEl, '[data-row]', e.clientY)
   }
   function dragEnd() {
     if (!drag) return
@@ -270,18 +244,9 @@
     if (!active) return
     suppressClick = true
     setTimeout(() => (suppressClick = false))
-    // the rows around the gap, without the dragged repository itself
     const from = rows.findIndex((r) => r.kind === 'repo' && r.path === path)
-    // dropped back next to itself: nothing to move (else a folded section's hidden order could change)
-    if (from < 0 || to === from || to === from + 1) return
-    const others = rows.filter((_, i) => i !== from)
-    const at = to > from ? to - 1 : to
-    const prev = others[at - 1]
-    const next = others[at]
-    // it goes into the section of the row above (a header: that section; nothing: no section)
-    const id = prev?.sectionId ?? null
-    const before = next?.kind === 'repo' && next.sectionId === id ? next.path : null
-    if (placeRepo(ws, path, id, before)) saveConfig()
+    const target = dropTarget(rows, from, to)
+    if (target && placeRepo(ws, path, target.sectionId, target.before)) saveConfig()
   }
 
   async function sortRepos(by: 'name' | 'path' | 'activity') {
@@ -348,11 +313,7 @@
       {
         label: t('sidebar.workspaceOverview'),
         disabled: !ws.repos.length,
-        action: () => {
-          app.overviewSection = null
-          app.overview = true
-          app.view = 'overview'
-        },
+        action: () => openOverview(null),
       },
       {
         label: t('sidebar.fetchAll'),

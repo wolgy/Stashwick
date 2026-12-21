@@ -29,6 +29,8 @@
   import { reviewWorktree, finishWorktree } from './lib/worktreeActions'
   import { splitter, mod, isCopyKey, modLabel, revLabel, headLabel } from './lib/ui'
   import { repoName, splitPath } from './lib/paths'
+  import { stateText } from './lib/stateLabels'
+  import { requestCommitBoxFocus } from './lib/focus.svelte'
   import { resizable } from './lib/resizable.svelte'
   import Icon from './components/Icon.svelte'
   import Sidebar from './components/Sidebar.svelte'
@@ -49,13 +51,6 @@
   const conflictCount = $derived(st?.files.filter((f) => f.conflict).length ?? 0)
   const changeCount = $derived(st?.files.length ?? 0)
   const current = $derived(app.branches.find((b) => b.kind === 'local' && b.current))
-  const inProgress = (k: string) =>
-    ({
-      merging: t('app.mergeInProgress'),
-      rebasing: t('app.rebaseInProgress'),
-      'cherry-picking': t('app.cherryPickInProgress'),
-      reverting: t('app.revertInProgress'),
-    })[k] ?? k
   // the tab shown: a closed Annotate, Compare or Overview tab shows the Log
   const shown = $derived(
     (app.view === 'annotate' && !app.annotate) || (app.view === 'compare' && !app.compare) || (app.view === 'overview' && !app.overview)
@@ -103,7 +98,7 @@
     } else if (mod(e) && k === 'k') {
       e.preventDefault()
       app.view = 'commit'
-      setTimeout(() => document.querySelector<HTMLTextAreaElement>('.commitbox textarea')?.focus())
+      if (app.config.activeRepo) requestCommitBoxFocus()
     } else if (mod(e) && e.shiftKey && k === 't') {
       e.preventDefault()
       pullWorkspace()
@@ -281,7 +276,7 @@
 
       {#if st?.state.kind}
         <div class="banner row">
-          <b>{inProgress(st.state.kind)}</b>
+          <b>{stateText(st.state.kind, 'banner')}</b>
           <span class="muted ellipsis grow">{st.state.detail ?? ''}</span>
           {#if conflictCount}
             <span class="conf">{t('app.conflictedFiles', { count: conflictCount })}</span>

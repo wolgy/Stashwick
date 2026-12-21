@@ -21,6 +21,7 @@
   import { t } from '../lib/i18n'
   import { singleFlight } from '../lib/singleFlight'
   import { reposIn, sectionById } from '../lib/sections'
+  import { attentionOf, NEEDS_ATTENTION, type AttentionLevel } from '../lib/attention'
 
   // The Overview tab: every repository of the workspace and each linked worktree the sidebar shows.
   // Built from the sidebar summaries; last commit time and base branch come from api.repoDetails,
@@ -39,8 +40,8 @@
     d: RepoDetails | undefined
     /** last Fetch All / Pull All result when it was skipped or failed */
     note: BulkResult | undefined
-    /** 0 nothing, 1 uncommitted, 2 behind, 3 diverged / last fetch failed, 4 conflicts / merge in progress / error */
-    level: number
+    /** see attentionOf */
+    level: AttentionLevel
     reasons: string[]
   }
 
@@ -48,39 +49,12 @@
   /** opened from a section's header: only its repositories (see sections.ts) */
   const section = $derived(sectionById(ws, app.overviewSection))
   const shownRepos = $derived(section ? reposIn(ws, section.id) : ws.repos)
-  const inProgress = (k: string) =>
-    ({
-      merging: t('overview.mergeInProgress'),
-      rebasing: t('overview.rebaseInProgress'),
-      'cherry-picking': t('overview.cherryPickInProgress'),
-      reverting: t('overview.revertInProgress'),
-    })[k] ?? k
   let details = $state.raw<Record<string, { key: string; d: RepoDetails }>>({})
 
   function makeRow(path: string, main: string, linked: boolean, order: number, wtBranch: string | null): Row {
     const s = app.summaries[path]
     const note = app.bulkNotes[path]
-    const r: [number, string][] = []
-    if (s?.error) r.push([4, s.error])
-    if (s?.conflicts) r.push([4, t('overview.conflictedFiles', { count: s.conflicts })])
-    if (s?.state) r.push([4, inProgress(s.state)])
-    if (note?.outcome === 'error') r.push([3, t('overview.lastFetchFailed', { error: note.message.split('\n')[0] })])
-    if (s?.ahead && s.behind)
-      r.push([
-        3,
-        s.upstream
-          ? t('overview.divergedFrom', { upstream: s.upstream, ahead: s.ahead, behind: s.behind })
-          : t('overview.divergedFromUpstream', { ahead: s.ahead, behind: s.behind }),
-      ])
-    else if (s?.behind)
-      r.push([
-        2,
-        s.upstream
-          ? t('overview.behindBranch', { count: s.behind, upstream: s.upstream })
-          : t('overview.behindUpstream', { count: s.behind }),
-      ])
-    const uncommitted = (s?.changes ?? 0) - (s?.conflicts ?? 0)
-    if (uncommitted > 0) r.push([1, t('overview.uncommittedChanges', { count: uncommitted })])
+    const { level, reasons } = attentionOf(s, note)
     const branch = s ? summaryBranch(s.branch) : wtBranch
     return {
       path,
@@ -91,8 +65,8 @@
       branch,
       note,
       d: details[path]?.d,
-      level: Math.max(0, ...r.map((x) => x[0])),
-      reasons: r.map((x) => x[1]),
+      level,
+      reasons,
     }
   }
 
@@ -217,7 +191,7 @@
   const counts = $derived({
     repos: rows.filter((r) => !r.linked).length,
     worktrees: rows.filter((r) => r.linked).length,
-    attention: rows.filter((r) => r.level > 1).length,
+    attention: rows.filter((r) => r.level >= NEEDS_ATTENTION).length,
   })
 </script>
 

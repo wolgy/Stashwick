@@ -40,10 +40,12 @@
   import { chosenBase, trackerLink } from '../lib/repoConfig'
   import { newWorktree } from '../lib/worktreeActions'
   import { commitMenuRefs, nestIfMore } from '../lib/commitMenu'
-  import { splitter, sizeStore, copyText, splitRemote, fmtDate, short, mod, isModKey } from '../lib/ui'
+  import { splitter, sizeStore, copyText, splitRemote, fmtDate, short, isModKey } from '../lib/ui'
   import { fileLabel } from '../lib/paths'
   import { resizable } from '../lib/resizable.svelte'
-  import { toggleRef, existingRefs, clickSelection, jumpKeepsSet, type TreeSelection } from '../lib/branchSet'
+  import { toggleRef, existingRefs, jumpKeepsSet } from '../lib/branchSet'
+  import { clickSelection, clickKind, type Selection } from '../lib/selection'
+  import { commitFileSides } from '../lib/blameSides'
   import { untrack } from 'svelte'
   import { folderRows, type FolderRow } from '../lib/branchFolders'
   import { t } from '../lib/i18n'
@@ -494,7 +496,7 @@
     jumpReq++
     jump = null
     picked = null
-    treeSel = { refs: [], anchor: null }
+    treeSel = { keys: [], anchor: null }
     commits = []
     graph = []
     exhausted = false
@@ -534,22 +536,23 @@
     }
   }
 
-  function clickRow(c: Commit, idx: number, e: MouseEvent) {
-    if (mod(e)) {
-      if (markedSet.has(c.hash) && marked.length > 1) {
-        marked = marked.filter((h) => h !== c.hash)
-        if (selected === c.hash) select(marked[marked.length - 1], true)
-      } else {
-        marked = [...marked, c.hash]
-        select(c.hash, true)
-      }
-      anchor = c.hash
-    } else if (e.shiftKey && anchor) {
-      const a = commits.findIndex((x) => x.hash === anchor)
-      if (a < 0) return select(c.hash)
-      marked = commits.slice(Math.min(a, idx), Math.max(a, idx) + 1).map((x) => x.hash)
-      select(c.hash, true)
-    } else select(c.hash)
+  /** A click on a row selects as clickSelection does, with two rules of the Log's own: the last marked
+   * row stays marked, and the details (`selected`) follow the row clicked, or the last marked one when
+   * the click unmarked the one shown. */
+  function clickRow(c: Commit, e: MouseEvent) {
+    const how = clickKind(e)
+    if (how === 'plain') return select(c.hash)
+    let next = clickSelection(
+      { keys: marked, anchor },
+      c.hash,
+      commits.map((x) => x.hash),
+      how,
+    )
+    if (!next.keys.length) next = { keys: [c.hash], anchor: c.hash }
+    marked = next.keys
+    anchor = next.anchor
+    if (marked.includes(c.hash)) select(c.hash, true)
+    else if (selected === c.hash) select(marked[marked.length - 1], true)
   }
 
   /** a newer file (or commit, or repository) wins over a slower diff still loading */
@@ -863,14 +866,14 @@
   /** the branch filter as names, for its chip: the branches' short names, else as given (HEAD, a commit) */
   const shownNames = $derived(app.logFilter.branches.map((r) => app.branches.find((b) => b.full === r)?.name ?? r))
   /** the branches and tags selected in the tree (row highlight; the eyes show the set instead) */
-  let treeSel = $state<TreeSelection>({ refs: [], anchor: null })
-  const treeSelSet = $derived(new Set(treeSel.refs))
+  let treeSel = $state<Selection>({ keys: [], anchor: null })
+  const treeSelSet = $derived(new Set(treeSel.keys))
   /** the branch or tag (full name) last clicked in the tree: a click may jump instead of filtering, and ⌘C copies it */
   let picked: string | null = null
   /** a single click on a branch or tag selects it and does as set in Settings (double-click checks out
    * either way); ⌘/Ctrl-click and Shift-click only select, for "Show in Log Only" */
   function clickTree(b: BranchInfo, e: MouseEvent) {
-    const how = mod(e) ? 'toggle' : e.shiftKey ? 'range' : 'plain'
+    const how = clickKind(e)
     treeSel = clickSelection(treeSel, b.full, treeOrder, how)
     if (how === 'plain') {
       const mode = app.config.settings.treeClick
@@ -893,12 +896,12 @@
   /** right-click on a branch of a multi-selection: "Show in Log Only" for all of them; on another
    * branch: it alone is selected, with its full menu */
   function treeMenu(b: BranchInfo, e: MouseEvent) {
-    if (treeSel.refs.length > 1 && treeSelSet.has(b.full)) {
+    if (treeSel.keys.length > 1 && treeSelSet.has(b.full)) {
       // without the ones deleted since they were selected
-      const refs = existingRefs(treeSel.refs, app.branches)
+      const refs = existingRefs(treeSel.keys, app.branches)
       return showMenu(e, [{ label: t('log.showInLogOnly'), action: () => setBranches(refs) }])
     }
-    treeSel = { refs: [b.full], anchor: b.full }
+    treeSel = { keys: [b.full], anchor: b.full }
     const log: MenuItem[] = [
       { label: t('log.jumpToBranchHead'), action: () => jumpTo(b) },
       { label: t('log.showInLogOnly'), action: () => setBranches([b.full]) },
@@ -1138,7 +1141,7 @@
             class:sel={markedSet.has(c.hash)}
             class:merge={c.parents.length > 1}
             style="top:{idx * ROW}px"
-            onclick={(e) => clickRow(c, idx, e)}
+            onclick={(e) => clickRow(c, e)}
             oncontextmenu={(e) => commitMenu(c, e)}
           >
             <svg class="graph" width={layout.graph} height={ROW}>
@@ -1298,15 +1301,7 @@
           diff={fileDiff}
           mode="readonly"
           title={fileLabel(diffFile)}
-          blameSides={detail && repo()
-            ? {
-                old:
-                  diffFile.status === 'A' || !detail.parents.length
-                    ? null
-                    : { repo: repo()!, path: diffFile.origPath ?? diffFile.path, rev: detail.parents[0] },
-                new: diffFile.status === 'D' ? null : { repo: repo()!, path: diffFile.path, rev: detail.hash },
-              }
-            : undefined}
+          blameSides={detail && repo() ? commitFileSides(repo()!, diffFile, detail.hash, detail.parents) : undefined}
           editFile={repo() ? { repo: repo()!, path: diffFile.path } : null}
         />
       </div>

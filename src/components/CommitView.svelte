@@ -1,7 +1,8 @@
 <script lang="ts">
   import Icon from './Icon.svelte'
   import { untrack } from 'svelte'
-  import { api, noteDiff, INDEX_REV, type FileDiff, type FileStatus } from '../lib/api'
+  import { api, noteDiff, type FileDiff, type FileStatus } from '../lib/api'
+  import { workingFileSides } from '../lib/blameSides'
   import {
     app,
     op,
@@ -18,9 +19,11 @@
   import { copyPathMenu } from '../lib/menus'
   import { splitter, statusLetter, statusClass, mod, modLabel, maybeChanged } from '../lib/ui'
   import { splitPath, fileLabel } from '../lib/paths'
+  import { clickSelection, clickKind } from '../lib/selection'
   import { fileTree, inDir, type TreeRow } from '../lib/filetree'
   import { resizable } from '../lib/resizable.svelte'
   import DiffView from './DiffView.svelte'
+  import { commitBoxFocusWanted, commitBoxFocusTaken } from '../lib/focus.svelte'
   import { counted, t } from '../lib/i18n'
 
   type Group = 'conflicts' | 'staged' | 'changes' | 'untracked'
@@ -46,6 +49,12 @@
   let amend = $state(false)
   let signoff = $state(false)
   let lastRepo: string | null = null
+  let messageBox = $state<HTMLTextAreaElement>()
+  $effect(() => {
+    if (!messageBox || !commitBoxFocusWanted()) return
+    messageBox.focus()
+    commitBoxFocusTaken()
+  })
 
   const files = $derived(app.status?.files ?? [])
   const groups = $derived.by(() => {
@@ -150,19 +159,9 @@
 
   function click(e: Entry, ev: MouseEvent) {
     const k = entryKey(e)
-    if (ev.shiftKey && anchor) {
-      const keys = ordered.map(entryKey)
-      const [a, b] = [keys.indexOf(anchor), keys.indexOf(k)].sort((x, y) => x - y)
-      multi = new Set(keys.slice(a, b + 1))
-    } else if (mod(ev)) {
-      const n = new Set(multi)
-      n.has(k) ? n.delete(k) : n.add(k)
-      multi = n
-      anchor = k
-    } else {
-      multi = new Set([k])
-      anchor = k
-    }
+    const next = clickSelection({ keys: [...multi], anchor }, k, ordered.map(entryKey), clickKind(ev))
+    multi = new Set(next.keys)
+    anchor = next.anchor
     selectedKey = k
   }
 
@@ -227,13 +226,7 @@
   function blameSides(e: Entry | null) {
     const r = repo()
     if (!r || !e || !canAnnotate(e)) return undefined
-    const f = e.f
-    return e.group === 'staged'
-      ? {
-          old: f.index === 'A' ? null : { repo: r, path: f.origPath ?? f.path, rev: 'HEAD' },
-          new: f.index === 'D' ? null : { repo: r, path: f.path, rev: INDEX_REV },
-        }
-      : { old: { repo: r, path: f.path, rev: INDEX_REV }, new: f.worktree === 'D' ? null : { repo: r, path: f.path, rev: null } }
+    return workingFileSides(r, e.f, e.group === 'staged')
   }
   function annotateEntry(e: Entry) {
     annotate(e.f.path, e.f.worktree === 'D' || e.f.index === 'D' ? 'HEAD' : null)
@@ -349,10 +342,17 @@
       }
     } else if (e.key === ' ' && selectedEntry) {
       const ts = targets(selectedEntry)
-      ts.every((x) => x.group === 'staged') ? unstage(ts) : stage(ts.filter((x) => x.group !== 'staged'))
+      if (ts.every((x) => x.group === 'staged')) unstage(ts)
+      else stage(ts.filter((x) => x.group !== 'staged'))
     } else if (e.key === 'Enter' && selectedEntry) {
-      selectedEntry.group === 'conflicts' ? (app.mergeFile = selectedEntry.f.path) : openInEditor([selectedEntry.f.path])
+      openEntry(selectedEntry)
     }
+  }
+
+  /** A conflict opens in the merge tool, any other file in the editor. */
+  function openEntry(e: Entry) {
+    if (e.group === 'conflicts') app.mergeFile = e.f.path
+    else openInEditor([e.f.path])
   }
 
   const titles = (g: Group) =>
@@ -502,7 +502,7 @@
                   class:focus={selectedKey === k}
                   data-key={k}
                   onclick={(ev) => click(e, ev)}
-                  ondblclick={() => (e.group === 'conflicts' ? (app.mergeFile = e.f.path) : openInEditor([e.f.path]))}
+                  ondblclick={() => openEntry(e)}
                   oncontextmenu={(ev) => menu(e, ev)}
                   title={fileLabel(e.f) + (e.f.badName ? `\n${t('commit.badNameTip')}` : '')}
                 >
@@ -574,6 +574,7 @@
 
     <div class="commitbox" style="height:{box.size}px">
       <textarea
+        bind:this={messageBox}
         bind:value={message}
         onkeydown={onMsgKey}
         placeholder={app.status?.state.kind === 'merging' ? t('commit.mergeMessagePlaceholder') : t('commit.messagePlaceholder')}

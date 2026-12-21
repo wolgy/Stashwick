@@ -1,25 +1,28 @@
 <script lang="ts">
   import Panel from './Panel.svelte'
   import { tick, untrack } from 'svelte'
-  import type { RebaseAction, RebaseCommit, RebaseStep } from '../lib/api'
+  import type { RebaseAction, RebaseCommit } from '../lib/api'
+  import {
+    planGroups,
+    groupByRow,
+    groupMessage,
+    hasSquash,
+    planErrors,
+    planUnchanged,
+    planSteps,
+    type Group,
+    type PlanError,
+    type PlanRow,
+  } from '../lib/rebasePlan'
+  import { dragOver, dragStarted } from '../lib/reorder'
   import { app } from '../lib/store.svelte'
   import { runInteractiveRebase } from '../lib/actions'
   import { fmtDate, short, mod, modLabel } from '../lib/ui'
   import { t, type Key } from '../lib/i18n'
   import Rich from '../lib/i18n/Rich.svelte'
 
-  interface Row {
+  interface Row extends PlanRow {
     c: RebaseCommit
-    action: RebaseAction
-    /** the new message when reworded */
-    msg: string
-  }
-  /** a kept commit and the squash / fixup rows combined into it */
-  interface Group {
-    lead: number
-    members: number[]
-    /** a squash / fixup with no kept commit above it */
-    bad: boolean
   }
 
   // hint: a message key, translated where it is shown
@@ -53,64 +56,26 @@
     tick().then(() => listEl?.focus())
   })
 
-  const groups = $derived.by(() => {
-    const out: Group[] = []
-    rows.forEach((r, i) => {
-      if (r.action === 'drop') return
-      const combine = r.action === 'squash' || r.action === 'fixup'
-      if (combine && out.length) out[out.length - 1].members.push(i)
-      else out.push({ lead: i, members: [], bad: combine })
-    })
-    return out
-  })
-  const groupOf = $derived.by(() => {
-    const m = new Map<number, Group>()
-    for (const g of groups) for (const i of [g.lead, ...g.members]) m.set(i, g)
-    return m
-  })
-  const hasSquash = (g: Group) => g.members.some((i) => rows[i].action === 'squash')
-  const leadMessage = (g: Group) => (rows[g.lead].action === 'reword' ? rows[g.lead].msg : rows[g.lead].c.message)
-  /** like the Squash dialog: the messages of the commit and of each squashed one (fixups are left out) */
-  const defaultCombined = (g: Group) =>
-    [leadMessage(g), ...g.members.filter((i) => rows[i].action === 'squash').map((i) => rows[i].c.message)].join('\n\n')
-  /** the group's final message, or null when its first commit keeps its own */
-  function messageOf(g: Group): string | null {
-    if (hasSquash(g)) return combined[rows[g.lead].c.hash] ?? defaultCombined(g)
-    return rows[g.lead].action === 'reword' ? rows[g.lead].msg : null
+  // what gets written into history: see rebasePlan.ts
+  const groups = $derived(planGroups(rows))
+  const groupOf = $derived(groupByRow(groups))
+  const messageOf = (g: Group) => groupMessage(rows, g, combined)
+  const squashGroups = $derived(groups.filter((g) => !g.bad && hasSquash(rows, g)))
+  const errors = $derived(planErrors(rows, groups, combined).map(errorText))
+  const unchanged = $derived(planUnchanged(rows, task?.commits ?? []))
+  function errorText(e: PlanError) {
+    if (e.kind === 'cantCombine') return t('rebase.cantCombine', { hash: short(e.hash), action: e.action })
+    if (e.kind === 'allDropped') return t('rebase.allDropped')
+    return t('rebase.emptyMessage', { hash: short(e.hash) })
   }
-  const squashGroups = $derived(groups.filter((g) => !g.bad && hasSquash(g)))
-
-  const errors = $derived.by(() => {
-    const e: string[] = []
-    for (const g of groups.filter((g) => g.bad))
-      e.push(t('rebase.cantCombine', { hash: short(rows[g.lead].c.hash), action: rows[g.lead].action }))
-    if (!groups.length) e.push(t('rebase.allDropped'))
-    for (const g of groups) {
-      const m = g.bad ? null : messageOf(g)
-      if (m !== null && !m.trim()) e.push(t('rebase.emptyMessage', { hash: short(rows[g.lead].c.hash) }))
-    }
-    return e
-  })
-  const unchanged = $derived(
-    rows.every(
-      (r, i) =>
-        r.c.hash === task?.commits[i]?.hash && (r.action === 'pick' || (r.action === 'reword' && r.msg.trim() === r.c.message.trim())),
-    ),
-  )
   const pushedCount = $derived(rows.filter((r) => pushed.has(r.c.hash)).length)
   const edits = $derived(rows.filter((r) => r.action === 'edit').length)
-
-  const steps = (): RebaseStep[] =>
-    rows.map((r, i) => {
-      const g = groupOf.get(i)
-      return { hash: r.c.hash, action: r.action, message: g && g.lead === i && !g.bad ? messageOf(g) : null }
-    })
 
   async function start() {
     if (!task || running || errors.length || unchanged) return
     running = true
     try {
-      if (await runInteractiveRebase(task.from, steps())) app.rebase = null
+      if (await runInteractiveRebase(task.from, planSteps(rows, groups, combined))) app.rebase = null
     } finally {
       running = false
     }
@@ -140,21 +105,9 @@
   }
   function dragMove(e: PointerEvent) {
     if (!drag || !listEl) return
-    if (!drag.active && Math.abs(e.clientY - drag.startY) < 5) return
+    if (!drag.active && !dragStarted(drag.startY, e.clientY)) return
     drag.active = true
-    const items = [...listEl.querySelectorAll<HTMLElement>('.rrow')]
-    let to = items.length
-    for (let i = 0; i < items.length; i++) {
-      const r = items[i].getBoundingClientRect()
-      if (e.clientY < r.top + r.height / 2) {
-        to = i
-        break
-      }
-    }
-    drag.to = to
-    const lr = listEl.getBoundingClientRect()
-    if (e.clientY < lr.top + 20) listEl.scrollTop -= 8
-    else if (e.clientY > lr.bottom - 20) listEl.scrollTop += 8
+    drag.to = dragOver(listEl, '.rrow', e.clientY)
   }
   function dragEnd() {
     if (!drag) return
@@ -268,7 +221,7 @@
             <span class="dim small date">{fmtDate(r.c.time)}</span>
           </div>
           {#if r.action === 'reword'}
-            {#if g && hasSquash(g)}
+            {#if g && hasSquash(rows, g)}
               <div class="note dim small">{t('rebase.rewordInCombined')}</div>
             {:else}
               <textarea rows="3" bind:value={r.msg} disabled={running} placeholder={t('rebase.newCommitMessage')} spellcheck="false"
