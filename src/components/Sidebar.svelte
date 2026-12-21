@@ -24,7 +24,8 @@
   } from '../lib/store.svelte'
   import Icon from './Icon.svelte'
   import { api, type Worktree } from '../lib/api'
-  import { samePath, repoName, summaryBranch, modLabel, headLabel, changesLabel, stateLabel } from '../lib/ui'
+  import { summaryBranch, modLabel, headLabel, changesLabel, stateLabel } from '../lib/ui'
+  import { samePath, repoName } from '../lib/paths'
   import { formatLocale, t } from '../lib/i18n'
   import {
     removeWorktree,

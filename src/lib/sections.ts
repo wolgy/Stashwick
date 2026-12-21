@@ -3,7 +3,8 @@
 // Pull All, the Overview and the file watcher read it); `sectionOf` puts a repository under a
 // section, and the sidebar shows each section's repositories in their `ws.repos` order.
 
-import { newId, samePath } from './ui'
+import { newId } from './ui'
+import { samePath } from './paths'
 
 export interface Section {
   id: string

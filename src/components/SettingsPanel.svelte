@@ -12,7 +12,8 @@
     type Settings,
   } from '../lib/store.svelte'
   import { gitTooOld } from '../lib/gitVersion'
-  import { copyText, isMac, parentDir, repoName } from '../lib/ui'
+  import { copyText, isMac } from '../lib/ui'
+  import { parentDir, repoName } from '../lib/paths'
   import { open } from '@tauri-apps/plugin-dialog'
   import Panel from './Panel.svelte'
   import { LOCALES, setLocale, t } from '../lib/i18n'

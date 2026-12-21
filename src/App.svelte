@@ -41,7 +41,8 @@
     reviewWorktree,
     finishWorktree,
   } from './lib/actions'
-  import { splitter, repoName, mod, isCopyKey, modLabel, revLabel, splitPath, headLabel } from './lib/ui'
+  import { splitter, mod, isCopyKey, modLabel, revLabel, headLabel } from './lib/ui'
+  import { repoName, splitPath } from './lib/paths'
   import { resizable } from './lib/resizable.svelte'
   import Icon from './components/Icon.svelte'
   import Sidebar from './components/Sidebar.svelte'

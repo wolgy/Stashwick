@@ -14,7 +14,8 @@
     refreshSummaries,
   } from '../lib/store.svelte'
   import { fetchWorkspace, pullWorkspace, fetchOne, pullOne, reviewWorktree, finishWorktree, worktreeMenuItems } from '../lib/actions'
-  import { samePath, repoName, summaryBranch, fmtDate, stateLabel } from '../lib/ui'
+  import { summaryBranch, fmtDate, stateLabel } from '../lib/ui'
+  import { samePath, repoName } from '../lib/paths'
   import { t } from '../lib/i18n'
   import { singleFlight } from '../lib/singleFlight'
   import { reposIn, sectionById } from '../lib/sections'

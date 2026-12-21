@@ -2,7 +2,8 @@
   import { tick } from 'svelte'
   import type { ChangedFile } from '../lib/api'
   import { app, toggleGroupByDir } from '../lib/store.svelte'
-  import { splitPath, statusLetter, statusClass, fileLabel, flagStore } from '../lib/ui'
+  import { statusLetter, statusClass, flagStore } from '../lib/ui'
+  import { splitPath, fileLabel } from '../lib/paths'
   import { fileTree, type TreeRow } from '../lib/filetree'
   import { counted, t } from '../lib/i18n'
 

@@ -55,20 +55,9 @@ import {
 import { t } from './i18n'
 import type { TrackerLink } from './links'
 import { reposIn, mapRepos, sectionById } from './sections'
-import {
-  samePath,
-  normPath,
-  joinPath,
-  parentDir,
-  resolvePath,
-  splitRemote,
-  short,
-  repoName,
-  splitPath,
-  sourceRoot,
-  jvmReference,
-  deletableUpstream,
-} from './ui'
+import { splitRemote, short, deletableUpstream } from './ui'
+import { samePath, normPath, joinPath, parentDir, resolvePath, repoName, splitPath } from './paths'
+import { sourceRoot, jvmReference } from './sourceRoots'
 
 export async function fetchAll() {
   await op(t('actions.opFetch'), (r, cancel) => api.fetch(r, cancel), { success: t('actions.fetchedAll'), cancellable: true })

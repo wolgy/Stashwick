@@ -11,9 +11,11 @@
     type FileDiff,
     noteDiff,
   } from '../lib/api'
-  import { app, overlayOpen, showMenu, closeTab, toast, viewedKey, loadViewed, saveViewed, type CompareTarget } from '../lib/store.svelte'
+  import { app, overlayOpen, showMenu, closeTab, toast, type CompareTarget } from '../lib/store.svelte'
+  import { viewedKey, loadViewed, saveViewed } from '../lib/viewed'
   import { showInLog, showHistory, annotate, reviewWorktree, copyPathMenu, openInEditorItem } from '../lib/actions'
-  import { splitter, copyText, splitRemote, short, fmtDate, revLabel, fileLabel, isTyping } from '../lib/ui'
+  import { splitter, copyText, splitRemote, short, fmtDate, revLabel, isTyping } from '../lib/ui'
+  import { fileLabel } from '../lib/paths'
   import { resizable } from '../lib/resizable.svelte'
   import { counted, t } from '../lib/i18n'
   import DiffView from './DiffView.svelte'

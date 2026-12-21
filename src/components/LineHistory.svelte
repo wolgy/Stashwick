@@ -3,7 +3,8 @@
   import DiffView from './DiffView.svelte'
   import { api, type LineHistory } from '../lib/api'
   import { showInLog } from '../lib/actions'
-  import { fmtDate, listNav, short, splitPath } from '../lib/ui'
+  import { fmtDate, listNav, short } from '../lib/ui'
+  import { splitPath } from '../lib/paths'
   import { t } from '../lib/i18n'
 
   /**

@@ -15,7 +15,8 @@
     type MenuItem,
   } from '../lib/store.svelte'
   import { addToGitignore, annotate, showHistory, acceptSide, commitChanges, copyPathMenu } from '../lib/actions'
-  import { splitter, splitPath, statusLetter, statusClass, mod, modLabel, fileLabel, maybeChanged } from '../lib/ui'
+  import { splitter, statusLetter, statusClass, mod, modLabel, maybeChanged } from '../lib/ui'
+  import { splitPath, fileLabel } from '../lib/paths'
   import { fileTree, inDir, type TreeRow } from '../lib/filetree'
   import { resizable } from '../lib/resizable.svelte'
   import DiffView from './DiffView.svelte'

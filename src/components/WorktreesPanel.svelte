@@ -3,7 +3,8 @@
   import { api, type Worktree } from '../lib/api'
   import { app, repo, showMenu, openWorktree, openInEditor } from '../lib/store.svelte'
   import { newWorktree, removeWorktree, lockWorktree, moveWorktree, pruneWorktrees, worktreeMenuItems } from '../lib/actions'
-  import { repoName, short } from '../lib/ui'
+  import { short } from '../lib/ui'
+  import { repoName } from '../lib/paths'
   import Panel from './Panel.svelte'
   import { t } from '../lib/i18n'
 

@@ -44,7 +44,8 @@
     trackerLink,
   } from '../lib/actions'
   import { commitMenuRefs, nestIfMore } from '../lib/commitMenu'
-  import { splitter, sizeStore, copyText, splitRemote, fmtDate, short, mod, isModKey, fileLabel } from '../lib/ui'
+  import { splitter, sizeStore, copyText, splitRemote, fmtDate, short, mod, isModKey } from '../lib/ui'
+  import { fileLabel } from '../lib/paths'
   import { resizable } from '../lib/resizable.svelte'
   import { toggleRef, existingRefs, clickSelection, jumpKeepsSet, type TreeSelection } from '../lib/branchSet'
   import { untrack } from 'svelte'

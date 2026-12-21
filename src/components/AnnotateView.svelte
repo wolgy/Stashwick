@@ -5,7 +5,8 @@
   import { api, type Blame, type BlameCommit, type CommitDetail } from '../lib/api'
   import { app, repo, showMenu, openInEditor, closeTab, type AnnotateTarget, type MenuItem } from '../lib/store.svelte'
   import { annotatePrevious, annotateBack, showInLog } from '../lib/actions'
-  import { copyText, short, fmtDate, splitPath, maybeChanged } from '../lib/ui'
+  import { copyText, short, fmtDate, maybeChanged } from '../lib/ui'
+  import { splitPath } from '../lib/paths'
   import { blameDate, blameShades } from '../lib/blame'
   import { counted, t } from '../lib/i18n'
 

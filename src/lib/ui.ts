@@ -72,9 +72,9 @@ export const flagStore = (key: string, initial: boolean) =>
  * Copy to the clipboard; false when it failed. Rust writes it: WebKit (macOS) lets the page write the
  * clipboard only during the click, so a copy that first awaits an IPC call (e.g. the commit message) failed.
  */
-export async function copyText(t: string) {
+export async function copyText(text: string) {
   try {
-    await writeText(t)
+    await writeText(text)
     return true
   } catch {
     return false
@@ -84,10 +84,10 @@ export async function copyText(t: string) {
 /** Fuzzy-ish match for pickers: every character of `q` appears in `s` in order (case-insensitive). */
 export function fuzzyMatch(q: string, s: string) {
   if (!q) return true
-  const t = s.toLowerCase()
+  const hay = s.toLowerCase()
   let i = 0
   for (const ch of q.toLowerCase()) {
-    i = t.indexOf(ch, i)
+    i = hay.indexOf(ch, i)
     if (i === -1) return false
     i++
   }
@@ -142,53 +142,9 @@ export function deletableUpstream(name: string, branches: Pick<BranchInfo, 'kind
   return remote && !remote.protected && splitRemote(remote).branch === name ? remote.name : null
 }
 
-// ───────── paths ─────────
-
-/** Folder and name of a repo-relative path. A folder entry (`sub/`, e.g. a nested repository) keeps its `/` in the name. */
-export function splitPath(p: string) {
-  const t = p.replace(/\/+$/, '')
-  const slash = t === p ? '' : '/'
-  const i = t.lastIndexOf('/')
-  return i === -1 ? { dir: '', name: t + slash } : { dir: t.slice(0, i), name: t.slice(i + 1) + slash }
-}
-/** A path without trailing separators and with / as separator, for comparing. */
-export const normPath = (p: string) => p.replace(/[\\/]+$/, '').replace(/\\/g, '/')
-/** Same path, ignoring trailing separators and separator style. */
-export const samePath = (a: string, b: string) => normPath(a) === normPath(b)
-/** `name` (a single name, or a path with /) inside `dir`, all with the separator `dir` uses. */
-export const joinPath = (dir: string, name: string) => {
-  const win = dir.includes('\\') && !dir.includes('/')
-  return dir.replace(/[\\/]+$/, '') + (win ? '\\' + name.replace(/\//g, '\\') : '/' + name)
-}
-/**
- * `p` as an absolute path: a relative one is taken from `dir`, as `git -C dir` does, with `.` and
- * `..` folded so the result names the folder once (the workspace compares paths as text).
- */
-export const resolvePath = (dir: string, p: string) => {
-  if (/^([\\/]|[A-Za-z]:)/.test(p)) return p
-  const win = dir.includes('\\') && !dir.includes('/')
-  const parts: string[] = []
-  for (const s of joinPath(dir, p).split(/[\\/]/)) {
-    if (s === '..' && parts.length > 1) parts.pop()
-    else if (s !== '.' && s !== '..') parts.push(s)
-  }
-  return parts.join(win ? '\\' : '/')
-}
-/** A changed file for display: `old → new` after a rename. */
-export const fileLabel = (f: { path: string; origPath?: string | null }) => (f.origPath ? `${f.origPath} → ${f.path}` : f.path)
+// ───────── formatting ─────────
 /** A summary's branch, or null when detached (the summary then holds "(short hash)"). */
 export const summaryBranch = (b: string | null | undefined) => (b && !b.startsWith('(') ? b : null)
-
-/** The last part of a path (a repository's folder name), with either separator. */
-export const repoName = (p: string) =>
-  p
-    .replace(/[\\/]+$/, '')
-    .split(/[\\/]/)
-    .pop() || p
-/** The folder `p` is in. */
-export const parentDir = (p: string) => p.replace(/[\\/]+$/, '').replace(/[\\/][^\\/]*$/, '')
-
-// ───────── formatting ─────────
 /**
  * Can a change to the working tree files `changed` (app.statusFiles: null = unknown) have changed
  * `paths`? A file, or a folder above it, among them.
@@ -252,31 +208,3 @@ export const isTyping = (el: Element | null) =>
   el instanceof HTMLInputElement
     ? el.type !== 'checkbox'
     : el instanceof HTMLElement && (el.isContentEditable || ['TEXTAREA', 'SELECT'].includes(el.tagName))
-
-// ───────── Copy Path/Reference (as in IntelliJ IDEA) ─────────
-/** Folders in `src/<set>/` that IDEA marks as source roots (code) in a Maven/Gradle/Android module (and `SOURCE_DIRS` in lib.rs)… */
-const CODE_DIRS = new Set(['java', 'kotlin', 'scala', 'groovy'])
-/** …and as resource roots */
-const RESOURCE_DIRS = new Set(['resources', 'res', 'assets', 'proto', 'antlr'])
-/**
- * The source root of a file given by its path from the content root: `src/<set>/<dir>` in the
- * Maven/Gradle layout (e.g. `src/main/java`, `src/test/resources`); null outside one.
- */
-export function sourceRoot(fromContentRoot: string): string | null {
-  const [src, set, dir, ...rest] = fromContentRoot.split('/')
-  return src === 'src' && set && (CODE_DIRS.has(dir) || RESOURCE_DIRS.has(dir)) && rest.length ? `src/${set}/${dir}` : null
-}
-/**
- * IDEA's Copy Reference of a JVM source file in a code source root, from its path from the content
- * root: the package and class name (`src/main/java/com/acme/Foo.java` → `com.acme.Foo`; a
- * `package-info.java` gives its package); null for other files. Not for Kotlin: a `.kt` file's
- * package needn't match its folders, and a file of top-level functions compiles to `FooKt`.
- */
-export function jvmReference(fromContentRoot: string): string | null {
-  const root = sourceRoot(fromContentRoot)
-  if (!root || !CODE_DIRS.has(root.split('/')[2])) return null
-  const m = /^(?:(.+)\/)?([^/]+)\.(java|scala|groovy)$/.exec(fromContentRoot.slice(root.length + 1))
-  if (!m) return null
-  const pkg = m[1]?.replaceAll('/', '.') ?? ''
-  return m[2] === 'package-info' ? pkg || null : pkg ? `${pkg}.${m[2]}` : m[2]
-}

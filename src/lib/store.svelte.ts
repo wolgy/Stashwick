@@ -21,7 +21,9 @@ import type { TrackerLink } from './links'
 import { singleFlight } from './singleFlight'
 import { existingRefs } from './branchSet'
 import { setLocale, t, type LocaleSetting } from './i18n'
-import { normPath, samePath, repoName, copyText, isTyping, newId } from './ui'
+import { copyText, isTyping, newId } from './ui'
+import { samePath, repoName, worktreeHidden } from './paths'
+import { pruneViewed } from './viewed'
 import { mapRepos, type SectionedWorkspace } from './sections'
 import { gitTooOld, gitVersionNumber, MIN_GIT } from './gitVersion'
 
@@ -968,76 +970,6 @@ export async function openCompare(r: string, a: string, b: string | null, mode: 
   app.view = 'compare'
 }
 
-// ───────── review: files marked as viewed in the Compare tab ─────────
-// Kept in localStorage (this machine's UI state, like panel sizes) rather than config.json: it
-// changes on every click, can grow to thousands of paths, and losing it only means ticking boxes
-// again. One entry per comparison (repository or worktree path, A as typed, B; '' = working tree)
-// mapping each viewed file to the fingerprint of its change when it was marked: a file whose change
-// is different now (edited again since) no longer counts as viewed.
-const VIEWED_KEY = 'stashwick.viewed'
-/** entries kept (most recently used first) and how long an unused one is kept */
-const VIEWED_MAX = 300
-const VIEWED_DAYS = 90
-type ViewedStore = Record<string, { t: number; repo: string; files: Record<string, string> }>
-
-function readViewed(): ViewedStore {
-  try {
-    const v = JSON.parse(localStorage.getItem(VIEWED_KEY) ?? '{}')
-    return v && typeof v === 'object' ? v : {}
-  } catch {
-    return {}
-  }
-}
-function writeViewed(s: ViewedStore) {
-  try {
-    localStorage.setItem(VIEWED_KEY, JSON.stringify(s))
-  } catch {
-    /* storage full or unavailable */
-  }
-}
-export const viewedKey = (repoPath: string, a: string, b: string | null) => JSON.stringify([normPath(repoPath), a, b ?? ''])
-
-/** Files marked as viewed in a comparison: path → fingerprint of its change when marked. */
-export function loadViewed(key: string): Record<string, string> {
-  return readViewed()[key]?.files ?? {}
-}
-export function saveViewed(key: string, repoPath: string, files: Record<string, string>) {
-  const s = readViewed()
-  if (Object.keys(files).length) s[key] = { t: Date.now(), repo: normPath(repoPath), files }
-  else delete s[key]
-  const keys = Object.keys(s)
-  if (keys.length > VIEWED_MAX) for (const k of keys.sort((x, y) => s[y].t - s[x].t).slice(VIEWED_MAX)) delete s[k]
-  writeViewed(s)
-}
-/**
- * Forget the viewed marks of `gone` (a removed worktree), or of every repository or worktree
- * folder that no longer exists; also drops comparisons not opened for 90 days.
- */
-async function pruneViewed(gone?: string) {
-  const repos = [...new Set(Object.values(readViewed()).map((e) => e.repo))]
-  let dead: Set<string>
-  if (gone) dead = new Set([normPath(gone)])
-  else {
-    try {
-      const alive = new Set((await api.existingDirs(repos)).map(normPath))
-      dead = new Set(repos.filter((r) => !alive.has(r)))
-    } catch {
-      return
-    }
-  }
-  // read again: marks may have changed meanwhile
-  const s = readViewed()
-  const old = Date.now() - VIEWED_DAYS * 864e5
-  let changed = false
-  for (const [k, e] of Object.entries(s)) {
-    if (dead.has(e.repo) || !(e.t > old)) {
-      delete s[k]
-      changed = true
-    }
-  }
-  if (changed) writeViewed(s)
-}
-
 export function selectWorkspace(id: string) {
   app.config.activeWorkspace = id
   // a section Overview belongs to the workspace it was opened in
@@ -1087,18 +1019,6 @@ export function removeRepo(path: string) {
   saveConfig()
 }
 
-/** Is a linked worktree excluded from the sidebar by the "hidden worktree folders" setting? */
-function worktreeHidden(path: string) {
-  const norm = (p: string) => normPath(p.trim())
-  const p = norm(path)
-  const segs = p.split('/')
-  return app.config.settings.hiddenWorktreeDirs.split('\n').some((raw) => {
-    const e = norm(raw)
-    if (!e) return false
-    return e.includes('/') ? p === e || p.startsWith(e + '/') : segs.includes(e)
-  })
-}
-
 /**
  * Linked worktrees of a listed repo as the sidebar shows them: not in a hidden folder (the
  * active one always is), and not one whose folder is gone (git calls it prunable; only the
@@ -1106,7 +1026,9 @@ function worktreeHidden(path: string) {
  */
 export function visibleWorktrees(r: string): Worktree[] {
   const a = app.config.activeRepo
-  return (app.summaries[r]?.worktrees ?? []).filter((w) => w.prunable === null && ((a && samePath(a, w.path)) || !worktreeHidden(w.path)))
+  return (app.summaries[r]?.worktrees ?? []).filter(
+    (w) => w.prunable === null && ((a && samePath(a, w.path)) || !worktreeHidden(w.path, app.config.settings.hiddenWorktreeDirs)),
+  )
 }
 
 /**
