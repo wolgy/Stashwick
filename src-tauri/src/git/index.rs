@@ -162,7 +162,7 @@ mod tests {
         let left: Vec<String> = status(&d).unwrap().files.into_iter().map(|f| f.path).collect();
         assert_eq!(left, ["a1.txt"], "only the file that was not passed keeps its change");
         assert_eq!(fs::read_to_string(d.join("a1.txt")).unwrap(), "y\n");
-        assert_eq!(fs::read_to_string(d.join("*.txt")).unwrap(), "x\n");
+        assert_eq!(fs::read_to_string(d.join("a[1].txt")).unwrap(), "x\n");
         assert!(!d.join(&added[0]).exists() && !d.join(&added[999]).exists());
     }
 
