@@ -52,7 +52,9 @@ export function rowLabels(
     if (r.kind !== 'remote') continue
     const remote = opts.remoteOf?.get(r.name) ?? r.name.split('/')[0]
     const branch = r.name.slice(remote.length + 1)
-    ;(byBranch.get(branch) ?? byBranch.set(branch, []).get(branch)!).push(remote)
+    const remotes = byBranch.get(branch) ?? []
+    remotes.push(remote)
+    byBranch.set(branch, remotes)
   }
   /** the remote branches that show inside their local branch's label */
   const merged = new Set<string>()
@@ -74,4 +76,27 @@ export function rowLabels(
   if (!opts.compact || !shown.length) return shown
   const [first, ...more] = shown
   return [{ ...first, more }]
+}
+
+/** The tooltip over a row's labels: every branch and tag of the row, one line per group (the labels'
+ * tag icons tell the kinds apart). */
+export function labelsTip(labels: RowLabel[]): string {
+  const lines = new Map<LabelGroup, string[]>()
+  for (const label of labels) {
+    for (const x of [label, ...label.more]) {
+      const names = lines.get(x.group) ?? []
+      names.push(labelText(x))
+      lines.set(x.group, names)
+    }
+  }
+  return [...lines.values()].map((names) => names.join(', ')).join('\n')
+}
+
+const STACK_ORDER: Record<RefKind, number> = { head: 0, local: 1, remote: 2, tag: 3 }
+/** A label's tag icons (see RefIcons), front first: the current branch (HEAD), then local branches,
+ * remote branches, tags, as IntelliJ IDEA stacks them. `refs`: labelRefs of a label, `current` its. */
+export function stackOf(refs: { kind: RefKind }[], current: boolean): { kind: RefKind; current: boolean }[] {
+  return refs
+    .map((r, i) => ({ kind: r.kind, current: i === 0 && current }))
+    .sort((a, b) => +b.current - +a.current || STACK_ORDER[a.kind] - STACK_ORDER[b.kind])
 }

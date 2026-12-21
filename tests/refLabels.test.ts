@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { rowLabels, labelText, labelRefs } from '../src/lib/refLabels.ts'
+import { rowLabels, labelText, labelRefs, labelsTip, stackOf } from '../src/lib/refLabels.ts'
 import type { RefLabel } from '../src/lib/api.ts'
 
 const local = (name: string, current = false): RefLabel => ({ name, kind: 'local', current })
@@ -72,4 +72,26 @@ test('a label stands for its name, its folded remote branch and (compact) the re
   // not compact: a plain label stands for itself only
   const [x] = rowLabels([remote('fork/x')], { upstream, tags: true, compact: false })
   assert.deepEqual(labelRefs(x), [{ name: 'fork/x', kind: 'remote' }])
+})
+
+test('the labels tooltip lists every branch and tag of the row, one line per group, compact or not', () => {
+  const refs = [local('main', true), remote('origin/main'), local('dev'), remote('fork/x'), tag('v1'), tag('v2')]
+  const opts = { upstream: new Map([['main', 'origin']]), tags: true }
+  const tip = 'origin & main, dev\nfork/x\nv1, v2'
+  assert.equal(labelsTip(rowLabels(refs, { ...opts, compact: false })), tip)
+  assert.equal(labelsTip(rowLabels(refs, { ...opts, compact: true })), tip)
+})
+
+test("a label's tag icons stack the current branch in front, then local, remote, tag", () => {
+  const [main] = rowLabels([local('main', true), remote('origin/main'), tag('v1')], { upstream: none, tags: true, compact: true })
+  assert.deepEqual(stackOf(labelRefs(main), main.current), [
+    { kind: 'local', current: true },
+    { kind: 'remote', current: false },
+    { kind: 'tag', current: false },
+  ])
+  // not current: by kind only
+  assert.deepEqual(
+    stackOf([{ kind: 'tag' }, { kind: 'remote' }, { kind: 'local' }], false).map((x) => x.kind),
+    ['local', 'remote', 'tag'],
+  )
 })

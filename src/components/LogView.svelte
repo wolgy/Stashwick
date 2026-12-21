@@ -46,11 +46,12 @@
   import { toggleRef, existingRefs, jumpKeepsSet } from '../lib/branchSet'
   import { clickSelection, clickKind, type Selection } from '../lib/selection'
   import { commitFileSides } from '../lib/blameSides'
+  import { COLS, COL_DEFAULT, fitColumn, dragWidth, fitLayout, graphWidth, laneX, LANE, type Col } from '../lib/logColumns'
   import { untrack } from 'svelte'
   import { folderRows, type FolderRow } from '../lib/branchFolders'
   import { t } from '../lib/i18n'
   import { linkify } from '../lib/links'
-  import { rowLabels, labelText, labelRefs, type RowLabel } from '../lib/refLabels'
+  import { rowLabels, labelText, labelRefs, labelsTip, stackOf } from '../lib/refLabels'
   import type { RefKind } from '../lib/bindings/RefKind'
   import DiffView from './DiffView.svelte'
   import RefIcons from './RefIcons.svelte'
@@ -60,9 +61,12 @@
   let { active }: { active: boolean } = $props()
 
   const ROW = 24
+  /** rows drawn above and below the view, so a quick scroll doesn't show blank rows before they render */
+  const OVERSCAN_ROWS = 10
+  /** the next page loads this many rows before the end of the loaded ones, so scrolling down doesn't stop at it */
+  const PREFETCH_ROWS = 30
   /** how much further in a folder's branches start in the branch tree (px) */
   const DIR_INDENT = 14
-  const LANE = 14
   /** a commit's dot tooltip, by its main color (see mainColor) */
   const mainTip = (c: Commit) => {
     const m = mainColor(c)
@@ -87,6 +91,9 @@
   const markedSet = $derived(new Set(marked))
   // raw: only ever replaced, and a commit can list tens of thousands of files
   let detail = $state.raw<CommitDetail | null>(null)
+  /** a newer selection wins over slower details still loading */
+  let detailReq = 0
+  let detailTimer: ReturnType<typeof setTimeout> | undefined
   /** where #123 / !123 link to in this repository (its remote's site); read once per repository */
   let issueLinks = $state.raw<{ repo: string; links: IssueLinks } | null>(null)
   $effect(() => {
@@ -158,6 +165,10 @@
   let viewH = $state(600)
 
   let diffFile = $state<ChangedFile | null>(null)
+  let fileList = $state<ChangedFiles>()
+  let fileDiff = $state.raw<FileDiff | null>(null) // only replaced; large diffs would be proxied line by line
+  /** a newer file (or commit, or repository) wins over a slower diff still loading */
+  let fileReq = 0
   let textFilter = $state<HTMLInputElement>()
 
   /** Escape closes the diff. ⌘F / Ctrl+F goes to the text filter instead of the webview's find,
@@ -173,17 +184,12 @@
     textFilter?.focus()
     textFilter?.select()
   }
-  let fileList = $state<ChangedFiles>()
-  let fileDiff = $state.raw<FileDiff | null>(null) // only replaced; large diffs would be proxied line by line
 
-  // ───── column widths ─────
+  // ───── column widths (see logColumns.ts) ─────
   // 0 = auto: fit the content of the loaded commits. Dragging a header edge pins a width; double-click returns to auto.
-  type Col = 'author' | 'date' | 'hash'
-  const COLS: Col[] = ['author', 'date', 'hash']
-  const COL_MIN = 36
-  const COL_MAX: Record<Col, number> = { author: 320, date: 260, hash: 160 }
   const colStores = { author: sizeStore('log.col.author', 0), date: sizeStore('log.col.date', 0), hash: sizeStore('log.col.hash', 0) }
   let colW = $state<Record<Col, number>>({ author: colStores.author.get(), date: colStores.date.get(), hash: colStores.hash.get() })
+  let centerW = $state(0)
 
   // text measuring via canvas (no DOM layout); results cached per string so reloads only measure new values
   let fonts = $state({ ui: '', mono: '' })
@@ -215,49 +221,37 @@
     }
   })
 
+  /** dates share a handful of formats: this many samples are enough and avoid formatting thousands of timestamps */
+  const DATE_SAMPLES = 400
   const autoW = $derived.by((): Record<Col, number> => {
-    if (!fonts.ui) return { author: 130, date: 140, hash: 70 } // wait for the real font
-    let a = 0
-    let d = 0
+    if (!fonts.ui) return COL_DEFAULT // wait for the real font
+    let author = 0
+    let date = 0
     const seen = new Set<string>()
     for (const c of commits) {
       if (seen.has(c.author)) continue
       seen.add(c.author)
-      a = Math.max(a, measure(c.author))
+      author = Math.max(author, measure(c.author))
     }
-    // dates share a handful of formats: a sample is enough and avoids formatting thousands of timestamps
-    const step = Math.max(1, Math.floor(commits.length / 400))
-    for (let i = 0; i < commits.length; i += step) d = Math.max(d, measure(fmtDate(commits[i].time)))
-    const h = commits.length ? measure(short(commits[0].hash), 'mono') : 0
-    const fit = (v: number, col: Col, fallback: number) => (v ? Math.min(COL_MAX[col], Math.max(COL_MIN, v + 6)) : fallback)
-    return { author: fit(a, 'author', 130), date: fit(d, 'date', 140), hash: fit(h, 'hash', 70) }
+    const step = Math.max(1, Math.floor(commits.length / DATE_SAMPLES))
+    for (let i = 0; i < commits.length; i += step) date = Math.max(date, measure(fmtDate(commits[i].time)))
+    const hash = commits.length ? measure(short(commits[0].hash), 'mono') : 0
+    return { author: fitColumn('author', author), date: fitColumn('date', date), hash: fitColumn('hash', hash) }
   })
   const colWidth = (col: Col) => colW[col] || autoW[col]
 
-  // Fit everything into the panel so nothing overlaps: the graph may take at most 40% of the room left after
-  // the subject's minimum, and the fixed columns shrink proportionally (and ellipsize) when they don't fit.
-  const SUBJ_MIN = 90 // keep in sync with .subject min-width
-  const ROW_CHROME = 5 * 6 + 8 // 5 flex gaps + right padding
-  let centerW = $state(0)
-  const layout = $derived.by(() => {
-    const room = Math.max(0, centerW - ROW_CHROME - SUBJ_MIN)
-    const graphShown = centerW ? Math.min(graphW, Math.max(40, Math.floor(room * 0.4))) : graphW
-    const want = COLS.map(colWidth)
-    const total = want.reduce((a, b) => a + b, 0)
-    const budget = room - graphShown
-    const k = centerW && total > budget ? Math.max(0, budget) / total : 1
-    const cols = Object.fromEntries(COLS.map((c, i) => [c, Math.max(24, Math.floor(want[i] * k))])) as Record<Col, number>
-    return { graph: graphShown, cols }
-  })
+  const filtered = $derived(!!(app.logFilter.author.trim() || app.logFilter.text.trim() || app.logFilter.path.trim()))
+  const layout = $derived(
+    fitLayout(centerW, graphWidth(graph, filtered), { author: colWidth('author'), date: colWidth('date'), hash: colWidth('hash') }),
+  )
   const colStyle = $derived(COLS.map((col) => `--w-${col}:${layout.cols[col]}px`).join(';'))
 
   let c0 = 0
   function colDrag(col: Col) {
     return {
       onStart: () => (c0 = layout.cols[col]),
-      // the handle sits on the column's left edge: dragging left widens it
       onDelta: (dx: number) => {
-        colW[col] = Math.round(Math.max(COL_MIN, Math.min(600, c0 - dx)))
+        colW[col] = dragWidth(c0, dx)
         colStores[col].set(colW[col])
       },
     }
@@ -267,9 +261,6 @@
     colStores[col].set(0)
   }
 
-  const filtered = $derived(!!(app.logFilter.author.trim() || app.logFilter.text.trim() || app.logFilter.path.trim()))
-  const graphW = $derived(filtered ? 18 : Math.min(Math.max(...graph.slice(0, 2000).map((g) => g.width), 1) * LANE + 8, 260))
-
   // ───── loading ─────
   // A background reload (refs moved: commit, fetch…) loads as many pages as reach the selection and the
   // bottom of the view, so both stay put, if those are within the first KEEP_PAGES pages; further down it
@@ -277,6 +268,8 @@
   const KEEP_PAGES = 2
   let reqId = 0
   let keepLoaded = false
+  /** the list for the current filters is loaded: what waits for it (Show in Log, a jump) can go on */
+  let settled = $state(false)
   /** the Log's query for the current filters, from row `skip` on, at most `limit` rows (0: all) */
   function query(skip = 0, limit = 0): LogQuery {
     return {
@@ -373,7 +366,6 @@
 
   // Show in Log: select the commit once the list for the current filters is loaded;
   // if it isn't among the loaded commits, filter on its ref (it is then the first row)
-  let settled = $state(false)
   $effect(() => {
     const want = app.logReveal
     if (!want || !active || !settled || loading) return
@@ -511,8 +503,6 @@
     if (scroller) scroller.scrollTop = 0
   }
 
-  let detailReq = 0
-  let detailTimer: ReturnType<typeof setTimeout> | undefined
   /** `wait` (ms): load the details only if no other commit is selected meanwhile (key repeat) */
   async function select(hash: string, keepMarked = false, wait = 0) {
     selected = hash
@@ -555,8 +545,6 @@
     else if (selected === c.hash) select(marked[marked.length - 1], true)
   }
 
-  /** a newer file (or commit, or repository) wins over a slower diff still loading */
-  let fileReq = 0
   async function openFile(f: ChangedFile) {
     const r = repo()
     if (!r || !detail) return
@@ -575,12 +563,12 @@
   }
 
   // ───── virtual list ─────
-  const start = $derived(Math.max(0, Math.floor(scrollTop / ROW) - 10))
-  const end = $derived(Math.min(commits.length, Math.ceil((scrollTop + viewH) / ROW) + 10))
+  const start = $derived(Math.max(0, Math.floor(scrollTop / ROW) - OVERSCAN_ROWS))
+  const end = $derived(Math.min(commits.length, Math.ceil((scrollTop + viewH) / ROW) + OVERSCAN_ROWS))
   function onScroll() {
     if (!active) return
     scrollTop = scroller!.scrollTop
-    if (!exhausted && !loading && scrollTop + viewH > commits.length * ROW - ROW * 30) load(false)
+    if (!exhausted && !loading && scrollTop + viewH > (commits.length - PREFETCH_ROWS) * ROW) load(false)
   }
 
   /** A cut-off subject gets its whole text as a tooltip (lib/tooltip.ts), one that fits gets none. Set as
@@ -616,9 +604,8 @@
   }
 
   // ───── graph drawing ─────
-  const x = (lane: number) => lane * LANE + LANE / 2 + 4
   /** lanes past the graph column's width aren't drawn: a repository with hundreds of stale branches
-   * has hundreds of lanes passing every row, and the column shows at most 260 px of them */
+   * has hundreds of lanes passing every row, and the column shows at most GRAPH_MAX_W (logColumns.ts) px of them */
   const lanesShown = $derived(Math.ceil(layout.graph / LANE))
   const shownEdges = <T,>(edges: T[], lane: (e: T) => number) => edges.filter((e) => lane(e) < lanesShown)
   function curve(x1: number, y1: number, x2: number, y2: number) {
@@ -763,19 +750,6 @@
     tags: app.config.settings.logTagLabels,
     compact: app.config.settings.logCompactLabels,
   })
-  /** a label's tag icons, front first: the current branch (HEAD), then local branches, remote branches, tags (as IntelliJ IDEA) */
-  const stackOrder: Record<RefKind, number> = { head: 0, local: 1, remote: 2, tag: 3 }
-  const stackOf = (refs: Ref[], current: boolean) =>
-    refs
-      .map((r, i) => ({ kind: r.kind, current: i === 0 && current }))
-      .sort((a, b) => +b.current - +a.current || stackOrder[a.kind] - stackOrder[b.kind])
-  /** every branch and tag of a row, one line per kind (the labels' tag icons tell the kinds apart) */
-  const labelsTip = (labels: RowLabel[]) => {
-    const lines = new Map<string, string[]>()
-    for (const l of labels) for (const x of [l, ...l.more]) (lines.get(x.group) ?? lines.set(x.group, []).get(x.group)!).push(labelText(x))
-    return [...lines.values()].map((names) => names.join(', ')).join('\n')
-  }
-
   // labels act like the branch tree: double-click checks out, right-click opens the branch's (tag's) menu
   type Ref = { name: string; kind: RefKind }
   /** the listed branch or tag behind a label (none for a detached HEAD) */
@@ -1147,19 +1121,19 @@
             <svg class="graph" width={layout.graph} height={ROW}>
               {#if g && !filtered}
                 {#each shownEdges(g.passes, (p) => Math.min(p.from, p.to)) as p}<path
-                    d={curve(x(p.from), 0, x(p.to), ROW)}
+                    d={curve(laneX(p.from), 0, laneX(p.to), ROW)}
                     stroke={laneColor(p.color)}
                   />{/each}
                 {#each shownEdges(g.incoming, (p) => Math.min(p.from, g.col)) as p}<path
-                    d={curve(x(p.from), 0, x(g.col), ROW / 2)}
+                    d={curve(laneX(p.from), 0, laneX(g.col), ROW / 2)}
                     stroke={laneColor(p.color)}
                   />{/each}
                 {#each shownEdges(g.outgoing, (p) => Math.min(p.to, g.col)) as p}<path
-                    d={curve(x(g.col), ROW / 2, x(p.to), ROW)}
+                    d={curve(laneX(g.col), ROW / 2, laneX(p.to), ROW)}
                     stroke={laneColor(p.color)}
                   />{/each}
                 <circle
-                  cx={x(g.col)}
+                  cx={laneX(g.col)}
                   cy={ROW / 2}
                   r={c.parents.length > 1 ? 3 : 4}
                   fill={laneColor(g.color)}
