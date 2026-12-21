@@ -175,6 +175,8 @@
     if (!c) return
     selHash = c.hash
     detail = null
+    // an earlier pick's details still loading must not land on this one
+    detailLoad.cancel()
     const r = repo()
     if (!r || c.uncommitted) return
     await detailLoad.run(
