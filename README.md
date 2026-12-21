@@ -18,7 +18,7 @@ Built with Tauri 2 (Rust) and Svelte 5. The installer is about 2–5 MB.
 - **A worktree per task, start to finish.** Create one with your `.env` files copied in; review everything it changed since it forked, file by file, ticking off what you've read; land it with a merge, squash or rebase and remove the worktree and branch. Made for running several coding agents side by side.
 - **Rewrite history without fear.** Squash non-adjacent commits, fix up an older commit, interactive rebase with no editor, undo commit; commits already on the shared main branch are refused.
 - **Pushes that explain themselves.** A rejected push lists the commits you lack and who wrote them; a force push is pinned to what you saw and never hits a protected branch.
-- Also: line and hunk staging, a 3-way merge tool, word-level and image diffs, blame with line history, `stashwick .` from a terminal, 7 languages.
+- Also: line and hunk staging, a 3-way merge tool, word-level and image diffs, blame with line history, a commit graph drawn like IntelliJ IDEA's with clickable `#123` and tracker links, Create Pull Request from a branch, `stashwick .` from a terminal, 7 languages.
 
 Everything it does, area by area, with the keyboard shortcuts: **[user guide](guide/README.md)** (English).
 

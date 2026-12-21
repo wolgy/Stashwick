@@ -18,7 +18,7 @@ Construit avec Tauri 2 (Rust) et Svelte 5. L'installeur pèse environ 2 à 5 Mo.
 - **Un arbre de travail par tâche, du début à la fin.** Créez-le avec vos fichiers `.env` copiés ; relisez tout ce qu’il a changé depuis sa création, fichier par fichier, en cochant ce que vous avez lu ; intégrez-le par fusion, squash ou rebase, puis supprimez l’arbre de travail et la branche. Conçu pour faire travailler plusieurs agents de code en parallèle.
 - **Réécrire l’historique sans crainte.** Squash de commits non adjacents, fixup dans un commit plus ancien, rebase interactif sans éditeur, annulation de commit ; les commits déjà sur la branche principale partagée sont refusés.
 - **Des push qui s’expliquent.** Un push rejeté liste les commits qui vous manquent et leurs auteurs ; un push forcé est verrouillé sur ce que vous avez vu et ne vise jamais une branche protégée.
-- Et aussi : indexation par ligne et par hunk, outil de fusion à 3 volets, diffs mot à mot et d’images, blame avec historique des lignes, `stashwick .` depuis un terminal, 7 langues.
+- Et aussi : indexation par ligne et par hunk, outil de fusion à 3 volets, diffs mot à mot et d’images, blame avec historique des lignes, un graphe des commits dessiné comme celui d’IntelliJ IDEA avec des liens `#123` et vers votre outil de suivi, pull request depuis le menu d’une branche, `stashwick .` depuis un terminal, 7 langues.
 
 Tout ce qu’il fait, par domaine, avec les raccourcis clavier : **[guide d’utilisation](guide/README.md)** (en anglais).
 

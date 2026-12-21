@@ -18,7 +18,7 @@ Gebaut mit Tauri 2 (Rust) und Svelte 5. Der Installer ist etwa 2–5 MB groß.
 - **Ein Worktree pro Aufgabe, von Anfang bis Ende.** Lege ihn mit kopierten `.env`-Dateien an; prüfe alles, was er seit der Abzweigung geändert hat, Datei für Datei, und hake ab, was du gelesen hast; bring ihn per Merge, Squash oder Rebase ein und entferne Worktree und Branch. Gemacht, um mehrere Coding-Agents parallel arbeiten zu lassen.
 - **Historie ohne Angst umschreiben.** Nicht benachbarte Commits squashen, Fixup in einen älteren Commit, interaktiver Rebase ohne Editor, Commit rückgängig machen; Commits, die schon auf dem gemeinsamen Hauptbranch liegen, werden abgelehnt.
 - **Pushes, die sich erklären.** Ein abgelehnter Push zeigt die Commits, die dir fehlen, und wer sie geschrieben hat; ein Force-Push ist an das gebunden, was du gesehen hast, und trifft nie einen geschützten Branch.
-- Außerdem: einzelne Zeilen und Hunks stagen, 3-Wege-Merge-Tool, wortgenaue Diffs und Bild-Diffs, Blame mit Zeilenhistorie, `stashwick .` aus dem Terminal, 7 Sprachen.
+- Außerdem: einzelne Zeilen und Hunks stagen, 3-Wege-Merge-Tool, wortgenaue Diffs und Bild-Diffs, Blame mit Zeilenhistorie, ein Commit-Graph wie in IntelliJ IDEA mit klickbaren `#123`- und Tracker-Links, Pull Request aus dem Branch-Menü, `stashwick .` aus dem Terminal, 7 Sprachen.
 
 Alles, was es kann, nach Bereichen und mit den Tastenkürzeln: **[Benutzerhandbuch](guide/README.md)** (auf Englisch).
 
