@@ -27,6 +27,7 @@ import {
 import {
   app,
   op,
+  opOutcome,
   newOpId,
   cancelDone,
   dialog,
@@ -312,17 +313,12 @@ const PUSH_REJECTED: ErrorCode[] = ['push-diverged', 'push-stale-lease', 'push-r
 
 /** Push `branch` (null = current; `br` its name); `expected`: the lease of a force push (api.push). */
 async function pushOp(branch: string | null, br: string, force: boolean, tags: boolean, expected: string | null = null) {
-  let rejected = null as { err: string; code: ErrorCode } | null
-  await op(t('actions.pushTitle', { branch: br }), (x, cancel) => api.push(x, branch, force, tags, expected, cancel), {
+  const out = await opOutcome(t('actions.pushTitle', { branch: br }), (x, cancel) => api.push(x, branch, force, tags, expected, cancel), {
     success: t('actions.pushed', { branch: br }),
     cancellable: true,
-    handled: (err, code) => {
-      if (!code || !PUSH_REJECTED.includes(code)) return false
-      rejected = { err, code }
-      return true
-    },
+    expect: PUSH_REJECTED,
   })
-  if (rejected) await pushRejected(branch, br, tags, rejected.err, rejected.code)
+  if (out && !out.ok && out.code && PUSH_REJECTED.includes(out.code)) await pushRejected(branch, br, tags, out.err, out.code)
 }
 
 /**
@@ -422,16 +418,15 @@ export async function checkout(b: { name: string; kind: BranchInfo['kind'] | 'co
  * in the stash. `label`: how the user knows the ref; `success`: the toast after a plain checkout.
  */
 async function checkoutCarrying(name: string, kind: CheckoutKind, label: string, success?: string) {
-  let refused: string | null = null
-  await op(t('actions.opCheckout', { ref: label }), (r) => api.checkout(r, name, kind), {
+  const tried = await opOutcome(t('actions.opCheckout', { ref: label }), (r) => api.checkout(r, name, kind), {
     success,
-    handled: (err, code) => code === 'local-changes' && ((refused = err), true),
+    expect: ['local-changes'],
   })
-  if (refused === null) return
+  if (tried?.ok !== false || tried.code !== 'local-changes') return
   const res = await dialog({
     title: t('actions.carryTitle', { ref: label }),
     message: t('actions.carryMessage', { ref: label }),
-    detail: refused,
+    detail: tried.err,
     ok: t('actions.carryChanges'),
     alt: { label: t('actions.stashAndCheckout') },
   })
@@ -490,11 +485,11 @@ const isProtectedBranch = (name: string | null | undefined) =>
 
 /** Delete a branch (`-d`); when it isn't fully merged, offer to force it. True when it was deleted. */
 async function deleteBranchNamed(name: string, kind: BranchScope) {
-  let notMerged = false
-  const res = await op(t('actions.opDelete', { branch: name }), (r) => api.deleteBranch(r, name, kind, false), {
-    handled: (_, code) => (notMerged = code === 'branch-not-merged'),
+  const out = await opOutcome(t('actions.opDelete', { branch: name }), (r) => api.deleteBranch(r, name, kind, false), {
+    expect: ['branch-not-merged'],
   })
-  if (res !== undefined) return true
+  if (out?.ok) return true
+  const notMerged = out?.code === 'branch-not-merged'
   if (!notMerged || !(await confirm(t('actions.notMergedTitle'), t('actions.notMerged', { branch: name }), t('actions.forceDelete'), true)))
     return false
   return (await op(t('actions.opForceDelete', { branch: name }), (r) => api.deleteBranch(r, name, kind, true))) !== undefined
@@ -1051,8 +1046,7 @@ export async function finishWorktree(path: string) {
           : t('actions.doneRebased', bt),
   ]
   if (res.remove && at) {
-    const ok = await removeWorktreeAt(at, path, affects)
-    if (ok === undefined) {
+    if (!(await removeWorktreeAt(at, path, affects))) {
       deleteBranch = false
       done.push(t('actions.doneKept', { branch }))
     } else {
@@ -1357,17 +1351,13 @@ export async function interactiveRebaseFrom(c: Commit) {
  * (the dialog stays open to fix the plan); true when it ran, stopped at an `edit` line or a conflict.
  */
 export async function runInteractiveRebase(from: string, steps: RebaseStep[]) {
-  const n = steps.length
-  let failed = false
-  const res = await op(t('actions.opInteractiveRebase', { count: n }), (x) => api.interactiveRebase(x, from, steps), {
-    handled: () => ((failed = true), false),
-  })
-  const stopped = app.status?.state.kind === 'rebasing'
-  if (res !== undefined) {
-    if (stopped) toast('info', t('actions.rebaseStoppedEdit'), 9000)
+  const out = await opOutcome(t('actions.opInteractiveRebase', { count: steps.length }), (x) => api.interactiveRebase(x, from, steps))
+  const paused = app.status?.state.kind === 'rebasing'
+  if (out?.ok) {
+    if (paused) toast('info', t('actions.rebaseStoppedEdit'), 9000)
     else toast('success', t('actions.rebaseFinished'))
   }
-  return !failed || stopped
+  return out?.ok !== false || paused
 }
 
 /**
@@ -1381,10 +1371,16 @@ export async function commitChanges(
 ): Promise<boolean> {
   const st = app.status
   if (!st) return false
-  if (o.conflicts) return (toast('error', t('actions.resolveConflictsFirst')), false)
+  if (o.conflicts) {
+    toast('error', t('actions.resolveConflictsFirst'))
+    return false
+  }
   const merging = st.state.kind === 'merging'
   if (!o.staged && !o.amend) {
-    if (!o.unstaged.length && !st.state.kind) return (toast('info', t('actions.nothingToCommit')), false)
+    if (!o.unstaged.length && !st.state.kind) {
+      toast('info', t('actions.nothingToCommit'))
+      return false
+    }
     if (o.unstaged.length) {
       if (
         !(await confirm(
@@ -1397,7 +1393,10 @@ export async function commitChanges(
       if ((await op(t('actions.opStageAll'), (r) => api.stage(r, o.unstaged))) === undefined) return false
     }
   }
-  if (!message.trim() && !o.amend && !merging) return (toast('error', t('actions.enterMessage')), false)
+  if (!message.trim() && !o.amend && !merging) {
+    toast('error', t('actions.enterMessage'))
+    return false
+  }
   const res = await op(o.amend ? t('actions.opAmend') : t('actions.opCommit'), (r) =>
     !message.trim() && merging ? api.sequencer(r, 'merge', 'continue') : api.commit(r, message, o.amend, o.signoff),
   )
@@ -1766,17 +1765,20 @@ export async function newWorktree(from?: { name: string; kind: string; remote?: 
 /** git worktree remove, run in `main`; offers a force remove when it has local changes. undefined: not removed. */
 async function removeWorktreeAt(main: string, path: string, affects?: string[]) {
   const name = repoName(path)
-  let dirty = false
-  const ok = await op(t('actions.opRemoveWorktree', { worktree: name }), () => api.worktreeAction(main, 'remove', path), {
-    handled: (_, code) => (dirty = code === 'worktree-dirty'),
+  const out = await opOutcome(t('actions.opRemoveWorktree', { worktree: name }), () => api.worktreeAction(main, 'remove', path), {
+    expect: ['worktree-dirty'],
     affects,
   })
+  if (out?.ok) return true
   if (
-    !dirty ||
+    out?.code !== 'worktree-dirty' ||
     !(await confirm(t('actions.worktreeDirtyTitle'), t('actions.worktreeDirty', { worktree: name }), t('actions.forceRemove'), true))
   )
-    return ok
-  return op(t('actions.opForceRemoveWorktree', { worktree: name }), () => api.worktreeAction(main, 'force-remove', path), { affects })
+    return false
+  const forced = await op(t('actions.opForceRemoveWorktree', { worktree: name }), () => api.worktreeAction(main, 'force-remove', path), {
+    affects,
+  })
+  return forced !== undefined
 }
 
 /** Remove a linked worktree and, if ticked in the dialog (it is by default), the branch it has checked out. */
@@ -1808,7 +1810,7 @@ export async function removeWorktree(w: Worktree) {
   // run from the main worktree (and step out of it first), so removing the worktree you are in also works
   const main = await mainWorktree(r)
   if (samePath(r, w.path)) await openWorktree(main)
-  if ((await removeWorktreeAt(main, w.path)) === undefined) return
+  if (!(await removeWorktreeAt(main, w.path))) return
   forgetRepoPath(w.path, main)
   // the remote branch only goes when the local one is gone too (or was meant to stay)
   let keptLocal = false
@@ -1976,16 +1978,12 @@ export async function initRepository() {
   const dir = await open({ directory: true, title: t('actions.chooseInitFolder') })
   if (!dir || Array.isArray(dir)) return
   const title = t('actions.opInit', { name: repoName(dir) })
-  let inside = ''
-  let out = await op(title, () => api.initRepo(dir, false), {
-    global: true,
-    handled: (e, code) => !!(inside = code === 'inside-repository' ? e : ''),
-  })
-  if (inside) {
-    if (!(await confirm(t('actions.insideRepoTitle'), t('actions.insideRepo', { error: inside }), t('actions.createRepository')))) return
-    out = await op(title, () => api.initRepo(dir, true), { global: true })
+  let out = await opOutcome(title, () => api.initRepo(dir, false), { global: true, expect: ['inside-repository'] })
+  if (out?.ok === false && out.code === 'inside-repository') {
+    if (!(await confirm(t('actions.insideRepoTitle'), t('actions.insideRepo', { error: out.err }), t('actions.createRepository')))) return
+    out = await opOutcome(title, () => api.initRepo(dir, true), { global: true })
   }
-  if (out === undefined) return
+  if (!out?.ok) return
   await addRepoPaths([dir])
   await openWorktree(dir)
 }

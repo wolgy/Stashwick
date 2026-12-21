@@ -7,8 +7,6 @@
     app,
     initApp,
     refreshAll,
-    refreshStatus,
-    refreshSummaries,
     workspace,
     setActiveRepo,
     closeTab,
@@ -16,11 +14,8 @@
     syncWatch,
     watchFailed,
     onRepoChanged,
-    refreshActive,
-    refreshPolled,
-    polled,
     openLaunches,
-    refreshStaleSummaries,
+    startRefreshLoop,
     setCopySource,
     copySelectedName,
     toggleSidebar,
@@ -87,17 +82,7 @@
   onMount(() => {
     // then the repositories asked for on the command line (`stashwick .`)
     initApp().then(openLaunches)
-    const isPolled = (p: string | null) => !!p && polled.has(p)
-    // watched: the active repository's status, a cheap check for anything the watcher missed, and
-    // the other sidebar rows (not watched) unless they were loaded in the last 30 s; otherwise
-    // everything, edited files included (nothing else reports those)
-    const onFocus = () => {
-      if (!watching()) return void refreshAll(true)
-      if (isPolled(app.config.activeRepo)) refreshActive(true, true)
-      else refreshStatus()
-      refreshStaleSummaries(30000)
-    }
-    window.addEventListener('focus', onFocus)
+    const stopRefreshLoop = startRefreshLoop()
     const off = [
       listen<RepoChanged>('repo-changed', ({ payload: e }) => onRepoChanged(e.path, e.refs, e.files)),
       listen<WatchFailure>('watch-failed', ({ payload: f }) => watchFailed([localizeDeep(f)])),
@@ -105,25 +90,9 @@
       listen<AskpassPrompt>('askpass', ({ payload }) => onAskpass(payload)),
       listen<number>('askpass-withdrawn', ({ payload }) => onAskpassWithdrawn(payload)),
     ]
-    // Watching: the active repository's status on focus, the other sidebar rows on focus and every
-    // 90 s while focused, and a repository that can't be watched like below. Not watching: the open
-    // repository every 4 s while focused, all summaries every 30 s while focused. Nothing runs in the
-    // background but the watcher.
-    const t1 = setInterval(() => {
-      if (document.hasFocus() && !app.busy && (!watching() || isPolled(app.config.activeRepo))) refreshStatus()
-    }, 4000)
-    const t2 = setInterval(() => {
-      if (app.busy || !document.hasFocus()) return
-      if (watching()) refreshPolled()
-      else refreshSummaries()
-    }, 30000)
-    const t3 = setInterval(() => watching() && !app.busy && document.hasFocus() && refreshSummaries(), 90000)
     return () => {
-      window.removeEventListener('focus', onFocus)
+      stopRefreshLoop()
       for (const u of off) u.then((f) => f())
-      clearInterval(t1)
-      clearInterval(t2)
-      clearInterval(t3)
     }
   })
 

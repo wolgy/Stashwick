@@ -385,9 +385,9 @@ export function toggleGroupByDir() {
 
 /** a theme the Settings panel shows before it is saved; applyTheme uses it, also on systemLight's change */
 let themePreview: Settings['theme'] | null = null
-export function previewTheme(t: Settings['theme'] | null) {
-  if (t === themePreview) return
-  themePreview = t
+export function previewTheme(theme: Settings['theme'] | null) {
+  if (theme === themePreview) return
+  themePreview = theme
   applyTheme()
 }
 
@@ -398,11 +398,11 @@ systemLight?.addEventListener('change', () => applyTheme())
  *  The native window (macOS title bar) follows too, null = the system's; a forced window theme also
  *  sets prefers-color-scheme, so back on 'auto' systemLight's change event re-resolves the page. */
 export function applyTheme() {
-  const t = themePreview ?? app.config.settings.theme
-  document.documentElement.dataset.theme = t === 'auto' ? (systemLight?.matches ? 'light' : 'dark') : t
+  const theme = themePreview ?? app.config.settings.theme
+  document.documentElement.dataset.theme = theme === 'auto' ? (systemLight?.matches ? 'light' : 'dark') : theme
   if (isTauri())
     getCurrentWindow()
-      .setTheme(t === 'auto' ? null : t)
+      .setTheme(theme === 'auto' ? null : theme)
       .catch(() => {})
 }
 
@@ -413,15 +413,15 @@ export function toast(kind: Toast['kind'], text: string, ms = kind === 'error' ?
   app.toasts.push({ id, kind, text, ms, timer: setTimeout(() => dismissToast(id), ms) })
 }
 export function dismissToast(id: number) {
-  clearTimeout(app.toasts.find((t) => t.id === id)?.timer)
-  app.toasts = app.toasts.filter((t) => t.id !== id)
+  clearTimeout(app.toasts.find((toast) => toast.id === id)?.timer)
+  app.toasts = app.toasts.filter((toast) => toast.id !== id)
 }
 /** Keep a toast while the pointer is on it (to read, select or copy its text); it gets its full time again after. */
 export function holdToast(id: number, hold: boolean) {
-  const t = app.toasts.find((t) => t.id === id)
-  if (!t) return
-  clearTimeout(t.timer)
-  if (!hold) t.timer = setTimeout(() => dismissToast(id), t.ms)
+  const held = app.toasts.find((toast) => toast.id === id)
+  if (!held) return
+  clearTimeout(held.timer)
+  if (!hold) held.timer = setTimeout(() => dismissToast(id), held.ms)
 }
 
 // ───────── ⌘C on a selected row ─────────
@@ -468,19 +468,18 @@ export function logConsole(title: string, output: string, ok: boolean, repoPath:
 
 // ───────── dialogs / menus ─────────
 let dialogChain: Promise<unknown> = Promise.resolve()
+/** dialogs closed (closeDialog) while still waiting for their turn: skipped when it comes */
+const closedDialogs = new Set<string>()
 /** Show a dialog; resolves with its values, or null when cancelled. One shows at a time: a dialog asked
  *  for while another is open (a sign-in prompt arriving mid-dialog) waits for it to close. */
 export function dialog(spec: Omit<DialogSpec, 'resolve'>): Promise<Record<string, any> | null> {
-  const shown = dialogChain.then(() =>
-    spec.id && closedDialogs.delete(spec.id)
-      ? null
-      : new Promise<Record<string, any> | null>((resolve) => (app.dialog = { ...spec, resolve })),
-  )
+  const shown = dialogChain.then(() => {
+    if (spec.id && closedDialogs.delete(spec.id)) return null
+    return new Promise<Record<string, any> | null>((resolve) => (app.dialog = { ...spec, resolve }))
+  })
   dialogChain = shown
   return shown
 }
-/** dialogs closed (closeDialog) while still waiting for their turn: skipped when it comes */
-const closedDialogs = new Set<string>()
 /** Close dialog `id` as if cancelled: the open one, or one still waiting for its turn. */
 export function closeDialog(id: string) {
   const d = app.dialog
@@ -516,15 +515,15 @@ export function showMenu(e: MouseEvent, items: (MenuItem | '-')[]) {
 // asked again meanwhile, it runs once more afterwards (see singleFlight).
 
 /** files the watcher reported since the last status load started; null: unknown; undefined: none noted */
-let touched: Set<string> | null | undefined
+let watcherFiles: Set<string> | null | undefined
 /** Note what changed before a status load (see app.statusFiles); null: unknown. */
 function touch(files: string[] | null) {
-  touched = files === null || touched === null ? null : new Set([...(touched ?? []), ...files])
+  watcherFiles = files === null || watcherFiles === null ? null : new Set([...(watcherFiles ?? []), ...files])
 }
 const loadStatus = singleFlight(async (r: string) => {
   if (repo() !== r) return
-  const files = touched ? [...touched] : null
-  touched = undefined
+  const files = watcherFiles ? [...watcherFiles] : null
+  watcherFiles = undefined
   try {
     const st = await api.status(r)
     if (repo() !== r) return
@@ -637,14 +636,14 @@ let lastTreeKey = ''
 let lastRefsKey = ''
 /**
  * After a refresh, the views reload on what changed: treeToken when the status differs or
- * `touched` (files may have changed without changing it: the watcher saw a change, an operation
+ * with `forceReload` (files may have changed without changing it: the watcher saw a change, an operation
  * ran, F5), refsToken (with `refs`: the branches were loaded too) when HEAD or a ref moved.
  */
-function bumpTokens(refs: boolean, touched: boolean) {
+function bumpTokens(refs: boolean, forceReload: boolean) {
   const r = app.config.activeRepo
   const st = app.status
   const tree = `${r}\0${st?.state.kind}\0${st?.files.map((f) => `${f.index}${f.worktree}${f.path}\0${f.origPath ?? ''}`).join('\0')}`
-  if (touched || tree !== lastTreeKey) {
+  if (forceReload || tree !== lastTreeKey) {
     lastTreeKey = tree
     app.treeToken++
   }
@@ -666,14 +665,15 @@ export async function refreshAll(reload = false) {
 
 /**
  * The active repository only: its status (which also updates its sidebar row) and, with `refs`
- * (HEAD, refs or config changed), its branches and summary. `touched`: see bumpTokens.
+ * (HEAD, refs or config changed), its branches and summary. `forceReload`: see bumpTokens;
+ * `files`: what the watcher saw change (app.statusFiles).
  */
-export async function refreshActive(refs: boolean, touched = false, files: string[] | null = null) {
+export async function refreshActive(refs: boolean, forceReload = false, files: string[] | null = null) {
   const r = repo()
   if (!r) return
   touch(refs ? null : files)
   await Promise.all(refs ? [loadStatus(r), loadBranches(r), refreshSummary(r)] : [loadStatus(r)])
-  if (repo() === r) bumpTokens(refs, touched)
+  if (repo() === r) bumpTokens(refs, forceReload)
 }
 
 /** Checkouts sharing refs with `path`: itself, its main checkout and that one's visible worktrees. */
@@ -699,7 +699,7 @@ async function refreshAffected(affects: string[] = []) {
 // change, debounced. Watching every checkout of a workspace cost CPU on every build or install in
 // any of them and, on Linux, an inotify watch per folder of each. The other sidebar rows are
 // refreshed when the app gets focus, now and then while it has it, and after our own operations;
-// see App.svelte for the timers. If the active repository can't be watched (inotify's limit on
+// see startRefreshLoop. If the active repository can't be watched (inotify's limit on
 // Linux), it is polled like before.
 
 /** paths that can't be watched: polled instead */
@@ -788,6 +788,50 @@ export function refreshPolled() {
   return Promise.all([...polled].map(refreshSummary))
 }
 
+const STATUS_POLL_MS = 4000
+const SUMMARIES_POLL_MS = 30_000
+const WATCHED_SUMMARIES_MS = 90_000
+/** on focus while watching, the sidebar rows loaded more recently than this are left alone */
+const FOCUS_SUMMARIES_FRESH_MS = 30_000
+
+/**
+ * Refresh what the watcher doesn't report, while the window has focus (nothing runs in the
+ * background but the watcher). Watching: on focus, the active repository's status (a cheap check
+ * for anything the watcher missed; all of it when it is polled) and the sidebar rows not loaded in
+ * the last 30 s; while focused, the polled rows every 30 s, every row every 90 s, and a polled
+ * active repository's status every 4 s. Not watching: everything on focus, edited files included
+ * (nothing else reports those); while focused, the active repository's status every 4 s and every
+ * row every 30 s. Returns the function that stops it.
+ */
+export function startRefreshLoop(): () => void {
+  const focusedAndIdle = () => document.hasFocus() && !app.busy
+  const activePolled = () => !!app.config.activeRepo && polled.has(app.config.activeRepo)
+  const onFocus = () => {
+    if (!watching()) return void refreshAll(true)
+    if (activePolled()) refreshActive(true, true)
+    else refreshStatus()
+    refreshStaleSummaries(FOCUS_SUMMARIES_FRESH_MS)
+  }
+  window.addEventListener('focus', onFocus)
+  const timers = [
+    setInterval(() => {
+      if (focusedAndIdle() && (!watching() || activePolled())) refreshStatus()
+    }, STATUS_POLL_MS),
+    setInterval(() => {
+      if (!focusedAndIdle()) return
+      if (watching()) refreshPolled()
+      else refreshSummaries()
+    }, SUMMARIES_POLL_MS),
+    setInterval(() => {
+      if (focusedAndIdle() && watching()) refreshSummaries()
+    }, WATCHED_SUMMARIES_MS),
+  ]
+  return () => {
+    window.removeEventListener('focus', onFocus)
+    for (const timer of timers) clearInterval(timer)
+  }
+}
+
 // ───────── operations ─────────
 /** The operations running, latest last: `app.busy` shows the latest, `app.busyCancel` its cancel id. */
 const running: { title: string; cancel: number | null }[] = []
@@ -818,56 +862,70 @@ export function cancelDone(id: number) {
   return i >= 0
 }
 
+interface OpOptions {
+  /** the toast after it succeeded */
+  success?: string
+  /** it doesn't need an active repository (clone, init); `fn` gets '' */
+  global?: boolean
+  /** checkouts it changes besides the active repository's (see refreshAffected) */
+  affects?: string[]
+  /** the status bar offers Cancel while it runs; `fn` gets the id to pass to the command (fetch, push) */
+  cancellable?: boolean
+}
+
+/** How an operation ended (opOutcome): its result, or git's error text and its code (api.ts, ErrorCode). */
+export type OpOutcome<T> = { ok: true; value: T } | { ok: false; err: string; code: ErrorCode | null }
+
 /**
- * Run a git operation with busy indicator, console log, toast on error and refresh.
- * `handled`: called with the error text and its code (api.ts, ErrorCode); return true when the
- * caller deals with this specific failure itself (no error toast), e.g. to offer a force variant.
- * `global`: the operation doesn't need an active repository (clone, init); `fn` gets ''.
- * `affects`: checkouts it changes besides the active repository's (see refreshAffected).
- * `cancellable`: the status bar offers Cancel while it runs; `fn` gets the id to pass to the command
- * (fetch, push). A cancelled operation gets a Console entry, no toast, and no `handled` call.
+ * Run a git operation with busy indicator, Console entry, toast on error and refresh, and say how it
+ * ended. A failure shows an error toast unless its code is in `expect`: the caller deals with those
+ * itself, e.g. by offering a force variant. null: it didn't run (no active repository and not
+ * `global`), or it was cancelled (a Console entry, no toast).
  * The Console entry and the refresh go to the repository it started in, also when another one was
  * selected meanwhile.
  */
-export async function op<T>(
+export async function opOutcome<T>(
   title: string,
   fn: (repo: string, cancel?: number) => Promise<T>,
-  opts: {
-    success?: string
-    handled?: (err: string, code: ErrorCode | null) => boolean
-    global?: boolean
-    affects?: string[]
-    cancellable?: boolean
-  } = {},
-) {
+  opts: OpOptions & { expect?: ErrorCode[] } = {},
+): Promise<OpOutcome<T> | null> {
   const r = repo()
-  if (!r && !opts.global) return undefined
+  if (!r && !opts.global) return null
   // a global operation (clone, init) has no repository of its own: the one it selected, if any
   const log = (output: string, ok: boolean) => logConsole(title, output, ok, r ?? repo() ?? '')
   const busy = { title, cancel: opts.cancellable ? newOpId() : null }
   setBusy(busy, true)
   try {
-    const res = await fn(r ?? '', busy.cancel ?? undefined)
+    const value = await fn(r ?? '', busy.cancel ?? undefined)
     // a result object may carry git's output too (CarryOutcome)
-    const out = typeof res === 'string' ? res : (res as { output?: unknown } | null)?.output
+    const out = typeof value === 'string' ? value : (value as { output?: unknown } | null)?.output
     log(typeof out === 'string' ? out : '', true)
     if (opts.success) toast('success', opts.success)
-    return res
+    return { ok: true, value }
   } catch (e) {
-    const msg = String(e)
+    const err = String(e)
     const code = e instanceof IpcError ? e.code : null
     if (code === 'cancelled') {
-      log(msg, true)
-      return undefined
+      log(err, true)
+      return null
     }
-    log(msg, false)
-    if (!opts.handled?.(msg, code)) toast('error', t('store.opFailed', { title, error: msg }))
-    return undefined
+    log(err, false)
+    if (!code || !opts.expect?.includes(code)) toast('error', t('store.opFailed', { title, error: err }))
+    return { ok: false, err, code }
   } finally {
     setBusy(busy, false)
     if (busy.cancel !== null) cancelDone(busy.cancel)
     await refreshAffected([...(r ? [r] : []), ...(opts.affects ?? [])])
   }
+}
+
+/**
+ * Run a git operation like opOutcome, for a caller that only needs its result: undefined when it
+ * failed (with an error toast), was cancelled or didn't run.
+ */
+export async function op<T>(title: string, fn: (repo: string, cancel?: number) => Promise<T>, opts: OpOptions = {}) {
+  const out = await opOutcome(title, fn, opts)
+  return out?.ok ? out.value : undefined
 }
 
 // ───────── sign-in prompts (see src-tauri/src/askpass.rs) ─────────
