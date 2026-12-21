@@ -563,6 +563,13 @@ mod tests {
         // overview details
         let d = repo_details(&ff);
         assert_eq!(d.base.as_deref(), Some("origin/main"));
+        // the branch list marks it, and its own local branch for the graph's main line
+        let mut marked: Vec<_> = crate::git::branches::branches(&ff).unwrap().into_iter()
+            .filter(|b| b.base || b.base_local)
+            .map(|b| (b.name, b.base, b.base_local))
+            .collect();
+        marked.sort();
+        assert_eq!(marked, [("main".to_string(), false, true), ("origin/main".to_string(), true, false)]);
         assert!(d.last_commit > 0);
         assert_eq!(repo_details(&no_remote).base.as_deref(), Some("main"));
         assert_eq!(summary(&wt).upstream.as_deref(), Some("origin/feature"));

@@ -88,6 +88,23 @@ pub(super) fn has_conflicts(repo: &Path) -> R<bool> {
     Ok(!run(repo, &["ls-files", "-u"])?.is_empty())
 }
 
+/// Whether the index matches HEAD: nothing is staged, a commit now would be empty.
+pub(super) fn nothing_staged(repo: &Path) -> R<bool> {
+    Ok(run_full(repo, &["diff", "--cached", "--quiet"], None)?.ok)
+}
+
+/// Run `checkout` (a `git checkout` in `repo`). One that switched and then failed, because a
+/// post-checkout hook exited non-zero (Git LFS's hook without git-lfs installed), counts as checked
+/// out: git can't undo the switch, so reporting a failure would hide that the branch changed.
+/// Its error comes back as the output. HEAD's file (`ref: refs/heads/x`, or a hash when detached)
+/// tells whether it switched.
+pub(super) fn run_checkout(repo: &Path, checkout: impl FnOnce() -> R<String>) -> R<String> {
+    let head_file = git_dir(repo)?.join("HEAD");
+    let head = || std::fs::read_to_string(&head_file).ok();
+    let before = head();
+    checkout().or_else(|e| if head() != before { Ok(e) } else { Err(e) })
+}
+
 pub(super) fn has_branch(repo: &Path, name: &str) -> bool {
     run(repo, &["rev-parse", "--verify", "-q", &format!("refs/heads/{name}")]).is_ok()
 }

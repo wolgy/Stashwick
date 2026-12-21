@@ -31,4 +31,9 @@ protected?: boolean,
  * the base branch work is compared with and merged into (the chosen one, else the automatic
  * one: see workspace.rs base_ref), marked in the branch tree
  */
-base?: boolean, };
+base?: boolean, 
+/**
+ * local branches only: the remote base branch's own local branch (origin/main → main), whether
+ * or not it tracks it; as workspace.rs local_base, without its main/master fallback
+ */
+baseLocal?: boolean, };

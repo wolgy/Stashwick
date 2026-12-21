@@ -296,6 +296,11 @@ async function pushRejected(branch: string | null, br: string, tags: boolean, er
   await (target ? pullBranch(target) : pull())
 }
 
+/** The current repository's files with staged changes (a conflicted file's index entry isn't one). */
+function stagedFiles() {
+  return (app.status?.files ?? []).filter((f) => !f.conflict && !f.untracked && f.index !== ' ')
+}
+
 /** The other worktree a local branch is checked out in, if any. */
 export function otherWorktree(b: { kind: string; worktree?: string | null }) {
   const r = repo()
@@ -438,7 +443,7 @@ export async function mergeInto(rev: string) {
   let message = ''
   if (method === 'squash') {
     // the backend refuses too; asked here before the message is written
-    if ((app.status?.files ?? []).some((f) => !f.conflict && !f.untracked && f.index !== ' ')) return toast('error', t('be.branches.squashStaged'))
+    if (stagedFiles().length) return toast('error', t('be.branches.squashStaged'))
     const m = await dialog({
       title: t('actions.squashMergeTitle', { rev, current: cur }),
       fields: [{ key: 'message', label: t('actions.commitMessage'), type: 'textarea', value: squashMessage(rev, incoming ?? []) }],
@@ -1203,7 +1208,7 @@ export async function undoCommit(c: Commit) {
 export async function fixupCommit(c: Commit) {
   const r = repo()
   if (!r) return
-  const staged = (app.status?.files ?? []).filter((f) => !f.conflict && !f.untracked && f.index !== ' ')
+  const staged = stagedFiles()
   if (!staged.length) return toast('info', t('actions.stageFirst'))
   const isHead = app.status?.head === c.hash
   const p = await pushedOf(r, [c.hash])

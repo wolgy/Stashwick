@@ -1,10 +1,10 @@
 //! Branches and tags: list, check out, create, delete, merge, rebase, reset.
 
 use super::*;
-use super::finish::{current_branch, end_pending_squash, leave_pending_squash};
+use super::finish::{current_branch, end_pending_squash, squash_merge, Squashed};
 use super::log::{commit_parents, default_branches};
 use super::remote::{split_remote, split_remote_ref};
-use super::repo::{has_branch, has_conflicts};
+use super::repo::{has_branch, has_conflicts, nothing_staged, run_checkout};
 use super::protect::{ensure_rebase_keeps_protected, protected_names};
 use super::workspace::base_ref;
 
@@ -65,6 +65,11 @@ pub struct BranchInfo {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     #[cfg_attr(test, ts(as = "Option<bool>", optional))]
     pub base: bool,
+    /// local branches only: the remote base branch's own local branch (origin/main → main), whether
+    /// or not it tracks it; as workspace.rs local_base, without its main/master fallback
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(test, ts(as = "Option<bool>", optional))]
+    pub base_local: bool,
 }
 
 const BRANCH_FORMAT: &str = "--format=%(refname)%1f%(if)%(*objectname)%(then)%(*objectname)%(else)%(objectname)%(end)%1f%(upstream:short)%1f%(upstream)%1f%(HEAD)%1f%(creatordate:unix)%1f%(worktreepath)%1f%(objecttype)%1f%(if:equals=refs/tags)%(refname:rstrip=-2)%(then)%(contents:subject)%(end)";
@@ -177,6 +182,13 @@ pub fn branches(repo: &Path) -> R<Vec<BranchInfo>> {
     }
     if let Some(base) = base_ref(repo) {
         out.iter_mut().filter(|b| b.full == base).for_each(|b| b.base = true);
+        let own_local = out.iter().find(|b| b.base && b.kind == BranchKind::Remote).and_then(|b| {
+            let remote = b.remote.as_deref()?;
+            Some(b.name.strip_prefix(remote)?.strip_prefix('/')?.to_string())
+        });
+        if let Some(own_local) = own_local {
+            out.iter_mut().filter(|b| b.kind == BranchKind::Local && b.name == own_local).for_each(|b| b.base_local = true);
+        }
     }
     out.extend(tags(repo)?);
     // newest first, like for-each-ref --sort=-creatordate (ties by name)
@@ -225,6 +237,7 @@ fn parse_branches(raw: &str, remotes: &[String]) -> Vec<BranchInfo> {
             subject: f[8].into(),
             protected: false, // branches()
             base: false,      // branches()
+            base_local: false, // branches()
         });
     }
     out
@@ -235,21 +248,26 @@ pub fn remote_names(repo: &Path) -> R<Vec<String>> {
     Ok(run_s(repo, &["remote"])?.lines().map(String::from).filter(|s| !s.is_empty()).collect())
 }
 
+/// Check out `name`: a remote branch through its local branch (created to track it if missing),
+/// a tag or commit detached. A failing post-checkout hook doesn't undo it (see run_checkout).
 pub fn checkout(repo: &Path, name: &str, kind: CheckoutKind) -> R<String> {
     not_option("branch", name)?;
-    if kind == CheckoutKind::Remote {
-        let (_, local) = split_remote_ref(repo, name)?;
-        // `origin/--x` passes the check above; its branch half becomes an argument of its own
-        not_option("branch", &local)?;
-        if has_branch(repo, &local) {
-            return run_op(repo, &["checkout", &local]);
+    let local;
+    let args: &[&str] = match kind {
+        CheckoutKind::Remote => {
+            local = split_remote_ref(repo, name)?.1;
+            // `origin/--x` passes the check above; its branch half becomes an argument of its own
+            not_option("branch", &local)?;
+            if has_branch(repo, &local) {
+                &["checkout", &local]
+            } else {
+                &["checkout", "-b", &local, "--track", name]
+            }
         }
-        return run_op(repo, &["checkout", "-b", &local, "--track", name]);
-    }
-    if matches!(kind, CheckoutKind::Tag | CheckoutKind::Commit) {
-        return run_op(repo, &["checkout", "--detach", name]);
-    }
-    run_op(repo, &["checkout", name])
+        CheckoutKind::Tag | CheckoutKind::Commit => &["checkout", "--detach", name],
+        CheckoutKind::Local => &["checkout", name],
+    };
+    run_checkout(repo, || run_op(repo, args))
 }
 
 /// What checkout_carry did with the uncommitted changes.
@@ -275,9 +293,8 @@ pub struct CarryOutcome {
 /// Check out `name` when git refused it because uncommitted changes would be overwritten (IntelliJ's
 /// smart checkout): stash the changes (untracked files too), check out, and with `carry` put the
 /// changes back on the new branch (`git stash pop`, staged changes staged again where possible).
-/// Without `carry` they stay in the stash. If the checkout still fails without changing anything,
-/// the changes are put back where they were and its error returned; one that switched and then
-/// failed (a post-checkout hook) counts as checked out.
+/// Without `carry` they stay in the stash. If the checkout still fails, the changes are put back
+/// where they were and its error returned.
 pub fn checkout_carry(repo: &Path, name: &str, kind: CheckoutKind, carry: bool) -> R<CarryOutcome> {
     not_option("branch", name)?;
     let top = || run_s(repo, &["rev-parse", "-q", "--verify", "refs/stash"]).unwrap_or_default();
@@ -286,14 +303,8 @@ pub fn checkout_carry(repo: &Path, name: &str, kind: CheckoutKind, carry: bool) 
     let message = format!("Stashwick: changes on {current} before checking out {name}");
     let mut output = stash_push(repo, &message, true)?;
     let stashed = top() != before;
-    // HEAD's file (`ref: refs/heads/x`, or a hash when detached) changes with any checkout
-    let head_file = git_dir(repo)?.join("HEAD");
-    let head = || std::fs::read_to_string(&head_file).ok();
-    let was = head();
     let out = match checkout(repo, name, kind) {
         Ok(o) => o,
-        // git checked out and then failed (a post-checkout hook exiting non-zero): go on as checked out
-        Err(e) if head() != was => e,
         Err(e) => {
             if stashed {
                 // back as they were: the checkout changed nothing
@@ -334,7 +345,7 @@ pub fn create_branch(repo: &Path, name: &str, start: &str, do_checkout: bool) ->
     not_option("branch name", name)?;
     let start = if start.is_empty() { "HEAD" } else { not_option("start point", start)? };
     if do_checkout {
-        run_op(repo, &["checkout", "-b", name, start])
+        run_checkout(repo, || run_op(repo, &["checkout", "-b", name, start]))
     } else {
         run_op(repo, &["branch", name, start])
     }
@@ -387,26 +398,14 @@ pub fn merge(repo: &Path, rev: &str, method: MergeMethod, message: &str) -> R<St
             // everything staged afterwards is taken as the squash: nothing else may be staged, nor
             // another operation stopped (its conflicts would look like the squash's, its message lost)
             super::rebase::ensure_idle(repo)?;
-            if !run_full(repo, &["diff", "--cached", "--quiet"], None)?.ok {
+            if !nothing_staged(repo)? {
                 return Err(msg!("branches.squashStaged"));
             }
-            let gd = git_dir(repo)?;
-            let _ = std::fs::remove_file(gd.join(super::finish::SQUASH_MARKER)); // a leftover from an earlier squash
-            let merged = run_op(repo, &["merge", "--squash", rev]);
             let current = current_branch(repo).unwrap_or_else(|| "HEAD".into());
-            match merged {
-                Err(e) if !has_conflicts(repo)? => Err(e),
-                Err(e) => {
-                    leave_pending_squash(&gd, rev, &current, message)?;
-                    Err(e)
-                }
-                Ok(out) if run_full(repo, &["diff", "--cached", "--quiet"], None)?.ok => {
-                    let _ = std::fs::remove_file(gd.join("SQUASH_MSG"));
-                    Ok(out)
-                }
-                Ok(_) => super::index::commit(repo, message, false, false).inspect_err(|_| {
-                    let _ = leave_pending_squash(&gd, rev, &current, message);
-                }),
+            let run = |args: &[&str], input: Option<&str>| run_op_in(repo, args, input.map(|s| s.as_bytes().to_vec()));
+            match squash_merge(repo, rev, &current, message, run)? {
+                Squashed::Committed(out) | Squashed::Empty(out) => Ok(out),
+                Squashed::Stopped(e) | Squashed::Failed(e) => Err(e),
             }
         }
     }
@@ -655,11 +654,12 @@ mod tests {
         let _ = fs::remove_dir_all(&d);
     }
 
-    /// git switches, then a post-checkout hook fails it (a Git LFS hook without git-lfs): Stash and
-    /// Check Out leaves the changes in the stash, not popped onto the new branch.
+    /// git switches, then a post-checkout hook fails it (a Git LFS hook without git-lfs): it counts
+    /// as checked out, for Check Out and New Branch too, and Stash and Check Out leaves the changes in
+    /// the stash, not popped onto the new branch.
     #[cfg(unix)]
     #[test]
-    fn carry_after_a_failing_post_checkout_hook_keeps_the_stash() {
+    fn a_failing_post_checkout_hook_still_checks_out() {
         use std::os::unix::fs::PermissionsExt;
         let d = tmp_repo("carry-hook");
         commit_with(&d, &[("a.txt", "1\n")], "base");
@@ -674,6 +674,12 @@ mod tests {
         assert!(o.stashed && o.output.contains("hook failed"), "{o:?}");
         assert_eq!(current_branch(&d).as_deref(), Some("other"));
         assert_eq!(fs::read_to_string(d.join("a.txt")).unwrap(), "2\n", "the changes stay in the stash");
+        assert!(checkout(&d, "main", CheckoutKind::Local).unwrap().contains("hook failed"));
+        assert_eq!(current_branch(&d).as_deref(), Some("main"));
+        assert!(create_branch(&d, "new", "", true).unwrap().contains("hook failed"));
+        assert_eq!(current_branch(&d).as_deref(), Some("new"));
+        // a checkout that didn't switch still fails
+        assert!(checkout(&d, "no-such-branch", CheckoutKind::Local).is_err());
         let _ = fs::remove_dir_all(&d);
     }
 

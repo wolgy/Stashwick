@@ -257,9 +257,8 @@
   function mainLineTip(q: LogQuery): string | null {
     const base = app.branches.find((b) => b.base)
     if (!base || q.author || q.text || q.path) return null
-    // the base's own local branch (origin/main → main), as git/workspace.rs local_base: not any branch tracking it
-    const own = base.kind === 'remote' ? splitRemote(base).branch : base.name
-    const local = app.branches.find((b) => b.kind === 'local' && b.name === own && b.upstream === base.name && b.ahead > 0 && b.behind === 0)
+    // the base's own local branch (BranchInfo.baseLocal), not any branch tracking it
+    const local = app.branches.find((b) => b.baseLocal && b.upstream === base.name && b.ahead > 0 && b.behind === 0)
     // with a branch filter, only what it lists
     const listed = (b: BranchInfo) => !q.branches?.length || q.branches.includes(b.name) || q.branches.includes(b.full)
     return [local, base].find((b) => b && listed(b))?.hash ?? null

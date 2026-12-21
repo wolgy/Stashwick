@@ -4,6 +4,7 @@ use super::*;
 use super::compare::resolve_commit;
 use super::protect::ensure_rebase_keeps_protected;
 use super::remote::left_right;
+use super::repo::{has_conflicts, nothing_staged, run_checkout};
 use super::workspace::local_base;
 
 str_enum!(
@@ -65,6 +66,54 @@ pub(super) fn end_pending_squash(repo: &Path, action: SequencerAction) -> R<Opti
         let _ = std::fs::remove_file(gd.join(SQUASH_MARKER));
     }
     Ok(Some(res))
+}
+
+/// How `squash_merge` ended; each with git's output (or error).
+pub(super) enum Squashed {
+    /// committed as one commit
+    Committed(String),
+    /// the branch brought no changes: nothing to commit
+    Empty(String),
+    /// stopped on conflicts or a commit hook refusing, and left for the banner
+    Stopped(String),
+    /// the merge failed without conflicts: nothing changed
+    Failed(String),
+}
+
+/// Squash-merge `branch` into `target`, which is checked out in `repo`: `git merge --squash`, then
+/// one commit with `message`. One that stops is left for the banner (leave_pending_squash). Merge
+/// and Finish Worktree both land here; `run` runs a git command in `repo` (Finish logs them).
+pub(super) fn squash_merge(
+    repo: &Path,
+    branch: &str,
+    target: &str,
+    message: &str,
+    mut run: impl FnMut(&[&str], Option<&str>) -> R<String>,
+) -> R<Squashed> {
+    let gd = git_dir(repo)?;
+    let _ = std::fs::remove_file(gd.join(SQUASH_MARKER)); // a leftover from an earlier squash
+    let merged = run(&["merge", "--squash", branch], None);
+    if has_conflicts(repo)? {
+        leave_pending_squash(&gd, branch, target, message)?;
+        return Ok(Squashed::Stopped(merged.err().unwrap_or_default()));
+    }
+    let merged = match merged {
+        Ok(out) => out,
+        Err(e) => return Ok(Squashed::Failed(e)),
+    };
+    if nothing_staged(repo)? {
+        let _ = std::fs::remove_file(gd.join("SQUASH_MSG"));
+        return Ok(Squashed::Empty(merged));
+    }
+    // "whitespace", not "strip": with no editor involved, strip would delete every line starting
+    // with '#' (e.g. "#123 Fix crash")
+    match run(&["commit", "--cleanup=whitespace", "-F", "-"], Some(message)) {
+        Ok(out) => Ok(Squashed::Committed(out)),
+        Err(e) => {
+            leave_pending_squash(&gd, branch, target, message)?;
+            Ok(Squashed::Stopped(e))
+        }
+    }
 }
 
 #[derive(Serialize, Debug, Clone, Default)]
@@ -350,7 +399,8 @@ fn finish_steps(s: &mut Steps, wt: &Path, target: &str, method: FinishMethod, no
                 return Err(msg!("finish.cantCheckOut", target = t, reason = why));
             };
             s.note(&msg!("finish.checkingOutInMain", target = t));
-            s.must(Path::new(&main), &["checkout", &t, "--"], None)?;
+            let main_path = Path::new(&main);
+            run_checkout(main_path, || s.run(main_path, &["checkout", &t, "--"], None)).map_err(|_| s.fail())?;
             Some(PathBuf::from(main))
         }
     };
@@ -385,23 +435,12 @@ fn finish_steps(s: &mut Steps, wt: &Path, target: &str, method: FinishMethod, no
                 res.stopped = res.checkout.clone();
             }
         }
-        FinishMethod::Squash => {
-            let gd = git_dir(&c)?;
-            let _ = std::fs::remove_file(gd.join(SQUASH_MARKER)); // a leftover from an earlier squash
-            let merged = s.run(&c, &["merge", "--squash", &b], None).is_ok();
-            let unmerged = super::repo::has_conflicts(&c)?;
-            if !merged && !unmerged {
-                return Err(s.fail());
-            }
-            if !unmerged && run_full(&c, &["diff", "--cached", "--quiet"], None)?.ok {
-                s.note(&msg!("finish.nothingToCommit", target = t, branch = b));
-                let _ = std::fs::remove_file(gd.join("SQUASH_MSG"));
-            } else if unmerged || s.run(&c, &["commit", "--cleanup=whitespace", "-F", "-"], Some(message)).is_err() {
-                // leave it for the banner: Continue commits with this message
-                leave_pending_squash(&gd, &b, &t, message)?;
-                res.stopped = res.checkout.clone();
-            }
-        }
+        FinishMethod::Squash => match squash_merge(&c, &b, &t, message, |args, input| s.run(&c, args, input))? {
+            Squashed::Committed(_) => {}
+            Squashed::Empty(_) => s.note(&msg!("finish.nothingToCommit", target = t, branch = b)),
+            Squashed::Stopped(_) => res.stopped = res.checkout.clone(),
+            Squashed::Failed(_) => return Err(s.fail()),
+        },
     }
     Ok(res)
 }

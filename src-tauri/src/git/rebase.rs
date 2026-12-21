@@ -347,7 +347,7 @@ pub fn undo_commit(repo: &Path, hash: &str) -> R<String> {
 pub fn fixup_commit(repo: &Path, hash: &str) -> R<String> {
     ensure_idle(repo)?;
     let full = commit_on_head(repo, hash)?;
-    if run_full(repo, &["diff", "--cached", "--quiet"], None)?.ok {
+    if super::repo::nothing_staged(repo)? {
         return Err(msg!("rebase.nothingStaged"));
     }
     let (base, range) = rebase_range(repo, &full, Rewrite::Fixup)?;
