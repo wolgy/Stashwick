@@ -467,26 +467,38 @@ export function logConsole(title: string, output: string, ok: boolean, repoPath:
 }
 
 // ───────── dialogs / menus ─────────
-let dialogChain: Promise<unknown> = Promise.resolve()
-/** dialogs closed (closeDialog) while still waiting for their turn: skipped when it comes */
-const closedDialogs = new Set<string>()
-/** Show a dialog; resolves with its values, or null when cancelled. One shows at a time: a dialog asked
- *  for while another is open (a sign-in prompt arriving mid-dialog) waits for it to close. */
-export function dialog(spec: Omit<DialogSpec, 'resolve'>): Promise<Record<string, any> | null> {
-  const shown = dialogChain.then(() => {
-    if (spec.id && closedDialogs.delete(spec.id)) return null
-    return new Promise<Record<string, any> | null>((resolve) => (app.dialog = { ...spec, resolve }))
+type DialogAnswer = Record<string, any> | null
+/** dialogs asked for while another is open (a sign-in prompt arriving mid-dialog), oldest first */
+const waitingDialogs: DialogSpec[] = []
+
+/** Show a dialog; resolves with its values, or null when cancelled. One shows at a time: a dialog
+ *  asked for while another is open waits for its turn. */
+export function dialog(spec: Omit<DialogSpec, 'resolve'>): Promise<DialogAnswer> {
+  return new Promise((resolve) => {
+    waitingDialogs.push({ ...spec, resolve })
+    if (!app.dialog) showNextDialog()
   })
-  dialogChain = shown
-  return shown
 }
+
+/** Answer the open dialog (null: cancelled) and show the next one waiting. */
+export function answerDialog(values: DialogAnswer) {
+  const open = app.dialog
+  if (!open) return
+  showNextDialog()
+  open.resolve(values)
+}
+
 /** Close dialog `id` as if cancelled: the open one, or one still waiting for its turn. */
 export function closeDialog(id: string) {
-  const d = app.dialog
-  if (d?.id !== id) return void closedDialogs.add(id)
-  app.dialog = null
-  d.resolve(null)
+  if (app.dialog?.id === id) return answerDialog(null)
+  const i = waitingDialogs.findIndex((d) => d.id === id)
+  if (i >= 0) waitingDialogs.splice(i, 1)[0].resolve(null)
 }
+
+function showNextDialog() {
+  app.dialog = waitingDialogs.shift() ?? null
+}
+
 export async function confirm(title: string, message: string, ok = t('common.ok'), danger = false, detail?: string) {
   return (await dialog({ title, message, ok, danger, detail })) !== null
 }
@@ -930,10 +942,10 @@ export async function op<T>(title: string, fn: (repo: string, cancel?: number) =
 
 // ───────── sign-in prompts (see src-tauri/src/askpass.rs) ─────────
 
-let askChain: Promise<unknown> = Promise.resolve()
-/** A prompt of git's or ssh's (a password, a passphrase, an unknown host): asked one at a time. */
+/** A prompt of git's or ssh's (a password, a passphrase, an unknown host): its dialog waits for
+ *  its turn like any other (see dialog). */
 export function onAskpass(p: AskpassPrompt) {
-  askChain = askChain.then(() => answerPrompt(p)).catch((e) => toast('error', String(e)))
+  answerPrompt(p).catch((e) => toast('error', String(e)))
 }
 
 /** The prompt's helper went away unanswered (its operation was cancelled): its dialog goes too. */

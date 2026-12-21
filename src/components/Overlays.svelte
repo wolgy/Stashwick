@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { app, dismissToast, holdToast, toast, type MenuItem } from '../lib/store.svelte'
+  import { app, answerDialog, dismissToast, holdToast, toast, type MenuItem } from '../lib/store.svelte'
   import { copyText } from '../lib/ui'
   import Icon from './Icon.svelte'
   import { tick } from 'svelte'
@@ -108,10 +108,8 @@
   }
 
   function close(ok: boolean, alt = false) {
-    const d = app.dialog
-    if (!d) return
-    app.dialog = null
-    d.resolve(ok ? { ...$state.snapshot(values), ...(alt ? { alt: true } : {}) } : null)
+    if (!app.dialog) return
+    answerDialog(ok ? { ...$state.snapshot(values), ...(alt ? { alt: true } : {}) } : null)
   }
   function onKey(e: KeyboardEvent) {
     if (app.menu && e.key === 'Escape') {
