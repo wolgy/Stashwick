@@ -291,7 +291,7 @@ impl RawDiff<'_> {
     }
 
     fn change_count(&self) -> usize {
-        self.hunks.iter().flat_map(|h| h.lines.iter()).filter(|l| l[0] == b'+' || l[0] == b'-').count()
+        self.hunks.iter().flat_map(|h| h.lines.iter()).filter(|l| is_change(l)).count()
     }
 
     /// Header to use when only part of the changes is applied: creation /
@@ -345,9 +345,7 @@ impl RawDiff<'_> {
             .hunks
             .iter()
             .enumerate()
-            .flat_map(|(hi, h)| {
-                h.lines.iter().enumerate().filter(move |(li, l)| (l[0] == b'+' || l[0] == b'-') && sel.contains(&(hi, *li)))
-            })
+            .flat_map(|(hi, h)| h.lines.iter().enumerate().filter(move |(li, l)| is_change(l) && sel.contains(&(hi, *li))))
             .count();
         if selected_changes == 0 {
             return None;
@@ -362,8 +360,7 @@ impl RawDiff<'_> {
         }
         let mut delta: i64 = 0;
         for (hi, h) in self.hunks.iter().enumerate() {
-            let has_sel = h.lines.iter().enumerate().any(|(li, l)| (l[0] == b'+' || l[0] == b'-') && sel.contains(&(hi, li)));
-            if !has_sel {
+            if !hunk_has_selection(h, hi, sel) {
                 continue;
             }
             // (line incl. prefix, "\ No newline" marker that followed it)
@@ -373,15 +370,17 @@ impl RawDiff<'_> {
                 let selected = sel.contains(&(hi, li));
                 let kept: Option<Vec<u8>> = match l[0] {
                     b' ' => Some(l.to_vec()),
-                    b'+' if selected => Some(l.to_vec()),
-                    b'-' if selected => Some(l.to_vec()),
-                    // unselected: the side that already has the line keeps it as context
-                    b'+' | b'-' if (l[0] == b'+') == reverse => {
-                        let mut c = l.to_vec();
-                        c[0] = b' ';
-                        Some(c)
+                    b'+' | b'-' if selected => Some(l.to_vec()),
+                    b'+' | b'-' => {
+                        // unselected: a line the patch's base (the old side, or the new side for
+                        // `apply -R`) already has stays as context; one it lacks is left out
+                        let on_base_side = if reverse { l[0] == b'+' } else { l[0] == b'-' };
+                        on_base_side.then(|| {
+                            let mut c = l.to_vec();
+                            c[0] = b' ';
+                            c
+                        })
                     }
-                    b'+' | b'-' => None,
                     b'\\' => {
                         if last_kept && let Some(last) = body.last_mut() {
                             last.1 = Some(l.to_vec());
@@ -408,6 +407,8 @@ impl RawDiff<'_> {
                     _ => {}
                 }
             }
+            // The base side keeps the hunk's start from the full diff; the other side moves by what
+            // this patch's earlier hunks added or removed (`delta`), not by the full diff's changes.
             let (os, ns) = if reverse {
                 let ns = h.new_start as i64;
                 ((ns - delta).max(0) as u32, ns as u32)
@@ -426,6 +427,16 @@ impl RawDiff<'_> {
         }
         Some(out)
     }
+}
+
+/// A line that adds or removes (not context, not a "\\ No newline" marker).
+fn is_change(line: &[u8]) -> bool {
+    matches!(line[0], b'+' | b'-')
+}
+
+/// Whether hunk `h` (number `hi`) has a change in the selection.
+fn hunk_has_selection(h: &RawHunk, hi: usize, sel: &HashSet<(usize, usize)>) -> bool {
+    h.lines.iter().enumerate().any(|(li, l)| is_change(l) && sel.contains(&(hi, li)))
 }
 
 /// A "\\ No newline at end of file" marker is only valid on the last line
