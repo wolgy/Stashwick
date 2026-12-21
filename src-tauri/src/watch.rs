@@ -1229,8 +1229,8 @@ mod tests {
         // the refresh itself writes nothing (a.txt is stat-dirty: plain `git diff` would rewrite the index)
         git::status(&d).unwrap();
         git::summary(&d);
-        git::file_diff(&d, "a.txt", None, false, false, None).unwrap();
-        git::file_diff(&d, "src/b.txt", None, false, false, None).unwrap();
+        git::file_diff(&d, "a.txt", None, git::LocalChange::Unstaged, None).unwrap();
+        git::file_diff(&d, "src/b.txt", None, git::LocalChange::Unstaged, None).unwrap();
         assert_eq!(next(&rx, 2000), None, "Stashwick's reads must not trigger a refresh");
 
         // a commit from outside moves HEAD's branch
@@ -1252,7 +1252,7 @@ mod tests {
             let _own = own_op(&key);
             fs::write(d.join("a.txt"), "own\n").unwrap();
             git::stage(&d, &["a.txt".into()]).unwrap();
-            git::commit(&d, "own", false, false).unwrap();
+            git::commit(&d, "own", git::CommitOptions::default()).unwrap();
         }
         assert_eq!(next(&rx, 2000), None, "own operation");
 

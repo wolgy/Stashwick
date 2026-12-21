@@ -81,21 +81,21 @@ mod tests {
         let r = tmp_repo("conflict");
         fs::write(r.join("f.txt"), "a\nb\nc\n").unwrap();
         stage(&r, &["f.txt".into()]).unwrap();
-        commit(&r, "base", false, false).unwrap();
+        commit(&r, "base", CommitOptions::default()).unwrap();
         create_branch(&r, "feature", "", true).unwrap();
         fs::write(r.join("f.txt"), "a\nFEATURE\nc\n").unwrap();
         stage(&r, &["f.txt".into()]).unwrap();
-        commit(&r, "feat", false, false).unwrap();
+        commit(&r, "feat", CommitOptions::default()).unwrap();
         checkout(&r, "main", CheckoutKind::Local).unwrap();
         fs::write(r.join("f.txt"), "a\nMAIN\nc\n").unwrap();
         stage(&r, &["f.txt".into()]).unwrap();
-        commit(&r, "main change", false, false).unwrap();
+        commit(&r, "main change", CommitOptions::default()).unwrap();
 
         assert!(merge(&r, "feature", MergeMethod::Merge, "").is_err());
         let st = status(&r).unwrap();
         assert_eq!(st.state.kind, "merging");
         assert!(st.files[0].conflict);
-        let d = file_diff(&r, "f.txt", None, false, false, None).unwrap();
+        let d = file_diff(&r, "f.txt", None, LocalChange::Unstaged, None).unwrap();
         assert!(d.note.is_some()); // combined diff not parsed
         let v = conflict_versions(&r, "f.txt").unwrap();
         assert_eq!(v.base.as_deref(), Some("a\nb\nc\n"));
@@ -118,15 +118,15 @@ mod tests {
         let r = tmp_repo("latin1");
         fs::write(r.join("f.txt"), b"a\nb\n").unwrap();
         stage(&r, &["f.txt".into()]).unwrap();
-        commit(&r, "base", false, false).unwrap();
+        commit(&r, "base", CommitOptions::default()).unwrap();
         create_branch(&r, "feature", "", true).unwrap();
         fs::write(r.join("f.txt"), b"a\ncaf\xe9\n").unwrap();
         stage(&r, &["f.txt".into()]).unwrap();
-        commit(&r, "feat", false, false).unwrap();
+        commit(&r, "feat", CommitOptions::default()).unwrap();
         checkout(&r, "main", CheckoutKind::Local).unwrap();
         fs::write(r.join("f.txt"), b"a\nMAIN\n").unwrap();
         stage(&r, &["f.txt".into()]).unwrap();
-        commit(&r, "main", false, false).unwrap();
+        commit(&r, "main", CommitOptions::default()).unwrap();
         assert!(merge(&r, "feature", MergeMethod::Merge, "").is_err());
         assert!(conflict_versions(&r, "f.txt").unwrap().binary);
         fs::remove_dir_all(&r).ok();

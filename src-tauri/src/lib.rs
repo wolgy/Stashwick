@@ -200,13 +200,13 @@ macro_rules! cmd_index {
 
 cmd!(status() -> git::RepoStatus => |r| git::status(r));
 cmd!(file_diff(path: String, orig_path: Option<String>, staged: bool, untracked: bool, known: Option<String>) -> patch::FileDiff
-    => |r| git::file_diff(r, &path, orig_path.as_deref(), staged, untracked, known.as_deref()));
+    => |r| git::file_diff(r, &path, orig_path.as_deref(), git::LocalChange::from_flags(staged, untracked), known.as_deref()));
 cmd_index!(apply_lines(path: String, orig_path: Option<String>, mode: git::LineMode, fingerprint: String, sel: Vec<LineSel>) -> String
     => |r| git::apply_lines(r, &path, orig_path.as_deref(), mode, &fingerprint, sel));
 cmd_index!(stage(paths: Vec<String>) -> String => |r| git::stage(r, &paths));
 cmd_index!(unstage(paths: Vec<String>) -> String => |r| git::unstage(r, &paths));
 cmd_index!(rollback(files: Vec<FileStatus>) -> String => |r| git::rollback(r, &files));
-cmd_mut!(commit(message: String, amend: bool, signoff: bool) -> String => |r| git::commit(r, &message, amend, signoff));
+cmd_mut!(commit(message: String, amend: bool, signoff: bool) -> String => |r| git::commit(r, &message, git::CommitOptions { amend, signoff }));
 cmd!(last_message() -> String => |r| git::last_message(r));
 cmd!(protected_branch_of(rev: String) -> Option<String> => |r| git::protected_branch_of(r, &rev));
 cmd_mut!(add_to_ignore(patterns: Vec<String>, local: bool) -> String => |r| git::add_to_ignore(r, &patterns, local));
@@ -436,7 +436,7 @@ async fn scan_repos(dir: String, depth: usize) -> Ipc<Vec<String>> {
 
 #[tauri::command]
 fn ignore_patterns(paths: Vec<String>, kind: String) -> Vec<String> {
-    git::ignore_patterns(&paths, &kind)
+    kind.parse().map(|kind| git::ignore_patterns(&paths, kind)).unwrap_or_default()
 }
 
 /// Which of `paths` are existing folders (review state of deleted worktrees is forgotten).

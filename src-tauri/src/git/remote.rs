@@ -79,20 +79,27 @@ fn push_branch(repo: &Path, branch: Option<&str>) -> R<String> {
     }
 }
 
-/// Where a push of local branch `br` goes: the remote, the branch there that is updated
-/// (`refs/heads/…`), and whether to set it as upstream.
-fn push_target(repo: &Path, br: &str) -> R<(String, String, bool)> {
+/// Where a push of a local branch goes (push_target).
+struct PushTarget {
+    remote: String,
+    /// the branch there that is updated (`refs/heads/…`)
+    dest: String,
+    /// make it the branch's upstream (`-u`)
+    set_upstream: bool,
+}
+
+fn push_target(repo: &Path, br: &str) -> R<PushTarget> {
     match (branch_config(repo, br, "remote"), branch_config(repo, br, "merge")) {
         // Remote names may contain '/', so read the config instead of splitting `@{upstream}`.
         (Some(remote), Some(merge)) if remote != "." => {
             not_option("remote", &remote)?;
-            Ok((remote, merge, false))
+            Ok(PushTarget { remote, dest: merge, set_upstream: false })
         }
         (local_upstream, _) => {
             let rs = remote_names(repo)?;
             let remote = default_remote(&rs).ok_or_else(|| msg!("remote.noneConfigured"))?;
             // Publishing: set upstream, unless the branch deliberately tracks a local branch.
-            Ok((remote, format!("refs/heads/{br}"), local_upstream.is_none()))
+            Ok(PushTarget { remote, dest: format!("refs/heads/{br}"), set_upstream: local_upstream.is_none() })
         }
     }
 }
@@ -115,7 +122,7 @@ fn push_dest_protected(repo: &Path, remote: &str, dest: &str) -> R<bool> {
 /// only drops the commits the user was shown, not one pushed meanwhile.
 pub fn push(repo: &Path, branch: Option<&str>, force: bool, tags: bool, expected: Option<&str>) -> R<String> {
     let br = push_branch(repo, branch)?;
-    let (remote, dest, set_upstream) = push_target(repo, &br)?;
+    let PushTarget { remote, dest, set_upstream } = push_target(repo, &br)?;
     let mut a: Vec<String> = vec!["push".into(), "--porcelain".into()];
     if let Some(sha) = expected {
         // a hex object id, not a revision: `main@{1}` would be resolved locally, not pinned
@@ -223,7 +230,7 @@ const DIAGNOSIS_SHOWN: usize = 50;
 /// local one: for explaining a rejected push and offering a pull or a force push pinned to what was seen.
 pub fn push_diagnosis(repo: &Path, branch: Option<&str>) -> R<PushDiagnosis> {
     let br = push_branch(repo, branch)?;
-    let (remote, dest, _) = push_target(repo, &br)?;
+    let PushTarget { remote, dest, .. } = push_target(repo, &br)?;
     let (target, protected) = (push_dest_name(&remote, &dest), push_dest_protected(repo, &remote, &dest)?);
     // a configured remote's tracking branch is updated too; FETCH_HEAD has the tip in any case
     run_op_cancellable(repo, &["fetch", "--no-tags", &remote, not_option("branch", &dest)?])?;
@@ -436,7 +443,7 @@ fn url_part(s: &str) -> String {
 /// base branch, and whether the branch is pushed.
 pub fn pull_request_link(repo: &Path, branch: &str) -> R<PullRequestLink> {
     not_option("branch", branch)?;
-    let (remote, dest, _) = push_target(repo, branch)?;
+    let PushTarget { remote, dest, .. } = push_target(repo, branch)?;
     let source = dest.strip_prefix("refs/heads/").unwrap_or(&dest).to_string();
     let base = base_ref(repo).ok_or_else(|| msg!("remote.noBaseBranch"))?;
     let target = match base.strip_prefix("refs/remotes/") {
@@ -634,7 +641,7 @@ mod tests {
         let up = tmp_repo("remotes-up");
         fs::write(up.join("a.txt"), "a\n").unwrap();
         stage(&up, &["a.txt".into()]).unwrap();
-        commit(&up, "first", false, false).unwrap();
+        commit(&up, "first", CommitOptions::default()).unwrap();
         let r = tmp_repo("remotes");
         assert!(remote_list(&r).unwrap().is_empty());
         let url = up.to_string_lossy().into_owned();

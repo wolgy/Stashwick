@@ -680,6 +680,12 @@ fn run_op_paths<S: AsRef<str>>(repo: &Path, args: &[&str], paths: impl IntoItera
     run_op_in(repo, &a, Some(input))
 }
 
+/// How `git cat-file` and `git show` name `path`'s blob in the index: stage 0 named, or `:1:x` would
+/// be stage 1 of `x` for a file named `1:x`.
+fn index_blob(path: &str) -> String {
+    format!(":0:{path}")
+}
+
 /// Refuse user-supplied names/revisions that git would parse as an option.
 fn not_option<'a>(what: &str, v: &'a str) -> R<&'a str> {
     if !v.starts_with('-') {
@@ -750,7 +756,7 @@ mod tests {
         // what a downloaded repository's .git/config could hold
         sh(&d, &["config", "core.fsmonitor", &format!("touch '{}'; false", marker.display())]);
         status(&d).unwrap();
-        file_diff(&d, "a.txt", None, false, false, None).unwrap();
+        file_diff(&d, "a.txt", None, LocalChange::Unstaged, None).unwrap();
         blame(&d, "a.txt", None, "").unwrap();
         run(&d, &["check-ignore", "-q", "a.txt"]).ok();
         assert!(!marker.exists(), "the repository's core.fsmonitor command ran");
@@ -800,7 +806,7 @@ mod tests {
         fs::write(d.join("a.txt"), "a\n").unwrap();
         stage(&d, &["a.txt".into()]).unwrap();
         let start = std::time::Instant::now();
-        let out = commit(&d, "with a hook", false, false).unwrap();
+        let out = commit(&d, "with a hook", CommitOptions::default()).unwrap();
         let took = start.elapsed();
         let pid: libc::pid_t = fs::read_to_string(&pid_file).unwrap().trim().parse().unwrap();
         // SAFETY: kill() only sends a signal (0: none, it asks whether the process exists)
@@ -814,7 +820,7 @@ mod tests {
         assert!(out.contains("with a hook") && out.contains("from-hook") && out.contains("hook-warning"), "{out}");
         assert_eq!(subjects_of(&d), ["with a hook"]);
         // a git that fails is still seen to fail
-        assert!(commit(&d, "nothing to commit", false, false).is_err());
+        assert!(commit(&d, "nothing to commit", CommitOptions::default()).is_err());
         let _ = fs::remove_dir_all(&d);
     }
 
@@ -835,27 +841,27 @@ mod tests {
         let r = tmp_repo("guard");
         fs::write(r.join("a"), "a\n").unwrap();
         stage(&r, &["a".into()]).unwrap();
-        commit(&r, "init", false, false).unwrap();
+        commit(&r, "init", CommitOptions::default()).unwrap();
         assert!(in_repo(&r, "/etc/passwd").is_err());
         assert!(in_repo(&r, "../x").is_err());
         assert!(in_repo(&r, "sub/../../x").is_err());
         assert!(in_repo(&r, "sub/file.txt").is_ok());
         assert!(resolve_conflict(&r, "/tmp/stashwick-should-not-exist", "x").is_err());
-        assert!(file_diff(&r, "../../etc/hosts", None, false, true, None).is_err());
+        assert!(file_diff(&r, "../../etc/hosts", None, LocalChange::Untracked, None).is_err());
         assert!(create_tag(&r, "-d", "HEAD", "").is_err());
         assert!(create_branch(&r, "--force", "", false).is_err());
         assert!(serde_json::from_str::<SequencerOp>("\"gc\"").is_err());
         assert!(serde_json::from_str::<ResetMode>("\"bogus\"").is_err());
         // untracked fingerprint is stable, so polling doesn't re-render
         fs::write(r.join("u.txt"), "u\n").unwrap();
-        let a = file_diff(&r, "u.txt", None, false, true, None).unwrap();
+        let a = file_diff(&r, "u.txt", None, LocalChange::Untracked, None).unwrap();
         assert!(!a.fingerprint.is_empty());
-        assert_eq!(a.fingerprint, file_diff(&r, "u.txt", None, false, true, None).unwrap().fingerprint);
+        assert_eq!(a.fingerprint, file_diff(&r, "u.txt", None, LocalChange::Untracked, None).unwrap().fingerprint);
         // force-delete detection relies on this (English) message
         create_branch(&r, "side", "", true).unwrap();
         fs::write(r.join("a"), "b\n").unwrap();
         stage(&r, &["a".into()]).unwrap();
-        commit(&r, "side", false, false).unwrap();
+        commit(&r, "side", CommitOptions::default()).unwrap();
         checkout(&r, "main", CheckoutKind::Local).unwrap();
         let e = delete_branch(&r, "side", BranchScope::Local, false).unwrap_err();
         assert!(e.contains("not fully merged"), "{e}");
@@ -870,7 +876,7 @@ mod tests {
         fs::write(r.join("a.txt"), "a\n").unwrap();
         fs::write(r.join("b.txt"), "b\n").unwrap();
         sh(&r, &["add", "."]);
-        commit(&r, "base", false, false).unwrap();
+        commit(&r, "base", CommitOptions::default()).unwrap();
         // same content, newer stat data: git would like to refresh the index
         std::thread::sleep(std::time::Duration::from_millis(1100));
         fs::write(r.join("a.txt"), "a\n").unwrap();
@@ -879,8 +885,8 @@ mod tests {
         let before = fs::metadata(&idx).unwrap().modified().unwrap();
         assert_eq!(status(&r).unwrap().files.len(), 1);
         summary(&r);
-        assert!(file_diff(&r, "a.txt", None, false, false, None).unwrap().hunks.is_empty());
-        assert!(!file_diff(&r, "b.txt", None, false, false, None).unwrap().hunks.is_empty());
+        assert!(file_diff(&r, "a.txt", None, LocalChange::Unstaged, None).unwrap().hunks.is_empty());
+        assert!(!file_diff(&r, "b.txt", None, LocalChange::Unstaged, None).unwrap().hunks.is_empty());
         let paths = |c: CompareFiles| c.files.into_iter().map(|f| f.path).collect::<Vec<_>>();
         assert_eq!(paths(compare_files(&r, "HEAD", None, CompareMode::Direct).unwrap()), ["b.txt"]);
         compare_file_diff(&r, "HEAD", None, "a.txt", None).unwrap();

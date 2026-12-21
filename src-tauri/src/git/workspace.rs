@@ -152,7 +152,7 @@ pub fn pull_all(groups: &[PullGroup], done: impl Fn(&BulkResult) + Sync) -> Vec<
         let fetched = fetch_one(&g.repo);
         let mut out = Vec::with_capacity(1 + g.worktrees.len());
         for (i, p) in std::iter::once(&g.repo).chain(&g.worktrees).enumerate() {
-            let r = if fetched.outcome == "error" {
+            let r = if fetched.outcome == BulkOutcome::Error {
                 if i == 0 {
                     bulk(p, BulkOutcome::Error, msg!("workspace.fetchFailed", error = fetched.message))
                 } else {

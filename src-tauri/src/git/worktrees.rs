@@ -242,8 +242,10 @@ pub fn copy_ignored(repo: &Path, dest: &str, patterns: &[String]) -> R<u32> {
 
 pub fn worktree_action(repo: &Path, action: WorktreeAction, path: &str, arg: &str) -> R<String> {
     use WorktreeAction::*;
+    not_option("worktree path", path)?;
     match action {
         Remove => run_op(repo, &["worktree", "remove", path]),
+        // one --force removes a worktree with changes, the second one a locked worktree too
         ForceRemove => run_op(repo, &["worktree", "remove", "--force", "--force", path]),
         Lock if arg.trim().is_empty() => run_op(repo, &["worktree", "lock", path]),
         Lock => run_op(repo, &["worktree", "lock", "--reason", arg, path]),
@@ -337,7 +339,7 @@ mod tests {
         let r = tmp_repo("wt");
         fs::write(r.join("a.txt"), "a\n").unwrap();
         stage(&r, &["a.txt".into()]).unwrap();
-        commit(&r, "first", false, false).unwrap();
+        commit(&r, "first", CommitOptions::default()).unwrap();
         let wt = r.with_file_name(format!("{}-feat", r.file_name().unwrap().to_string_lossy()));
         let _ = fs::remove_dir_all(&wt);
         let wts = wt.to_string_lossy().into_owned();

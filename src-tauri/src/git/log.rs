@@ -774,7 +774,7 @@ mod tests {
         let c = |r: &Path, msg: &str| {
             fs::write(r.join("f.txt"), msg).unwrap();
             stage(r, &["f.txt".into()]).unwrap();
-            commit(r, msg, false, false).unwrap();
+            commit(r, msg, CommitOptions::default()).unwrap();
         };
         c(&r, "m1");
         c(&r, "m2");

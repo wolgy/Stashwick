@@ -104,7 +104,7 @@ mod tests {
         let src = tmp_repo("clone-src");
         fs::write(src.join("a.txt"), "a\n").unwrap();
         stage(&src, &["a.txt".into()]).unwrap();
-        commit(&src, "first", false, false).unwrap();
+        commit(&src, "first", CommitOptions::default()).unwrap();
         let parent = std::env::temp_dir().join(format!("stashwick-test-clone-dst-{}", std::process::id()));
         let _ = fs::remove_dir_all(&parent);
         fs::create_dir_all(&parent).unwrap();

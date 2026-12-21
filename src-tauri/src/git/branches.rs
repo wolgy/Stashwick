@@ -882,13 +882,13 @@ mod tests {
         let r = tmp_repo("tags");
         fs::write(r.join("a.txt"), "a\n").unwrap();
         stage(&r, &["a.txt".into()]).unwrap();
-        commit(&r, "first", false, false).unwrap();
+        commit(&r, "first", CommitOptions::default()).unwrap();
         let c1 = run_s(&r, &["rev-parse", "HEAD"]).unwrap().trim().to_string();
         create_tag(&r, "light", "HEAD", "").unwrap();
         create_tag(&r, "v1", "HEAD", "Release one\n\nNotes").unwrap();
         fs::write(r.join("a.txt"), "b\n").unwrap();
         stage(&r, &["a.txt".into()]).unwrap();
-        commit(&r, "second", false, false).unwrap();
+        commit(&r, "second", CommitOptions::default()).unwrap();
         let c2 = run_s(&r, &["rev-parse", "HEAD"]).unwrap().trim().to_string();
         create_tag(&r, "rel/v2", "HEAD", "Release two").unwrap();
 

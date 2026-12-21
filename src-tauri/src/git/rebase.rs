@@ -277,11 +277,16 @@ pub fn interactive_rebase(repo: &Path, from: &str, steps: &[RebaseStep]) -> R<St
     }
     let empty_msg = |s: &RebaseStep| s.message.as_deref().is_none_or(|m| m.trim().is_empty());
     let mut todo = Vec::new();
-    // the first row of the current group (pick / reword / edit) and whether the group has a squash
-    let mut lead: Option<(&RebaseStep, bool)> = None;
-    let close = |lead: Option<(&RebaseStep, bool)>, todo: &mut Vec<Todo>| -> R<()> {
-        if let Some((l, squashed)) = lead
-            && (l.action == RebaseAction::Reword || squashed)
+    // a pick / reword / edit row and the squash / fixup rows after it, folded into one commit
+    struct Group<'a> {
+        lead: &'a RebaseStep,
+        has_squash: bool,
+    }
+    let mut group: Option<Group> = None;
+    // a group whose message the dialog chose: an `exec` that sets it follows the group's rows
+    let close = |group: Option<Group>, todo: &mut Vec<Todo>| -> R<()> {
+        if let Some(Group { lead: l, has_squash }) = group
+            && (l.action == RebaseAction::Reword || has_squash)
         {
             if empty_msg(l) {
                 return Err(msg!("rebase.emptyMessageOf", commit = short(&l.hash)));
@@ -295,7 +300,7 @@ pub fn interactive_rebase(repo: &Path, from: &str, steps: &[RebaseStep]) -> R<St
         match s.action {
             Drop => todo.push(Todo::Line(format!("drop {}", s.hash))),
             Squash | Fixup => {
-                let Some(l) = lead.as_mut() else {
+                let Some(g) = group.as_mut() else {
                     let commit = short(&s.hash);
                     return Err(if s.action == Squash {
                         msg!("rebase.squashFirst", commit = commit)
@@ -303,21 +308,21 @@ pub fn interactive_rebase(repo: &Path, from: &str, steps: &[RebaseStep]) -> R<St
                         msg!("rebase.fixupFirst", commit = commit)
                     });
                 };
-                l.1 |= s.action == Squash;
+                g.has_squash |= s.action == Squash;
                 // squash too: its message is part of the one the dialog sends
                 todo.push(Todo::Line(format!("fixup {}", s.hash)));
             }
             Pick | Reword | Edit => {
-                close(lead.take(), &mut todo)?;
-                lead = Some((s, false));
+                close(group.take(), &mut todo)?;
+                group = Some(Group { lead: s, has_squash: false });
                 todo.push(Todo::Line(format!("{} {}", if s.action == Edit { "edit" } else { "pick" }, s.hash)));
             }
         }
     }
-    if lead.is_none() {
+    if group.is_none() {
         return Err(msg!("rebase.allDropped"));
     }
-    close(lead, &mut todo)?;
+    close(group, &mut todo)?;
     run_rebase_todo(repo, base.as_deref(), &todo)
 }
 
@@ -377,7 +382,7 @@ mod tests {
         for i in 1..=3 {
             fs::write(r.join(format!("f{i}.txt")), format!("{i}\n")).unwrap();
             stage(&r, &[format!("f{i}.txt")]).unwrap();
-            commit(&r, &format!("c{i}"), false, false).unwrap();
+            commit(&r, &format!("c{i}"), CommitOptions::default()).unwrap();
         }
         let subjects = |r: &Path| {
             log(r, &LogQuery { branches: vec!["HEAD".into()], ..Default::default() })
@@ -413,7 +418,7 @@ mod tests {
         for i in 1..=5 {
             fs::write(r.join(format!("f{i}.txt")), format!("{i}\n")).unwrap();
             stage(&r, &[format!("f{i}.txt")]).unwrap();
-            commit(&r, &format!("c{i}"), false, false).unwrap();
+            commit(&r, &format!("c{i}"), CommitOptions::default()).unwrap();
             ids.push(run_s(&r, &["rev-parse", "HEAD"]).unwrap().trim().to_string());
         }
         let tree = |r: &Path| run_s(r, &["rev-parse", "HEAD^{tree}"]).unwrap();
@@ -449,7 +454,7 @@ mod tests {
         create_branch(&r, "side", "HEAD~1", true).unwrap();
         fs::write(r.join("side.txt"), "s\n").unwrap();
         stage(&r, &["side.txt".into()]).unwrap();
-        commit(&r, "side", false, false).unwrap();
+        commit(&r, "side", CommitOptions::default()).unwrap();
         let side = h("HEAD");
         checkout(&r, "main", CheckoutKind::Local).unwrap();
         assert!(has_msg(&squash(&r, &[side.clone(), h("HEAD")], "x").unwrap_err(), "rebase.notOnBranch"));
@@ -466,7 +471,7 @@ mod tests {
         for (i, v) in ["a", "b", "c", "d"].iter().enumerate() {
             fs::write(r.join("f.txt"), format!("{v}\n")).unwrap();
             stage(&r, &["f.txt".into()]).unwrap();
-            commit(&r, &format!("c{}", i + 1), false, false).unwrap();
+            commit(&r, &format!("c{}", i + 1), CommitOptions::default()).unwrap();
             ids.push(run_s(&r, &["rev-parse", "HEAD"]).unwrap().trim().to_string());
         }
         // moving c4 (c->d) up to c2 (a->b) can't apply without c3
@@ -674,7 +679,7 @@ mod tests {
         // the commit's changes are staged again
         assert!(status(&r).unwrap().files.iter().any(|f| f.path == "b.txt" && f.index == 'A'));
         // merge commits are refused
-        commit(&r, "c2", false, false).unwrap();
+        commit(&r, "c2", CommitOptions::default()).unwrap();
         create_branch(&r, "side", &c1, true).unwrap();
         commit_with(&r, &[("s.txt", "s\n")], "side");
         checkout(&r, "main", CheckoutKind::Local).unwrap();

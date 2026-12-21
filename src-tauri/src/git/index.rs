@@ -52,7 +52,17 @@ pub fn rollback(repo: &Path, files: &[FileStatus]) -> R<String> {
     Ok(out)
 }
 
-pub fn commit(repo: &Path, message: &str, amend: bool, signoff: bool) -> R<String> {
+/// How commit makes the commit.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct CommitOptions {
+    /// replace HEAD's commit (`--amend`); an empty message keeps its message
+    pub amend: bool,
+    /// add a Signed-off-by line (`--signoff`)
+    pub signoff: bool,
+}
+
+pub fn commit(repo: &Path, message: &str, options: CommitOptions) -> R<String> {
+    let CommitOptions { amend, signoff } = options;
     let mut a = vec!["commit"];
     if amend {
         // without a commit there is nothing to check; git says why it can't amend
@@ -101,7 +111,7 @@ mod tests {
         stage(&d, std::slice::from_ref(&glob)).unwrap();
         let staged = || run_s(&d, &["diff", "--cached", "--name-only"]).unwrap();
         assert_eq!(staged().trim(), "a[12].txt");
-        assert!(file_diff(&d, &glob, None, true, false, None).unwrap().header.iter().any(|h| h.contains("a[12].txt")));
+        assert!(file_diff(&d, &glob, None, LocalChange::Staged, None).unwrap().header.iter().any(|h| h.contains("a[12].txt")));
         unstage(&d, std::slice::from_ref(&glob)).unwrap();
         assert_eq!(staged().trim(), "");
         let f = status(&d).unwrap().files.into_iter().find(|f| f.path == glob).unwrap();

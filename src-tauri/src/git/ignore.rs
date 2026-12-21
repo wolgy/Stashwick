@@ -13,34 +13,44 @@ fn ignore_escape(s: &str) -> String {
     out
 }
 
-/// The `.gitignore` line for a repo-relative path (as git status prints it):
-/// - `file`: `/dir/name` (anchored to the repository root)
-/// - `dir`:  `/dir/sub/` (the path is a folder)
-/// - `ext`:  `*.ext` anywhere; `None` when the file name has no extension (`Makefile`, `.env`)
-pub fn ignore_pattern(path: &str, kind: &str) -> Option<String> {
+str_enum!(
+    /// What an Ignore pattern for a path matches.
+    IgnoreKind {
+        /// that file only: `/dir/name` (anchored to the repository root)
+        #[default]
+        File = "file",
+        /// that folder: `/dir/sub/`
+        Dir = "dir",
+        /// every file with its extension, anywhere: `*.ext`
+        Ext = "ext",
+    }
+);
+
+/// The `.gitignore` line of `kind` for a repo-relative path (as git status prints it); None for
+/// `Ext` when the file name has no extension (`Makefile`, `.env`).
+pub fn ignore_pattern(path: &str, kind: IgnoreKind) -> Option<String> {
     let p = if cfg!(windows) { path.replace('\\', "/") } else { path.to_string() };
     let p = p.trim_start_matches("./").trim_matches('/');
     if p.is_empty() || p.split('/').any(|s| s == ".." || s.contains(['\n', '\r'])) {
         return None;
     }
     match kind {
-        "file" => Some(format!("/{}", p.split('/').map(ignore_escape).collect::<Vec<_>>().join("/"))),
-        "dir" => Some(format!("/{}/", p.split('/').map(ignore_escape).collect::<Vec<_>>().join("/"))),
-        "ext" => {
+        IgnoreKind::File => Some(format!("/{}", p.split('/').map(ignore_escape).collect::<Vec<_>>().join("/"))),
+        IgnoreKind::Dir => Some(format!("/{}/", p.split('/').map(ignore_escape).collect::<Vec<_>>().join("/"))),
+        IgnoreKind::Ext => {
             let name = p.rsplit('/').next().unwrap_or(p);
             match name.rsplit_once('.') {
                 Some((stem, ext)) if !stem.is_empty() && !ext.is_empty() => Some(format!("*.{}", ignore_escape(ext))),
                 _ => None,
             }
         }
-        _ => None,
     }
 }
 
 /// Distinct patterns for `paths` (paths without one for `kind` are skipped), in their order.
 /// A set for the check: this runs on the main thread, for every file selected (thousands of
 /// untracked files after a build).
-pub fn ignore_patterns(paths: &[String], kind: &str) -> Vec<String> {
+pub fn ignore_patterns(paths: &[String], kind: IgnoreKind) -> Vec<String> {
     let mut seen = HashSet::new();
     paths.iter().filter_map(|p| ignore_pattern(p, kind)).filter(|p| seen.insert(p.clone())).collect()
 }
@@ -108,22 +118,25 @@ mod tests {
 
     #[test]
     fn ignore_patterns_anchor_and_escape() {
-        assert_eq!(ignore_pattern("a.log", "file").unwrap(), "/a.log");
-        assert_eq!(ignore_pattern("src/lib/a.log", "file").unwrap(), "/src/lib/a.log");
-        assert_eq!(ignore_pattern("src/lib", "dir").unwrap(), "/src/lib/");
-        assert_eq!(ignore_pattern("src/lib/", "dir").unwrap(), "/src/lib/");
-        assert_eq!(ignore_pattern("src/lib/a.tar.gz", "ext").unwrap(), "*.gz");
-        assert_eq!(ignore_pattern("#notes", "file").unwrap(), "/#notes");
-        assert_eq!(ignore_pattern("!x", "file").unwrap(), "/!x");
-        assert_eq!(ignore_pattern("a[1]*?.txt", "file").unwrap(), "/a\\[1]\\*\\?.txt");
-        assert_eq!(ignore_pattern("dir/trail  ", "file").unwrap(), "/dir/trail\\ \\ ");
-        assert_eq!(ignore_pattern(".env", "ext"), None);
-        assert_eq!(ignore_pattern("dir/Makefile", "ext"), None);
-        assert_eq!(ignore_pattern("dir.d/x", "ext"), None);
-        assert_eq!(ignore_pattern("", "file"), None);
-        assert_eq!(ignore_pattern("../x", "file"), None);
-        assert_eq!(ignore_pattern("a\nb", "file"), None);
-        assert_eq!(ignore_patterns(&["a/x.log".into(), "b/y.log".into(), "c.txt".into(), "Makefile".into()], "ext"), ["*.log", "*.txt"]);
+        assert_eq!(ignore_pattern("a.log", IgnoreKind::File).unwrap(), "/a.log");
+        assert_eq!(ignore_pattern("src/lib/a.log", IgnoreKind::File).unwrap(), "/src/lib/a.log");
+        assert_eq!(ignore_pattern("src/lib", IgnoreKind::Dir).unwrap(), "/src/lib/");
+        assert_eq!(ignore_pattern("src/lib/", IgnoreKind::Dir).unwrap(), "/src/lib/");
+        assert_eq!(ignore_pattern("src/lib/a.tar.gz", IgnoreKind::Ext).unwrap(), "*.gz");
+        assert_eq!(ignore_pattern("#notes", IgnoreKind::File).unwrap(), "/#notes");
+        assert_eq!(ignore_pattern("!x", IgnoreKind::File).unwrap(), "/!x");
+        assert_eq!(ignore_pattern("a[1]*?.txt", IgnoreKind::File).unwrap(), "/a\\[1]\\*\\?.txt");
+        assert_eq!(ignore_pattern("dir/trail  ", IgnoreKind::File).unwrap(), "/dir/trail\\ \\ ");
+        assert_eq!(ignore_pattern(".env", IgnoreKind::Ext), None);
+        assert_eq!(ignore_pattern("dir/Makefile", IgnoreKind::Ext), None);
+        assert_eq!(ignore_pattern("dir.d/x", IgnoreKind::Ext), None);
+        assert_eq!(ignore_pattern("", IgnoreKind::File), None);
+        assert_eq!(ignore_pattern("../x", IgnoreKind::File), None);
+        assert_eq!(ignore_pattern("a\nb", IgnoreKind::File), None);
+        assert_eq!(
+            ignore_patterns(&["a/x.log".into(), "b/y.log".into(), "c.txt".into(), "Makefile".into()], IgnoreKind::Ext),
+            ["*.log", "*.txt"]
+        );
     }
 
     #[test]
@@ -138,7 +151,7 @@ mod tests {
         // creates the file; the anchored nested path ignores only that file
         let gi = r.join(".gitignore");
         assert_eq!(
-            add_to_ignore(&r, &ignore_patterns(&["build/out/a.o".into()], "file"), false).unwrap(),
+            add_to_ignore(&r, &ignore_patterns(&["build/out/a.o".into()], IgnoreKind::File), false).unwrap(),
             msg!("ignore.added", file = ".gitignore", count = 1)
         );
         assert_eq!(fs::read_to_string(&gi).unwrap(), "/build/out/a.o\n");

@@ -2,6 +2,7 @@
 
 use super::diff::{Src, diff_view, tree_diff, with_images};
 use super::*;
+use std::time::SystemTime;
 
 str_enum!(
     /// Compare A with B: "merge-base" diffs merge-base(A, B) → B, "direct" diffs A → B.
@@ -164,14 +165,14 @@ pub fn compare_files(repo: &Path, a: &str, b: Option<&str>, mode: CompareMode) -
         // only the file's stat data changed (touched, or rewritten with the same content): with
         // diff.autoRefreshIndex off (see run_full_env) git lists it, the content is the same
         changes.retain(|c| {
-            let same = |(_, blob): &(String, String)| c.src == format!("{}:{}", c.dst_mode, &blob[..blob.len().min(16)]);
+            let same = |b: &WorktreeBlob| c.src == format!("{}:{}", c.dst_mode, short_id(&b.id));
             !(c.dst.is_none() && c.file.status == "M" && hashed.get(&c.file.path).is_some_and(same))
         });
         for c in changes.iter_mut().filter(|c| c.dst.is_none()) {
             c.dst = Some(match hashed.get(&c.file.path) {
                 _ if c.file.status == "D" => "deleted".into(),
                 // tracked: the mode git reported for the working tree file
-                Some((mode, blob)) => format!("{}:{blob}", if c.dst_mode.is_empty() { mode } else { &c.dst_mode }),
+                Some(b) => format!("{}:{}", if c.dst_mode.is_empty() { &b.mode } else { &c.dst_mode }, b.id),
                 None => "missing".into(),
             });
         }
@@ -196,7 +197,7 @@ struct RawChange {
 /// Parse `git diff --raw -z --no-abbrev`: `:<mode> <mode> <blob> <blob> <status>\0<path>\0` (two paths for R/C).
 fn parse_raw(raw: &[u8]) -> Vec<RawChange> {
     let recs: Vec<String> = raw.split(|b| *b == 0).map(lossy).collect();
-    let side = |mode: &str, blob: &str| format!("{mode}:{}", &blob[..blob.len().min(16)]);
+    let side = |mode: &str, blob: &str| format!("{mode}:{}", short_id(blob));
     let mut out = Vec::new();
     let mut i = 0;
     while i < recs.len() {
@@ -224,74 +225,124 @@ fn parse_raw(raw: &[u8]) -> Vec<RawChange> {
     out
 }
 
-/// `(mode, blob id)` of working tree files, the blob as `git add` would store it (clean filters and
-/// line endings applied, so a file reads the same whether or not its index entry is fresh; 16 hex
-/// digits like `parse_raw`). Symlinks hash their target, folders (nested repositories) get a
-/// constant; files that vanished are left out. Untracked files over MAX_DIFF_BYTES (archives,
-/// datasets, build output git doesn't ignore) aren't read: their size and modification time stand
-/// in for the hash. Only a tracked file's hash is compared with git's (to drop files only touched),
-/// and a diff isn't shown past that size anyway.
-fn hash_worktree_files(repo: &Path, paths: &[String], untracked: &HashSet<&str>) -> HashMap<String, (String, String)> {
+/// How many hex digits of a blob id compare's fingerprints keep, for git's ids (parse_raw) and the
+/// working tree's (hash_worktree_files) alike, so that the two compare equal: 64 bits tell the
+/// versions of a file apart as well as the whole id, in a fingerprint a quarter of the length.
+const FINGERPRINT_ID_LEN: usize = 16;
+
+/// `id` cut to FINGERPRINT_ID_LEN.
+fn short_id(id: &str) -> &str {
+    &id[..id.len().min(FINGERPRINT_ID_LEN)]
+}
+
+/// A working tree file as compare's fingerprints see it: its mode and an id of its content.
+#[derive(Debug, Clone, PartialEq)]
+struct WorktreeBlob {
+    mode: String,
+    /// the blob id as `git add` would store it (short_id), or for what isn't hashed so: `link-…`,
+    /// `stat-…`, `bytes-…` or `dir` (see hash_worktree_files)
+    id: String,
+}
+
+/// The WorktreeBlob of working tree files, the blob as `git add` would store it (clean filters and
+/// line endings applied, so a file reads the same whether or not its index entry is fresh).
+/// Symlinks hash their target, folders (nested repositories) get a constant; files that vanished
+/// are left out. Untracked files over MAX_DIFF_BYTES (archives, datasets, build output git doesn't
+/// ignore) aren't read: their size and modification time stand in for the hash. Only a tracked
+/// file's hash is compared with git's (to drop files only touched), and a diff isn't shown past that
+/// size anyway.
+fn hash_worktree_files(repo: &Path, paths: &[String], untracked: &HashSet<&str>) -> HashMap<String, WorktreeBlob> {
     let mut out = HashMap::new();
-    let mut files = Vec::new();
-    let mut stats: HashMap<String, (u64, std::time::SystemTime)> = HashMap::new();
+    let mut to_hash = Vec::new();
+    // the files hashed now, with the size and time to keep their hash under (WORKTREE_HASHES)
+    let mut stats = HashMap::new();
     for p in paths {
-        let Ok(full) = in_repo(repo, p) else { continue };
-        match std::fs::symlink_metadata(&full) {
-            Ok(m) if m.file_type().is_symlink() => {
-                let target = std::fs::read_link(&full).map(|t| t.to_string_lossy().into_owned()).unwrap_or_default();
-                out.insert(p.clone(), ("120000".into(), format!("link-{}", patch::fingerprint(target.as_bytes()))));
+        match blob_without_hashing(repo, p, untracked.contains(p.as_str())) {
+            Unhashed::Known(b) => {
+                out.insert(p.clone(), b);
             }
-            Ok(m) if m.is_file() && m.len() > MAX_DIFF_BYTES as u64 && untracked.contains(p.as_str()) => {
-                let at = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos());
-                out.insert(p.clone(), (file_mode(&m), format!("stat-{}-{at}", m.len())));
+            Unhashed::Hash { mode, stat } => {
+                stats.extend(stat.map(|s| (p.clone(), s)));
+                to_hash.push((p.clone(), mode));
             }
-            Ok(m) if m.is_file() => {
-                let mode = file_mode(&m);
-                match m.modified() {
-                    Ok(t) => {
-                        let key = (repo.to_path_buf(), p.clone());
-                        match lock(&WORKTREE_HASHES).get(&key) {
-                            Some((len, at, md, h)) if *len == m.len() && *at == t && *md == mode => {
-                                out.insert(p.clone(), (mode, h.clone()));
-                            }
-                            _ => {
-                                stats.insert(p.clone(), (m.len(), t));
-                                files.push((p.clone(), mode));
-                            }
-                        }
-                    }
-                    Err(_) => files.push((p.clone(), mode)),
-                }
-            }
-            Ok(_) => {
-                out.insert(p.clone(), ("160000".into(), "dir".into()));
-            }
-            Err(_) => {}
+            Unhashed::Missing => {}
         }
     }
-    // one hash-object for all; it reads a path per line, so odd names are hashed here instead
+    out.extend(hash_contents(repo, to_hash));
+    remember_hashes(repo, paths, stats, &out);
+    out
+}
+
+/// What blob_without_hashing found out about a working tree file.
+enum Unhashed {
+    Known(WorktreeBlob),
+    /// its content must be hashed; `stat`: its size and modification time, when known
+    Hash {
+        mode: String,
+        stat: Option<(u64, SystemTime)>,
+    },
+    /// no such file (or a path outside the checkout)
+    Missing,
+}
+
+/// A working tree file's WorktreeBlob where that needs no hashing: a symlink, a large untracked
+/// file, a folder, or a file whose hash is kept from before (WORKTREE_HASHES).
+fn blob_without_hashing(repo: &Path, p: &str, untracked: bool) -> Unhashed {
+    let Ok(full) = in_repo(repo, p) else { return Unhashed::Missing };
+    let known = |mode: &str, id: String| Unhashed::Known(WorktreeBlob { mode: mode.into(), id });
+    match std::fs::symlink_metadata(&full) {
+        Ok(m) if m.file_type().is_symlink() => {
+            let target = std::fs::read_link(&full).map(|t| t.to_string_lossy().into_owned()).unwrap_or_default();
+            known("120000", format!("link-{}", patch::fingerprint(target.as_bytes())))
+        }
+        Ok(m) if m.is_file() && m.len() > MAX_DIFF_BYTES as u64 && untracked => {
+            let at = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos());
+            known(&file_mode(&m), format!("stat-{}-{at}", m.len()))
+        }
+        Ok(m) if m.is_file() => {
+            let mode = file_mode(&m);
+            let Ok(modified) = m.modified() else { return Unhashed::Hash { mode, stat: None } };
+            match lock(&WORKTREE_HASHES).get(&(repo.to_path_buf(), p.to_string())) {
+                Some(k) if k.len == m.len() && k.modified == modified && k.blob.mode == mode => Unhashed::Known(k.blob.clone()),
+                _ => Unhashed::Hash { mode, stat: Some((m.len(), modified)) },
+            }
+        }
+        Ok(_) => known("160000", "dir".into()),
+        Err(_) => Unhashed::Missing,
+    }
+}
+
+/// The WorktreeBlob of each of `files` (path, mode), from one `git hash-object` for all; files it
+/// can't take, or all of them should it fail, are hashed here instead.
+fn hash_contents(repo: &Path, files: Vec<(String, String)>) -> HashMap<String, WorktreeBlob> {
+    let mut out = HashMap::new();
+    // hash-object reads a path per line, so odd names are hashed here
     let (batch, mut rest): (Vec<_>, Vec<_>) = files.into_iter().partition(|(p, _)| !p.contains('\n') && !p.starts_with('"'));
     if !batch.is_empty() {
         let input = batch.iter().map(|(p, _)| format!("{p}\n")).collect::<String>().into_bytes();
         match run_full(repo, &["hash-object", "--stdin-paths"], Some(input)) {
             Ok(o) if o.ok && String::from_utf8_lossy(&o.stdout).lines().count() == batch.len() => {
-                for ((p, mode), h) in batch.iter().zip(String::from_utf8_lossy(&o.stdout).lines()) {
-                    out.insert(p.clone(), (mode.clone(), h[..h.len().min(16)].to_string()));
+                for ((p, mode), id) in batch.into_iter().zip(String::from_utf8_lossy(&o.stdout).lines()) {
+                    out.insert(p, WorktreeBlob { mode, id: short_id(id).to_string() });
                 }
             }
-            // e.g. a file vanished meanwhile: fall back to hashing the bytes here
+            // e.g. a file vanished meanwhile
             _ => rest.extend(batch),
         }
     }
     for (p, mode) in rest {
         if let Some(c) = in_repo(repo, &p).ok().and_then(|f| std::fs::read(f).ok()) {
-            out.insert(p, (mode, format!("bytes-{}", patch::fingerprint(&c))));
+            out.insert(p, WorktreeBlob { mode, id: format!("bytes-{}", patch::fingerprint(&c)) });
         }
     }
-    // keep what was hashed, except files written in the last 2 s: another write within the same
-    // mtime tick and with the same size would go unnoticed (git's "racy" files)
-    let now = std::time::SystemTime::now();
+    out
+}
+
+/// Keep the hashes of the files hashed now (`stats`: their size and time), except files written in
+/// the last 2 s: another write within the same mtime tick and with the same size would go unnoticed
+/// (git's "racy" files). `paths`: all the files this compare asked for.
+fn remember_hashes(repo: &Path, paths: &[String], stats: HashMap<String, (u64, SystemTime)>, hashed: &HashMap<String, WorktreeBlob>) {
+    let now = SystemTime::now();
     let mut kept = lock(&WORKTREE_HASHES);
     if kept.len() > WORKTREE_HASHES_KEPT {
         // what this compare still needs stays (also past the limit): clearing everything would have
@@ -299,20 +350,25 @@ fn hash_worktree_files(repo: &Path, paths: &[String], untracked: &HashSet<&str>)
         let wanted: HashSet<&String> = paths.iter().collect();
         kept.retain(|(r, p), _| r == repo && wanted.contains(p));
     }
-    for (p, (len, at)) in stats {
-        let settled = now.duration_since(at).is_ok_and(|d| d.as_secs() >= 2);
-        if let (true, Some((mode, h))) = (settled, out.get(&p)) {
-            kept.insert((repo.to_path_buf(), p), (len, at, mode.clone(), h.clone()));
+    for (p, (len, modified)) in stats {
+        let settled = now.duration_since(modified).is_ok_and(|d| d.as_secs() >= 2);
+        if let (true, Some(blob)) = (settled, hashed.get(&p)) {
+            kept.insert((repo.to_path_buf(), p), KeptBlob { len, modified, blob: blob.clone() });
         }
     }
-    out
 }
 
-/// Hashes of working tree files by repository and path, with the size and modification time and
-/// mode they were taken at: Compare against the working tree reloads up to once a second, and
-/// reading and hashing every modified and untracked file each time costs most of it.
-type WorktreeHash = (u64, std::time::SystemTime, String, String);
-static WORKTREE_HASHES: LazyLock<Mutex<HashMap<(PathBuf, String), WorktreeHash>>> = LazyLock::new(Default::default);
+/// A WorktreeBlob with the size and modification time of the file it was hashed from.
+struct KeptBlob {
+    len: u64,
+    modified: SystemTime,
+    blob: WorktreeBlob,
+}
+
+/// Hashes of working tree files by repository and path: Compare against the working tree reloads
+/// up to once a second, and reading and hashing every modified and untracked file each time costs
+/// most of it.
+static WORKTREE_HASHES: LazyLock<Mutex<HashMap<(PathBuf, String), KeptBlob>>> = LazyLock::new(Default::default);
 const WORKTREE_HASHES_KEPT: usize = 20_000;
 
 /// The mode git would record for a regular file (no executable bit on Windows).
@@ -340,10 +396,10 @@ pub fn compare_file_diff(repo: &Path, base: &str, b: Option<&str>, path: &str, o
     let d = diff_view(repo, &tree_diff(base, b), path, orig)?;
     // no output at all: maybe an untracked file of the working tree
     if b.is_none() && !d.too_large && d.header.is_empty() && is_untracked(repo, path)? {
-        return file_diff(repo, path, None, false, true, None);
+        return file_diff(repo, path, None, LocalChange::Untracked, None);
     }
-    let new = b.map_or(Src::Worktree(path), |b| Src::blob(b, path));
-    with_images(repo, d, path, Some(Src::blob(base, orig.unwrap_or(path))), new)
+    let new = b.map_or(Src::Worktree(path), |b| Src::at(b, path));
+    with_images(repo, d, path, Some(Src::at(base, orig.unwrap_or(path))), new)
 }
 
 #[cfg(test)]
@@ -358,10 +414,10 @@ mod tests {
         fs::write(d.join("big.bin"), vec![1u8; MAX_DIFF_BYTES + 1]).unwrap();
         let paths = ["big.bin".to_string()];
         let untracked: HashSet<&str> = ["big.bin"].into();
-        let (_, id) = &hash_worktree_files(&d, &paths, &untracked)["big.bin"];
+        let id = &hash_worktree_files(&d, &paths, &untracked)["big.bin"].id;
         assert!(id.starts_with(&format!("stat-{}-", MAX_DIFF_BYTES + 1)), "{id}");
         // a tracked file is hashed as before
-        assert!(!hash_worktree_files(&d, &paths, &HashSet::new())["big.bin"].1.starts_with("stat-"));
+        assert!(!hash_worktree_files(&d, &paths, &HashSet::new())["big.bin"].id.starts_with("stat-"));
         let _ = fs::remove_dir_all(&d);
     }
 
@@ -371,7 +427,7 @@ mod tests {
         let f = d.join("a.txt");
         let set_time = |t: std::time::SystemTime| fs::File::options().write(true).open(&f).unwrap().set_modified(t).unwrap();
         let hour_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
-        let hash = || hash_worktree_files(&d, &["a.txt".to_string()], &HashSet::new())["a.txt"].1.clone();
+        let hash = || hash_worktree_files(&d, &["a.txt".to_string()], &HashSet::new())["a.txt"].id.clone();
         fs::write(&f, "one\n").unwrap();
         set_time(hour_ago);
         let first = hash();
@@ -393,7 +449,7 @@ mod tests {
                 fs::write(r.join(p), c).unwrap();
             }
             stage(r, &files.iter().map(|(p, _)| p.to_string()).collect::<Vec<_>>()).unwrap();
-            commit(r, msg, false, false).unwrap();
+            commit(r, msg, CommitOptions::default()).unwrap();
             run_s(r, &["rev-parse", "HEAD"]).unwrap().trim().to_string()
         };
         let long = (1..=20).map(|i| format!("line {i}\n")).collect::<String>();
@@ -506,7 +562,7 @@ mod tests {
             fs::write(r.join(p), c).unwrap();
         }
         sh(&r, &["add", "."]);
-        commit(&r, "base", false, false).unwrap();
+        commit(&r, "base", CommitOptions::default()).unwrap();
         // an agent's worktree: one commit, then uncommitted, deleted and untracked files
         let wt = r.with_file_name(format!("{}-agent", r.file_name().unwrap().to_string_lossy()));
         let _ = fs::remove_dir_all(&wt);

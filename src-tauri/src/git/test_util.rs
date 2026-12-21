@@ -25,7 +25,7 @@ pub fn commit_with(r: &Path, files: &[(&str, &str)], msg: &str) -> String {
         fs::write(r.join(p), c).unwrap();
     }
     stage(r, &files.iter().map(|(p, _)| p.to_string()).collect::<Vec<_>>()).unwrap();
-    commit(r, msg, false, false).unwrap();
+    commit(r, msg, CommitOptions::default()).unwrap();
     run_s(r, &["rev-parse", "HEAD"]).unwrap().trim().to_string()
 }
 

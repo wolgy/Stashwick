@@ -178,7 +178,7 @@ fn blame_content(repo: &Path, path: &str, rev: Option<&str>) -> R<Option<Vec<u8>
             std::fs::read(&full).map(Some).map_err(|e| format!("{path}: {e}"))
         }
         Some(r) => {
-            let spec = if r == INDEX { format!(":{path}") } else { format!("{r}:{path}") };
+            let spec = if r == INDEX { index_blob(path) } else { format!("{r}:{path}") };
             let size: usize = run_s(repo, &["cat-file", "-s", &spec])?.trim().parse().unwrap_or(0);
             if size > MAX_DIFF_BYTES {
                 return Ok(None);
@@ -437,13 +437,13 @@ mod tests {
         let b = blame(&r, "f.txt", None, "").unwrap();
         assert_eq!(texts(&b), ["one", "two", "three"]);
         assert!(b.commits.len() == 1 && b.commits[0].uncommitted);
-        commit(&r, "first", false, false).unwrap();
+        commit(&r, "first", CommitOptions::default()).unwrap();
         let c1 = head(&r);
 
         // lines from two commits, grouped into runs; CRLF stripped
         fs::write(r.join("f.txt"), "one\nTWO\nthree\n").unwrap();
         stage(&r, &["f.txt".into()]).unwrap();
-        commit(&r, "second", false, false).unwrap();
+        commit(&r, "second", CommitOptions::default()).unwrap();
         let c2 = head(&r);
         let b = blame(&r, "f.txt", None, "").unwrap();
         assert_eq!(texts(&b), ["one", "TWO", "three"]);
@@ -498,7 +498,7 @@ mod tests {
         // follows a rename: old lines keep their commit and old path
         fs::write(r.join("f.txt"), "one\nTWO\nthree\n").unwrap();
         sh(&r, &["mv", "f.txt", "g.txt"]);
-        commit(&r, "rename", false, false).unwrap();
+        commit(&r, "rename", CommitOptions::default()).unwrap();
         let b = blame(&r, "g.txt", None, "").unwrap();
         assert_eq!(hashes(&b), [c1.as_str(), &c2, &c1]);
         assert_eq!(b.commits[b.lines[0].commit].path, "f.txt");
@@ -513,7 +513,7 @@ mod tests {
         // binary file: a note, no lines
         fs::write(r.join("bin.dat"), b"a\0b\n").unwrap();
         stage(&r, &["bin.dat".into()]).unwrap();
-        commit(&r, "bin", false, false).unwrap();
+        commit(&r, "bin", CommitOptions::default()).unwrap();
         let b = blame(&r, "bin.dat", None, "").unwrap();
         assert!(b.binary && b.lines.is_empty() && b.note.is_some());
         assert!(blame(&r, "bin.dat", Some("HEAD"), "").unwrap().binary);
@@ -526,7 +526,7 @@ mod tests {
         // paths that look like options, odd names, escaping paths, option-like revisions
         fs::write(r.join("-n.txt"), "dash\n").unwrap();
         stage(&r, &["-n.txt".into()]).unwrap();
-        commit(&r, "dash name", false, false).unwrap();
+        commit(&r, "dash name", CommitOptions::default()).unwrap();
         let b = blame(&r, "-n.txt", None, "").unwrap();
         assert_eq!(texts(&b), ["dash"]);
         assert_eq!(blame(&r, "-n.txt", Some("HEAD"), "").unwrap().commits[0].path, "-n.txt");
@@ -534,7 +534,7 @@ mod tests {
         {
             fs::write(r.join("tab\there.txt"), "tab\n").unwrap();
             stage(&r, &["tab\there.txt".into()]).unwrap();
-            commit(&r, "tab name", false, false).unwrap();
+            commit(&r, "tab name", CommitOptions::default()).unwrap();
             assert_eq!(blame(&r, "tab\there.txt", None, "").unwrap().commits[0].path, "tab\there.txt");
         }
         assert!(blame(&r, "f.txt", Some("--reverse"), "").is_err());

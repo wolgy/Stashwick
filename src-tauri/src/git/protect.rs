@@ -162,13 +162,13 @@ mod tests {
         fs::write(r.join("b.txt"), "b\n").unwrap();
         stage(&r, &["b.txt".into()]).unwrap();
         refused(fixup_commit(&r, &c2), "protect.commit");
-        refused(commit(&r, "amended", true, false), "protect.amend");
+        refused(commit(&r, "amended", CommitOptions { amend: true, signoff: false }), "protect.amend");
         refused(push(&r, Some("main"), true, false, None), "protect.forcePush");
         refused(delete_branch(&r, "origin/main", BranchScope::Remote, false), "protect.delete");
         // a commit not pushed yet can still be changed
         let c3 = commit_with(&r, &[("c.txt", "3\n")], "c3");
         reword(&r, &c3, "c3 reworded").unwrap();
-        commit(&r, "c3 amended", true, false).unwrap();
+        commit(&r, "c3 amended", CommitOptions { amend: true, signoff: false }).unwrap();
         // rebasing main (its pushed commits) onto another line would rewrite them, as would pulling
         // that line into main with rebase (checked before anything is fetched)
         create_branch(&r, "side", &c1, true).unwrap();
