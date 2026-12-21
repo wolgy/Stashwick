@@ -23,15 +23,18 @@ export default {
   fewerEditors: 'Mostrar menos',
   editorsFoundNote: 'Encontrados en la lista de apps instaladas de este equipo y en el PATH; no se envía nada a ningún sitio.',
   findEditors: 'Buscar editores instalados',
-  findEditorsHelp: 'Muestra un botón por cada editor instalado en este equipo para rellenar el comando del editor. Desactivado: Stashwick no busca editores.',
+  findEditorsHelp:
+    'Muestra un botón por cada editor instalado en este equipo para rellenar el comando del editor. Desactivado: Stashwick no busca editores.',
   browseEditorTip: 'Elige el programa del editor (en macOS, su app)',
   chooseEditor: 'Elegir el editor',
   terminal: 'Terminal',
   terminalSystem: 'La del sistema ({name})',
   terminalSystemNone: 'La del sistema (no se encontró ninguna)',
   terminalCustom: 'Comando propio',
-  terminalHelp: 'La aplicación de terminal que «Abrir en la terminal» (en un repositorio o worktree de la barra lateral) abre en esa carpeta.',
-  terminalCommandHint: 'La carpeta se añade al final de este comando, o va donde esté <code>{dir}</code>: p. ej. <code>wezterm start --cwd</code>, <code>foot --working-directory={dir}</code>. En macOS, <code>open -na NombreApp --args …</code> encuentra la aplicación esté donde esté instalada.',
+  terminalHelp:
+    'La aplicación de terminal que «Abrir en la terminal» (en un repositorio o worktree de la barra lateral) abre en esa carpeta.',
+  terminalCommandHint:
+    'La carpeta se añade al final de este comando, o va donde esté <code>{dir}</code>: p. ej. <code>wezterm start --cwd</code>, <code>foot --working-directory={dir}</code>. En macOS, <code>open -na NombreApp --args …</code> encuentra la aplicación esté donde esté instalada.',
   pullStrategy: 'Estrategia de pull',
   pullMerge: 'Merge',
   pullRebase: 'Rebase',
@@ -39,7 +42,8 @@ export default {
   logPageSize: 'Tamaño de página del Log',
   logPageSizeHelp: 'Cuántos commits carga el Log de una vez; como mínimo 100.',
   treeClick: 'Al hacer un solo clic en el árbol de ramas',
-  treeClickHelp: 'El doble clic siempre hace checkout de la rama; el menú contextual tiene tanto Ir a la punta de la rama como Mostrar solo en el Log.',
+  treeClickHelp:
+    'El doble clic siempre hace checkout de la rama; el menú contextual tiene tanto Ir a la punta de la rama como Mostrar solo en el Log.',
   treeClickJump: 'Ir a la punta de la rama',
   treeClickFilter: 'Filtrar el Log',
   treeClickNone: 'No hacer nada',
@@ -54,7 +58,8 @@ export default {
   logLabelsFirst: 'Mostrar las etiquetas de rama antes del mensaje del commit',
   logLabelsFirstHelp: 'Desactivado: las etiquetas van después del mensaje, así los mensajes quedan alineados.',
   logCompactLabels: 'Mostrar solo la primera etiqueta',
-  logCompactLabelsHelp: 'Cada commit tiene una etiqueta: la primera rama o etiqueta; los iconos de etiqueta apilados delante indican cuántas agrupa (como IntelliJ IDEA). Pasa el puntero sobre la etiqueta para verlas todas.',
+  logCompactLabelsHelp:
+    'Cada commit tiene una etiqueta: la primera rama o etiqueta; los iconos de etiqueta apilados delante indican cuántas agrupa (como IntelliJ IDEA). Pasa el puntero sobre la etiqueta para verlas todas.',
   logTagLabels: 'Mostrar los nombres de las etiquetas en las filas del registro',
   logTagLabelsHelp: 'Desactivado: las etiquetas solo aparecen en los detalles del commit y en el árbol de ramas.',
   theme: 'Tema',
@@ -77,8 +82,7 @@ export default {
     'Añade un comando <code>stashwick</code>: <code>stashwick .</code> en una terminal abre el repositorio en el que estás, <code>stashwick path/to/repo</code> otro. Vuelve a instalarlo después de mover Stashwick.',
   cliAppImageHint:
     'Para abrir repositorios con <code>stashwick .</code> desde una terminal, añade esta línea al perfil de tu shell (p. ej. <code>~/.bashrc</code>):',
-  cliLinuxHint:
-    '<code>{name} .</code> en una terminal abre el repositorio en el que estás, <code>{name} path/to/repo</code> otro.',
+  cliLinuxHint: '<code>{name} .</code> en una terminal abre el repositorio en el que estás, <code>{name} path/to/repo</code> otro.',
   cliWindowsRun: 'Para abrir desde PowerShell el repositorio en el que estás, ejecuta',
   cliWindowsAddToPath: 'o añade <code>{dir}</code> a tu PATH y ejecuta <code>{name} .</code>',
 } satisfies Translation<typeof en>

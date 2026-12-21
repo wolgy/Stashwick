@@ -17,4 +17,22 @@ import settings from './settings'
 import be from './be'
 
 /** The English messages, one object per area. The source every other language translates. */
-export default { common, actions, store, log, rebase, refs, commit, diff, merge, annotate, sidebar, overview, compare, app, panels, settings, be }
+export default {
+  common,
+  actions,
+  store,
+  log,
+  rebase,
+  refs,
+  commit,
+  diff,
+  merge,
+  annotate,
+  sidebar,
+  overview,
+  compare,
+  app,
+  panels,
+  settings,
+  be,
+}

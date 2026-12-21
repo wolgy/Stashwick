@@ -91,7 +91,7 @@ function pairLines(a: Tokens[], b: Tokens[]): [number, number][] {
         const s = similarity(a[i - 1], b[j - 1])
         best[i][j] = Math.max(best[i - 1][j], best[i][j - 1], s >= MIN_SIMILARITY ? best[i - 1][j - 1] + s : 0)
       }
-    for (let i = n, j = m; i > 0 && j > 0; ) {
+    for (let i = n, j = m; i > 0 && j > 0;) {
       if (best[i][j] === best[i - 1][j]) i--
       else if (best[i][j] === best[i][j - 1]) j--
       else out.push([--i, --j])
@@ -186,7 +186,11 @@ function leaderSegs(old: string, neu: string): [Seg[], Seg[]] {
   let p = 0
   while (p < old.length && old[p] === neu[p]) p++
   const k: FragKind = p < old.length && p < neu.length ? 'mod' : p < old.length ? 'del' : 'add'
-  const side = (lead: string) => [{ t: lead.slice(0, p), k: null }, { t: lead.slice(p), k }].filter((s) => s.t)
+  const side = (lead: string) =>
+    [
+      { t: lead.slice(0, p), k: null },
+      { t: lead.slice(p), k },
+    ].filter((s) => s.t)
   return [side(old), side(neu)]
 }
 
@@ -209,10 +213,7 @@ function segments(lead: Seg[], toks: string[], kinds: (FragKind | null)[]): Seg[
  * Decorations for the first `limit` lines of a hunk (one per line) and their side-by-side rows:
  * a modified line sits beside its pair, and the unpaired runs between pairs share rows.
  */
-export function decorateHunk(
-  lines: Pick<DiffLine, 'kind' | 'text'>[],
-  limit = lines.length,
-): { decos: LineDeco[]; rows: Row[] } {
+export function decorateHunk(lines: Pick<DiffLine, 'kind' | 'text'>[], limit = lines.length): { decos: LineDeco[]; rows: Row[] } {
   const n = Math.min(limit, lines.length)
   const decos: LineDeco[] = lines.slice(0, n).map((l) => ({
     kind: l.kind === '+' ? 'add' : l.kind === '-' ? 'del' : null,
@@ -237,12 +238,14 @@ export function decorateHunk(
     const B = adds.map((k) => tokenize(lines[k].text))
     const pairs = dels.length && adds.length ? pairLines(A, B) : []
     // the paired lines' words as one text: lines only added or deleted are drawn whole anyway
-    const [segsA, segsB] = diffBlock(pairs.map(([p]) => A[p]), pairs.map(([, q]) => B[q]))
+    const [segsA, segsB] = diffBlock(
+      pairs.map(([p]) => A[p]),
+      pairs.map(([, q]) => B[q]),
+    )
     let x = 0
     let y = 0
     for (const [pi, [px, py]] of [...pairs, [dels.length, adds.length]].entries()) {
-      for (let k = 0; k < Math.max(px - x, py - y); k++)
-        rows.push([x + k < px ? dels[x + k] : null, y + k < py ? adds[y + k] : null])
+      for (let k = 0; k < Math.max(px - x, py - y); k++) rows.push([x + k < px ? dels[x + k] : null, y + k < py ? adds[y + k] : null])
       if (px < dels.length) {
         decos[dels[px]] = { kind: 'mod', segs: segsA[pi] }
         decos[adds[py]] = { kind: 'mod', segs: segsB[pi] }

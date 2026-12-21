@@ -8,7 +8,9 @@ const remote = (name: string): RefLabel => ({ name, kind: 'remote', current: fal
 const tag = (name: string): RefLabel => ({ name, kind: 'tag', current: false })
 const none = new Map<string, string>()
 const names = (refs: RefLabel[], opts: Partial<Parameters<typeof rowLabels>[1]> = {}) =>
-  rowLabels(refs, { upstream: none, tags: true, compact: false, ...opts }).map((l) => labelText(l) + (l.more.length ? ` +${l.more.length}` : ''))
+  rowLabels(refs, { upstream: none, tags: true, compact: false, ...opts }).map(
+    (l) => labelText(l) + (l.more.length ? ` +${l.more.length}` : ''),
+  )
 
 test('the current branch, then local branches, remote branches, tags', () => {
   assert.deepEqual(names([tag('v1'), remote('origin/x'), local('a'), local('b', true)]), ['b', 'a', 'origin/x', 'v1'])
@@ -36,7 +38,10 @@ test('a local branch and a remote branch of the same name merge without tracking
   // V9.0-3 tracks nothing, origin/V9.0-3 is on the same commit
   assert.deepEqual(names([local('V9.0-3'), remote('origin/V9.0-3')]), ['origin & V9.0-3'])
   // the upstream's remote wins over another remote's branch of the same name
-  assert.deepEqual(names([local('main'), remote('fork/main'), remote('origin/main')], { upstream: new Map([['main', 'origin']]) }), ['origin & main', 'fork/main'])
+  assert.deepEqual(names([local('main'), remote('fork/main'), remote('origin/main')], { upstream: new Map([['main', 'origin']]) }), [
+    'origin & main',
+    'fork/main',
+  ])
 })
 
 test('a remote whose name contains a slash merges too', () => {

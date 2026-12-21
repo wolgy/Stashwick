@@ -55,8 +55,10 @@ export default {
   checkedOutInWorktree: 'Extraite dans l’arbre de travail {worktree}',
   gone: 'supprimé',
   baseMark: 'base',
-  baseTip: 'Branche de base, trouvée automatiquement (origin/HEAD, sinon main ou master) : Réviser les changements et Comparer les branches… comparent avec elle, Terminer l’arbre de travail fusionne dans elle. Pour en choisir une autre : clic droit sur une branche distante → Utiliser comme branche de base…',
-  baseTipChosen: 'Branche de base, choisie avec Utiliser comme branche de base… : Réviser les changements et Comparer les branches… comparent avec elle, Terminer l’arbre de travail fusionne dans elle, et elle est protégée. Pour annuler : clic droit → Revenir à la branche de base automatique.',
+  baseTip:
+    'Branche de base, trouvée automatiquement (origin/HEAD, sinon main ou master) : Réviser les changements et Comparer les branches… comparent avec elle, Terminer l’arbre de travail fusionne dans elle. Pour en choisir une autre : clic droit sur une branche distante → Utiliser comme branche de base…',
+  baseTipChosen:
+    'Branche de base, choisie avec Utiliser comme branche de base… : Réviser les changements et Comparer les branches… comparent avec elle, Terminer l’arbre de travail fusionne dans elle, et elle est protégée. Pour annuler : clic droit → Revenir à la branche de base automatique.',
   showDiff: 'Afficher le diff',
   annotateAt: 'Annoter à {hash}',
   showHistory: 'Afficher l’historique',
@@ -70,7 +72,8 @@ export default {
   orderDateTip: 'Les commits les plus récents en premier, toutes branches confondues',
   orderTopoTip: 'Les commits de chaque branche regroupés, quelle que soit leur ancienneté',
   firstParent: 'Premier parent seulement',
-  firstParentTip: 'Ne suit que le premier parent des commits de fusion : chaque fusion tient sur une ligne, sans les commits qu’elle a apportés. Montre ce qui a été fusionné dans une branche, et quand.',
+  firstParentTip:
+    'Ne suit que le premier parent des commits de fusion : chaque fusion tient sur une ligne, sans les commits qu’elle a apportés. Montre ce qui a été fusionné dans une branche, et quand.',
   subject: 'Sujet',
   author: 'Auteur',
   date: 'Date',

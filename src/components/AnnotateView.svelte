@@ -216,7 +216,11 @@
     <span class="ellipsis grow" title={target?.path}>
       <b>{name}</b>
       <span class="dim">{target && target.path !== name ? target.path : ''}</span>
-      <span class="muted">· {target?.rev ? t('annotate.atRev', { rev: /^[0-9a-f]{40}$/.test(target.rev) ? short(target.rev) : target.rev }) : t('annotate.workingTree')}</span>
+      <span class="muted">
+        · {target?.rev
+          ? t('annotate.atRev', { rev: /^[0-9a-f]{40}$/.test(target.rev) ? short(target.rev) : target.rev })
+          : t('annotate.workingTree')}
+      </span>
     </span>
     {#if data && !data.note}
       <span class="dim small">
@@ -231,7 +235,9 @@
       </button>
     {/if}
     {#if target && !target.rev}
-      <button class="flat" onclick={() => openInEditor([target.path])} title={t('annotate.openInEditor')}>{t('annotate.openInEditor')}</button>
+      <button class="flat" onclick={() => openInEditor([target.path])} title={t('annotate.openInEditor')}>
+        {t('annotate.openInEditor')}
+      </button>
     {/if}
     <button class="flat" onclick={() => closeTab('annotate')} title={t('common.close')}><Icon name="close" /></button>
   </div>
@@ -276,8 +282,10 @@
                 style="width:{numW}ch"
                 title={t('annotate.pickLinesTip')}
                 onclick={(e) => pickLine(idx + 1, e.shiftKey)}
-                oncontextmenu={(e) => lineMenu(l.commit, l.orig, idx + 1, e)}>{idx + 1}</span
+                oncontextmenu={(e) => lineMenu(l.commit, l.orig, idx + 1, e)}
               >
+                {idx + 1}
+              </span>
             </div>
             <span class="code">{l.text}</span>
           </div>
@@ -303,7 +311,15 @@
         {#if !selCommit.uncommitted}
           <button class="primary" onclick={() => reveal(selCommit!)}>{t('annotate.showInLog')}</button>
         {/if}
-        <button disabled={!selCommit.previous} onclick={() => annotatePrevious(selCommit!, data?.lines.find((l) => l.commit === selIdx)?.orig)} title={selCommit.previous ? t('annotate.annotatePreviousTip', { path: selCommit.previousPath ?? '', rev: short(selCommit.previous) }) : t('annotate.noEarlierRevision')}>{t('annotate.annotatePrevious')}</button>
+        <button
+          disabled={!selCommit.previous}
+          onclick={() => annotatePrevious(selCommit!, data?.lines.find((l) => l.commit === selIdx)?.orig)}
+          title={selCommit.previous
+            ? t('annotate.annotatePreviousTip', { path: selCommit.previousPath ?? '', rev: short(selCommit.previous) })
+            : t('annotate.noEarlierRevision')}
+        >
+          {t('annotate.annotatePrevious')}
+        </button>
         {#if !selCommit.uncommitted}
           <button class="flat" onclick={() => copyText(selCommit!.hash)}>{t('annotate.copyHash')}</button>
         {/if}

@@ -16,7 +16,8 @@ export default {
   linesNM: 'Zeilen {start}–{end}',
   lineHistory: 'Verlauf',
   inHead: 'Zeilen {start}–{end} in HEAD',
-  inHeadTip: 'Nicht committete Änderungen darüber haben diese Zeilen verschoben; der Verlauf folgt ihnen so, wie sie im letzten Commit stehen',
+  inHeadTip:
+    'Nicht committete Änderungen darüber haben diese Zeilen verschoben; der Verlauf folgt ihnen so, wie sie im letzten Commit stehen',
   lineHistoryLoading: 'Verlauf wird gelesen…',
   lineHistoryNone: 'Kein Commit hat diese Zeilen geändert',
   lineHistoryItemTip: 'Doppelklick zeigt den Commit im Log',

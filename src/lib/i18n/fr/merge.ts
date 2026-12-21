@@ -6,7 +6,8 @@ export default {
   unresolvedConfirm: {
     one: '{count} conflit n’est pas résolu. Enregistrer avec les marqueurs de conflit et marquer quand même le fichier comme résolu ?',
     many: '{count} conflits ne sont pas résolus. Enregistrer avec les marqueurs de conflit et marquer quand même le fichier comme résolu ?',
-    other: '{count} conflits ne sont pas résolus. Enregistrer avec les marqueurs de conflit et marquer quand même le fichier comme résolu ?',
+    other:
+      '{count} conflits ne sont pas résolus. Enregistrer avec les marqueurs de conflit et marquer quand même le fichier comme résolu ?',
   },
   saveAnyway: 'Enregistrer quand même',
   resolveOp: 'Résoudre {path}',

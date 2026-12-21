@@ -1,7 +1,7 @@
 //! Stage, unstage, roll back and commit.
 
-use super::*;
 use super::repo::has_head;
+use super::*;
 
 pub fn stage(repo: &Path, paths: &[String]) -> R<String> {
     run_op_paths(repo, &["add", "-A"], paths)

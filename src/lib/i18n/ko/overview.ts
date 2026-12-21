@@ -52,8 +52,10 @@ export default {
   compareTitle: '{branch}을(를) {base}와(과) 비교(병합 기준점 이후 변경)',
   noBaseTitle: '비교할 main/master 브랜치가 없습니다',
   review: '리뷰',
-  reviewTitle: '변경 사항 리뷰: {base}에서 갈라진 이후의 모든 변경을 커밋하지 않은 파일과 추적되지 않는 파일까지 포함해 확인함 표시와 함께 봅니다',
-  reviewTitleNoBase: '변경 사항 리뷰: 기준 브랜치에서 갈라진 이후의 모든 변경을 커밋하지 않은 파일과 추적되지 않는 파일까지 포함해 확인함 표시와 함께 봅니다',
+  reviewTitle:
+    '변경 사항 리뷰: {base}에서 갈라진 이후의 모든 변경을 커밋하지 않은 파일과 추적되지 않는 파일까지 포함해 확인함 표시와 함께 봅니다',
+  reviewTitleNoBase:
+    '변경 사항 리뷰: 기준 브랜치에서 갈라진 이후의 모든 변경을 커밋하지 않은 파일과 추적되지 않는 파일까지 포함해 확인함 표시와 함께 봅니다',
   editor: '편집기',
   openInEditor: '편집기에서 열기',
   finish: '마무리…',

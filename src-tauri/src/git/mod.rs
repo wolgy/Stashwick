@@ -13,47 +13,47 @@ use std::sync::{Arc, LazyLock, Mutex, RwLock};
 
 pub type R<T> = Result<T, String>;
 
-mod locks;
-mod repo;
-mod status;
-mod diff;
 mod blame;
-mod index;
-mod ignore;
-mod log;
-mod compare;
 mod branches;
+mod clone;
+mod compare;
+mod conflicts;
+mod diff;
+mod finish;
+mod ignore;
+mod index;
+mod locks;
+mod log;
+mod protect;
 mod rebase;
 mod remote;
-mod workspace;
+mod repo;
 mod stash;
-mod conflicts;
-mod worktrees;
-mod finish;
-mod protect;
-mod clone;
+mod status;
 #[cfg(test)]
 pub(crate) mod test_util;
+mod workspace;
+mod worktrees;
 
-pub use locks::*;
-pub use repo::*;
-pub use status::*;
-pub use diff::*;
 pub use blame::*;
-pub use index::*;
-pub use ignore::*;
-pub use log::*;
-pub use compare::*;
 pub use branches::*;
+pub use clone::*;
+pub use compare::*;
+pub use conflicts::*;
+pub use diff::*;
+pub use finish::*;
+pub use ignore::*;
+pub use index::*;
+pub use locks::*;
+pub use log::*;
+pub use protect::*;
 pub use rebase::*;
 pub use remote::*;
-pub use workspace::*;
+pub use repo::*;
 pub use stash::*;
-pub use conflicts::*;
+pub use status::*;
+pub use workspace::*;
 pub use worktrees::*;
-pub use finish::*;
-pub use protect::*;
-pub use clone::*;
 
 static GIT_EXE: RwLock<String> = RwLock::new(String::new());
 const MAX_DIFF_BYTES: usize = 8 * 1024 * 1024;
@@ -667,7 +667,6 @@ fn not_option<'a>(what: &str, v: &'a str) -> R<&'a str> {
 fn short(h: &str) -> &str {
     h.char_indices().nth(8).map_or(h, |(i, _)| &h[..i])
 }
-
 
 #[cfg(test)]
 mod tests {

@@ -100,13 +100,29 @@
       api.blame(s.repo, s.path, s.rev, `diff-${side}`).then(
         (b) => {
           if (id !== req) return
-          ann = setSide(untrack(() => ann), side, sideAnn(b))
-          annNotes = setSide(untrack(() => annNotes), side, b.note ?? (b.truncated ? t('diff.annotatedInPart') : null))
+          ann = setSide(
+            untrack(() => ann),
+            side,
+            sideAnn(b),
+          )
+          annNotes = setSide(
+            untrack(() => annNotes),
+            side,
+            b.note ?? (b.truncated ? t('diff.annotatedInPart') : null),
+          )
         },
         (e) => {
           if (id !== req) return
-          ann = setSide(untrack(() => ann), side, null)
-          annNotes = setSide(untrack(() => annNotes), side, String(e))
+          ann = setSide(
+            untrack(() => ann),
+            side,
+            null,
+          )
+          annNotes = setSide(
+            untrack(() => annNotes),
+            side,
+            String(e),
+          )
         },
       )
     })
@@ -194,9 +210,7 @@
 
   const key = (h: number, l: number) => `${h}:${l}`
   const isChange = (l: DiffLine) => l.kind === '+' || l.kind === '-'
-  const changeKeys = $derived(
-    (diff?.hunks ?? []).flatMap((h, hi) => h.lines.flatMap((l, li) => (isChange(l) ? [key(hi, li)] : []))),
-  )
+  const changeKeys = $derived((diff?.hunks ?? []).flatMap((h, hi) => h.lines.flatMap((l, li) => (isChange(l) ? [key(hi, li)] : []))))
   // an untracked file's lines too: staging them marks the file intent-to-add first (backend)
   const selectable = $derived(mode !== 'readonly' && !!onApply)
   const stats = $derived.by(() => {
@@ -275,7 +289,9 @@
   type Cell = { line: DiffLine; d: LineDeco | undefined; at: [number, number] | null }
   /** the first n lines of gap g as unchanged diff lines */
   const gapCells = (g: Gap, n: number): Cell[] =>
-    g.lines.slice(0, n).map((text, i) => ({ line: { kind: ' ', text, oldNo: g.oldStart + i, newNo: g.newStart + i }, d: undefined, at: null }))
+    g.lines
+      .slice(0, n)
+      .map((text, i) => ({ line: { kind: ' ', text, oldNo: g.oldStart + i, newNo: g.newStart + i }, d: undefined, at: null }))
   /** side-by-side rows of the drawn part of hunk hi */
   function pairRows(hi: number) {
     const lines = diff!.hunks[hi].lines
@@ -299,14 +315,18 @@
     {@const l = s && no ? s.lines[no - 1] : undefined}
     {#if s && l}
       {@const c = s.commits[l.commit]}
-      <td class="ann-c" class:cont={!l.first} style:background={c.shade} title={c.tip} ondblclick={() => c.hash && showInLog(c.hash)}>{c.label}</td>
+      <td class="ann-c" class:cont={!l.first} style:background={c.shade} title={c.tip} ondblclick={() => c.hash && showInLog(c.hash)}>
+        {c.label}
+      </td>
     {:else}
       <td class="ann-c"></td>
     {/if}
   {/if}
 {/snippet}
 
-{#snippet code(text: string, d: LineDeco | undefined)}{#if d?.segs}{#each d.segs as s}{#if s.k}<span class="w-{s.k}">{s.t}</span>{:else}{s.t}{/if}{/each}{:else}{text}{/if}{/snippet}
+{#snippet code(text: string, d: LineDeco | undefined)}{#if d?.segs}{#each d.segs as s}{#if s.k}<span class="w-{s.k}">
+          {s.t}
+        </span>{:else}{s.t}{/if}{/each}{:else}{text}{/if}{/snippet}
 
 {#snippet uniRow({ line: l, d, at }: Cell)}
   {@const sel = !!at && selected.has(key(...at))}
@@ -330,7 +350,8 @@
     {@render annCell(side === 0 ? 'old' : 'new', no)}
     <td class="code {lineClass(c.d)}" class:selrow={sel}>{@render code(c.line.text, c.d)}</td>
   {:else}
-    <td class="gut empty-cell" class:r={side === 1}></td>{#if annotating}<td class="ann-c empty-cell"></td>{/if}<td class="code empty-cell"></td>
+    <td class="gut empty-cell" class:r={side === 1}></td>{#if annotating}<td class="ann-c empty-cell"></td>{/if}<td class="code empty-cell"
+    ></td>
   {/if}
 {/snippet}
 
@@ -369,7 +390,9 @@
     <div class="img-head">
       <span class={side === 'old' ? 'del' : 'add'}>{side === 'old' ? '−' : '+'}</span>
       <span>{label}</span>
-      <span class="dim">{nat && nat !== 'error' ? t('diff.imageInfo', { width: nat.w, height: nat.h, size: fmtSize(img.size) }) : fmtSize(img.size)}</span>
+      <span class="dim">
+        {nat && nat !== 'error' ? t('diff.imageInfo', { width: nat.w, height: nat.h, size: fmtSize(img.size) }) : fmtSize(img.size)}
+      </span>
     </div>
     {#if img.data === null}
       <div class="empty">{t('diff.imageTooLarge', { size: fmtSize(img.size) })}</div>
@@ -379,7 +402,12 @@
       <div class="img-box">
         <!-- a new element for each new version, so that its load event always comes -->
         {#key img}
-          <img src="data:{mime};base64,{img.data}" alt={label} onload={(e) => imageLoaded(img, e.currentTarget as HTMLImageElement)} onerror={() => imageLoaded(img, null)} />
+          <img
+            src="data:{mime};base64,{img.data}"
+            alt={label}
+            onload={(e) => imageLoaded(img, e.currentTarget as HTMLImageElement)}
+            onerror={() => imageLoaded(img, null)}
+          />
         {/key}
       </div>
     {/if}
@@ -406,17 +434,30 @@
       <span class="dim ellipsis ann-note" title={annNote}>{annNote}</span>
     {/if}
     {#if blameSides && diff?.hunks.length && !diff.untracked}
-      <button class="flat ann" onclick={() => (annotating = !annotating)} title={annotating ? t('diff.hideAnnotationsTip') : t('diff.annotateBothTip')}>
+      <button
+        class="flat ann"
+        onclick={() => (annotating = !annotating)}
+        title={annotating ? t('diff.hideAnnotationsTip') : t('diff.annotateBothTip')}
+      >
         {annotating ? t('diff.closeAnnotations') : t('diff.annotate')}
       </button>
     {/if}
     {#if editFile}
-      <button class="flat" disabled={!editable} onclick={openEditFile} title={editable ? t('diff.openInEditorTip') : t('diff.notInWorkingTree')}>
+      <button
+        class="flat"
+        disabled={!editable}
+        onclick={openEditFile}
+        title={editable ? t('diff.openInEditorTip') : t('diff.notInWorkingTree')}
+      >
         {t('diff.openInEditor')}
       </button>
     {/if}
     {#if diff?.gaps && diff.hunks.length}
-      <button class="flat fold-toggle" onclick={() => setFold(!fold)} title={fold ? t('diff.showWholeFileTip') : t('diff.foldUnchangedTip')}>
+      <button
+        class="flat fold-toggle"
+        onclick={() => setFold(!fold)}
+        title={fold ? t('diff.showWholeFileTip') : t('diff.foldUnchangedTip')}
+      >
         {fold ? t('diff.showWholeFile') : t('diff.collapseUnchanged')}
       </button>
     {/if}
@@ -444,7 +485,13 @@
     {:else if diff.tooLarge}
       <div class="empty">{t('diff.tooLarge')}</div>
     {:else if !diff.hunks.length}
-      <div class="empty">{diff.header.some((h) => h.startsWith('old mode')) ? t('diff.modeChanged') : diff.header.some((h) => h.startsWith('rename from')) ? t('diff.renamedNoChanges') : t('diff.noContentChanges')}</div>
+      <div class="empty">
+        {diff.header.some((h) => h.startsWith('old mode'))
+          ? t('diff.modeChanged')
+          : diff.header.some((h) => h.startsWith('rename from'))
+            ? t('diff.renamedNoChanges')
+            : t('diff.noContentChanges')}
+      </div>
     {:else}
       <!-- at the top, where it is seen before scrolling. Once lines are selected it is hidden (the
            bar then holds the buttons it speaks of) but keeps its place: if the lines moved up under
@@ -456,22 +503,28 @@
         {@const gap = drawn.gaps[hi]}
         {#if gap !== null}{@render gapLines(hi, gap)}{/if}
         {#if drawn.caps[hi]}
-        <!-- the @@ range line means nothing to a reader: the bar holds the hunk buttons, or without
+          <!-- the @@ range line means nothing to a reader: the bar holds the hunk buttons, or without
              them only separates hunks when no gap lines (or their fold) stand between -->
-        {#if selectable || (!diff.gaps && hi > 0)}
-        <div class="hunk-head" class:thin={!selectable}>
-          <span class="grow"></span>
-          {#if selectable}
-            {#if mode === 'unstaged'}
-              <button class="flat small" onclick={() => onApply?.('stage', selectHunk(hi))}>{t('diff.stageHunk')}</button>
-              <button class="flat small" onclick={() => onApply?.('discard', selectHunk(hi))}>{t('diff.rollbackHunk')}</button>
-            {:else}
-              <button class="flat small" onclick={() => onApply?.('unstage', selectHunk(hi))}>{t('diff.unstageHunk')}</button>
-            {/if}
+          {#if selectable || (!diff.gaps && hi > 0)}
+            <div class="hunk-head" class:thin={!selectable}>
+              <span class="grow"></span>
+              {#if selectable}
+                {#if mode === 'unstaged'}
+                  <button class="flat small" onclick={() => onApply?.('stage', selectHunk(hi))}>{t('diff.stageHunk')}</button>
+                  <button class="flat small" onclick={() => onApply?.('discard', selectHunk(hi))}>{t('diff.rollbackHunk')}</button>
+                {:else}
+                  <button class="flat small" onclick={() => onApply?.('unstage', selectHunk(hi))}>{t('diff.unstageHunk')}</button>
+                {/if}
+              {/if}
+            </div>
           {/if}
-        </div>
-        {/if}
-        {@render table(sideBySide ? pairRows(hi) : h.lines.slice(0, drawn.caps[hi]).map((line, li) => ({ line, d: decorated[hi].decos[li], at: [hi, li] as [number, number] })))}
+          {@render table(
+            sideBySide
+              ? pairRows(hi)
+              : h.lines
+                  .slice(0, drawn.caps[hi])
+                  .map((line, li) => ({ line, d: decorated[hi].decos[li], at: [hi, li] as [number, number] })),
+          )}
         {/if}
       {/each}
       {@const tail = drawn.gaps[diff.hunks.length]}

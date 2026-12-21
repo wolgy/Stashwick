@@ -1,7 +1,7 @@
 //! Clone and init.
 
-use super::*;
 use super::worktrees::same_path;
+use super::*;
 
 /// The folder name `git clone` would pick for a URL or path:
 /// `git@host:org/foo.git`, `https://host/org/foo/`, `/srv/foo/.git`, `C:\repos\foo` → `foo`.

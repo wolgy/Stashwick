@@ -5,7 +5,13 @@ import { sizeStore } from './ui'
  * across restarts (see sizeStore). `axis` 'y' follows vertical movement; `invert`: the splitter
  * sits on the panel's left or top edge, so dragging left / up grows it.
  */
-export function resizable(key: string, initial: number, min: number, max: number, { axis = 'x', invert = false }: { axis?: 'x' | 'y'; invert?: boolean } = {}) {
+export function resizable(
+  key: string,
+  initial: number,
+  min: number,
+  max: number,
+  { axis = 'x', invert = false }: { axis?: 'x' | 'y'; invert?: boolean } = {},
+) {
   const store = sizeStore(key, initial)
   let size = $state(store.get())
   let start = 0

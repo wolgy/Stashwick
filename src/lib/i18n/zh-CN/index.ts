@@ -17,4 +17,22 @@ import settings from './settings'
 import be from './be'
 import type { Dict } from '../index'
 
-export default { common, actions, store, log, rebase, refs, commit, diff, merge, annotate, sidebar, overview, compare, app, panels, settings, be } satisfies Dict
+export default {
+  common,
+  actions,
+  store,
+  log,
+  rebase,
+  refs,
+  commit,
+  diff,
+  merge,
+  annotate,
+  sidebar,
+  overview,
+  compare,
+  app,
+  panels,
+  settings,
+  be,
+} satisfies Dict

@@ -52,11 +52,14 @@ export default {
   compareTitle: '{branch} mit {base} vergleichen (Änderungen seit der Merge-Base)',
   noBaseTitle: 'Kein main/master-Branch zum Vergleichen',
   review: 'Prüfen',
-  reviewTitle: 'Änderungen prüfen: alles seit dem Abzweigen von {base}, einschließlich nicht committeter und untracked Dateien, mit Angesehen-Markierungen',
-  reviewTitleNoBase: 'Änderungen prüfen: alles seit dem Abzweigen vom Basis-Branch, einschließlich nicht committeter und untracked Dateien, mit Angesehen-Markierungen',
+  reviewTitle:
+    'Änderungen prüfen: alles seit dem Abzweigen von {base}, einschließlich nicht committeter und untracked Dateien, mit Angesehen-Markierungen',
+  reviewTitleNoBase:
+    'Änderungen prüfen: alles seit dem Abzweigen vom Basis-Branch, einschließlich nicht committeter und untracked Dateien, mit Angesehen-Markierungen',
   editor: 'Editor',
   openInEditor: 'Im Editor öffnen',
   finish: 'Abschließen…',
-  finishTitle: 'Worktree abschließen: seinen Branch per Merge, Squash oder Rebase in den Basis-Branch bringen, dann den Worktree entfernen und den Branch löschen',
+  finishTitle:
+    'Worktree abschließen: seinen Branch per Merge, Squash oder Rebase in den Basis-Branch bringen, dann den Worktree entfernen und den Branch löschen',
   noRepos: 'Noch keine Repositories in diesem Workspace.',
 } satisfies Translation<typeof en>

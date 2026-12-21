@@ -100,7 +100,8 @@ export default {
   /** a force push (--force-with-lease) was refused because the remote branch moved since the last fetch */
   pushStaleLease: {
     one: "{target} changed after it was last fetched: it has {count} commit that {branch} doesn't have (below). The force push was stopped so that it doesn't delete it unseen.",
-    other: "{target} changed after it was last fetched: it has {count} commits that {branch} doesn't have (below). The force push was stopped so that it doesn't delete them unseen.",
+    other:
+      "{target} changed after it was last fetched: it has {count} commits that {branch} doesn't have (below). The force push was stopped so that it doesn't delete them unseen.",
   },
   pushRemoteMoved: "{target} changed after it was last fetched, but it has no commits that {branch} doesn't have now.",
   /** below the listed commits: how many more there are */
@@ -110,26 +111,30 @@ export default {
   pushHintPullRebase: 'Pull (rebase) puts the commits of {branch} on top of them; then push again.',
   pushHintCheckout: 'To pull them, check out {branch} first.',
   pushHintForceMine: 'They are all yours. Force Push replaces {target} with {branch} and removes them from it.',
-  pushHintForceTheirs: '⚠ Some of them are by other people. Force Push deletes them from {target}: their work is lost unless they still have it.',
+  pushHintForceTheirs:
+    '⚠ Some of them are by other people. Force Push deletes them from {target}: their work is lost unless they still have it.',
 
   // ───────── branches ─────────
   checkedOutElsewhereTitle: 'Branch is checked out in another worktree',
   /** {path}: the other worktree's folder */
-  checkedOutElsewhere: '"{branch}" is already checked out in\n{path}\n\nGit allows a branch in only one worktree at a time. Switch to that worktree instead?',
+  checkedOutElsewhere:
+    '"{branch}" is already checked out in\n{path}\n\nGit allows a branch in only one worktree at a time. Switch to that worktree instead?',
   openWorktree: 'Open Worktree',
   /** {ref}: a branch, tag or revision */
   opCheckout: 'Checkout {ref}',
   checkedOut: 'Checked out {ref}',
   /** Dialog when git refuses a checkout because uncommitted changes would be overwritten; {ref}: the branch, tag or commit */
   carryTitle: 'Check out {ref} with uncommitted changes?',
-  carryMessage: 'Some of your uncommitted changes are in files that differ on {ref}, so git refused to switch. Carry Changes stashes them, checks out {ref} and puts them back there. Stash and Check Out leaves them in the stash.',
+  carryMessage:
+    'Some of your uncommitted changes are in files that differ on {ref}, so git refused to switch. Carry Changes stashes them, checks out {ref} and puts them back there. Stash and Check Out leaves them in the stash.',
   /** Button: stash, check out, pop */
   carryChanges: 'Carry Changes',
   /** Button: stash, check out, keep the stash */
   stashAndCheckout: 'Stash and Check Out',
   carryDone: 'Checked out {ref} with your changes',
   carryStashed: 'Checked out {ref}; your changes are in the stash',
-  carryConflicts: 'Checked out {ref}, but some of your changes conflict with it: resolve the conflicts. The changes are also kept in the stash.',
+  carryConflicts:
+    'Checked out {ref}, but some of your changes conflict with it: resolve the conflicts. The changes are also kept in the stash.',
   /** {error}: git's reason */
   carryNotRestored: 'Checked out {ref}, but your changes could not be put back and are kept in the stash: {error}',
   carryPartial: 'Checked out {ref}, but only some of your changes were put back; all of them are still in the stash: {error}',
@@ -164,7 +169,8 @@ export default {
   merged: 'Merged {rev}',
   /** {count}: the commits of {rev} not in {current} */
   mergeIntoCount: 'Merge {rev} ({count} commits not in {current}) into {current}',
-  mergeMethodsHelp: 'Merge: when the current branch has no commits of its own, it just moves forward (fast-forward); else a merge commit is made.\nAlways a merge commit (--no-ff): keeps the merged commits visible as a group, revertible as one.\nSquash: all the changes as one new commit; the merged branch\'s commits stay out of this branch, so deleting it later needs Force Delete.',
+  mergeMethodsHelp:
+    "Merge: when the current branch has no commits of its own, it just moves forward (fast-forward); else a merge commit is made.\nAlways a merge commit (--no-ff): keeps the merged commits visible as a group, revertible as one.\nSquash: all the changes as one new commit; the merged branch's commits stay out of this branch, so deleting it later needs Force Delete.",
   mergeMethodMerge: 'Merge (fast-forward when possible)',
   mergeMethodNoFf: 'Always a merge commit (--no-ff)',
   mergeMethodSquash: 'Squash into one commit',
@@ -212,7 +218,8 @@ export default {
   // ───────── annotate / review ─────────
   notCommittedYet: 'The file is not committed yet',
   addedIn: 'The file was added in {hash}: there is no earlier revision',
-  noBaseBranch: 'No base branch found (no origin/HEAD, main or master): showing the uncommitted changes. Pick A to compare with another branch.',
+  noBaseBranch:
+    'No base branch found (no origin/HEAD, main or master): showing the uncommitted changes. Pick A to compare with another branch.',
 
   // ───────── finish a worktree ─────────
   methodMerge: 'Merge',
@@ -269,7 +276,8 @@ export default {
   commitMessage: 'Commit message',
   squashAndFinish: 'Squash and Finish',
   emptyMessage: 'The commit message is empty.',
-  checkoutInMainConfirm: '{target} is not checked out anywhere: it will be checked out in the main worktree (now on {mainBranch}) for the merge commit.',
+  checkoutInMainConfirm:
+    '{target} is not checked out anywhere: it will be checked out in the main worktree (now on {mainBranch}) for the merge commit.',
   checkoutInMainConfirmDetached:
     '{target} is not checked out anywhere: it will be checked out in the main worktree (now on a detached HEAD) for the merge commit.',
   /** Console titles; {worktree}: the worktree's folder name */
@@ -308,9 +316,9 @@ export default {
   pushEllipsis: 'Push…',
   createPullRequestEllipsis: 'Create Pull Request…',
   createPullRequest: 'Create Pull Request',
-  prNotOnRemote: '{branch} isn\'t on {remote} yet: a pull request needs it there. Push it first?',
+  prNotOnRemote: "{branch} isn't on {remote} yet: a pull request needs it there. Push it first?",
   /** {count}: commits of {branch} not on {remote} yet */
-  prUnpushed: '{branch} has {count} commits that aren\'t on {remote} yet: the pull request won\'t have them. Push them first?',
+  prUnpushed: "{branch} has {count} commits that aren't on {remote} yet: the pull request won't have them. Push them first?",
   prOpenAnyway: 'Open Anyway',
   renameEllipsis: 'Rename…',
   showInLog: 'Show in Log',
@@ -327,13 +335,16 @@ export default {
   /** like useAsBaseIntro, when the repository had no base branch */
   useAsBaseIntroNone: 'In {repo}, {branch} becomes the base branch:',
   /** what changes with the new base branch; {local}: the local branch of the same name (develop) */
-  useAsBaseChanges: '• Review Changes and Compare Branches… compare against it\n• Finish Worktree merges into {local}\n• Its commits are protected (no rewrite, no force-push)\n• The Log draws it as a main branch',
+  useAsBaseChanges:
+    '• Review Changes and Compare Branches… compare against it\n• Finish Worktree merges into {local}\n• Its commits are protected (no rewrite, no force-push)\n• The Log draws it as a main branch',
   /** added to the dialog when the new base branch has no local branch; {local}: its name (develop) */
-  useAsBaseNoLocal: "There is no local branch {local} yet: until there is one, Finish Worktree merges into the local main or master.",
+  useAsBaseNoLocal: 'There is no local branch {local} yet: until there is one, Finish Worktree merges into the local main or master.',
   /** {branch}: the new base branch, whose menu has Reset Base Branch to Automatic */
-  useAsBaseNote: "Saved in Stashwick's settings for this repository; git is not changed. Undo: right-click {branch} → Reset Base Branch to Automatic.",
+  useAsBaseNote:
+    "Saved in Stashwick's settings for this repository; git is not changed. Undo: right-click {branch} → Reset Base Branch to Automatic.",
   /** {current}: the base branch until now, a remote's main or default branch, which stays protected */
-  useAsBaseNoteKept: "Saved in Stashwick's settings for this repository; git is not changed. {current} stays protected. Undo: right-click {branch} → Reset Base Branch to Automatic.",
+  useAsBaseNoteKept:
+    "Saved in Stashwick's settings for this repository; git is not changed. {current} stays protected. Undo: right-click {branch} → Reset Base Branch to Automatic.",
   /** OK button of the Use as Base Branch dialog */
   useAsBase: 'Use as Base',
   copyBranchName: 'Copy Branch Name',
@@ -429,11 +440,12 @@ export default {
   pickTitle: 'Cherry-Pick {hash}',
   revertTitle: 'Revert {hash}',
   pickRecordOrigin: 'Record the original commit in the message (-x)',
-  pickNoCommit: 'Don\'t commit: only change the files and the index (--no-commit)',
+  pickNoCommit: "Don't commit: only change the files and the index (--no-commit)",
   pickParent: 'Changes relative to',
   /** {n}: parent number; {commit}: its short hash, subject and branch */
   pickParentOption: 'Parent {n}: {commit}',
-  pickMergeHelp: 'This is a merge commit: it has a parent for each side of the merge. Its changes are the difference from the parent you choose; parent 1 is usually the branch it was merged into, so its changes are what the merge brought in.',
+  pickMergeHelp:
+    'This is a merge commit: it has a parent for each side of the merge. Its changes are the difference from the parent you choose; parent 1 is usually the branch it was merged into, so its changes are what the merge brought in.',
   pickStaged: 'Changes applied to the files and the index, not committed',
   /** "ours" / "theirs": git's names for the two sides of a conflict */
   opAcceptOurs: 'Accept ours for {path}',
@@ -469,7 +481,8 @@ export default {
   newWorktree: 'New Worktree',
   /** {ref}: the branch, tag or short hash it starts from */
   newWorktreeFrom: 'New Worktree from {ref}',
-  newWorktreeExplain: 'Creates a second working directory for this repository, so you can work on another branch without stashing or switching.',
+  newWorktreeExplain:
+    'Creates a second working directory for this repository, so you can work on another branch without stashing or switching.',
   /** noun: a field label */
   branch: 'Branch',
   wtModeNew: 'Create a new branch',
@@ -484,7 +497,8 @@ export default {
   wtCopy: 'Copy ignored files (e.g. .env), patterns separated by spaces',
   /** {repo}: the repository's name */
   issueLinksTitle: 'Issue Links in {repo}',
-  issueLinksHelp: 'In commit messages, web addresses and #123 (and GitLab\'s !123) are links already, to the remote\'s site. Here you can add your tracker\'s references, e.g. Jira\'s SHOP-45: a pattern (a regular expression) and the link, where $0 is the whole match and $1 to $9 its groups. Leave the pattern empty to remove it.',
+  issueLinksHelp:
+    "In commit messages, web addresses and #123 (and GitLab's !123) are links already, to the remote's site. Here you can add your tracker's references, e.g. Jira's SHOP-45: a pattern (a regular expression) and the link, where $0 is the whole match and $1 to $9 its groups. Leave the pattern empty to remove it.",
   issueLinksPattern: 'Pattern',
   issueLinksUrl: 'Link',
   issueLinksBadPattern: 'Not a valid pattern: {error}',
@@ -496,7 +510,10 @@ export default {
   opAddWorktree: 'Add worktree {worktree}',
   worktreeCreated: 'Worktree created: {path}',
   /** {count}: the ignored files copied into it (New Worktree → Copy ignored files) */
-  worktreeCreatedCopied: { one: 'Worktree created: {path}. Copied {count} ignored file.', other: 'Worktree created: {path}. Copied {count} ignored files.' },
+  worktreeCreatedCopied: {
+    one: 'Worktree created: {path}. Copied {count} ignored file.',
+    other: 'Worktree created: {path}. Copied {count} ignored files.',
+  },
   /** the worktree was created, but copying the ignored files failed; {error}: the reason */
   worktreeCopyFailed: 'Worktree created: {path}, but the ignored files were not all copied: {error}',
   opRemoveWorktree: 'Remove worktree {worktree}',
@@ -514,7 +531,8 @@ export default {
   /** Checkbox in the Delete Branch and Remove Worktree dialogs: also delete the branch it tracks on the remote */
   alsoDeleteRemoteBranch: 'Also delete the remote branch "{branch}"',
   /** Protected branch: a remote's main, master or default branch (origin/main…) or the chosen base branch; their commits can't be rewritten */
-  protectedCommit: "{hash} is already on a protected branch (a remote's main, master or default branch, or the chosen base branch): its history can't be changed.",
+  protectedCommit:
+    "{hash} is already on a protected branch (a remote's main, master or default branch, or the chosen base branch): its history can't be changed.",
   removedWorktreeAndBranch: 'Removed worktree {worktree} and branch {branch}',
   removedWorktree: 'Removed worktree {worktree}',
   notInLinkedWorktree: '"{branch}" is not checked out in a linked worktree any more.',

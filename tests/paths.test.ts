@@ -4,7 +4,11 @@ import { fileTree, inDir } from '../src/lib/filetree.ts'
 import { splitPath, maybeChanged, sourceRoot, jvmReference, deletableUpstream, resolvePath } from '../src/lib/ui.ts'
 
 const rows = (paths: string[], collapsed: string[] = []) =>
-  fileTree(paths, (p) => p, (k) => collapsed.includes(k)).map((r) => (r.kind === 'dir' ? `${'  '.repeat(r.depth)}${r.name}/ (${r.count})` : `${'  '.repeat(r.depth)}${r.item}`))
+  fileTree(
+    paths,
+    (p) => p,
+    (k) => collapsed.includes(k),
+  ).map((r) => (r.kind === 'dir' ? `${'  '.repeat(r.depth)}${r.name}/ (${r.count})` : `${'  '.repeat(r.depth)}${r.item}`))
 
 test('splitPath', () => {
   assert.deepEqual(splitPath('a.txt'), { dir: '', name: 'a.txt' })
@@ -33,7 +37,10 @@ test('fileTree: a nested repository (`sub/`) is listed by its name', () => {
 })
 
 test('inDir', () => {
-  assert.deepEqual(inDir(['a/b', 'a/c/d', 'ab/e', 'a'], (p) => p, 'a'), ['a/b', 'a/c/d'])
+  assert.deepEqual(
+    inDir(['a/b', 'a/c/d', 'ab/e', 'a'], (p) => p, 'a'),
+    ['a/b', 'a/c/d'],
+  )
 })
 
 test('maybeChanged: a file or a folder above it, or unknown', () => {
@@ -63,9 +70,15 @@ test('Copy Path/Reference: source root, reference', () => {
   assert.equal(jvmReference('lib/Foo.java'), null)
 })
 
-test('deletableUpstream: only the branch\'s own copy on the remote, never its base or a protected branch', () => {
+test("deletableUpstream: only the branch's own copy on the remote, never its base or a protected branch", () => {
   const local = (name: string, upstream: string | null) => ({ kind: 'local' as const, name, upstream, remote: null })
-  const remote = (r: string, branch: string, isProtected = false) => ({ kind: 'remote' as const, name: `${r}/${branch}`, upstream: null, remote: r, protected: isProtected })
+  const remote = (r: string, branch: string, isProtected = false) => ({
+    kind: 'remote' as const,
+    name: `${r}/${branch}`,
+    upstream: null,
+    remote: r,
+    protected: isProtected,
+  })
   const branches = [
     local('feat/x', 'origin/feat/x'),
     local('fix', 'origin/release'), // made from origin/release: it tracks its base

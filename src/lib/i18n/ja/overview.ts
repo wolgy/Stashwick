@@ -57,6 +57,7 @@ export default {
   editor: 'エディター',
   openInEditor: 'エディターで開く',
   finish: '完了…',
-  finishTitle: 'ワークツリーを完了: ブランチをベースブランチにマージ、スカッシュ、またはリベースしてから、ワークツリーを削除し、ブランチも削除します',
+  finishTitle:
+    'ワークツリーを完了: ブランチをベースブランチにマージ、スカッシュ、またはリベースしてから、ワークツリーを削除し、ブランチも削除します',
   noRepos: 'このワークスペースにはまだリポジトリがありません。',
 } satisfies Translation<typeof en>

@@ -9,7 +9,8 @@ export default {
   'app.terminalFailed': 'Das Terminal „{prog}“ konnte nicht geöffnet werden: {error}. Wähle das Terminal in den Einstellungen.',
   'app.configMovedAside': '{error}. Die Datei wurde nach {path} verschoben; es wird mit den Standardeinstellungen gestartet.',
   'app.configBackupFailed': '{error} (Sicherung fehlgeschlagen: {reason})',
-  'git.spawnFailed': 'git ({exe}) konnte nicht ausgeführt werden: {error}. Ist git installiert bzw. ist der Pfad in den Einstellungen richtig?',
+  'git.spawnFailed':
+    'git ({exe}) konnte nicht ausgeführt werden: {error}. Ist git installiert bzw. ist der Pfad in den Einstellungen richtig?',
   'git.commandFailed': 'git-Befehl fehlgeschlagen',
   'git.cancelled': 'Abgebrochen',
   'git.outsideRepo': '{path}: Pfad liegt außerhalb des Repositorys',
@@ -24,9 +25,11 @@ export default {
   'git.badStartPoint': 'Ungültiger Startpunkt „{value}“: darf nicht mit „-“ beginnen',
   'git.badStash': 'Ungültiger Stash „{value}“: darf nicht mit „-“ beginnen',
   'git.badParent': 'Elternteil {parent} existiert nicht: Der Commit hat {count} Elternteile',
-  'remote.noBaseBranch': 'Kein Basis-Branch gefunden: kein Remote-HEAD, main oder master. Wähle einen mit „Als Basis-Branch verwenden…“ auf einem Remote-Branch.',
+  'remote.noBaseBranch':
+    'Kein Basis-Branch gefunden: kein Remote-HEAD, main oder master. Wähle einen mit „Als Basis-Branch verwenden…“ auf einem Remote-Branch.',
   'remote.prIsBase': '{branch} ist der Basis-Branch: ein Pull Request geht von einem anderen Branch in ihn',
-  'remote.noPullRequestPage': 'Stashwick kennt die Pull-Request-Seite von {host} nicht (es kennt GitHub, GitLab, Bitbucket, Azure DevOps, Gitea, Forgejo und Codeberg)',
+  'remote.noPullRequestPage':
+    'Stashwick kennt die Pull-Request-Seite von {host} nicht (es kennt GitHub, GitLab, Bitbucket, Azure DevOps, Gitea, Forgejo und Codeberg)',
   'app.notWebAddress': 'Keine Webadresse: {url}',
   // stash.rs
   'stash.gone': 'Dieser Stash ist nicht mehr da: Er wurde inzwischen angewendet und entfernt oder gelöscht.',
@@ -44,7 +47,8 @@ export default {
   'repo.rebasing': 'Rebase von {head} auf {onto}',
   'repo.rebasingStep': 'Rebase von {head} auf {onto} (Schritt {step}/{total})',
   'repo.rebasingEdit': 'Rebase von {head} auf {onto} – angehalten zum Bearbeiten von {commit}: Amende ihn, dann Fortsetzen',
-  'repo.rebasingStepEdit': 'Rebase von {head} auf {onto} (Schritt {step}/{total}) – angehalten zum Bearbeiten von {commit}: Amende ihn, dann Fortsetzen',
+  'repo.rebasingStepEdit':
+    'Rebase von {head} auf {onto} (Schritt {step}/{total}) – angehalten zum Bearbeiten von {commit}: Amende ihn, dann Fortsetzen',
   'repo.oursUpstream': 'Upstream (Rebase-Basis)',
   'repo.yoursOf': 'Deine ({name})',
   'repo.mergedBranch': 'gemergter Branch',
@@ -123,13 +127,16 @@ export default {
   'remote.emptyUrl': 'Die URL ist leer.',
   'remote.noRemote': 'Dieses Repository hat kein Remote.',
   'remote.unknownWebPage': 'Die Webseite für das Remote „{remote}“ ({url}) ist nicht bekannt.',
-  'remote.pushDiverged': '{target} enthält Commits, die deinem Branch fehlen, daher wurde der Push abgelehnt. Hole sie zuerst per Pull oder ersetze sie per Force-Push.',
-  'remote.pushStaleLease': '{target} hat sich seit dem letzten Fetch geändert, daher wurde der Force-Push abgelehnt: Er hätte Commits gelöscht, die du noch nicht gesehen hast.',
+  'remote.pushDiverged':
+    '{target} enthält Commits, die deinem Branch fehlen, daher wurde der Push abgelehnt. Hole sie zuerst per Pull oder ersetze sie per Force-Push.',
+  'remote.pushStaleLease':
+    '{target} hat sich seit dem letzten Fetch geändert, daher wurde der Force-Push abgelehnt: Er hätte Commits gelöscht, die du noch nicht gesehen hast.',
   'remote.pushRemoteRejected': 'Der Server hat den Push nach {target} abgelehnt: {reason}',
   'remote.badExpected': 'Ungültiger Commit für den Force-Push: „{value}“ ist kein vollständiger Commit-Hash.',
   'branches.notRemote': '{name}: kein Remote-Branch',
   'branches.mergeNoSkip': 'Ein Merge kann nicht übersprungen werden.',
-  'branches.squashStaged': 'Squash braucht einen leeren Index: Committe deine gestagten Änderungen zuerst oder nimm sie aus dem Stage, sonst kämen sie in den Squash-Commit.',
+  'branches.squashStaged':
+    'Squash braucht einen leeren Index: Committe deine gestagten Änderungen zuerst oder nimm sie aus dem Stage, sonst kämen sie in den Squash-Commit.',
   'branches.noTagName': 'Kein Tag-Name angegeben.',
   'log.inMainFailed': 'Die Prüfung, ob Commits in main liegen, ist fehlgeschlagen.',
   'log.failed': 'git log fehlgeschlagen',
@@ -144,10 +151,14 @@ export default {
   'rebase.mergeNoReword': '{commit} ist ein Merge-Commit; bei Merge-Commits kann die Nachricht nicht geändert werden.',
   'rebase.mergeNoRebase': '{commit} ist ein Merge-Commit; Merge-Commits können nicht interaktiv rebased werden.',
   'rebase.mergeNoFixup': '{commit} ist ein Merge-Commit; Merge-Commits können nicht per Fixup geändert werden.',
-  'rebase.mergeBetweenSquash': 'Zwischen {from} und HEAD liegt ein Merge-Commit ({merge}); eine Historie mit Merges kann nicht gesquasht werden.',
-  'rebase.mergeBetweenReword': 'Zwischen {from} und HEAD liegt ein Merge-Commit ({merge}); in einer Historie mit Merges können Nachrichten nicht geändert werden.',
-  'rebase.mergeBetweenRebase': 'Zwischen {from} und HEAD liegt ein Merge-Commit ({merge}); eine Historie mit Merges kann nicht interaktiv rebased werden.',
-  'rebase.mergeBetweenFixup': 'Zwischen {from} und HEAD liegt ein Merge-Commit ({merge}); in einer Historie mit Merges ist kein Fixup möglich.',
+  'rebase.mergeBetweenSquash':
+    'Zwischen {from} und HEAD liegt ein Merge-Commit ({merge}); eine Historie mit Merges kann nicht gesquasht werden.',
+  'rebase.mergeBetweenReword':
+    'Zwischen {from} und HEAD liegt ein Merge-Commit ({merge}); in einer Historie mit Merges können Nachrichten nicht geändert werden.',
+  'rebase.mergeBetweenRebase':
+    'Zwischen {from} und HEAD liegt ein Merge-Commit ({merge}); eine Historie mit Merges kann nicht interaktiv rebased werden.',
+  'rebase.mergeBetweenFixup':
+    'Zwischen {from} und HEAD liegt ein Merge-Commit ({merge}); in einer Historie mit Merges ist kein Fixup möglich.',
   'rebase.listFailed': 'Die Commits für den Rebase konnten nicht aufgelistet werden.',
   'rebase.branchChanged': 'Der Branch hat sich geändert, seit die Liste erstellt wurde. Öffne Interaktiv ab hier rebasen… erneut.',
   'rebase.emptyMessageOf': 'Die Nachricht für {commit} ist leer.',
@@ -200,8 +211,10 @@ export default {
   'watch.notWorkingTree': '{path}: kein Arbeitsverzeichnis',
   'cli.noSuchPath': '{path}: Datei oder Ordner nicht vorhanden',
   'cli.writeFailed': '{path} konnte nicht geschrieben werden: {error}',
-  'cli.notOurs': '{path} existiert bereits und wurde nicht von Stashwick installiert. Entferne oder benenne es um und versuche es dann erneut.',
-  'cli.translocated': 'Stashwick läuft vom Disk-Image oder von einem temporären Ort. Verschiebe Stashwick in den Ordner „Programme“, öffne es von dort und installiere den Befehl erneut.',
+  'cli.notOurs':
+    '{path} existiert bereits und wurde nicht von Stashwick installiert. Entferne oder benenne es um und versuche es dann erneut.',
+  'cli.translocated':
+    'Stashwick läuft vom Disk-Image oder von einem temporären Ort. Verschiebe Stashwick in den Ordner „Programme“, öffne es von dort und installiere den Befehl erneut.',
   'cli.noHome': 'HOME ist nicht gesetzt',
   'cli.createFailed': '{path} konnte nicht erstellt werden: {error}',
   'cli.unsupported': 'Auf dieser Plattform nicht verfügbar',

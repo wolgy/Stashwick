@@ -160,10 +160,7 @@ fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
 }
 
 pub fn parse(bytes: &[u8]) -> RawDiff<'_> {
-    let mut d = RawDiff {
-        fingerprint: fingerprint(bytes),
-        ..Default::default()
-    };
+    let mut d = RawDiff { fingerprint: fingerprint(bytes), ..Default::default() };
     let mut lines: Vec<&[u8]> = bytes.split(|b| *b == b'\n').collect();
     if lines.last().map(|l| l.is_empty()).unwrap_or(false) {
         lines.pop();
@@ -181,14 +178,7 @@ pub fn parse(bytes: &[u8]) -> RawDiff<'_> {
             seen_diff_header = true;
         }
         if let Some((os, oc, ns, nc, ctx)) = parse_hunk_header(line) {
-            d.hunks.push(RawHunk {
-                old_start: os,
-                old_count: oc,
-                new_start: ns,
-                new_count: nc,
-                context: ctx,
-                lines: vec![],
-            });
+            d.hunks.push(RawHunk { old_start: os, old_count: oc, new_start: ns, new_count: nc, context: ctx, lines: vec![] });
             continue;
         }
         match d.hunks.last_mut() {
@@ -245,13 +235,7 @@ impl RawDiff<'_> {
                         DiffLine { kind, text, old_no, new_no }
                     })
                     .collect();
-                Hunk {
-                    old_start: h.old_start,
-                    old_count: h.old_count,
-                    new_start: h.new_start,
-                    new_count: h.new_count,
-                    lines,
-                }
+                Hunk { old_start: h.old_start, old_count: h.old_count, new_start: h.new_start, new_count: h.new_count, lines }
             })
             .collect();
         FileDiff {
@@ -259,11 +243,7 @@ impl RawDiff<'_> {
             hunks,
             binary: self.binary,
             fingerprint: self.fingerprint.clone(),
-            note: if self.combined {
-                Some(msg!("diff.conflicts"))
-            } else {
-                None
-            },
+            note: if self.combined { Some(msg!("diff.conflicts")) } else { None },
             ..Default::default()
         }
     }
@@ -311,11 +291,7 @@ impl RawDiff<'_> {
     }
 
     fn change_count(&self) -> usize {
-        self.hunks
-            .iter()
-            .flat_map(|h| h.lines.iter())
-            .filter(|l| l[0] == b'+' || l[0] == b'-')
-            .count()
+        self.hunks.iter().flat_map(|h| h.lines.iter()).filter(|l| l[0] == b'+' || l[0] == b'-').count()
     }
 
     /// Header to use when only part of the changes is applied: creation /
@@ -356,11 +332,7 @@ impl RawDiff<'_> {
             v
         };
         let line = |parts: &[&[u8]]| parts.concat();
-        vec![
-            line(&[b"diff --git ", &name(b"a/"), b" ", &name(b"b/")]),
-            line(&[b"--- ", &name(b"a/")]),
-            line(&[b"+++ ", &name(b"b/")]),
-        ]
+        vec![line(&[b"diff --git ", &name(b"a/"), b" ", &name(b"b/")]), line(&[b"--- ", &name(b"a/")]), line(&[b"+++ ", &name(b"b/")])]
     }
 
     /// Build a patch containing only the selected `(hunk, line)` changes.
@@ -374,10 +346,7 @@ impl RawDiff<'_> {
             .iter()
             .enumerate()
             .flat_map(|(hi, h)| {
-                h.lines
-                    .iter()
-                    .enumerate()
-                    .filter(move |(li, l)| (l[0] == b'+' || l[0] == b'-') && sel.contains(&(hi, *li)))
+                h.lines.iter().enumerate().filter(move |(li, l)| (l[0] == b'+' || l[0] == b'-') && sel.contains(&(hi, *li)))
             })
             .count();
         if selected_changes == 0 {
@@ -393,11 +362,7 @@ impl RawDiff<'_> {
         }
         let mut delta: i64 = 0;
         for (hi, h) in self.hunks.iter().enumerate() {
-            let has_sel = h
-                .lines
-                .iter()
-                .enumerate()
-                .any(|(li, l)| (l[0] == b'+' || l[0] == b'-') && sel.contains(&(hi, li)));
+            let has_sel = h.lines.iter().enumerate().any(|(li, l)| (l[0] == b'+' || l[0] == b'-') && sel.contains(&(hi, li)));
             if !has_sel {
                 continue;
             }
@@ -513,12 +478,8 @@ fn fix_eof_markers(body: Vec<(Vec<u8>, Option<Vec<u8>>)>) -> Vec<Vec<u8>> {
 
 /// Synthesize a view for an untracked file (everything added).
 pub fn untracked_view(content: &[u8]) -> FileDiff {
-    let mut fd = FileDiff {
-        untracked: true,
-        header: vec!["new file (untracked)".into()],
-        fingerprint: fingerprint(content),
-        ..Default::default()
-    };
+    let mut fd =
+        FileDiff { untracked: true, header: vec!["new file (untracked)".into()], fingerprint: fingerprint(content), ..Default::default() };
     if content.contains(&0) {
         fd.binary = true;
         return fd;
@@ -536,12 +497,7 @@ pub fn untracked_view(content: &[u8]) -> FileDiff {
         lines: lines
             .iter()
             .enumerate()
-            .map(|(i, l)| DiffLine {
-                kind: '+',
-                text: display(l),
-                old_no: None,
-                new_no: Some(i as u32 + 1),
-            })
+            .map(|(i, l)| DiffLine { kind: '+', text: display(l), old_no: None, new_no: Some(i as u32 + 1) })
             .collect(),
     });
     fd
@@ -550,12 +506,7 @@ pub fn untracked_view(content: &[u8]) -> FileDiff {
 /// An untracked file's content without the lines at `drop` (indices as in untracked_view). Each
 /// line goes with its own newline, so a kept unterminated last line stays unterminated.
 pub fn without_lines(content: &[u8], drop: &HashSet<usize>) -> Vec<u8> {
-    content
-        .split_inclusive(|b| *b == b'\n')
-        .enumerate()
-        .filter(|(i, _)| !drop.contains(i))
-        .flat_map(|(_, l)| l.iter().copied())
-        .collect()
+    content.split_inclusive(|b| *b == b'\n').enumerate().filter(|(i, _)| !drop.contains(i)).flat_map(|(_, l)| l.iter().copied()).collect()
 }
 
 #[cfg(test)]
@@ -571,7 +522,8 @@ mod tests {
         assert_eq!(drop("a\nb\n", &[0, 1]), "");
     }
 
-    const D: &str = "diff --git a/f.txt b/f.txt\nindex 1..2 100644\n--- a/f.txt\n+++ b/f.txt\n@@ -1,4 +1,4 @@ ctx\n a\n-b\n+B\n c\n-d\n+D\n";
+    const D: &str =
+        "diff --git a/f.txt b/f.txt\nindex 1..2 100644\n--- a/f.txt\n+++ b/f.txt\n@@ -1,4 +1,4 @@ ctx\n a\n-b\n+B\n c\n-d\n+D\n";
 
     #[test]
     fn parses() {

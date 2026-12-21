@@ -41,10 +41,12 @@ export default {
   stashUntrackedOmitted: '{count} more untracked files not listed',
   /** button: git stash branch */
   stashBranch: 'Branch…',
-  stashBranchTooltip: 'New branch where this stash was made, with the stash applied there: for a stash that no longer applies to the current branch',
+  stashBranchTooltip:
+    'New branch where this stash was made, with the stash applied there: for a stash that no longer applies to the current branch',
   /** {ref} is the stash (stash@{1}) */
   stashBranchTitle: 'New Branch from {ref}',
-  stashBranchHelp: 'The branch starts at the commit the stash was made on and is checked out; the stash is applied there and removed from the list. Git refuses if uncommitted changes are in the way.',
+  stashBranchHelp:
+    'The branch starts at the commit the stash was made on and is checked out; the stash is applied there and removed from the list. Git refuses if uncommitted changes are in the way.',
   stashBranchOk: 'Create Branch',
   /** Console entry title */
   stashBranchOp: 'Stash branch {branch} from {ref}',

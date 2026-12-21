@@ -157,7 +157,8 @@ export function merge3(baseText: string, oursText: string, theirsText: string): 
 }
 
 /** Terminate the last line, so a following block doesn't get glued onto it. */
-const nl = (arr: string[], eol = '\n') => (arr.length && !arr[arr.length - 1].endsWith('\n') ? [...arr.slice(0, -1), arr[arr.length - 1] + eol] : arr)
+const nl = (arr: string[], eol = '\n') =>
+  arr.length && !arr[arr.length - 1].endsWith('\n') ? [...arr.slice(0, -1), arr[arr.length - 1] + eol] : arr
 
 /** The file's line ending: CRLF when most of its lines end so. */
 function lineEnding(chunks: Chunk[]): string {

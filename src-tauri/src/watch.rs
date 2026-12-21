@@ -650,8 +650,11 @@ fn note(shared: &Shared, ev: &notify::Event, at: Instant, pending: &mut HashMap<
     }
     // a checkout busy with an operation of Stashwick's own, and the ones sharing its refs
     let own = own_busy_at(at);
-    let busy: HashSet<String> =
-        if own.is_empty() { HashSet::new() } else { i.targets.iter().filter(|t| own.contains(&norm(&t.key))).map(|t| t.layout.common_dir.clone()).collect() };
+    let busy: HashSet<String> = if own.is_empty() {
+        HashSet::new()
+    } else {
+        i.targets.iter().filter(|t| own.contains(&norm(&t.key))).map(|t| t.layout.common_dir.clone()).collect()
+    };
     let created = matches!(ev.kind, EventKind::Create(_) | EventKind::Modify(ModifyKind::Name(_)));
     // Windows reports a folder as modified when something inside it changes; that change has its
     // own event, so a folder's own modification says nothing (and would defeat filter_ignored)
@@ -671,7 +674,8 @@ fn note(shared: &Shared, ev: &notify::Event, at: Instant, pending: &mut HashMap<
             }
             // `worktrees/<name>` too: a new linked worktree may be inside this working tree (`linked`)
             let top = under(&p, &t.layout.root).is_some_and(|r| !r.is_empty() && !r.contains('/'))
-                || under(&p, &t.layout.git_dir).is_some_and(|r| r == "worktrees" || r.strip_prefix("worktrees/").is_some_and(|n| !n.contains('/')));
+                || under(&p, &t.layout.git_dir)
+                    .is_some_and(|r| r == "worktrees" || r.strip_prefix("worktrees/").is_some_and(|n| !n.contains('/')));
             let file = if kind == Kind::WorkTree { tree_path(&t.layout, &p) } else { None };
             // Linux watches each folder on its own: a new one anywhere needs a watch (when git
             // doesn't ignore it); elsewhere only the top level matters (its ignored entries)
@@ -684,9 +688,7 @@ fn note(shared: &Shared, ev: &notify::Event, at: Instant, pending: &mut HashMap<
 /// Can a change at `p` change what git ignores in the checkout, or which files it tracks
 /// (a `git add -f` in a remembered ignored folder)? Then the remembered folders are dropped.
 fn changes_ignores(l: &Layout, p: &str) -> bool {
-    p.ends_with("/.gitignore")
-        || under(p, &l.common_dir) == Some("info/exclude")
-        || under(p, &l.git_dir) == Some("index")
+    p.ends_with("/.gitignore") || under(p, &l.common_dir) == Some("info/exclude") || under(p, &l.git_dir) == Some("index")
 }
 
 /// Ask git which of a checkout's changed `paths` it ignores; the ignored folders found are
@@ -935,7 +937,13 @@ mod tests {
     #[test]
     fn classify_windows_paths() {
         use Kind::*;
-        let l = Layout { root: norm(r"C:\src\repo\"), git_dir: norm(r"C:\src\repo\.git"), common_dir: norm(r"C:\src\repo\.git"), ignored: vec!["dist".into()], ..Default::default() };
+        let l = Layout {
+            root: norm(r"C:\src\repo\"),
+            git_dir: norm(r"C:\src\repo\.git"),
+            common_dir: norm(r"C:\src\repo\.git"),
+            ignored: vec!["dist".into()],
+            ..Default::default()
+        };
         assert_eq!(l.root, "C:/src/repo");
         for (p, want) in [
             (r"C:\src\repo\src\main.rs", WorkTree),
@@ -958,8 +966,16 @@ mod tests {
         assert_eq!(
             ignore_queries(&paths),
             [
-                "src-tauri/", "src-tauri/target/", "src-tauri/target/debug/", "src-tauri/target/debug/a.o", "src-tauri/target/debug/b.o",
-                "top.log", "web/", "web/.next/", "web/.next/cache/", "web/.next/cache/x",
+                "src-tauri/",
+                "src-tauri/target/",
+                "src-tauri/target/debug/",
+                "src-tauri/target/debug/a.o",
+                "src-tauri/target/debug/b.o",
+                "top.log",
+                "web/",
+                "web/.next/",
+                "web/.next/cache/",
+                "web/.next/cache/x",
             ]
         );
         assert_eq!(folders("a/b/c").collect::<Vec<_>>(), ["a", "a/b"]);
@@ -967,8 +983,14 @@ mod tests {
 
         // git's answer: everything below target/ and .next/, and *.log
         let ignored = set(&[
-            "src-tauri/target/", "src-tauri/target/debug/", "src-tauri/target/debug/a.o", "src-tauri/target/debug/b.o",
-            "web/.next/", "web/.next/cache/", "web/.next/cache/x", "top.log",
+            "src-tauri/target/",
+            "src-tauri/target/debug/",
+            "src-tauri/target/debug/a.o",
+            "src-tauri/target/debug/b.o",
+            "web/.next/",
+            "web/.next/cache/",
+            "web/.next/cache/x",
+            "top.log",
         ]);
         let (all, dirs) = judge_ignored(&paths, &ignored);
         assert!(all);
@@ -1022,8 +1044,14 @@ mod tests {
     #[test]
     fn watch_paths() {
         let main = main_layout();
-        let linked = Layout { root: "/r/.worktrees/a".into(), git_dir: "/r/.git/worktrees/a".into(), common_dir: "/r/.git".into(), ..Default::default() };
-        let away = Layout { root: "/wt/b".into(), git_dir: "/r/.git/worktrees/b".into(), common_dir: "/r/.git".into(), ..Default::default() };
+        let linked = Layout {
+            root: "/r/.worktrees/a".into(),
+            git_dir: "/r/.git/worktrees/a".into(),
+            common_dir: "/r/.git".into(),
+            ..Default::default()
+        };
+        let away =
+            Layout { root: "/wt/b".into(), git_dir: "/r/.git/worktrees/b".into(), common_dir: "/r/.git".into(), ..Default::default() };
         // recursive OS watching: the working tree, plus git dirs outside it
         let s = |l: &Layout| specs(l, &["src".into(), ".worktrees".into()], false);
         assert_eq!(s(&main), vec![("/r".to_string(), true)]);
@@ -1048,7 +1076,13 @@ mod tests {
         let l = specs(&away, &["src".into()], true);
         assert_eq!(
             l,
-            vec![("/wt/b".into(), false), ("/wt/b/src".into(), false), ("/r/.git/worktrees/b".into(), false), ("/r/.git".into(), false), ("/r/.git/refs".into(), true)]
+            vec![
+                ("/wt/b".into(), false),
+                ("/wt/b/src".into(), false),
+                ("/r/.git/worktrees/b".into(), false),
+                ("/r/.git".into(), false),
+                ("/r/.git/refs".into(), true)
+            ]
         );
         // the same path from two checkouts once; recursive wins
         let u = union([vec![("/r/.git".to_string(), false)], vec![("/r/.git".to_string(), true)]].iter());
@@ -1097,7 +1131,22 @@ mod tests {
         fs::create_dir_all(d.join("r")).unwrap();
         let r = d.join("r");
         sh(&r, &["init", "-q", "-b", "main"]);
-        sh(&r, &["-c", "user.name=T", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "first"]);
+        sh(
+            &r,
+            &[
+                "-c",
+                "user.name=T",
+                "-c",
+                "user.email=t@example.com",
+                "-c",
+                "commit.gpgsign=false",
+                "commit",
+                "-q",
+                "--allow-empty",
+                "-m",
+                "first",
+            ],
+        );
         sh(&r, &["worktree", "add", "-q", "-b", "a", ".worktrees/a"]);
         sh(&r, &["worktree", "add", "-q", "-b", "b", "../b"]);
         let (l, dirs) = probe(&r.to_string_lossy()).unwrap();

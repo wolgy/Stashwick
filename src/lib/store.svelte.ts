@@ -1,6 +1,22 @@
 import { isTauri } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { api, IpcError, type ErrorCode, type LogOrder, type Launch, type WatchFailure, type BranchInfo, type BulkResult, type CompareMode, type RebaseCommit, type RepoStatus, type RepoSummary, type SequencerOp, type Worktree, type AskpassPrompt } from './api'
+import {
+  api,
+  IpcError,
+  type ErrorCode,
+  type LogOrder,
+  type Launch,
+  type WatchFailure,
+  type BranchInfo,
+  type BulkResult,
+  type CompareMode,
+  type RebaseCommit,
+  type RepoStatus,
+  type RepoSummary,
+  type SequencerOp,
+  type Worktree,
+  type AskpassPrompt,
+} from './api'
 import type { TrackerLink } from './links'
 import { singleFlight } from './singleFlight'
 import { existingRefs } from './branchSet'
@@ -86,7 +102,26 @@ const defaultConfig = (): Config => ({
   baseBranches: {},
   worktreeCopy: {},
   issueLinks: {},
-  settings: { gitPath: '', editor: 'zed', findEditors: true, terminal: '', terminalCommand: '', pullRebase: false, logPageSize: 1000, logOrder: 'date', logFirstParent: false, logLabelsFirst: false, logCompactLabels: true, logTagLabels: false, treeClick: 'jump', theme: 'auto', groupByDir: false, hiddenWorktreeDirs: '', watchFiles: true, language: 'auto' },
+  settings: {
+    gitPath: '',
+    editor: 'zed',
+    findEditors: true,
+    terminal: '',
+    terminalCommand: '',
+    pullRebase: false,
+    logPageSize: 1000,
+    logOrder: 'date',
+    logFirstParent: false,
+    logLabelsFirst: false,
+    logCompactLabels: true,
+    logTagLabels: false,
+    treeClick: 'jump',
+    theme: 'auto',
+    groupByDir: false,
+    hiddenWorktreeDirs: '',
+    watchFiles: true,
+    language: 'auto',
+  },
 })
 
 export interface ConsoleEntry {
@@ -164,7 +199,12 @@ export interface BulkRun {
 }
 
 /** The git command of each in-progress state (RepoState.kind), e.g. for the banner and Continue / Abort. */
-export const stateOp: Record<string, SequencerOp> = { merging: 'merge', rebasing: 'rebase', 'cherry-picking': 'cherry-pick', reverting: 'revert' }
+export const stateOp: Record<string, SequencerOp> = {
+  merging: 'merge',
+  rebasing: 'rebase',
+  'cherry-picking': 'cherry-pick',
+  reverting: 'revert',
+}
 
 export interface MenuItem {
   label: string
@@ -269,8 +309,18 @@ let saveTimer: ReturnType<typeof setTimeout> | undefined
  * would go to a filter, n / p step through files the user can't see).
  */
 export function overlayOpen() {
-  return !!(app.dialog || app.mergeFile || app.rebase || app.menu || app.branchesOpen
-    || app.settingsOpen || app.stashOpen || app.worktreesOpen || app.remotesOpen || app.consoleOpen)
+  return !!(
+    app.dialog ||
+    app.mergeFile ||
+    app.rebase ||
+    app.menu ||
+    app.branchesOpen ||
+    app.settingsOpen ||
+    app.stashOpen ||
+    app.worktreesOpen ||
+    app.remotesOpen ||
+    app.consoleOpen
+  )
 }
 
 export function saveConfig() {
@@ -313,7 +363,8 @@ export async function checkGitVersion() {
 }
 
 /** The warning for a `git --version` output naming a git older than MIN_GIT; null when it is new enough. */
-export const gitTooOldMessage = (v: string) => (gitTooOld(v) ? t('store.gitTooOld', { version: gitVersionNumber(v) ?? v, min: MIN_GIT }) : null)
+export const gitTooOldMessage = (v: string) =>
+  gitTooOld(v) ? t('store.gitTooOld', { version: gitVersionNumber(v) ?? v, min: MIN_GIT }) : null
 
 /** The workspace lists main checkouts only: replace linked worktrees added by older versions. */
 function listMainCheckouts() {
@@ -347,7 +398,10 @@ systemLight?.addEventListener('change', () => applyTheme())
 export function applyTheme() {
   const t = themePreview ?? app.config.settings.theme
   document.documentElement.dataset.theme = t === 'auto' ? (systemLight?.matches ? 'light' : 'dark') : t
-  if (isTauri()) getCurrentWindow().setTheme(t === 'auto' ? null : t).catch(() => {})
+  if (isTauri())
+    getCurrentWindow()
+      .setTheme(t === 'auto' ? null : t)
+      .catch(() => {})
 }
 
 // ───────── toasts / console ─────────
@@ -416,7 +470,9 @@ let dialogChain: Promise<unknown> = Promise.resolve()
  *  for while another is open (a sign-in prompt arriving mid-dialog) waits for it to close. */
 export function dialog(spec: Omit<DialogSpec, 'resolve'>): Promise<Record<string, any> | null> {
   const shown = dialogChain.then(() =>
-    spec.id && closedDialogs.delete(spec.id) ? null : new Promise<Record<string, any> | null>((resolve) => (app.dialog = { ...spec, resolve })),
+    spec.id && closedDialogs.delete(spec.id)
+      ? null
+      : new Promise<Record<string, any> | null>((resolve) => (app.dialog = { ...spec, resolve })),
   )
   dialogChain = shown
   return shown
@@ -446,7 +502,10 @@ export function showMenu(e: MouseEvent, items: (MenuItem | '-')[]) {
     if (it === '-' || !(it.disabled instanceof Promise)) continue
     const answer = it.disabled
     it.disabled = true
-    answer.then((d) => (it.disabled = d), () => {})
+    answer.then(
+      (d) => (it.disabled = d),
+      () => {},
+    )
   }
 }
 
@@ -771,7 +830,13 @@ export function cancelDone(id: number) {
 export async function op<T>(
   title: string,
   fn: (repo: string, cancel?: number) => Promise<T>,
-  opts: { success?: string; handled?: (err: string, code: ErrorCode | null) => boolean; global?: boolean; affects?: string[]; cancellable?: boolean } = {},
+  opts: {
+    success?: string
+    handled?: (err: string, code: ErrorCode | null) => boolean
+    global?: boolean
+    affects?: string[]
+    cancellable?: boolean
+  } = {},
 ) {
   const r = repo()
   if (!r && !opts.global) return undefined
@@ -820,7 +885,13 @@ async function answerPrompt(p: AskpassPrompt) {
   let answer: string | null = null
   const id = `askpass:${p.id}`
   if (p.kind === 'yes-no') {
-    const r = await dialog({ id, title: t('store.signInHostTitle'), message: t('store.signInHostMessage'), detail: p.prompt, ok: t('store.signInConnect') })
+    const r = await dialog({
+      id,
+      title: t('store.signInHostTitle'),
+      message: t('store.signInHostMessage'),
+      detail: p.prompt,
+      ok: t('store.signInConnect'),
+    })
     if (r) answer = 'yes'
   } else {
     const r = await dialog({
@@ -828,7 +899,13 @@ async function answerPrompt(p: AskpassPrompt) {
       title: t('store.signInTitle'),
       message: t('store.signInMessage'),
       detail: p.prompt,
-      fields: [{ key: 'v', label: t(p.kind === 'secret' ? 'store.signInSecret' : 'store.signInText'), type: p.kind === 'secret' ? 'password' : 'text' }],
+      fields: [
+        {
+          key: 'v',
+          label: t(p.kind === 'secret' ? 'store.signInSecret' : 'store.signInText'),
+          type: p.kind === 'secret' ? 'password' : 'text',
+        },
+      ],
       ok: t('store.signIn'),
     })
     if (r) answer = String(r.v ?? '')
@@ -968,7 +1045,10 @@ export function selectWorkspace(id: string) {
   const ws = workspace()
   const last = app.config.lastRepoByWorkspace[id]
   const main = last && app.summaries[last]?.main
-  setActiveRepo(last && (ws.repos.includes(last) || (main && ws.repos.some((r) => samePath(r, main)))) ? last : (ws.repos[0] ?? null), false)
+  setActiveRepo(
+    last && (ws.repos.includes(last) || (main && ws.repos.some((r) => samePath(r, main)))) ? last : (ws.repos[0] ?? null),
+    false,
+  )
   saveConfig()
   refreshAll().then(listMainCheckouts)
 }
@@ -1026,9 +1106,7 @@ function worktreeHidden(path: string) {
  */
 export function visibleWorktrees(r: string): Worktree[] {
   const a = app.config.activeRepo
-  return (app.summaries[r]?.worktrees ?? []).filter(
-    (w) => w.prunable === null && ((a && samePath(a, w.path)) || !worktreeHidden(w.path)),
-  )
+  return (app.summaries[r]?.worktrees ?? []).filter((w) => w.prunable === null && ((a && samePath(a, w.path)) || !worktreeHidden(w.path)))
 }
 
 /**

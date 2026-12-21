@@ -10,7 +10,14 @@
    * The commits that changed lines `start`–`end` of `path` (git log -L), newest first, each with its
    * change to those lines. `rev`: the revision the lines are in (null: the working tree).
    */
-  let { repo, path, rev, start, end, onClose }: { repo: string; path: string; rev: string | null; start: number; end: number; onClose: () => void } = $props()
+  let {
+    repo,
+    path,
+    rev,
+    start,
+    end,
+    onClose,
+  }: { repo: string; path: string; rev: string | null; start: number; end: number; onClose: () => void } = $props()
 
   let data = $state.raw<LineHistory | null>(null)
   let error = $state<string | null>(null)
@@ -61,7 +68,13 @@
       <div class="body row">
         <div class="list">
           {#each data.changes as c, i (c.hash)}
-            <button class="item" class:on={i === sel} onclick={() => (sel = i)} ondblclick={() => showInLog(c.hash)} title={t('annotate.lineHistoryItemTip')}>
+            <button
+              class="item"
+              class:on={i === sel}
+              onclick={() => (sel = i)}
+              ondblclick={() => showInLog(c.hash)}
+              title={t('annotate.lineHistoryItemTip')}
+            >
               <span class="ellipsis">{c.subject}</span>
               <span class="ellipsis dim small"><span class="mono">{short(c.hash)}</span> · {c.author} · {fmtDate(c.time)}</span>
             </button>

@@ -28,7 +28,9 @@
     for (const f of d.fields ?? []) v[f.key] = f.value ?? (f.type === 'checkbox' ? false : f.type === 'select' ? f.options[0]?.value : '')
     values = v
     tick().then(() => {
-      const el = dlgEl?.querySelector<HTMLElement>('input[type=text],input[type=password],input:not([type]),textarea,select') ?? dlgEl?.querySelector<HTMLElement>('button.ok')
+      const el =
+        dlgEl?.querySelector<HTMLElement>('input[type=text],input[type=password],input:not([type]),textarea,select') ??
+        dlgEl?.querySelector<HTMLElement>('button.ok')
       el?.focus()
       if (el instanceof HTMLInputElement) el.select()
     })
@@ -38,7 +40,8 @@
   let openSubs = $state.raw<MenuItem[]>([])
   /** Open `it`'s submenu at `depth` (null: only close deeper ones). */
   const openSub = (depth: number, it: MenuItem | null) => {
-    if ((openSubs[depth] ?? null) !== it || openSubs.length > depth + 1) openSubs = it ? [...openSubs.slice(0, depth), it] : openSubs.slice(0, depth)
+    if ((openSubs[depth] ?? null) !== it || openSubs.length > depth + 1)
+      openSubs = it ? [...openSubs.slice(0, depth), it] : openSubs.slice(0, depth)
   }
   /** Drop separators at the ends or next to each other (left by items a menu leaves out). */
   function tidy(items: (MenuItem | '-')[]) {
@@ -129,7 +132,14 @@
 
 {#if app.menu}
   <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
-  <div class="menu-backdrop" onclick={() => (app.menu = null)} oncontextmenu={(e) => { e.preventDefault(); app.menu = null }}></div>
+  <div
+    class="menu-backdrop"
+    onclick={() => (app.menu = null)}
+    oncontextmenu={(e) => {
+      e.preventDefault()
+      app.menu = null
+    }}
+  ></div>
   <div class="menu" bind:this={menuEl} style="left:{menuPos.x}px;top:{menuPos.y}px">
     {@render menuItems(app.menu.items, 0)}
   </div>
@@ -156,8 +166,12 @@
         </button>
         {#if open}
           <!-- svelte-ignore a11y_no_static_element_interactions -->
-          {#await it.submenu() then items}<div class="menu sub" {@attach placeSub} onkeydown={(e) => subKey(e, depth)}>{@render menuItems(items, depth + 1)}</div>
-          {:catch err}<div class="menu sub" {@attach placeSub}><button class="item" disabled><span class="grow">{String(err)}</span></button></div>{/await}
+          {#await it.submenu() then items}<div class="menu sub" {@attach placeSub} onkeydown={(e) => subKey(e, depth)}>
+              {@render menuItems(items, depth + 1)}
+            </div>
+          {:catch err}<div class="menu sub" {@attach placeSub}>
+              <button class="item" disabled><span class="grow">{String(err)}</span></button>
+            </div>{/await}
         {/if}
       </div>
     {:else}
@@ -200,7 +214,15 @@
             {:else if f.type === 'folder'}
               <span class="row folder">
                 <input class="grow" type="text" bind:value={values[f.key]} placeholder={f.placeholder} spellcheck="false" />
-                <button type="button" onclick={(e) => { e.preventDefault(); browse(f.key, f.label) }}>{t('common.browse')}</button>
+                <button
+                  type="button"
+                  onclick={(e) => {
+                    e.preventDefault()
+                    browse(f.key, f.label)
+                  }}
+                >
+                  {t('common.browse')}
+                </button>
               </span>
             {:else if f.type === 'select'}
               <select bind:value={values[f.key]}>
@@ -229,7 +251,11 @@
     <div class="toast {toast.kind}" onmouseenter={() => holdToast(toast.id, true)} onmouseleave={() => holdToast(toast.id, false)}>
       <span class="text selectable">{toast.text}</span>
       <span class="toast-actions">
-        <button class="flat" onclick={() => copyToast(toast.id, toast.text)} title={copied === toast.id ? t('store.toastCopied') : t('store.copyToast')}>
+        <button
+          class="flat"
+          onclick={() => copyToast(toast.id, toast.text)}
+          title={copied === toast.id ? t('store.toastCopied') : t('store.copyToast')}
+        >
           <Icon name={copied === toast.id ? 'check' : 'copy'} />
         </button>
         <button class="flat" onclick={() => dismissToast(toast.id)} title={t('common.close')}><Icon name="close" /></button>

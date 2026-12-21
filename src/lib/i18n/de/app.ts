@@ -4,7 +4,8 @@ import type { Translation } from '../types'
 export default {
   welcome: 'Füge über die Buttons links ein Repository hinzu, klone oder initialisiere eines, um loszulegen.',
   welcomeWorkspaces: 'Workspaces gruppieren zusammengehörige Repositories; du wechselst sie mit der Auswahl oben links.',
-  shortcutsHint: '{mod}K Commit · {mod}Shift+K Push · {mod}T Pull · {mod}Shift+F / {mod}Shift+T alle abrufen / pullen · {mod}B Branches · {mod}L Log · {mod}F Log durchsuchen · {mod}1–9 Repo wechseln · F5 aktualisieren',
+  shortcutsHint:
+    '{mod}K Commit · {mod}Shift+K Push · {mod}T Pull · {mod}Shift+F / {mod}Shift+T alle abrufen / pullen · {mod}B Branches · {mod}L Log · {mod}F Log durchsuchen · {mod}1–9 Repo wechseln · F5 aktualisieren',
 
   worktreesTitle: 'Worktrees: auflisten, hinzufügen, öffnen und entfernen',
   branchesTitle: 'Branches ({shortcut})',
@@ -18,9 +19,11 @@ export default {
   overviewTab: 'Übersicht',
   overviewTabTitle: 'Workspace-Übersicht: jedes Repository und jeder Worktree',
   review: 'Prüfen',
-  reviewTitle: 'Änderungen prüfen: dieser Checkout gegen seinen Basis-Branch seit der Merge-Base, einschließlich nicht committeter und untracked Dateien',
+  reviewTitle:
+    'Änderungen prüfen: dieser Checkout gegen seinen Basis-Branch seit der Merge-Base, einschließlich nicht committeter und untracked Dateien',
   finish: 'Abschließen…',
-  finishTitle: 'Worktree abschließen: den Branch dieses Worktrees per Merge, Squash oder Rebase in den Basis-Branch bringen, dann den Worktree entfernen und den Branch löschen',
+  finishTitle:
+    'Worktree abschließen: den Branch dieses Worktrees per Merge, Squash oder Rebase in den Basis-Branch bringen, dann den Worktree entfernen und den Branch löschen',
   fetch: 'Abrufen',
   fetchTitle: 'Alle Remotes abrufen',
   pull: 'Pull',

@@ -36,8 +36,7 @@ export default {
   mergeBase: 'base de fusion',
   mergeBaseTitle: 'Base de fusion (ancêtre commun) de A et B : {hash}',
   review: 'Réviser',
-  reviewTitle:
-    'Réviser les changements : la branche de base (A) contre l’arbre de travail de ce checkout (B), depuis la base de fusion',
+  reviewTitle: 'Réviser les changements : la branche de base (A) contre l’arbre de travail de ce checkout (B), depuis la base de fusion',
 
   commitsOnlyIn: 'Dans {inRef}, pas dans {notRef}',
   commitsOnlyInTitle: 'Commits de {inRef} absents de {notRef}',

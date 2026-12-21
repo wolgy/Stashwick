@@ -9,34 +9,35 @@ export default {
   'app.terminalFailed': "No se pudo abrir la terminal '{prog}': {error}. Elige la terminal en Ajustes.",
   'app.configMovedAside': '{error}. El archivo se movió a {path}; se inicia con los ajustes predeterminados.',
   'app.configBackupFailed': '{error} (no se pudo hacer una copia de seguridad: {reason})',
-  'git.spawnFailed':
-    'No se pudo ejecutar git ({exe}): {error}. ¿Está git instalado? ¿Es correcta la ruta en Ajustes?',
+  'git.spawnFailed': 'No se pudo ejecutar git ({exe}): {error}. ¿Está git instalado? ¿Es correcta la ruta en Ajustes?',
   'git.commandFailed': 'Falló el comando git',
   'git.cancelled': 'Cancelado',
   'git.outsideRepo': '{path}: la ruta está fuera del repositorio',
-  'git.badBranch': "Rama no válida \"{value}\": no puede empezar por '-'",
-  'git.badBranchName': "Nombre de rama no válido \"{value}\": no puede empezar por '-'",
-  'git.badCommit': "Commit no válido \"{value}\": no puede empezar por '-'",
-  'git.badDestination': "Destino no válido \"{value}\": no puede empezar por '-'",
-  'git.badFolderName': "Nombre de carpeta no válido \"{value}\": no puede empezar por '-'",
-  'git.badRemote': "Remoto no válido \"{value}\": no puede empezar por '-'",
-  'git.badRemoteName': "Nombre de remoto no válido \"{value}\": no puede empezar por '-'",
-  'git.badRevision': "Revisión no válida \"{value}\": no puede empezar por '-'",
-  'git.badStartPoint': "Punto de partida no válido \"{value}\": no puede empezar por '-'",
-  'git.badStash': "Stash no válido \"{value}\": no puede empezar por '-'",
+  'git.badBranch': 'Rama no válida "{value}": no puede empezar por \'-\'',
+  'git.badBranchName': 'Nombre de rama no válido "{value}": no puede empezar por \'-\'',
+  'git.badCommit': 'Commit no válido "{value}": no puede empezar por \'-\'',
+  'git.badDestination': 'Destino no válido "{value}": no puede empezar por \'-\'',
+  'git.badFolderName': 'Nombre de carpeta no válido "{value}": no puede empezar por \'-\'',
+  'git.badRemote': 'Remoto no válido "{value}": no puede empezar por \'-\'',
+  'git.badRemoteName': 'Nombre de remoto no válido "{value}": no puede empezar por \'-\'',
+  'git.badRevision': 'Revisión no válida "{value}": no puede empezar por \'-\'',
+  'git.badStartPoint': 'Punto de partida no válido "{value}": no puede empezar por \'-\'',
+  'git.badStash': 'Stash no válido "{value}": no puede empezar por \'-\'',
   'git.badParent': 'El padre {parent} no existe: el commit tiene {count} padres',
-  'remote.noBaseBranch': 'No se encontró la rama base: no hay HEAD remoto, main ni master. Elige una con Usar como rama base… en una rama remota.',
+  'remote.noBaseBranch':
+    'No se encontró la rama base: no hay HEAD remoto, main ni master. Elige una con Usar como rama base… en una rama remota.',
   'remote.prIsBase': '{branch} es la rama base: un pull request va de otra rama hacia ella',
-  'remote.noPullRequestPage': 'Stashwick no conoce la página de pull requests de {host} (conoce GitHub, GitLab, Bitbucket, Azure DevOps, Gitea, Forgejo y Codeberg)',
+  'remote.noPullRequestPage':
+    'Stashwick no conoce la página de pull requests de {host} (conoce GitHub, GitLab, Bitbucket, Azure DevOps, Gitea, Forgejo y Codeberg)',
   'app.notWebAddress': 'No es una dirección web: {url}',
   // stash.rs
   'stash.gone': 'Este stash ya no existe: se hizo pop o se eliminó mientras tanto.',
-  'git.badTagName': "Nombre de etiqueta no válido \"{value}\": no puede empezar por '-'",
-  'git.badTarget': "Destino no válido \"{value}\": no puede empezar por '-'",
-  'git.badUrl': "URL no válida \"{value}\": no puede empezar por '-'",
-  'git.badWorktreePath': "Ruta de árbol de trabajo no válida \"{value}\": no puede empezar por '-'",
+  'git.badTagName': 'Nombre de etiqueta no válido "{value}": no puede empezar por \'-\'',
+  'git.badTarget': 'Destino no válido "{value}": no puede empezar por \'-\'',
+  'git.badUrl': 'URL no válida "{value}": no puede empezar por \'-\'',
+  'git.badWorktreePath': 'Ruta de árbol de trabajo no válida "{value}": no puede empezar por \'-\'',
   // {what} comes from the backend untranslated, so it is placed where its gender does not matter.
-  'git.badValue': "Valor no válido para {what} \"{value}\": no puede empezar por '-'",
+  'git.badValue': 'Valor no válido para {what} "{value}": no puede empezar por \'-\'',
   'repo.notInRepo': '{path} no está dentro de un repositorio git',
   'repo.noGitDir': '{path}: no se encontró el directorio git',
   'repo.oursHead': 'Tuyo (HEAD)',
@@ -44,8 +45,7 @@ export default {
   'repo.detached': 'desacoplado',
   'repo.rebasing': 'Rebase de {head} sobre {onto}',
   'repo.rebasingStep': 'Rebase de {head} sobre {onto} (paso {step}/{total})',
-  'repo.rebasingEdit':
-    'Rebase de {head} sobre {onto}: detenido para editar {commit}; modifícalo con amend y luego Continuar',
+  'repo.rebasingEdit': 'Rebase de {head} sobre {onto}: detenido para editar {commit}; modifícalo con amend y luego Continuar',
   'repo.rebasingStepEdit':
     'Rebase de {head} sobre {onto} (paso {step}/{total}): detenido para editar {commit}; modifícalo con amend y luego Continuar',
   'repo.oursUpstream': 'Upstream (base del rebase)',
@@ -60,8 +60,7 @@ export default {
     'Merge con squash de {branch} en {target} (Finalizar árbol de trabajo): resuelve los conflictos y luego Continuar para hacer commit',
   'finish.theBranch': 'la rama',
   'finish.theTarget': 'el destino',
-  'finish.isMain':
-    'Este es el árbol de trabajo principal: Finalizar árbol de trabajo integra la rama de un árbol de trabajo vinculado.',
+  'finish.isMain': 'Este es el árbol de trabajo principal: Finalizar árbol de trabajo integra la rama de un árbol de trabajo vinculado.',
   'finish.detached': 'El árbol de trabajo está en un HEAD desacoplado: crea antes una rama para sus commits.',
   'op.merge': 'merge',
   'op.rebase': 'rebase',
@@ -73,12 +72,10 @@ export default {
     many: 'El árbol de trabajo tiene cambios sin commit ({count} archivos): haz commit de ellos o descártalos primero.',
     other: 'El árbol de trabajo tiene cambios sin commit ({count} archivos): haz commit de ellos o descártalos primero.',
   },
-  'finish.noTarget':
-    'No hay rama destino: no existe main ni master local (ni la rama local de la rama base).',
+  'finish.noTarget': 'No hay rama destino: no existe main ni master local (ni la rama local de la rama base).',
   'finish.noSuchTarget': 'No existe ninguna rama local «{target}» en la que hacer merge.',
   'finish.targetIsBranch': 'El árbol de trabajo está en {target}, la propia rama destino.',
-  'finish.targetFolderMissing':
-    '{target} tiene checkout en {path}, cuya carpeta no existe: purga antes los árboles de trabajo.',
+  'finish.targetFolderMissing': '{target} tiene checkout en {path}, cuya carpeta no existe: purga antes los árboles de trabajo.',
   'finish.targetInProgress': '{target} tiene checkout en {path}, que tiene un {op} en curso.',
   'finish.targetDirty': {
     one: '{target} tiene checkout en {path}, que tiene cambios sin commit ({count} archivo).',
@@ -116,8 +113,7 @@ export default {
     many: '{branch} está al día con {upstream} ({count} commits para push)',
     other: '{branch} está al día con {upstream} ({count} commits para push)',
   },
-  'workspace.diverged':
-    '{branch} y {upstream} han divergido ({ahead} por delante, {behind} por detrás): requiere merge o rebase',
+  'workspace.diverged': '{branch} y {upstream} han divergido ({ahead} por delante, {behind} por detrás): requiere merge o rebase',
   'workspace.fastForwarded': {
     one: '{branch}: fast-forward de {count} commit desde {upstream}',
     many: '{branch}: fast-forward de {count} commits desde {upstream}',
@@ -135,13 +131,16 @@ export default {
   'remote.emptyUrl': 'La URL está vacía.',
   'remote.noRemote': 'Este repositorio no tiene ningún remoto.',
   'remote.unknownWebPage': "No se conoce la página web del remoto '{remote}' ({url}).",
-  'remote.pushDiverged': '{target} tiene commits que tu rama no tiene, así que se rechazó el push. Tráelos primero o reemplázalos con un push forzado.',
-  'remote.pushStaleLease': '{target} ha cambiado desde la última vez que se obtuvo, así que se rechazó el push forzado: habría borrado commits que no has visto.',
+  'remote.pushDiverged':
+    '{target} tiene commits que tu rama no tiene, así que se rechazó el push. Tráelos primero o reemplázalos con un push forzado.',
+  'remote.pushStaleLease':
+    '{target} ha cambiado desde la última vez que se obtuvo, así que se rechazó el push forzado: habría borrado commits que no has visto.',
   'remote.pushRemoteRejected': 'El servidor rechazó el push a {target}: {reason}',
   'remote.badExpected': 'Commit no válido para el push forzado: "{value}" no es un hash de commit completo.',
   'branches.notRemote': '{name}: no es una rama remota',
   'branches.mergeNoSkip': 'No se puede omitir un merge.',
-  'branches.squashStaged': 'Squash necesita un índice vacío: confirma o quita del stage tus cambios preparados primero, o irían al commit de squash.',
+  'branches.squashStaged':
+    'Squash necesita un índice vacío: confirma o quita del stage tus cambios preparados primero, o irían al commit de squash.',
   'branches.noTagName': 'No se indicó ningún nombre de etiqueta.',
   'log.inMainFailed': 'Falló la comprobación de si está en main.',
   'log.failed': 'Falló git log',
@@ -156,17 +155,14 @@ export default {
   'rebase.mergeNoReword': '{commit} es un commit de merge; no se puede cambiar el mensaje de commits de merge.',
   'rebase.mergeNoRebase': '{commit} es un commit de merge; no se puede hacer rebase interactivo de commits de merge.',
   'rebase.mergeNoFixup': '{commit} es un commit de merge; no se puede hacer fixup de commits de merge.',
-  'rebase.mergeBetweenSquash':
-    'Hay un commit de merge ({merge}) entre {from} y HEAD; no se puede hacer squash de un historial con merges.',
+  'rebase.mergeBetweenSquash': 'Hay un commit de merge ({merge}) entre {from} y HEAD; no se puede hacer squash de un historial con merges.',
   'rebase.mergeBetweenReword':
     'Hay un commit de merge ({merge}) entre {from} y HEAD; no se pueden cambiar mensajes en un historial con merges.',
   'rebase.mergeBetweenRebase':
     'Hay un commit de merge ({merge}) entre {from} y HEAD; no se puede hacer rebase interactivo de un historial con merges.',
-  'rebase.mergeBetweenFixup':
-    'Hay un commit de merge ({merge}) entre {from} y HEAD; no se puede hacer fixup en un historial con merges.',
+  'rebase.mergeBetweenFixup': 'Hay un commit de merge ({merge}) entre {from} y HEAD; no se puede hacer fixup en un historial con merges.',
   'rebase.listFailed': 'No se pudieron listar los commits para el rebase.',
-  'rebase.branchChanged':
-    'La rama cambió desde que se creó la lista. Vuelve a abrir Rebase interactivo desde aquí….',
+  'rebase.branchChanged': 'La rama cambió desde que se creó la lista. Vuelve a abrir Rebase interactivo desde aquí….',
   'rebase.emptyMessageOf': 'El mensaje de {commit} está vacío.',
   'rebase.squashFirst': 'No se puede aplicar squash a {commit}: no hay ningún commit antes con el que combinarlo.',
   'rebase.fixupFirst': 'No se puede aplicar fixup a {commit}: no hay ningún commit antes con el que combinarlo.',

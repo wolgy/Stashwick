@@ -55,10 +55,15 @@ pub fn hanging_remote(d: &Path, ignore_term: bool) -> PathBuf {
     let dir = d.with_file_name(format!("{}-hang", d.file_name().unwrap().to_string_lossy()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
-    let on_term = if ignore_term { "trap '' TERM".to_string() } else { format!("trap 'touch \"{}\"; exit 1' TERM", dir.join("term").display()) };
+    let on_term =
+        if ignore_term { "trap '' TERM".to_string() } else { format!("trap 'touch \"{}\"; exit 1' TERM", dir.join("term").display()) };
     let pgid = dir.join("pgid").display().to_string();
     let script = dir.join("upload-pack.sh");
-    fs::write(&script, format!("#!/bin/sh\n{on_term}\nps -o pgid= -p $$ | tr -d ' ' > \"{pgid}.tmp\" && mv \"{pgid}.tmp\" \"{pgid}\"\nsleep 30 &\nwait\n")).unwrap();
+    fs::write(
+        &script,
+        format!("#!/bin/sh\n{on_term}\nps -o pgid= -p $$ | tr -d ' ' > \"{pgid}.tmp\" && mv \"{pgid}.tmp\" \"{pgid}\"\nsleep 30 &\nwait\n"),
+    )
+    .unwrap();
     fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
     sh(d, &["remote", "add", "origin", &d.display().to_string()]);
     sh(d, &["config", "remote.origin.uploadpack", &script.display().to_string()]);

@@ -1,6 +1,16 @@
 <script lang="ts">
   import { api, type CliInfo, type FoundEditor, type TerminalChoices } from '../lib/api'
-  import { app, dialog, saveConfig, previewTheme, toast, refreshAll, checkGitVersion, gitTooOldMessage, type Settings } from '../lib/store.svelte'
+  import {
+    app,
+    dialog,
+    saveConfig,
+    previewTheme,
+    toast,
+    refreshAll,
+    checkGitVersion,
+    gitTooOldMessage,
+    type Settings,
+  } from '../lib/store.svelte'
   import { gitTooOld } from '../lib/gitVersion'
   import { copyText, isMac, parentDir, repoName } from '../lib/ui'
   import { open } from '@tauri-apps/plugin-dialog'
@@ -10,7 +20,23 @@
 
   // ───── the edits: a copy of the settings, written back on Save only ─────
   /** the settings this panel edits; the others (logOrder, groupByDir) are changed elsewhere */
-  const FIELDS = ['gitPath', 'editor', 'findEditors', 'terminal', 'terminalCommand', 'pullRebase', 'logPageSize', 'logLabelsFirst', 'logCompactLabels', 'logTagLabels', 'treeClick', 'hiddenWorktreeDirs', 'watchFiles', 'language', 'theme'] as const
+  const FIELDS = [
+    'gitPath',
+    'editor',
+    'findEditors',
+    'terminal',
+    'terminalCommand',
+    'pullRebase',
+    'logPageSize',
+    'logLabelsFirst',
+    'logCompactLabels',
+    'logTagLabels',
+    'treeClick',
+    'hiddenWorktreeDirs',
+    'watchFiles',
+    'language',
+    'theme',
+  ] as const
   const draft = $state(Object.fromEntries(FIELDS.map((k) => [k, app.config.settings[k]])) as Pick<Settings, (typeof FIELDS)[number]>)
   /** what Save writes: the draft with the page size made whole and at least 100 (the field is null while empty) */
   const edits = $derived({ ...draft, logPageSize: Math.max(100, Math.round(Number(draft.logPageSize)) || 1000) })
@@ -71,7 +97,10 @@
   let gitVersion = $state('')
   let gitError = $state(false)
   $effect(() => {
-    api.gitVersion().then((v) => (gitVersion = v)).catch((e) => ((gitVersion = String(e)), (gitError = true)))
+    api
+      .gitVersion()
+      .then((v) => (gitVersion = v))
+      .catch((e) => ((gitVersion = String(e)), (gitError = true)))
   })
 
   // ───── the editors installed: quick picks for the editor command (see editors.rs) ─────
@@ -85,7 +114,10 @@
     // off: nothing is looked at; turned on, the buttons show at once (the switch is saved with Save)
     if (!draft.findEditors) return void (editors = [])
     let stale = false
-    api.findEditors().then((e) => stale || (editors = e)).catch(() => {})
+    api
+      .findEditors()
+      .then((e) => stale || (editors = e))
+      .catch(() => {})
     return () => (stale = true)
   })
 
@@ -99,14 +131,20 @@
   /** the system's terminal and the others installed (and the one set, even if not); the list shows once they are here */
   let terminals = $state<TerminalChoices | null>(null)
   $effect(() => {
-    api.terminalChoices(app.config.settings.terminal).then((c) => (terminals = c)).catch(() => {})
+    api
+      .terminalChoices(app.config.settings.terminal)
+      .then((c) => (terminals = c))
+      .catch(() => {})
   })
 
   // ───── command line (`stashwick .`, see cli.rs) ─────
   let cli = $state<CliInfo | null>(null)
   let installing = $state(false)
   $effect(() => {
-    api.cliInfo().then((c) => (cli = c)).catch(() => {})
+    api
+      .cliInfo()
+      .then((c) => (cli = c))
+      .catch(() => {})
   })
   /** the command's name: the executable without folder and .exe (stashwick) */
   const cliName = $derived(repoName(cli?.exe ?? 'stashwick').replace(/\.exe$/i, '') || 'stashwick')
@@ -208,10 +246,25 @@
             <span class="picks">
               <span class="dim small">{t('settings.editorsFound')}</span>
               {#each shownEditors as e (e.name)}
-                <button class:primary={draft.editor.trim() === e.command} onclick={() => (draft.editor = e.command)} title={t('settings.useEditorTip', { command: e.command })}>{e.name}</button>
+                <button
+                  class:primary={draft.editor.trim() === e.command}
+                  onclick={() => (draft.editor = e.command)}
+                  title={t('settings.useEditorTip', { command: e.command })}
+                >
+                  {e.name}
+                </button>
               {/each}
               {#if foldedEditors}
-                <button class="flat" onclick={() => (allEditors = true)} title={editors.filter((e) => !shownEditors.includes(e)).map((e) => e.name).join(', ')}>{t('settings.moreEditors', { count: foldedEditors })}</button>
+                <button
+                  class="flat"
+                  onclick={() => (allEditors = true)}
+                  title={editors
+                    .filter((e) => !shownEditors.includes(e))
+                    .map((e) => e.name)
+                    .join(', ')}
+                >
+                  {t('settings.moreEditors', { count: foldedEditors })}
+                </button>
               {:else if allEditors && editors.length > SHOWN_EDITORS}
                 <button class="flat" onclick={() => (allEditors = false)}>{t('settings.fewerEditors')}</button>
               {/if}
@@ -223,12 +276,20 @@
           <div class="item stack">
             <label class="label" for="terminal">{t('settings.terminal')}</label>
             <select id="terminal" bind:value={draft.terminal}>
-              <option value="">{terminals.defaultName ? t('settings.terminalSystem', { name: terminals.defaultName }) : t('settings.terminalSystemNone')}</option>
+              <option value="">
+                {terminals.defaultName ? t('settings.terminalSystem', { name: terminals.defaultName }) : t('settings.terminalSystemNone')}
+              </option>
               {#each terminals.terminals as c (c.id)}<option value={c.id}>{c.name}</option>{/each}
               <option value="custom">{t('settings.terminalCustom')}</option>
             </select>
             {#if draft.terminal === 'custom'}
-              <input type="text" bind:value={draft.terminalCommand} placeholder="wezterm start --cwd" spellcheck="false" aria-label={t('settings.terminalCustom')} />
+              <input
+                type="text"
+                bind:value={draft.terminalCommand}
+                placeholder="wezterm start --cwd"
+                spellcheck="false"
+                aria-label={t('settings.terminalCustom')}
+              />
               <span class="dim small"><Rich k="settings.terminalCommandHint" p={{ dir: '{dir}' }} /></span>
             {/if}
             <span class="dim small">{t('settings.terminalHelp')}</span>
@@ -240,7 +301,9 @@
               <span class="label">{t('settings.commandLine')}</span>
               <span class="dim small"><Rich k="settings.cliMacHint" /></span>
             </span>
-            <button disabled={installing} onclick={installCli}>{installing ? t('settings.installingCli') : t('settings.installCli')}</button>
+            <button disabled={installing} onclick={installCli}>
+              {installing ? t('settings.installingCli') : t('settings.installCli')}
+            </button>
           </div>
         {:else if cli}
           <div class="item stack">
@@ -295,7 +358,8 @@
         </div>
         <label class="item stack">
           <span class="label">{t('settings.hiddenWorktreeDirs')}</span>
-          <textarea rows="3" bind:value={draft.hiddenWorktreeDirs} placeholder="/path/to/folder&#10;folder-name" spellcheck="false"></textarea>
+          <textarea rows="3" bind:value={draft.hiddenWorktreeDirs} placeholder="/path/to/folder&#10;folder-name" spellcheck="false"
+          ></textarea>
           <span class="dim small">{t('settings.hiddenWorktreeDirsHint')}</span>
           <span class="dim small">{t('settings.hiddenWorktreeDirsHelp')}</span>
         </label>

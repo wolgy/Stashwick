@@ -36,7 +36,9 @@ pub(crate) fn is_linked_worktree(repo: &Path) -> bool {
 /// (that is when commits, checkouts, resets, rebases and pulls happen); falls back to HEAD's commit time.
 pub(super) fn last_activity(repo: &Path, common: Option<&Path>) -> i64 {
     let mtime = |p: PathBuf| {
-        std::fs::metadata(p).and_then(|m| m.modified()).ok()
+        std::fs::metadata(p)
+            .and_then(|m| m.modified())
+            .ok()
             .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
             .map(|d| d.as_secs() as i64)
     };
@@ -49,8 +51,7 @@ pub(super) fn last_activity(repo: &Path, common: Option<&Path>) -> i64 {
             }
         }
     }
-    best.or_else(|| run_s(repo, &["log", "-1", "--format=%ct"]).ok().and_then(|s| s.trim().parse().ok()))
-        .unwrap_or(0)
+    best.or_else(|| run_s(repo, &["log", "-1", "--format=%ct"]).ok().and_then(|s| s.trim().parse().ok())).unwrap_or(0)
 }
 
 /// Path of the main working tree of the repository `repo` belongs to (None for a bare repo).
@@ -307,7 +308,15 @@ mod tests {
         for d in ["node_modules/pkg/.idea", "sub/.idea", "config"] {
             fs::create_dir_all(r.join(d)).unwrap();
         }
-        for f in [".env", "sub/.env", "node_modules/pkg/.env", "node_modules/pkg/.idea/w.xml", "sub/.idea/w.xml", "config/dev.json", "config/other.json"] {
+        for f in [
+            ".env",
+            "sub/.env",
+            "node_modules/pkg/.env",
+            "node_modules/pkg/.idea/w.xml",
+            "sub/.idea/w.xml",
+            "config/dev.json",
+            "config/other.json",
+        ] {
             fs::write(r.join(f), "x\n").unwrap();
         }
         commit_with(&r, &[("a.txt", "a\n")], "base");

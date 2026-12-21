@@ -63,7 +63,10 @@ export default {
   pushServerRefused: '服务器拒绝了这次推送。强制推送也无济于事：接受什么由服务器决定。服务器的答复：',
   opPushDiagnose: '检查 {branch} 的远程分支',
   pushDiverged: { other: '{target} 上有 {count} 个 {branch} 没有的提交（见下方），推送被拒绝。' },
-  pushStaleLease: { other: '{target} 在上次获取之后有了变化：它有 {count} 个 {branch} 没有的提交（见下方）。强制推送已被拦下，以免在你没看到的情况下删除它们。' },
+  pushStaleLease: {
+    other:
+      '{target} 在上次获取之后有了变化：它有 {count} 个 {branch} 没有的提交（见下方）。强制推送已被拦下，以免在你没看到的情况下删除它们。',
+  },
   pushRemoteMoved: '{target} 在上次获取之后有了变化，但现在没有 {branch} 缺少的提交。',
   pushMoreCommits: { other: '……还有 {count} 个' },
   pushHintPullMerge: '“拉取（合并）”会把它们合并到 {branch}，之后再推送一次。',
@@ -78,7 +81,8 @@ export default {
   opCheckout: '检出 {ref}',
   checkedOut: '已检出 {ref}',
   carryTitle: '带着未提交的更改检出 {ref}？',
-  carryMessage: '部分未提交的更改所在的文件在 {ref} 上内容不同，因此 git 拒绝切换。“带上更改”会先储藏这些更改，检出 {ref}，再把它们恢复到那里。“储藏并检出”会把它们留在储藏中。',
+  carryMessage:
+    '部分未提交的更改所在的文件在 {ref} 上内容不同，因此 git 拒绝切换。“带上更改”会先储藏这些更改，检出 {ref}，再把它们恢复到那里。“储藏并检出”会把它们留在储藏中。',
   carryChanges: '带上更改',
   stashAndCheckout: '储藏并检出',
   carryDone: '已检出 {ref}，并带上了你的更改',
@@ -112,7 +116,8 @@ export default {
   opMerge: '合并 {rev}',
   merged: '已合并 {rev}',
   mergeIntoCount: '将 {rev}（{count} 个不在 {current} 中的提交）合并到 {current}',
-  mergeMethodsHelp: '合并：当前分支没有自己的提交时直接前移（快进），否则创建合并提交。\n始终创建合并提交 (--no-ff)：被合并的提交保持为一组可见，可以作为一个整体还原。\n压缩：所有更改成为一个新提交；被合并分支的提交不会进入当前分支，因此之后删除它需要强制删除。',
+  mergeMethodsHelp:
+    '合并：当前分支没有自己的提交时直接前移（快进），否则创建合并提交。\n始终创建合并提交 (--no-ff)：被合并的提交保持为一组可见，可以作为一个整体还原。\n压缩：所有更改成为一个新提交；被合并分支的提交不会进入当前分支，因此之后删除它需要强制删除。',
   mergeMethodMerge: '合并（可能时快进）',
   mergeMethodNoFf: '始终创建合并提交 (--no-ff)',
   mergeMethodSquash: '压缩为一个提交',
@@ -138,7 +143,8 @@ export default {
   noRemote: '此仓库没有远程。要添加一个吗？',
   remote: '远程',
   checkoutTagTitle: '检出标签',
-  checkoutTagConfirm: '检出标签“{tag}”({hash})？\n\nHEAD 将处于分离状态：在此创建的提交不属于任何分支。如需在该标签基础上工作，请改为从它创建分支。',
+  checkoutTagConfirm:
+    '检出标签“{tag}”({hash})？\n\nHEAD 将处于分离状态：在此创建的提交不属于任何分支。如需在该标签基础上工作，请改为从它创建分支。',
   detachedAt: 'HEAD 已分离于 {tag}',
   pushTagTitle: '推送标签 {tag}',
   pushTagMessage: '将标签“{tag}”({hash}) 推送到远程。',
@@ -160,9 +166,12 @@ export default {
   methodSquash: '压缩',
   methodRebase: '变基后快进',
   finishWhereCheckedOut: '{target} 检出在 {checkout} 中：将在那里更新。',
-  finishWhereMain: '{target} 未在任何地方检出。变基以及可快进的合并会直接移动它，不涉及任何检出；合并提交或压缩则会先在主工作树（当前在 {mainBranch}）中检出它。',
-  finishWhereMainDetached: '{target} 未在任何地方检出。变基以及可快进的合并会直接移动它，不涉及任何检出；合并提交或压缩则会先在主工作树（当前处于分离 HEAD）中检出它。',
-  finishWhereMainProblem: '{target} 未在任何地方检出。变基以及可快进的合并会直接移动它，不涉及任何检出；合并提交或压缩需要在主工作树中检出它，但目前无法做到：{problem}。',
+  finishWhereMain:
+    '{target} 未在任何地方检出。变基以及可快进的合并会直接移动它，不涉及任何检出；合并提交或压缩则会先在主工作树（当前在 {mainBranch}）中检出它。',
+  finishWhereMainDetached:
+    '{target} 未在任何地方检出。变基以及可快进的合并会直接移动它，不涉及任何检出；合并提交或压缩则会先在主工作树（当前处于分离 HEAD）中检出它。',
+  finishWhereMainProblem:
+    '{target} 未在任何地方检出。变基以及可快进的合并会直接移动它，不涉及任何检出；合并提交或压缩需要在主工作树中检出它，但目前无法做到：{problem}。',
   cantFinish: '{worktree} 目前无法完成：\n\n{reasons}',
   finishWorktree: '完成工作树',
   openToCommit: '打开工作树以提交',
@@ -170,7 +179,8 @@ export default {
   finishWorktreeTitle: '完成工作树 {worktree}',
   finishLand: { other: '将 {branch}（{count} 个提交不在 {target} 中）落到目标分支：' },
   finishLandNoTarget: { other: '将 {branch}（{count} 个提交不在目标分支中）落到目标分支：' },
-  finishMethodsHelp: '• 合并：在目标分支的检出处运行 git merge {branch}。\n• 压缩：在目标分支上创建一个包含 {branch} 全部更改的新提交，接下来编辑其消息。之后 {branch} 自己的提交不在目标分支中，因此删除 {branch} 需要 -D（强制）。\n• 变基后快进：在此工作树中将 {branch} 变基到目标分支，然后将目标分支移到它上面。',
+  finishMethodsHelp:
+    '• 合并：在目标分支的检出处运行 git merge {branch}。\n• 压缩：在目标分支上创建一个包含 {branch} 全部更改的新提交，接下来编辑其消息。之后 {branch} 自己的提交不在目标分支中，因此删除 {branch} 需要 -D（强制）。\n• 变基后快进：在此工作树中将 {branch} 变基到目标分支，然后将目标分支移到它上面。',
   finishConflictNote: '遇到冲突时会停下，由你解决（见横幅）；工作树和分支会保留。',
   targetBranch: '目标分支',
   baseBranchOption: '{branch}（基准分支）',
@@ -231,7 +241,8 @@ export default {
   useAsBaseTitle: '将 {branch} 用作基准分支',
   useAsBaseIntro: '在 {repo} 中，{branch} 将取代 {current} 成为基准分支：',
   useAsBaseIntroNone: '在 {repo} 中，{branch} 将成为基准分支：',
-  useAsBaseChanges: '• 审查更改和比较分支…以它为对比对象\n• 完成工作树时合并到 {local}\n• 它的提交受保护（不能改写，不能强制推送）\n• 日志将它绘制为主分支',
+  useAsBaseChanges:
+    '• 审查更改和比较分支…以它为对比对象\n• 完成工作树时合并到 {local}\n• 它的提交受保护（不能改写，不能强制推送）\n• 日志将它绘制为主分支',
   useAsBaseNoLocal: '目前还没有本地分支 {local}：在有它之前，完成工作树时合并到本地的 main 或 master。',
   useAsBaseNote: '保存在 Stashwick 对此仓库的设置中，不修改 git。撤销：右键点击 {branch} → 将基准分支恢复为自动。',
   useAsBaseNoteKept: '保存在 Stashwick 对此仓库的设置中，不修改 git。{current} 仍受保护。撤销：右键点击 {branch} → 将基准分支恢复为自动。',
@@ -314,7 +325,8 @@ export default {
   pickNoCommit: '不提交：只更改文件和暂存区 (--no-commit)',
   pickParent: '相对于',
   pickParentOption: '父提交 {n}：{commit}',
-  pickMergeHelp: '这是一个合并提交：合并的每一侧都有一个父提交。它的更改是相对于所选父提交的差异；父提交 1 通常是被合并进的分支，所以它的更改就是这次合并带进来的内容。',
+  pickMergeHelp:
+    '这是一个合并提交：合并的每一侧都有一个父提交。它的更改是相对于所选父提交的差异；父提交 1 通常是被合并进的分支，所以它的更改就是这次合并带进来的内容。',
   pickStaged: '更改已应用到文件和暂存区，未提交',
   opAcceptOurs: '对 {path} 接受 ours',
   opAcceptTheirs: '对 {path} 接受 theirs',
@@ -352,7 +364,8 @@ export default {
   wtOpen: '在 Stashwick 中打开新工作树',
   wtCopy: '复制被忽略的文件（例如 .env），多个模式用空格分隔',
   issueLinksTitle: '{repo} 中的问题链接',
-  issueLinksHelp: '在提交信息中，网址和 #123（以及 GitLab 的 !123）已经是指向远程站点的链接。这里可以添加你的问题跟踪系统的引用，例如 Jira 的 SHOP-45：一个模式（正则表达式）和链接，其中 $0 是整个匹配，$1 到 $9 是其分组。模式留空即可移除。',
+  issueLinksHelp:
+    '在提交信息中，网址和 #123（以及 GitLab 的 !123）已经是指向远程站点的链接。这里可以添加你的问题跟踪系统的引用，例如 Jira 的 SHOP-45：一个模式（正则表达式）和链接，其中 $0 是整个匹配，$1 到 $9 是其分组。模式留空即可移除。',
   issueLinksPattern: '模式',
   issueLinksUrl: '链接',
   issueLinksBadPattern: '模式无效：{error}',

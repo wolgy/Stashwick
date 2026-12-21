@@ -145,7 +145,17 @@ export type {
 }
 
 /** A diff that only shows a message (a conflicted file, an error). */
-export const noteDiff = (note: string): FileDiff => ({ header: [], hunks: [], binary: false, tooLarge: false, untracked: false, fingerprint: '', note, gaps: null, image: null })
+export const noteDiff = (note: string): FileDiff => ({
+  header: [],
+  hunks: [],
+  binary: false,
+  tooLarge: false,
+  untracked: false,
+  fingerprint: '',
+  note,
+  gaps: null,
+  image: null,
+})
 
 /** A failed command: git's (or Stashwick's, in the current language) message, shown as is (`String(e)`), and its code. */
 export class IpcError extends Error {
@@ -162,7 +172,9 @@ export class IpcError extends Error {
 /** Run a backend command. Its messages for the user (in results and errors) come back in the current language (i18n `localize`). */
 const call = <T>(cmd: string, args: Record<string, unknown> = {}) =>
   invoke<T>(cmd, args).then(localizeDeep, (e: unknown) => {
-    throw e && typeof e === 'object' && 'message' in e ? new IpcError(localize(String(e.message)), ((e as { code?: ErrorCode | null }).code ?? null)) : e
+    throw e && typeof e === 'object' && 'message' in e
+      ? new IpcError(localize(String(e.message)), (e as { code?: ErrorCode | null }).code ?? null)
+      : e
   })
 
 /** the `rev` of api.blame that annotates the index (the staged version of a file) */
@@ -184,8 +196,7 @@ export const api = {
   stage: (repo: string, paths: string[]) => call<string>('stage', { repo, paths }),
   unstage: (repo: string, paths: string[]) => call<string>('unstage', { repo, paths }),
   rollback: (repo: string, files: FileStatus[]) => call<string>('rollback', { repo, files }),
-  commit: (repo: string, message: string, amend: boolean, signoff: boolean) =>
-    call<string>('commit', { repo, message, amend, signoff }),
+  commit: (repo: string, message: string, amend: boolean, signoff: boolean) => call<string>('commit', { repo, message, amend, signoff }),
   lastMessage: (repo: string) => call<string>('last_message', { repo }),
   /** the protected branch (a remote's main, master or default branch) that has `rev`, e.g. `origin/main`; null: none */
   protectedBranchOf: (repo: string, rev: string) => call<string | null>('protected_branch_of', { repo, rev }),
@@ -223,7 +234,8 @@ export const api = {
   remoteSetUrl: (repo: string, name: string, url: string, push: boolean) => call<string>('remote_set_url', { repo, name, url, push }),
   checkout: (repo: string, name: string, kind: CheckoutKind) => call<string>('checkout', { repo, name, kind }),
   /** checkout after git refused it for uncommitted changes: stash them, check out, and with `carry` put them back */
-  checkoutCarry: (repo: string, name: string, kind: CheckoutKind, carry: boolean) => call<CarryOutcome>('checkout_carry', { repo, name, kind, carry }),
+  checkoutCarry: (repo: string, name: string, kind: CheckoutKind, carry: boolean) =>
+    call<CarryOutcome>('checkout_carry', { repo, name, kind, carry }),
   createBranch: (repo: string, name: string, start: string, checkout: boolean) =>
     call<string>('create_branch', { repo, name, start, checkout }),
   deleteTag: (repo: string, name: string) => call<string>('delete_tag', { repo, name }),
@@ -256,15 +268,13 @@ export const api = {
   /** commits from `from` (inclusive) to HEAD, oldest first, for the interactive rebase dialog */
   rebasePlan: (repo: string, from: string) => call<RebaseCommit[]>('rebase_plan', { repo, from }),
   interactiveRebase: (repo: string, from: string, steps: RebaseStep[]) => call<string>('interactive_rebase', { repo, from, steps }),
-  createTag: (repo: string, name: string, rev: string, message: string) =>
-    call<string>('create_tag', { repo, name, rev, message }),
+  createTag: (repo: string, name: string, rev: string, message: string) => call<string>('create_tag', { repo, name, rev, message }),
   /** `cancel`: the id for cancelOp while it runs (fetch, push and pushTag take one; see op()) */
   pushTag: (repo: string, remote: string, name: string, cancel?: number) => call<string>('push_tag', { repo, remote, name, cancel }),
   deleteRemoteTag: (repo: string, remote: string, name: string) => call<string>('delete_remote_tag', { repo, remote, name }),
   fetch: (repo: string, cancel?: number) => call<string>('fetch', { repo, cancel }),
   pull: (repo: string, rebase: boolean) => call<string>('pull', { repo, rebase }),
-  pullBranch: (repo: string, name: string, kind: BranchScope, rebase: boolean) =>
-    call<string>('pull_branch', { repo, name, kind, rebase }),
+  pullBranch: (repo: string, name: string, kind: BranchScope, rebase: boolean) => call<string>('pull_branch', { repo, name, kind, rebase }),
   /** `expected`: force push only if the remote branch is still at this commit (PushDiagnosis.remoteTip) */
   push: (repo: string, branch: string | null, force: boolean, tags: boolean, expected: string | null = null, cancel?: number) =>
     call<string>('push', { repo, branch, force, tags, expected, cancel }),

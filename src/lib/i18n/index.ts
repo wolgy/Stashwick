@@ -60,7 +60,9 @@ const subscribe = createSubscriber((update) => {
  * report only the app's own language (WKWebView: "en-US" for an app without localizations). Until
  * then, or outside the app (tests), the WebView's.
  */
-let systemPrefs: readonly string[] = globalThis.navigator?.languages?.length ? navigator.languages : [globalThis.navigator?.language ?? 'en']
+let systemPrefs: readonly string[] = globalThis.navigator?.languages?.length
+  ? navigator.languages
+  : [globalThis.navigator?.language ?? 'en']
 let prefsLoaded: Promise<void> | undefined
 const loadSystemPrefs = () =>
   (prefsLoaded ??= invoke<string[]>('system_locales').then(
@@ -77,7 +79,10 @@ const loadSystemPrefs = () =>
 export function formatLocale(): string {
   subscribe()
   const base = current.split('-')[0]
-  return systemPrefs.find((p) => p.toLowerCase().split('-')[0] === base) ?? (current === 'en' && systemLocale() === 'en' ? systemPrefs[0] : current)
+  return (
+    systemPrefs.find((p) => p.toLowerCase().split('-')[0] === base) ??
+    (current === 'en' && systemLocale() === 'en' ? systemPrefs[0] : current)
+  )
 }
 
 /** The system's language among the ones Stashwick has, else English. Any Chinese gets Simplified Chinese. */

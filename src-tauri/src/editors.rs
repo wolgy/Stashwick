@@ -33,7 +33,14 @@ struct Known {
 }
 
 const KNOWN: &[Known] = &[
-    Known { name: "Zed", cli: "zed", names: &["Zed"], mac_ids: &["dev.zed.Zed", "dev.zed.Zed-Preview"], mac_tool: "Contents/MacOS/cli", win_tool: r"bin\zed.exe" },
+    Known {
+        name: "Zed",
+        cli: "zed",
+        names: &["Zed"],
+        mac_ids: &["dev.zed.Zed", "dev.zed.Zed-Preview"],
+        mac_tool: "Contents/MacOS/cli",
+        win_tool: r"bin\zed.exe",
+    },
     Known {
         name: "VS Code",
         cli: "code",
@@ -66,7 +73,14 @@ const KNOWN: &[Known] = &[
         mac_tool: "Contents/MacOS/idea",
         win_tool: r"bin\idea64.exe",
     },
-    Known { name: "WebStorm", cli: "webstorm", names: &["WebStorm"], mac_ids: &["com.jetbrains.WebStorm"], mac_tool: "Contents/MacOS/webstorm", win_tool: r"bin\webstorm64.exe" },
+    Known {
+        name: "WebStorm",
+        cli: "webstorm",
+        names: &["WebStorm"],
+        mac_ids: &["com.jetbrains.WebStorm"],
+        mac_tool: "Contents/MacOS/webstorm",
+        win_tool: r"bin\webstorm64.exe",
+    },
     Known {
         name: "PyCharm",
         cli: "pycharm",
@@ -75,9 +89,30 @@ const KNOWN: &[Known] = &[
         mac_tool: "Contents/MacOS/pycharm",
         win_tool: r"bin\pycharm64.exe",
     },
-    Known { name: "GoLand", cli: "goland", names: &["GoLand"], mac_ids: &["com.jetbrains.goland"], mac_tool: "Contents/MacOS/goland", win_tool: r"bin\goland64.exe" },
-    Known { name: "RustRover", cli: "rustrover", names: &["RustRover"], mac_ids: &["com.jetbrains.rustrover"], mac_tool: "Contents/MacOS/rustrover", win_tool: r"bin\rustrover64.exe" },
-    Known { name: "CLion", cli: "clion", names: &["CLion"], mac_ids: &["com.jetbrains.CLion"], mac_tool: "Contents/MacOS/clion", win_tool: r"bin\clion64.exe" },
+    Known {
+        name: "GoLand",
+        cli: "goland",
+        names: &["GoLand"],
+        mac_ids: &["com.jetbrains.goland"],
+        mac_tool: "Contents/MacOS/goland",
+        win_tool: r"bin\goland64.exe",
+    },
+    Known {
+        name: "RustRover",
+        cli: "rustrover",
+        names: &["RustRover"],
+        mac_ids: &["com.jetbrains.rustrover"],
+        mac_tool: "Contents/MacOS/rustrover",
+        win_tool: r"bin\rustrover64.exe",
+    },
+    Known {
+        name: "CLion",
+        cli: "clion",
+        names: &["CLion"],
+        mac_ids: &["com.jetbrains.CLion"],
+        mac_tool: "Contents/MacOS/clion",
+        win_tool: r"bin\clion64.exe",
+    },
     Known {
         name: "Android Studio",
         cli: "studio",
@@ -206,7 +241,8 @@ fn on_path(dirs: &[PathBuf], cli: &str) -> Option<String> {
 
 /// Program `name` in one of `dirs`; on Windows as `name.exe`, `.cmd` or `.bat`.
 fn find_on_path(dirs: &[PathBuf], name: &str) -> Option<PathBuf> {
-    let files: Vec<String> = if cfg!(windows) { ["exe", "cmd", "bat"].iter().map(|e| format!("{name}.{e}")).collect() } else { vec![name.to_string()] };
+    let files: Vec<String> =
+        if cfg!(windows) { ["exe", "cmd", "bat"].iter().map(|e| format!("{name}.{e}")).collect() } else { vec![name.to_string()] };
     dirs.iter().flat_map(|d| files.iter().map(move |f| d.join(f))).find(|p| p.is_file())
 }
 
@@ -216,7 +252,8 @@ fn find_on_path(dirs: &[PathBuf], name: &str) -> Option<PathBuf> {
 pub fn program(word: &str) -> PathBuf {
     let bare = Path::new(word).extension().is_none() && !word.contains(['/', '\\']);
     if cfg!(windows) && bare {
-        let dirs: Vec<PathBuf> = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).filter(|d| d.is_absolute()).collect()).unwrap_or_default();
+        let dirs: Vec<PathBuf> =
+            std::env::var_os("PATH").map(|p| std::env::split_paths(&p).filter(|d| d.is_absolute()).collect()).unwrap_or_default();
         if let Some(p) = find_on_path(&dirs, word) {
             return p;
         }
@@ -336,7 +373,11 @@ fn desktop_dirs(home: &Path) -> Vec<PathBuf> {
     let env_dirs = |key: &str| std::env::var_os(key).filter(|v| !v.is_empty()).map(|v| std::env::split_paths(&v).collect::<Vec<_>>());
     let mut dirs = env_dirs("XDG_DATA_HOME").unwrap_or_else(|| vec![home.join(".local/share")]);
     dirs.extend(env_dirs("XDG_DATA_DIRS").unwrap_or_else(|| vec!["/usr/local/share".into(), "/usr/share".into()]));
-    dirs.extend([home.join(".local/share/flatpak/exports/share"), "/var/lib/flatpak/exports/share".into(), "/var/lib/snapd/desktop".into()]);
+    dirs.extend([
+        home.join(".local/share/flatpak/exports/share"),
+        "/var/lib/flatpak/exports/share".into(),
+        "/var/lib/snapd/desktop".into(),
+    ]);
     let mut out: Vec<PathBuf> = Vec::new();
     for d in dirs.into_iter().filter(|d| d.is_absolute()).map(|d| d.join("applications")) {
         if !out.contains(&d) {
@@ -418,18 +459,30 @@ mod tests {
                     [Desktop Action new-empty-window]\nName=New Empty Window\nExec=/usr/share/code/code --new-window %F\n";
         assert_eq!(parse_desktop(code), Some(("Visual Studio Code".into(), "/usr/share/code/code".into())));
         let flatpak = "[Desktop Entry]\nName=Visual Studio Code\nExec=/usr/bin/flatpak run --branch=stable --arch=x86_64 --command=code --file-forwarding com.visualstudio.code @@ %F @@\n";
-        assert_eq!(parse_desktop(flatpak).unwrap().1, "/usr/bin/flatpak run --branch=stable --arch=x86_64 --command=code com.visualstudio.code");
+        assert_eq!(
+            parse_desktop(flatpak).unwrap().1,
+            "/usr/bin/flatpak run --branch=stable --arch=x86_64 --command=code com.visualstudio.code"
+        );
         let toolbox = "[Desktop Entry]\nName=IntelliJ IDEA Ultimate 2025.2\nExec=\"/home/u/.local/share/JetBrains/Toolbox/apps/intellij idea/bin/idea\" %u\n";
         let (_, cmd) = parse_desktop(toolbox).unwrap();
         assert_eq!(crate::split_command(&cmd), vec!["/home/u/.local/share/JetBrains/Toolbox/apps/intellij idea/bin/idea"]);
         // what the apps menu hides is not an app to offer (VS Code's URL handler)
-        assert_eq!(parse_desktop("[Desktop Entry]\nName=Visual Studio Code - URL Handler\nExec=code --open-url %U\nNoDisplay=true\n"), None);
+        assert_eq!(
+            parse_desktop("[Desktop Entry]\nName=Visual Studio Code - URL Handler\nExec=code --open-url %U\nNoDisplay=true\n"),
+            None
+        );
     }
 
     #[test]
     fn windows_programs_of_command_lines() {
-        assert_eq!(program_of(r#""C:\Users\u\AppData\Local\Programs\Microsoft VS Code\unins000.exe" /SILENT"#), Some(PathBuf::from(r"C:\Users\u\AppData\Local\Programs\Microsoft VS Code\unins000.exe")));
-        assert_eq!(program_of(r"C:\Program Files\JetBrains\IntelliJ IDEA 2025.2\bin\Uninstall.exe /S"), Some(PathBuf::from(r"C:\Program Files\JetBrains\IntelliJ IDEA 2025.2\bin\Uninstall.exe")));
+        assert_eq!(
+            program_of(r#""C:\Users\u\AppData\Local\Programs\Microsoft VS Code\unins000.exe" /SILENT"#),
+            Some(PathBuf::from(r"C:\Users\u\AppData\Local\Programs\Microsoft VS Code\unins000.exe"))
+        );
+        assert_eq!(
+            program_of(r"C:\Program Files\JetBrains\IntelliJ IDEA 2025.2\bin\Uninstall.exe /S"),
+            Some(PathBuf::from(r"C:\Program Files\JetBrains\IntelliJ IDEA 2025.2\bin\Uninstall.exe"))
+        );
         assert_eq!(program_of(""), None);
     }
 
@@ -441,7 +494,17 @@ mod tests {
         for d in ["/opt/homebrew/bin", "/usr/local/bin", "/Users/u/.local/bin", "/Users/u/DocumentsOld/bin", "/Applications/Zed.app"] {
             assert!(may_look_in(Path::new(d), true, home), "{d}");
         }
-        for d in ["/Users/u/Documents/bin", "/Users/u/Desktop", "/Users/u/Downloads/Zed.app", "/Users/u/Library/Mobile Documents/x", "/Users/u/Library/CloudStorage/Dropbox/bin", "/Users/u/.Trash/Zed.app", "/Volumes/Zed/Zed.app", "bin", "./node_modules/.bin"] {
+        for d in [
+            "/Users/u/Documents/bin",
+            "/Users/u/Desktop",
+            "/Users/u/Downloads/Zed.app",
+            "/Users/u/Library/Mobile Documents/x",
+            "/Users/u/Library/CloudStorage/Dropbox/bin",
+            "/Users/u/.Trash/Zed.app",
+            "/Volumes/Zed/Zed.app",
+            "bin",
+            "./node_modules/.bin",
+        ] {
             assert!(!may_look_in(Path::new(d), true, home), "{d}");
         }
         // elsewhere only relative folders are skipped
@@ -457,14 +520,17 @@ mod tests {
         let app = |name: &str, id: &str, tools: &[&str]| {
             let a = d.join(name);
             std::fs::create_dir_all(a.join("Contents/Resources/app/bin")).unwrap();
-            let plist = format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict><key>CFBundleIdentifier</key><string>{id}</string></dict></plist>\n");
+            let plist = format!(
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict><key>CFBundleIdentifier</key><string>{id}</string></dict></plist>\n"
+            );
             std::fs::write(a.join("Contents/Info.plist"), plist).unwrap();
             for t in tools {
                 std::fs::write(a.join(t), "").unwrap();
             }
             a
         };
-        let cursor = app("Cursor.app", "com.todesktop.230313mzl4w4u92", &["Contents/Resources/app/bin/code", "Contents/Resources/app/bin/cursor"]);
+        let cursor =
+            app("Cursor.app", "com.todesktop.230313mzl4w4u92", &["Contents/Resources/app/bin/code", "Contents/Resources/app/bin/cursor"]);
         let other = app("Other.app", "com.example.other", &[]);
         if cfg!(target_os = "macos") {
             assert_eq!(command_for(&cursor), cursor.join("Contents/Resources/app/bin/cursor").to_string_lossy());

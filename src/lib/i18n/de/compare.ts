@@ -3,8 +3,10 @@ import type { Translation } from '../types'
 
 export default {
   sameCommit: '{a} und {b} zeigen auf denselben Commit ({hash}): Es gibt nichts zu vergleichen.',
-  alreadyContained: '{b} ist bereits in {a} enthalten und fügt seit der Merge-Base also nichts hinzu. Wechsle zu Direkter Diff, um zu sehen, wie sich die beiden unterscheiden.',
-  ownBaseRemote: '{branch} ist selbst der Basis-Branch: Angezeigt wird, was er hat und {remote} nicht (nicht gepushte Commits), sowie seine nicht committeten Änderungen.',
+  alreadyContained:
+    '{b} ist bereits in {a} enthalten und fügt seit der Merge-Base also nichts hinzu. Wechsle zu Direkter Diff, um zu sehen, wie sich die beiden unterscheiden.',
+  ownBaseRemote:
+    '{branch} ist selbst der Basis-Branch: Angezeigt wird, was er hat und {remote} nicht (nicht gepushte Commits), sowie seine nicht committeten Änderungen.',
   ownBaseLocal: '{branch} ist selbst der Basis-Branch: Angezeigt werden nur seine nicht committeten Änderungen.',
 
   changedFiles: 'Geänderte Dateien',

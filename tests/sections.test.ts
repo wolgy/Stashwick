@@ -1,13 +1,29 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  groupRepos, numberedRepos, reposIn, sectionIdOf, placeRepo, setSection, moveInSection, moveSection, addSection, deleteSection, mapRepos, foldState, setAllFolded, type SectionedWorkspace,
+  groupRepos,
+  numberedRepos,
+  reposIn,
+  sectionIdOf,
+  placeRepo,
+  setSection,
+  moveInSection,
+  moveSection,
+  addSection,
+  deleteSection,
+  mapRepos,
+  foldState,
+  setAllFolded,
+  type SectionedWorkspace,
 } from '../src/lib/sections.ts'
 
 /** a, b, c, d, e: b and d in section s1 ("One"), e in s2 ("Two") */
 const sample = (): SectionedWorkspace => ({
   repos: ['a', 'b', 'c', 'd', 'e'],
-  sections: [{ id: 's1', name: 'One' }, { id: 's2', name: 'Two' }],
+  sections: [
+    { id: 's1', name: 'One' },
+    { id: 's2', name: 'Two' },
+  ],
   sectionOf: { b: 's1', d: 's1', e: 's2' },
 })
 const shape = (ws: SectionedWorkspace) => groupRepos(ws).map((g) => `${g.section?.name ?? '-'}: ${g.repos.join(' ')}`)
@@ -93,17 +109,26 @@ test('moveSection reorders the sections (clamped)', () => {
   moveSection(ws, 's2', -5)
   assert.deepEqual(shape(ws), ['-: a c', 'Two: e', 'One: b d'])
   moveSection(ws, 's2', 0)
-  assert.deepEqual(ws.sections!.map((s) => s.id), ['s2', 's1'])
+  assert.deepEqual(
+    ws.sections!.map((s) => s.id),
+    ['s2', 's1'],
+  )
 })
 
 test('mapRepos renames, drops and merges paths; sections follow and stale entries go', () => {
   const ws = sample()
   ws.sectionOf!.gone = 's1'
-  assert.equal(mapRepos(ws, (p) => (p === 'a' ? null : p === 'b' ? 'b2' : p === 'c' ? 'd' : p)), true)
+  assert.equal(
+    mapRepos(ws, (p) => (p === 'a' ? null : p === 'b' ? 'b2' : p === 'c' ? 'd' : p)),
+    true,
+  )
   // c became d: the first entry for a path wins with its section (c's: none), the later d is dropped
   assert.deepEqual(ws.repos, ['b2', 'd', 'e'])
   assert.deepEqual(ws.sectionOf, { b2: 's1', e: 's2' })
-  assert.equal(mapRepos(ws, (p) => p), false)
+  assert.equal(
+    mapRepos(ws, (p) => p),
+    false,
+  )
   // a workspace without sections gets no sectionOf
   const plain: SectionedWorkspace = { repos: ['x', 'y'] }
   mapRepos(plain, (p) => (p === 'x' ? null : p))
@@ -115,11 +140,17 @@ test('setAllFolded folds / unfolds every section and repository of the workspace
   // 'x' is another workspace's repository: left alone both ways
   let collapsed = setAllFolded(ws, ['x', 'b'], true)
   assert.deepEqual(collapsed, ['x', 'a', 'b', 'c', 'd', 'e'])
-  assert.deepEqual(ws.sections!.map((s) => s.collapsed), [true, true])
+  assert.deepEqual(
+    ws.sections!.map((s) => s.collapsed),
+    [true, true],
+  )
   assert.deepEqual(numberedRepos(ws), ['a', 'c'])
   collapsed = setAllFolded(ws, collapsed, false)
   assert.deepEqual(collapsed, ['x'])
-  assert.deepEqual(ws.sections!.map((s) => s.collapsed), [false, false])
+  assert.deepEqual(
+    ws.sections!.map((s) => s.collapsed),
+    [false, false],
+  )
 })
 
 test('foldState: what Collapse All / Expand All would change', () => {

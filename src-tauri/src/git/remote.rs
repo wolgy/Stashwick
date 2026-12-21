@@ -1,8 +1,8 @@
 //! Fetch, pull, push, and the list of remotes.
 
-use super::*;
 use super::finish::current_branch;
 use super::protect::{ensure_pull_keeps_protected, is_protected};
+use super::*;
 
 pub fn fetch(repo: &Path) -> R<String> {
     run_op_cancellable(repo, &["fetch", "--all", "--prune", "--progress"])
@@ -248,7 +248,12 @@ pub fn push_diagnosis(repo: &Path, branch: Option<&str>) -> R<PushDiagnosis> {
         .filter_map(|l| {
             let f: Vec<&str> = l.split('\x1f').collect();
             let [hash, subject, author, email] = f.as_slice() else { return None };
-            Some(RemoteCommit { hash: hash.to_string(), subject: subject.to_string(), author: author.to_string(), email: email.to_string() })
+            Some(RemoteCommit {
+                hash: hash.to_string(),
+                subject: subject.to_string(),
+                author: author.to_string(),
+                email: email.to_string(),
+            })
         })
         .collect();
     let me = run_s(repo, &["config", "user.email"]).map(|s| s.trim().to_string()).unwrap_or_default();
@@ -412,10 +417,9 @@ pub struct IssueLinks {
 pub fn issue_links(repo: &Path) -> R<IssueLinks> {
     let Ok((host, base)) = web_remote(repo) else { return Ok(IssueLinks::default()) };
     Ok(match forge(&host) {
-        Forge::GitLab => IssueLinks {
-            issue: Some(format!("{base}/-/issues/{{n}}")),
-            merge_request: Some(format!("{base}/-/merge_requests/{{n}}")),
-        },
+        Forge::GitLab => {
+            IssueLinks { issue: Some(format!("{base}/-/issues/{{n}}")), merge_request: Some(format!("{base}/-/merge_requests/{{n}}")) }
+        }
         Forge::GitHubLike => IssueLinks { issue: Some(format!("{base}/issues/{{n}}")), merge_request: None },
         _ => IssueLinks::default(),
     })
@@ -462,9 +466,9 @@ pub fn pull_request_link(repo: &Path, branch: &str) -> R<PullRequestLink> {
     let (host, web) = web_of(repo, &remote)?;
     let (src, tgt) = (url_part(&source), url_part(&target));
     let url = match forge(&host) {
-        Forge::GitLab => format!(
-            "{web}/-/merge_requests/new?merge_request%5Bsource_branch%5D={src}&merge_request%5Btarget_branch%5D={tgt}"
-        ),
+        Forge::GitLab => {
+            format!("{web}/-/merge_requests/new?merge_request%5Bsource_branch%5D={src}&merge_request%5Btarget_branch%5D={tgt}")
+        }
         Forge::Bitbucket => format!("{web}/pull-requests/new?source={src}&dest={tgt}"),
         Forge::Azure => format!("{web}/pullrequestcreate?sourceRef={src}&targetRef={tgt}"),
         Forge::GitHubLike => format!("{web}/compare/{tgt}...{src}?expand=1"),
@@ -632,7 +636,10 @@ mod tests {
             fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
             commit_with(&me, &[("e.txt", "e\n")], "more");
             let e = push(&me, None, false, false, None).unwrap_err();
-            assert!(has_msg(&e, "remote.pushRemoteRejected") && e.contains("pre-receive hook declined") && e.contains("feat is frozen"), "{e}");
+            assert!(
+                has_msg(&e, "remote.pushRemoteRejected") && e.contains("pre-receive hook declined") && e.contains("feat is frozen"),
+                "{e}"
+            );
         }
         for d in [&me, &other, &up] {
             let _ = fs::remove_dir_all(d);
@@ -675,9 +682,8 @@ mod tests {
 
         // rename moves the remote-tracking branches; remove deletes them
         sh(&r, &["fetch", "-q", "origin"]);
-        let remote_branches = |r: &Path| {
-            branches(r).unwrap().into_iter().filter(|b| b.kind == "remote").map(|b| b.name).collect::<Vec<_>>()
-        };
+        let remote_branches =
+            |r: &Path| branches(r).unwrap().into_iter().filter(|b| b.kind == "remote").map(|b| b.name).collect::<Vec<_>>();
         assert_eq!(remote_branches(&r), ["origin/main"]);
         remote_rename(&r, "origin", "upstream").unwrap();
         assert_eq!(remote_branches(&r), ["upstream/main"]);
@@ -710,7 +716,10 @@ mod tests {
         assert_eq!(base("git@github.com:owner/repo.git").as_deref(), Some("https://github.com/owner/repo"));
         assert_eq!(base("https://github.com/owner/repo").as_deref(), Some("https://github.com/owner/repo"));
         assert_eq!(base("https://user:tok@github.com/owner/repo.git/").as_deref(), Some("https://github.com/owner/repo"));
-        assert_eq!(base("ssh://git@gitlab.example.com:2222/group/sub/repo.git").as_deref(), Some("https://gitlab.example.com/group/sub/repo"));
+        assert_eq!(
+            base("ssh://git@gitlab.example.com:2222/group/sub/repo.git").as_deref(),
+            Some("https://gitlab.example.com/group/sub/repo")
+        );
         assert_eq!(base("http://git.local:3000/me/repo.git").as_deref(), Some("http://git.local:3000/me/repo"));
         assert_eq!(base("ssh://git@ssh.github.com:443/owner/repo.git").as_deref(), Some("https://github.com/owner/repo"));
         assert_eq!(base("git@github.com-work:owner/repo.git").as_deref(), Some("https://github.com/owner/repo"));
@@ -738,7 +747,9 @@ mod tests {
         commit_with(&r, &[("c.txt", "c\n")], "c3");
         assert_eq!(pull_request_link(&r, "feature/log+in").unwrap().unpushed, Some(1));
         sh(&r, &["remote", "set-url", "origin", "https://gitlab.example.com/acme/shop.git"]);
-        assert!(pull_request_link(&r, "feature/log+in").unwrap().url.ends_with("/acme/shop/-/merge_requests/new?merge_request%5Bsource_branch%5D=feature/log%2Bin&merge_request%5Btarget_branch%5D=main"));
+        assert!(pull_request_link(&r, "feature/log+in").unwrap().url.ends_with(
+            "/acme/shop/-/merge_requests/new?merge_request%5Bsource_branch%5D=feature/log%2Bin&merge_request%5Btarget_branch%5D=main"
+        ));
         assert!(pull_request_link(&r, "main").is_err(), "the base branch itself");
         let _ = fs::remove_dir_all(&r);
     }

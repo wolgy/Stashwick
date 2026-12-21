@@ -143,7 +143,10 @@ mod tests {
 
         // creates the file; the anchored nested path ignores only that file
         let gi = r.join(".gitignore");
-        assert_eq!(add_to_ignore(&r, &ignore_patterns(&["build/out/a.o".into()], "file"), false).unwrap(), msg!("ignore.added", file = ".gitignore", count = 1));
+        assert_eq!(
+            add_to_ignore(&r, &ignore_patterns(&["build/out/a.o".into()], "file"), false).unwrap(),
+            msg!("ignore.added", file = ".gitignore", count = 1)
+        );
         assert_eq!(fs::read_to_string(&gi).unwrap(), "/build/out/a.o\n");
         assert_eq!(untracked(&r), [".gitignore", "notes.txt"]);
         // no duplicates, also within one call

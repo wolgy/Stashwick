@@ -21,7 +21,8 @@ export interface SectionedWorkspace {
 }
 
 /** Section `id` of the workspace; undefined when it has none of that id (deleted, another workspace's, null). */
-export const sectionById = (ws: SectionedWorkspace, id: string | null | undefined) => (id ? ws.sections?.find((s) => s.id === id) : undefined)
+export const sectionById = (ws: SectionedWorkspace, id: string | null | undefined) =>
+  id ? ws.sections?.find((s) => s.id === id) : undefined
 
 /** The section `path` is in, or null. */
 export function sectionIdOf(ws: SectionedWorkspace, path: string): string | null {

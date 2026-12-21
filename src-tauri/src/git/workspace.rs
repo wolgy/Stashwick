@@ -1,9 +1,9 @@
 //! The workspace: Fetch All / Pull All, repository details, finding repositories.
 
-use super::*;
 use super::finish::current_branch;
 use super::remote::{branch_config, left_right, split_remote_ref};
 use super::repo::{has_branch, has_head};
+use super::*;
 
 str_enum!(
     /// What Fetch All / Pull All did in one checkout.
@@ -23,11 +23,13 @@ pub fn for_each_limited<T: Sync, U: Send>(items: &[T], limit: usize, f: impl Fn(
     let out: Mutex<Vec<Option<U>>> = Mutex::new(items.iter().map(|_| None).collect());
     std::thread::scope(|s| {
         for _ in 0..limit.max(1).min(items.len()) {
-            s.spawn(|| loop {
-                let i = next.fetch_add(1, Ordering::Relaxed);
-                let Some(item) = items.get(i) else { break };
-                let r = with_cancel(cancel.clone(), || f(item));
-                lock(&out)[i] = Some(r);
+            s.spawn(|| {
+                loop {
+                    let i = next.fetch_add(1, Ordering::Relaxed);
+                    let Some(item) = items.get(i) else { break };
+                    let r = with_cancel(cancel.clone(), || f(item));
+                    lock(&out)[i] = Some(r);
+                }
             });
         }
     });
@@ -100,7 +102,8 @@ pub fn pull_ff(repo: &Path) -> BulkResult {
         Ok(u) => u.trim().to_string(),
         Err(_) => {
             let tracking = branch_config(repo, &branch, "merge").is_some();
-            let why = if tracking { msg!("workspace.upstreamGone", branch = branch) } else { msg!("workspace.noUpstream", branch = branch) };
+            let why =
+                if tracking { msg!("workspace.upstreamGone", branch = branch) } else { msg!("workspace.noUpstream", branch = branch) };
             return bulk(path, BulkOutcome::Skipped, why);
         }
     };
@@ -124,7 +127,11 @@ pub fn pull_ff(repo: &Path) -> BulkResult {
         );
     }
     match run_op(repo, &["merge", "--ff-only", "@{u}"]) {
-        Ok(out) => bulk(path, BulkOutcome::Updated, format!("{}\n{out}", msg!("workspace.fastForwarded", branch = branch, upstream = upstream, count = behind))),
+        Ok(out) => bulk(
+            path,
+            BulkOutcome::Updated,
+            format!("{}\n{out}", msg!("workspace.fastForwarded", branch = branch, upstream = upstream, count = behind)),
+        ),
         Err(e) => bulk(path, BulkOutcome::Error, e),
     }
 }
@@ -260,9 +267,12 @@ pub(super) fn local_base(repo: &Path) -> Option<String> {
 fn pick_base(raw: &str) -> Option<String> {
     let refs: Vec<(&str, &str)> = raw.lines().filter_map(|l| l.split_once('\0')).collect();
     let is_origin = |r: &str| r == "refs/remotes/origin/HEAD";
-    let head = |origin: bool| refs.iter().find(|(r, sym)| r.ends_with("/HEAD") && !sym.is_empty() && is_origin(r) == origin).map(|(_, sym)| sym.to_string());
+    let head = |origin: bool| {
+        refs.iter().find(|(r, sym)| r.ends_with("/HEAD") && !sym.is_empty() && is_origin(r) == origin).map(|(_, sym)| sym.to_string())
+    };
     let exact = |full: &str| refs.iter().any(|(r, _)| *r == full).then(|| full.to_string());
-    let remote = |b: &str| refs.iter().find(|(r, _)| r.starts_with("refs/remotes/") && r.ends_with(&format!("/{b}"))).map(|(r, _)| r.to_string());
+    let remote =
+        |b: &str| refs.iter().find(|(r, _)| r.starts_with("refs/remotes/") && r.ends_with(&format!("/{b}"))).map(|(r, _)| r.to_string());
     head(true)
         .or_else(|| head(false))
         .or_else(|| exact("refs/remotes/origin/main"))
@@ -281,9 +291,7 @@ pub fn scan_repos(root: &Path, depth: usize) -> Vec<String> {
             // a linked worktree has a `.git` file pointing into <repo>/.git/worktrees/…;
             // list only main checkouts (submodules, also `.git` files, are kept)
             let linked = dot_git.is_file()
-                && std::fs::read_to_string(&dot_git)
-                    .map(|t| t.replace('\\', "/").contains("/worktrees/"))
-                    .unwrap_or(false);
+                && std::fs::read_to_string(&dot_git).map(|t| t.replace('\\', "/").contains("/worktrees/")).unwrap_or(false);
             if !linked {
                 out.push(dir.to_string_lossy().into_owned());
             }
@@ -353,8 +361,14 @@ mod tests {
     fn base_branch_choice() {
         let l = |v: &[(&str, &str)]| v.iter().map(|(r, s)| format!("{r}\0{s}\n")).collect::<String>();
         let pick_base = |raw: &str| pick_base(raw).map(|r| short_ref(&r).to_string());
-        assert_eq!(pick_base(&l(&[("refs/heads/main", ""), ("refs/remotes/origin/HEAD", "refs/remotes/origin/develop")])).as_deref(), Some("origin/develop"));
-        assert_eq!(pick_base(&l(&[("refs/remotes/up/HEAD", "refs/remotes/up/trunk"), ("refs/remotes/origin/main", "")])).as_deref(), Some("up/trunk"));
+        assert_eq!(
+            pick_base(&l(&[("refs/heads/main", ""), ("refs/remotes/origin/HEAD", "refs/remotes/origin/develop")])).as_deref(),
+            Some("origin/develop")
+        );
+        assert_eq!(
+            pick_base(&l(&[("refs/remotes/up/HEAD", "refs/remotes/up/trunk"), ("refs/remotes/origin/main", "")])).as_deref(),
+            Some("up/trunk")
+        );
         assert_eq!(pick_base(&l(&[("refs/heads/main", ""), ("refs/remotes/origin/master", "")])).as_deref(), Some("origin/master"));
         assert_eq!(pick_base(&l(&[("refs/heads/master", ""), ("refs/remotes/fork/main", "")])).as_deref(), Some("fork/main"));
         assert_eq!(pick_base(&l(&[("refs/heads/master", "")])).as_deref(), Some("master"));
@@ -397,7 +411,10 @@ mod tests {
         assert!(protected("origin/develop") && protected("origin/main") && protected("origin/master"));
         assert_eq!(protected_branch_of(&wt, &c2).unwrap().as_deref(), Some("origin/develop"));
         let defaults = super::super::log::default_branches(&wt);
-        assert!(defaults.contains(&"refs/remotes/origin/develop".to_string()) && defaults.contains(&"refs/heads/develop".to_string()), "{defaults:?}");
+        assert!(
+            defaults.contains(&"refs/remotes/origin/develop".to_string()) && defaults.contains(&"refs/heads/develop".to_string()),
+            "{defaults:?}"
+        );
         assert_eq!(marked(), ["refs/remotes/origin/develop"]);
 
         // a chosen branch that is gone (deleted on the remote, fetched with prune): automatic
@@ -564,7 +581,9 @@ mod tests {
         let d = repo_details(&ff);
         assert_eq!(d.base.as_deref(), Some("origin/main"));
         // the branch list marks it, and its own local branch for the graph's main line
-        let mut marked: Vec<_> = crate::git::branches::branches(&ff).unwrap().into_iter()
+        let mut marked: Vec<_> = crate::git::branches::branches(&ff)
+            .unwrap()
+            .into_iter()
             .filter(|b| b.base || b.base_local)
             .map(|b| (b.name, b.base, b.base_local))
             .collect();

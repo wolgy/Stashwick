@@ -69,7 +69,8 @@ export default {
     'Forcer le push de {branch} ? Les commits distants absents de votre branche seront perdus (protégé par --force-with-lease).',
   pushed: '{branch} poussée',
   pushRejectedTitle: 'Push de {branch} rejeté',
-  pushServerRefused: 'Le serveur a refusé le push. Forcer le push n’y changerait rien : c’est le serveur qui décide de ce qu’il accepte. Sa réponse :',
+  pushServerRefused:
+    'Le serveur a refusé le push. Forcer le push n’y changerait rien : c’est le serveur qui décide de ce qu’il accepte. Sa réponse :',
   opPushDiagnose: 'Vérifier la branche distante de {branch}',
   pushDiverged: {
     one: '{target} contient {count} commit que {branch} n’a pas (ci-dessous) : le push a été rejeté.',
@@ -79,7 +80,8 @@ export default {
   pushStaleLease: {
     one: '{target} a changé depuis la dernière récupération : il contient {count} commit que {branch} n’a pas (ci-dessous). Le push forcé a été arrêté pour ne pas le supprimer sans que vous l’ayez vu.',
     many: '{target} a changé depuis la dernière récupération : il contient {count} commits que {branch} n’a pas (ci-dessous). Le push forcé a été arrêté pour ne pas les supprimer sans que vous les ayez vus.',
-    other: '{target} a changé depuis la dernière récupération : il contient {count} commits que {branch} n’a pas (ci-dessous). Le push forcé a été arrêté pour ne pas les supprimer sans que vous les ayez vus.',
+    other:
+      '{target} a changé depuis la dernière récupération : il contient {count} commits que {branch} n’a pas (ci-dessous). Le push forcé a été arrêté pour ne pas les supprimer sans que vous les ayez vus.',
   },
   pushRemoteMoved: '{target} a changé depuis la dernière récupération, mais ne contient plus de commit absent de {branch}.',
   pushMoreCommits: { one: '…et {count} autre', many: '…et {count} autres', other: '…et {count} autres' },
@@ -87,7 +89,8 @@ export default {
   pushHintPullRebase: 'Tirer (rebase) replace les commits de {branch} par-dessus ; poussez ensuite à nouveau.',
   pushHintCheckout: 'Pour les tirer, basculez d’abord sur {branch}.',
   pushHintForceMine: 'Ils sont tous de vous. Forcer le push remplace {target} par {branch} et les en retire.',
-  pushHintForceTheirs: '⚠ Certains sont d’autres personnes. Forcer le push les supprime de {target} : leur travail est perdu, sauf s’ils l’ont encore.',
+  pushHintForceTheirs:
+    '⚠ Certains sont d’autres personnes. Forcer le push les supprime de {target} : leur travail est perdu, sauf s’ils l’ont encore.',
 
   checkedOutElsewhereTitle: 'La branche est extraite dans un autre arbre de travail',
   checkedOutElsewhere:
@@ -96,12 +99,14 @@ export default {
   opCheckout: 'Basculer vers {ref}',
   checkedOut: 'Basculé vers {ref}',
   carryTitle: 'Basculer sur {ref} avec des modifications non commitées ?',
-  carryMessage: 'Certaines de vos modifications non commitées sont dans des fichiers qui diffèrent sur {ref}, donc git a refusé de basculer. Emporter les modifications les remise, bascule sur {ref} et les y réapplique. Remiser et basculer les laisse dans la remise.',
+  carryMessage:
+    'Certaines de vos modifications non commitées sont dans des fichiers qui diffèrent sur {ref}, donc git a refusé de basculer. Emporter les modifications les remise, bascule sur {ref} et les y réapplique. Remiser et basculer les laisse dans la remise.',
   carryChanges: 'Emporter les modifications',
   stashAndCheckout: 'Remiser et basculer',
   carryDone: 'Basculé sur {ref} avec vos modifications',
   carryStashed: 'Basculé sur {ref} ; vos modifications sont dans la remise',
-  carryConflicts: 'Basculé sur {ref}, mais certaines de vos modifications sont en conflit : résolvez les conflits. Les modifications sont aussi gardées dans la remise.',
+  carryConflicts:
+    'Basculé sur {ref}, mais certaines de vos modifications sont en conflit : résolvez les conflits. Les modifications sont aussi gardées dans la remise.',
   carryNotRestored: 'Basculé sur {ref}, mais vos modifications n’ont pas pu être réappliquées et restent dans la remise : {error}',
   carryPartial: 'Basculé sur {ref}, mais seule une partie de vos modifications a été réappliquée ; toutes restent dans la remise : {error}',
   newBranch: 'Nouvelle branche',
@@ -131,7 +136,8 @@ export default {
   opMerge: 'Fusionner {rev}',
   merged: '{rev} fusionné',
   mergeIntoCount: 'Fusionner {rev} ({count} commits absents de {current}) dans {current}',
-  mergeMethodsHelp: 'Fusion : avance la branche si elle n’a rien en propre (fast-forward), sinon crée un commit de fusion.\nToujours un commit de fusion (--no-ff) : les commits fusionnés restent visibles en groupe, annulables d’un coup.\nSquash : toutes les modifications en un nouveau commit ; les commits de la branche fusionnée n’entrent pas dans cette branche, la supprimer ensuite demande Forcer la suppression.',
+  mergeMethodsHelp:
+    'Fusion : avance la branche si elle n’a rien en propre (fast-forward), sinon crée un commit de fusion.\nToujours un commit de fusion (--no-ff) : les commits fusionnés restent visibles en groupe, annulables d’un coup.\nSquash : toutes les modifications en un nouveau commit ; les commits de la branche fusionnée n’entrent pas dans cette branche, la supprimer ensuite demande Forcer la suppression.',
   mergeMethodMerge: 'Fusion (fast-forward si possible)',
   mergeMethodNoFf: 'Toujours un commit de fusion (--no-ff)',
   mergeMethodSquash: 'Squash en un seul commit',
@@ -216,11 +222,9 @@ export default {
   finishDeleteBranch: 'Puis supprimer la branche {branch} (-d ; -D après un Squash)',
   finishPush: 'Puis pousser la branche cible',
   continueEllipsis: 'Continuer…',
-  worktreeLockedUntick:
-    '{worktree} est verrouillé : déverrouillez-le d’abord, ou décochez « supprimer l’arbre de travail ».',
+  worktreeLockedUntick: '{worktree} est verrouillé : déverrouillez-le d’abord, ou décochez « supprimer l’arbre de travail ».',
   branchKept: '{branch} est conservée : elle ne peut pas être supprimée tant que l’arbre de travail l’a extraite.',
-  mainCantCheckout:
-    '{target} n’est extraite nulle part, et l’arbre de travail principal ne peut pas l’extraire : {problem}.',
+  mainCantCheckout: '{target} n’est extraite nulle part, et l’arbre de travail principal ne peut pas l’extraire : {problem}.',
   squashIntoTitle: 'Squasher {branch} dans {target}',
   squashIntoMessage: {
     one: 'Un seul nouveau commit sur {target} avec les modifications de {count} commit.',
@@ -245,8 +249,7 @@ export default {
     'La fusion squash s’est arrêtée dans {worktree} (conflits, ou échec du commit : détails dans la Console). Résolvez-les avec le bandeau (Résoudre les conflits…, puis Continuer), ou Abandonner.',
   stoppedMerge:
     'La fusion s’est arrêtée dans {worktree} (conflits : détails dans la Console). Résolvez-les avec le bandeau (Résoudre les conflits…, puis Continuer), ou Abandonner.',
-  stoppedAgain:
-    'L’arbre de travail et {branch} sont conservés. Ensuite, relancez Terminer l’arbre de travail pour terminer.',
+  stoppedAgain: 'L’arbre de travail et {branch} sont conservés. Ensuite, relancez Terminer l’arbre de travail pour terminer.',
   stoppedAgainRebase:
     'L’arbre de travail et {branch} sont conservés. Ensuite, relancez Terminer l’arbre de travail pour avancer rapidement {target} et terminer.',
   doneMerged: '{branch} fusionnée dans {target}',
@@ -280,10 +283,14 @@ export default {
   useAsBaseTitle: 'Utiliser {branch} comme branche de base',
   useAsBaseIntro: 'Dans {repo}, {branch} devient la branche de base à la place de {current} :',
   useAsBaseIntroNone: 'Dans {repo}, {branch} devient la branche de base :',
-  useAsBaseChanges: '• Réviser les changements et Comparer les branches… comparent avec elle\n• Terminer l’arbre de travail fusionne dans {local}\n• Ses commits sont protégés (pas de réécriture ni de push forcé)\n• Le Journal la dessine comme une branche principale',
-  useAsBaseNoLocal: 'Il n’y a pas encore de branche locale {local} : tant qu’elle n’existe pas, Terminer l’arbre de travail fusionne dans la branche locale main ou master.',
-  useAsBaseNote: 'Enregistré dans les réglages de Stashwick pour ce dépôt ; git n’est pas modifié. Pour annuler : clic droit sur {branch} → Revenir à la branche de base automatique.',
-  useAsBaseNoteKept: 'Enregistré dans les réglages de Stashwick pour ce dépôt ; git n’est pas modifié. {current} reste protégée. Pour annuler : clic droit sur {branch} → Revenir à la branche de base automatique.',
+  useAsBaseChanges:
+    '• Réviser les changements et Comparer les branches… comparent avec elle\n• Terminer l’arbre de travail fusionne dans {local}\n• Ses commits sont protégés (pas de réécriture ni de push forcé)\n• Le Journal la dessine comme une branche principale',
+  useAsBaseNoLocal:
+    'Il n’y a pas encore de branche locale {local} : tant qu’elle n’existe pas, Terminer l’arbre de travail fusionne dans la branche locale main ou master.',
+  useAsBaseNote:
+    'Enregistré dans les réglages de Stashwick pour ce dépôt ; git n’est pas modifié. Pour annuler : clic droit sur {branch} → Revenir à la branche de base automatique.',
+  useAsBaseNoteKept:
+    'Enregistré dans les réglages de Stashwick pour ce dépôt ; git n’est pas modifié. {current} reste protégée. Pour annuler : clic droit sur {branch} → Revenir à la branche de base automatique.',
   useAsBase: 'Utiliser comme base',
   copyBranchName: 'Copier le nom de la branche',
   copyPath: 'Copier le chemin',
@@ -313,18 +320,15 @@ export default {
   resetHard: 'Hard — abandonner toutes les modifications (destructif)',
   reset: 'Réinitialiser',
   opReset: 'Réinitialiser ({mode})',
-  pushedWarningEdit:
-    '⚠ Ce commit est déjà poussé vers {upstream}. Après la modification, vous devrez forcer le push.',
+  pushedWarningEdit: '⚠ Ce commit est déjà poussé vers {upstream}. Après la modification, vous devrez forcer le push.',
   editMessageTitle: 'Modifier le message du commit ({hash})',
   commitsRewritten: 'Les commits qui le suivent sont réécrits (nouveaux hashes).',
   opEditMessage: 'Modifier le message de {hash}',
   messageUpdated: 'Message du commit mis à jour',
   mergeCommitsNoSquash: 'Les commits de fusion ne peuvent pas être squashés.',
-  pushedWarningSquash:
-    '⚠ Certains de ces commits sont déjà poussés vers {upstream}. Après le squash, vous devrez forcer le push.',
+  pushedWarningSquash: '⚠ Certains de ces commits sont déjà poussés vers {upstream}. Après le squash, vous devrez forcer le push.',
   squashTitle: { one: 'Squasher {count} commit', many: 'Squasher {count} commits', other: 'Squasher {count} commits' },
-  squashExplain:
-    'Les commits sont combinés en un seul à la position du plus ancien. Les commits intermédiaires sont rejoués après lui.',
+  squashExplain: 'Les commits sont combinés en un seul à la position du plus ancien. Les commits intermédiaires sont rejoués après lui.',
   squash: 'Squasher',
   opSquash: { one: 'Squasher {count} commit', many: 'Squasher {count} commits', other: 'Squasher {count} commits' },
   squashed: { one: '{count} commit squashé', many: '{count} commits squashés', other: '{count} commits squashés' },
@@ -353,8 +357,7 @@ export default {
   amended: 'Commit amendé',
   committed: 'Commité',
   undoCommit: 'Annuler le commit',
-  undoPushedConfirm:
-    '{hash} est déjà poussé vers {upstream}. L’annuler quand même ? Le prochain push devra être forcé.',
+  undoPushedConfirm: '{hash} est déjà poussé vers {upstream}. L’annuler quand même ? Le prochain push devra être forcé.',
   opUndoCommit: 'Annuler le commit {hash}',
   commitUndone: 'Commit annulé ; ses modifications sont indexées',
   stageFirst: 'Indexez d’abord les modifications à intégrer au commit.',
@@ -364,8 +367,7 @@ export default {
     many: 'Intégrer les modifications indexées ({count} fichiers) dans « {subject} » ? Son message est conservé.',
     other: 'Intégrer les modifications indexées ({count} fichiers) dans « {subject} » ? Son message est conservé.',
   },
-  fixupRewritten:
-    'Les commits qui le suivent sont réécrits (nouveaux hashes). Les modifications non indexées sont conservées.',
+  fixupRewritten: 'Les commits qui le suivent sont réécrits (nouveaux hashes). Les modifications non indexées sont conservées.',
   pushedWarningFixup: '⚠ Ce commit est déjà poussé vers {upstream}. Ensuite, vous devrez forcer le push.',
   fixup: 'Fixup',
   fixedUp: 'Modifications indexées intégrées au commit',
@@ -381,7 +383,8 @@ export default {
   pickNoCommit: 'Ne pas valider : modifier seulement les fichiers et l’index (--no-commit)',
   pickParent: 'Modifications par rapport à',
   pickParentOption: 'Parent {n} : {commit}',
-  pickMergeHelp: 'C’est un commit de fusion : il a un parent pour chaque côté de la fusion. Ses modifications sont la différence avec le parent choisi ; le parent 1 est en général la branche dans laquelle on a fusionné, ses modifications sont donc ce que la fusion a apporté.',
+  pickMergeHelp:
+    'C’est un commit de fusion : il a un parent pour chaque côté de la fusion. Ses modifications sont la différence avec le parent choisi ; le parent 1 est en général la branche dans laquelle on a fusionné, ses modifications sont donc ce que la fusion a apporté.',
   pickStaged: 'Modifications appliquées aux fichiers et à l’index, non validées',
   // "ours" / "theirs" kept as git's names for the conflict sides
   opAcceptOurs: 'Accepter ours pour {path}',
@@ -433,7 +436,8 @@ export default {
   wtOpen: 'Ouvrir le nouvel arbre de travail dans Stashwick',
   wtCopy: 'Copier des fichiers ignorés (p. ex. .env), motifs séparés par des espaces',
   issueLinksTitle: 'Liens vers les tickets dans {repo}',
-  issueLinksHelp: 'Dans les messages de commit, les adresses web et #123 (et !123 de GitLab) sont déjà des liens vers le site du dépôt distant. Ici, vous pouvez ajouter les références de votre outil de suivi, p. ex. SHOP-45 de Jira : un motif (expression régulière) et le lien, où $0 est la correspondance entière et $1 à $9 ses groupes. Laissez le motif vide pour le retirer.',
+  issueLinksHelp:
+    'Dans les messages de commit, les adresses web et #123 (et !123 de GitLab) sont déjà des liens vers le site du dépôt distant. Ici, vous pouvez ajouter les références de votre outil de suivi, p. ex. SHOP-45 de Jira : un motif (expression régulière) et le lien, où $0 est la correspondance entière et $1 à $9 ses groupes. Laissez le motif vide pour le retirer.',
   issueLinksPattern: 'Motif',
   issueLinksUrl: 'Lien',
   issueLinksBadPattern: 'Motif non valide : {error}',
@@ -443,12 +447,14 @@ export default {
   enterRemoteStart: 'Saisissez la branche distante (p. ex. origin/feature) comme point de départ.',
   opAddWorktree: 'Ajouter l’arbre de travail {worktree}',
   worktreeCreated: 'Arbre de travail créé : {path}',
-  worktreeCreatedCopied: { one: 'Worktree créé : {path}. {count} fichier ignoré copié.', other: 'Worktree créé : {path}. {count} fichiers ignorés copiés.' },
+  worktreeCreatedCopied: {
+    one: 'Worktree créé : {path}. {count} fichier ignoré copié.',
+    other: 'Worktree créé : {path}. {count} fichiers ignorés copiés.',
+  },
   worktreeCopyFailed: 'Worktree créé : {path}, mais les fichiers ignorés n’ont pas tous été copiés : {error}',
   opRemoveWorktree: 'Supprimer l’arbre de travail {worktree}',
   worktreeDirtyTitle: 'L’arbre de travail contient des modifications locales',
-  worktreeDirty:
-    '« {worktree} » contient des fichiers modifiés ou non suivis. Le supprimer quand même ? Ces modifications seront perdues.',
+  worktreeDirty: '« {worktree} » contient des fichiers modifiés ou non suivis. Le supprimer quand même ? Ces modifications seront perdues.',
   forceRemove: 'Forcer la suppression',
   opForceRemoveWorktree: 'Forcer la suppression de l’arbre de travail {worktree}',
   worktreeLocked: 'L’arbre de travail « {worktree} » est verrouillé. Déverrouillez-le d’abord.',
@@ -459,7 +465,8 @@ export default {
     'Supprimer le dossier de l’arbre de travail\n{path}\n\nSi la branche n’est pas fusionnée, une confirmation vous est demandée avant de la supprimer.',
   alsoDeleteBranch: 'Supprimer aussi la branche « {branch} »',
   alsoDeleteRemoteBranch: 'Supprimer aussi la branche distante « {branch} »',
-  protectedCommit: '{hash} est déjà sur une branche protégée (main, master ou la branche par défaut d’un dépôt distant, ou la branche de base choisie) : son historique ne peut pas être modifié.',
+  protectedCommit:
+    '{hash} est déjà sur une branche protégée (main, master ou la branche par défaut d’un dépôt distant, ou la branche de base choisie) : son historique ne peut pas être modifié.',
   removedWorktreeAndBranch: 'Arbre de travail {worktree} et branche {branch} supprimés',
   removedWorktree: 'Arbre de travail {worktree} supprimé',
   notInLinkedWorktree: '« {branch} » n’est plus extraite dans un arbre de travail lié.',
@@ -499,8 +506,7 @@ export default {
   updatedRemote: '{remote} mis à jour',
 
   cloneTitle: 'Cloner un dépôt',
-  cloneExplain:
-    'HTTPS utilise votre assistant d’identifiants et SSH votre agent ; Stashwick ne demande jamais de mot de passe.',
+  cloneExplain: 'HTTPS utilise votre assistant d’identifiants et SSH votre agent ; Stashwick ne demande jamais de mot de passe.',
   repoUrl: 'URL ou chemin du dépôt',
   cloneInto: 'Cloner dans le dossier',
   cloneFolderName: 'Nom du dossier (vide = d’après l’URL)',

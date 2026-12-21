@@ -11,7 +11,8 @@ export default {
   unstageFiles: { one: '{count} Datei unstagen', other: '{count} Dateien unstagen' },
   rollbackConfirm: {
     one: 'Änderungen an {count} Datei verwerfen und auf HEAD zurücksetzen? Lokale Änderungen (gestagt und nicht gestagt) gehen verloren.',
-    other: 'Änderungen an {count} Dateien verwerfen und auf HEAD zurücksetzen? Lokale Änderungen (gestagt und nicht gestagt) gehen verloren.',
+    other:
+      'Änderungen an {count} Dateien verwerfen und auf HEAD zurücksetzen? Lokale Änderungen (gestagt und nicht gestagt) gehen verloren.',
   },
   rollbackDeletesNew: {
     one: '{count} neue Datei wird vom Datenträger gelöscht.',

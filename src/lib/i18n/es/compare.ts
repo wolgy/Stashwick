@@ -5,8 +5,7 @@ export default {
   sameCommit: '{a} y {b} apuntan al mismo commit ({hash}): no hay nada que comparar.',
   alreadyContained:
     '{b} ya está contenido en {a}, así que no añade nada desde la base de merge. Cambia a Diff directo para ver en qué se diferencian.',
-  ownBaseRemote:
-    '{branch} es la propia rama base: esto muestra lo que tiene y {remote} no (commits sin push) y sus cambios sin commit.',
+  ownBaseRemote: '{branch} es la propia rama base: esto muestra lo que tiene y {remote} no (commits sin push) y sus cambios sin commit.',
   ownBaseLocal: '{branch} es la propia rama base: esto muestra solo sus cambios sin commit.',
 
   changedFiles: 'Archivos modificados',
@@ -36,8 +35,7 @@ export default {
   mergeBase: 'base de merge',
   mergeBaseTitle: 'Base de merge (ancestro común) de A y B: {hash}',
   review: 'Revisar',
-  reviewTitle:
-    'Revisar cambios: la rama base (A) frente al árbol de trabajo de este checkout (B), desde la base de merge',
+  reviewTitle: 'Revisar cambios: la rama base (A) frente al árbol de trabajo de este checkout (B), desde la base de merge',
 
   commitsOnlyIn: 'En {inRef}, no en {notRef}',
   commitsOnlyInTitle: 'Commits de {inRef} que no están en {notRef}',

@@ -4,7 +4,8 @@ import type { Translation } from '../types'
 export default {
   welcome: '使用左侧的按钮添加、克隆或初始化仓库即可开始。',
   welcomeWorkspaces: '工作区用于将相关的仓库分组；可通过左上角的选择器切换。',
-  shortcutsHint: '{mod}K 提交 · {mod}Shift+K 推送 · {mod}T 拉取 · {mod}Shift+F / {mod}Shift+T 全部获取 / 全部拉取 · {mod}B 分支 · {mod}L 日志 · {mod}F 搜索日志 · {mod}1–9 切换仓库 · F5 刷新',
+  shortcutsHint:
+    '{mod}K 提交 · {mod}Shift+K 推送 · {mod}T 拉取 · {mod}Shift+F / {mod}Shift+T 全部获取 / 全部拉取 · {mod}B 分支 · {mod}L 日志 · {mod}F 搜索日志 · {mod}1–9 切换仓库 · F5 刷新',
 
   worktreesTitle: '工作树：列出、添加、打开和移除',
   branchesTitle: '分支 ({shortcut})',

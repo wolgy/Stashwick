@@ -26,7 +26,8 @@ export default {
   'git.badParent': '父提交 {parent} 不存在：该提交有 {count} 个父提交',
   'remote.noBaseBranch': '未找到基准分支：没有远程 HEAD、main 或 master。可在远程分支上用“用作基准分支…”选择一个。',
   'remote.prIsBase': '{branch} 是基准分支：拉取请求是从其他分支合并进它',
-  'remote.noPullRequestPage': 'Stashwick 不知道 {host} 的拉取请求页面（支持 GitHub、GitLab、Bitbucket、Azure DevOps、Gitea、Forgejo 和 Codeberg）',
+  'remote.noPullRequestPage':
+    'Stashwick 不知道 {host} 的拉取请求页面（支持 GitHub、GitLab、Bitbucket、Azure DevOps、Gitea、Forgejo 和 Codeberg）',
   'app.notWebAddress': '不是网址：{url}',
   // stash.rs
   'stash.gone': '这个储藏已经不在了：它在此期间被弹出或删除。',
@@ -172,8 +173,7 @@ export default {
   'diff.directory': '目录（嵌套仓库或子模块）',
   'diff.tooLarge': '差异过大，无法按行暂存或回滚。',
   'diff.changed': '显示差异后文件已更改。已刷新 — 请重新选择。',
-  'diff.wholeFileOnly':
-    '此文件无法按行暂存或回滚（符号链接，或 git 视为二进制或经过滤器读取的文件）。请暂存或回滚整个文件。',
+  'diff.wholeFileOnly': '此文件无法按行暂存或回滚（符号链接，或 git 视为二进制或经过滤器读取的文件）。请暂存或回滚整个文件。',
   'diff.nothingSelected': '未选择任何内容',
   'diff.conflicts': '文件有合并冲突 — 请使用冲突解决器。',
   'annotate.badLines': '请选择要查看历史的行',

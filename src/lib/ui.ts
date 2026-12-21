@@ -60,7 +60,13 @@ export function persisted<T>(key: string, initial: T, parse: (s: string) => T, s
 /** Persisted panel size. */
 export const sizeStore = (key: string, initial: number) => persisted(`size.${key}`, initial, (s) => Number(s) || initial)
 /** Persisted on/off setting ('1' / '0'). */
-export const flagStore = (key: string, initial: boolean) => persisted(key, initial, (s) => (s === '0' || s === '1' ? s === '1' : initial), (b) => (b ? '1' : '0'))
+export const flagStore = (key: string, initial: boolean) =>
+  persisted(
+    key,
+    initial,
+    (s) => (s === '0' || s === '1' ? s === '1' : initial),
+    (b) => (b ? '1' : '0'),
+  )
 
 /**
  * Copy to the clipboard; false when it failed. Rust writes it: WebKit (macOS) lets the page write the
@@ -174,7 +180,11 @@ export const fileLabel = (f: { path: string; origPath?: string | null }) => (f.o
 export const summaryBranch = (b: string | null | undefined) => (b && !b.startsWith('(') ? b : null)
 
 /** The last part of a path (a repository's folder name), with either separator. */
-export const repoName = (p: string) => p.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || p
+export const repoName = (p: string) =>
+  p
+    .replace(/[\\/]+$/, '')
+    .split(/[\\/]/)
+    .pop() || p
 /** The folder `p` is in. */
 export const parentDir = (p: string) => p.replace(/[\\/]+$/, '').replace(/[\\/][^\\/]*$/, '')
 
@@ -220,18 +230,28 @@ export const headLabel = (branch: string | null | undefined, head: string | null
 export const revLabel = (rev: string | null) => (rev === null ? t('common.workingTree') : /^[0-9a-f]{40}$/i.test(rev) ? short(rev) : rev)
 /** What is in progress in a checkout (a `StateKind`), as a small label: "merging". */
 export const stateLabel = (k: string) =>
-  ({ merging: t('common.stateMerging'), rebasing: t('common.stateRebasing'), 'cherry-picking': t('common.stateCherryPicking'), reverting: t('common.stateReverting') })[k] ?? k
+  ({
+    merging: t('common.stateMerging'),
+    rebasing: t('common.stateRebasing'),
+    'cherry-picking': t('common.stateCherryPicking'),
+    reverting: t('common.stateReverting'),
+  })[k] ?? k
 export const isMac = (globalThis.navigator?.platform ?? '').toLowerCase().includes('mac')
 export const mod = (e: KeyboardEvent | MouseEvent) => (isMac ? e.metaKey : e.ctrlKey)
 export const modLabel = isMac ? '⌘' : 'Ctrl+'
 /** ⌘<letter> / Ctrl+<letter> without Shift or Alt; the physical key when the layout's letter isn't Latin (e.g. Russian). */
 export const isModKey = (e: KeyboardEvent, letter: string) =>
-  mod(e) && !e.shiftKey && !e.altKey && (e.key.toLowerCase() === letter || (!/^[a-z]$/i.test(e.key) && e.code === `Key${letter.toUpperCase()}`))
+  mod(e) &&
+  !e.shiftKey &&
+  !e.altKey &&
+  (e.key.toLowerCase() === letter || (!/^[a-z]$/i.test(e.key) && e.code === `Key${letter.toUpperCase()}`))
 /** ⌘C / Ctrl+C */
 export const isCopyKey = (e: KeyboardEvent) => isModKey(e, 'c')
 /** Keys typed into `el` go into a field (not a checkbox), so list shortcuts should leave them alone. */
 export const isTyping = (el: Element | null) =>
-  el instanceof HTMLInputElement ? el.type !== 'checkbox' : el instanceof HTMLElement && (el.isContentEditable || ['TEXTAREA', 'SELECT'].includes(el.tagName))
+  el instanceof HTMLInputElement
+    ? el.type !== 'checkbox'
+    : el instanceof HTMLElement && (el.isContentEditable || ['TEXTAREA', 'SELECT'].includes(el.tagName))
 
 // ───────── Copy Path/Reference (as in IntelliJ IDEA) ─────────
 /** Folders in `src/<set>/` that IDEA marks as source roots (code) in a Maven/Gradle/Android module (and `SOURCE_DIRS` in lib.rs)… */

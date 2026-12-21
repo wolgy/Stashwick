@@ -1,0 +1,4 @@
+src/lib/bindings/
+src-tauri/
+dist/
+docs/

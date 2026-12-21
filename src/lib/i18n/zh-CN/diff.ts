@@ -42,6 +42,5 @@ export default {
   unstageHunk: '取消暂存代码块',
   moreLinesHidden: { other: '还有 {n} 行未显示。' },
   showAll: '全部显示',
-  selectTip:
-    '提示：点击或拖过行号选择行（Shift 点击选择范围），然后只暂存或回滚这些行。',
+  selectTip: '提示：点击或拖过行号选择行（Shift 点击选择范围），然后只暂存或回滚这些行。',
 } satisfies Translation<typeof en>

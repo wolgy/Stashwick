@@ -59,7 +59,11 @@
   async function save() {
     const f = app.mergeFile
     if (!f) return
-    if (unresolved && !(await confirm(t('merge.unresolvedTitle'), t('merge.unresolvedConfirm', { count: unresolved }), t('merge.saveAnyway'), true))) return
+    if (
+      unresolved &&
+      !(await confirm(t('merge.unresolvedTitle'), t('merge.unresolvedConfirm', { count: unresolved }), t('merge.saveAnyway'), true))
+    )
+      return
     if (app.mergeFile !== f) return
     const content = buildResult(chunks, v?.oursLabel, v?.theirsLabel)
     const res = await op(t('merge.resolveOp', { path: f }), (r) => api.resolveConflict(r, f, content))
@@ -92,9 +96,13 @@
           {#if app.status?.state.detail}<div class="dim small">{app.status.state.detail}</div>{/if}
         </div>
         {#if chunks.length}
-          <span class="muted small">{t('merge.conflictsSummary', { count: conflicts.length, unresolved })} · {t('merge.autoMerged', { count: autoCount })}</span>
+          <span class="muted small">
+            {t('merge.conflictsSummary', { count: conflicts.length, unresolved })} · {t('merge.autoMerged', { count: autoCount })}
+          </span>
         {/if}
-        <button class="flat" onclick={() => openInEditor([app.mergeFile!])} title={t('merge.openInEditorTip')}>{t('merge.openInEditor')}</button>
+        <button class="flat" onclick={() => openInEditor([app.mergeFile!])} title={t('merge.openInEditorTip')}>
+          {t('merge.openInEditor')}
+        </button>
         <button class="flat" onclick={close} title={t('common.close')}><Icon name="close" /></button>
       </div>
 
@@ -109,12 +117,18 @@
               <p>{t('merge.binaryChoose')}</p>
             {:else}
               <p>
-                {v.ours === null ? t('merge.deletedOursModifiedTheirs', { ours: v.oursLabel, theirs: v.theirsLabel }) : t('merge.modifiedOursDeletedTheirs', { ours: v.oursLabel, theirs: v.theirsLabel })}
+                {v.ours === null
+                  ? t('merge.deletedOursModifiedTheirs', { ours: v.oursLabel, theirs: v.theirsLabel })
+                  : t('merge.modifiedOursDeletedTheirs', { ours: v.oursLabel, theirs: v.theirsLabel })}
               </p>
             {/if}
             <div class="row" style="justify-content:center;gap:10px">
-              <button onclick={() => accept('ours')}>{v.ours === null ? t('merge.deleteFileSide', { label: v.oursLabel }) : t('merge.keepSide', { label: v.oursLabel })}</button>
-              <button onclick={() => accept('theirs')}>{v.theirs === null ? t('merge.deleteFileSide', { label: v.theirsLabel }) : t('merge.keepSide', { label: v.theirsLabel })}</button>
+              <button onclick={() => accept('ours')}>
+                {v.ours === null ? t('merge.deleteFileSide', { label: v.oursLabel }) : t('merge.keepSide', { label: v.oursLabel })}
+              </button>
+              <button onclick={() => accept('theirs')}>
+                {v.theirs === null ? t('merge.deleteFileSide', { label: v.theirsLabel }) : t('merge.keepSide', { label: v.theirsLabel })}
+              </button>
             </div>
           </div>
         </div>
@@ -130,14 +144,24 @@
               {@const ls = lines(c.lines)}
               {#if ls.length > COLLAPSE * 2 + 3 && !expanded[i]}
                 <div class="chunk same">
-                  <pre>{ls.slice(0, COLLAPSE).join('\n')}</pre><pre>{ls.slice(0, COLLAPSE).join('\n')}</pre><pre>{ls.slice(0, COLLAPSE).join('\n')}</pre>
+                  <pre>{ls.slice(0, COLLAPSE).join('\n')}</pre>
+                  <pre>{ls.slice(0, COLLAPSE).join('\n')}</pre>
+                  <pre>{ls.slice(0, COLLAPSE).join('\n')}</pre>
                 </div>
-                <button class="fold" onclick={() => (expanded[i] = true)}>⋯ {t('merge.unchangedLines', { count: ls.length - COLLAPSE * 2 })} ⋯</button>
+                <button class="fold" onclick={() => (expanded[i] = true)}>
+                  ⋯ {t('merge.unchangedLines', { count: ls.length - COLLAPSE * 2 })} ⋯
+                </button>
                 <div class="chunk same">
-                  <pre>{ls.slice(-COLLAPSE).join('\n')}</pre><pre>{ls.slice(-COLLAPSE).join('\n')}</pre><pre>{ls.slice(-COLLAPSE).join('\n')}</pre>
+                  <pre>{ls.slice(-COLLAPSE).join('\n')}</pre>
+                  <pre>{ls.slice(-COLLAPSE).join('\n')}</pre>
+                  <pre>{ls.slice(-COLLAPSE).join('\n')}</pre>
                 </div>
               {:else}
-                <div class="chunk same"><pre>{ls.join('\n')}</pre><pre>{ls.join('\n')}</pre><pre>{ls.join('\n')}</pre></div>
+                <div class="chunk same">
+                  <pre>{ls.join('\n')}</pre>
+                  <pre>{ls.join('\n')}</pre>
+                  <pre>{ls.join('\n')}</pre>
+                </div>
               {/if}
             {:else if c.kind === 'auto'}
               <div class="chunk auto">
@@ -149,7 +173,9 @@
               <div class="chunk conflict" class:resolved={c.resolution !== null}>
                 <div class="side">
                   <pre>{lines(c.ours).join('\n')}</pre>
-                  <button class="take" onclick={() => resolve(i, 'ours')} title={t('merge.acceptThisSideTip')}>{t('merge.accept')} »</button>
+                  <button class="take" onclick={() => resolve(i, 'ours')} title={t('merge.acceptThisSideTip')}>
+                    {t('merge.accept')} »
+                  </button>
                 </div>
                 <div class="mid">
                   {#if editing === i}
@@ -160,18 +186,37 @@
                     <pre class="res">{lines(resolvedLines(c)).join('\n') || ' '}</pre>
                   {/if}
                   <div class="opts row">
-                    <button class="flat mini" class:on={c.resolution === 'ours'} onclick={() => resolve(i, 'ours')}>{t('merge.left')}</button>
-                    <button class="flat mini" class:on={c.resolution === 'theirs'} onclick={() => resolve(i, 'theirs')}>{t('merge.right')}</button>
-                    <button class="flat mini" class:on={c.resolution === 'ours+theirs'} onclick={() => resolve(i, 'ours+theirs')}>{t('merge.leftRight')}</button>
-                    <button class="flat mini" class:on={c.resolution === 'theirs+ours'} onclick={() => resolve(i, 'theirs+ours')}>{t('merge.rightLeft')}</button>
-                    <button class="flat mini" class:on={c.resolution === 'base'} onclick={() => resolve(i, 'base')} title={t('merge.baseTip')}>{t('merge.base')}</button>
-                    <button class="flat mini" class:on={c.resolution === 'custom'} onclick={() => resolve(i, 'custom')}>{t('merge.edit')}</button>
+                    <button class="flat mini" class:on={c.resolution === 'ours'} onclick={() => resolve(i, 'ours')}>
+                      {t('merge.left')}
+                    </button>
+                    <button class="flat mini" class:on={c.resolution === 'theirs'} onclick={() => resolve(i, 'theirs')}>
+                      {t('merge.right')}
+                    </button>
+                    <button class="flat mini" class:on={c.resolution === 'ours+theirs'} onclick={() => resolve(i, 'ours+theirs')}>
+                      {t('merge.leftRight')}
+                    </button>
+                    <button class="flat mini" class:on={c.resolution === 'theirs+ours'} onclick={() => resolve(i, 'theirs+ours')}>
+                      {t('merge.rightLeft')}
+                    </button>
+                    <button
+                      class="flat mini"
+                      class:on={c.resolution === 'base'}
+                      onclick={() => resolve(i, 'base')}
+                      title={t('merge.baseTip')}
+                    >
+                      {t('merge.base')}
+                    </button>
+                    <button class="flat mini" class:on={c.resolution === 'custom'} onclick={() => resolve(i, 'custom')}>
+                      {t('merge.edit')}
+                    </button>
                     {#if c.resolution !== null}<button class="flat mini" onclick={() => resolve(i, null)}>{t('merge.reset')}</button>{/if}
                   </div>
                 </div>
                 <div class="side">
                   <pre>{lines(c.theirs).join('\n')}</pre>
-                  <button class="take" onclick={() => resolve(i, 'theirs')} title={t('merge.acceptThisSideTip')}>« {t('merge.accept')}</button>
+                  <button class="take" onclick={() => resolve(i, 'theirs')} title={t('merge.acceptThisSideTip')}>
+                    « {t('merge.accept')}
+                  </button>
                 </div>
               </div>
             {/if}

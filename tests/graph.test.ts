@@ -3,7 +3,17 @@ import assert from 'node:assert/strict'
 import { layoutGraph, newGraphState, MAIN, LOCAL_MAIN, MAX_PASS_LANES, type GraphRow } from '../src/lib/graph.ts'
 import type { Commit } from '../src/lib/api.ts'
 
-const commit = (hash: string, parents: string[], inMain = false): Commit => ({ hash, parents, author: '', time: 0, refs: [], subject: hash, inMain, protected: false, mainUnpushed: false })
+const commit = (hash: string, parents: string[], inMain = false): Commit => ({
+  hash,
+  parents,
+  author: '',
+  time: 0,
+  refs: [],
+  subject: hash,
+  inMain,
+  protected: false,
+  mainUnpushed: false,
+})
 
 /** Lanes leaving each row's bottom are the lanes entering the next row's top. */
 function assertConnected(rows: GraphRow[]) {
@@ -16,7 +26,10 @@ function assertConnected(rows: GraphRow[]) {
 
 test('a linear history stays in the first lane', () => {
   const rows = layoutGraph([commit('c', ['b']), commit('b', ['a']), commit('a', [])])
-  assert.deepEqual(rows.map((r) => r.col), [0, 0, 0])
+  assert.deepEqual(
+    rows.map((r) => r.col),
+    [0, 0, 0],
+  )
   assertConnected(rows)
 })
 
@@ -47,7 +60,7 @@ test('commits on a local main branch only have their own color, above the pushed
 
 test('random histories: lanes connect, and two pages lay out like one', () => {
   let seed = 7
-  const rnd = (n: number) => ((seed = (seed * 1103515245 + 12345) % 2 ** 31) % n)
+  const rnd = (n: number) => (seed = (seed * 1103515245 + 12345) % 2 ** 31) % n
   for (let round = 0; round < 300; round++) {
     // oldest first, each commit with 1-3 earlier parents (or none), then newest first like git log --topo-order
     const n = 2 + rnd(30)
@@ -82,7 +95,11 @@ test('random histories: lanes connect, and two pages lay out like one', () => {
       const c = commits[i]
       if (c.inMain) assert.equal(row.color, c.mainUnpushed ? LOCAL_MAIN : MAIN, `round ${round}, ${c.hash}`)
       // below a pushed commit everything is pushed: no unpushed line leaves it
-      if (row.color === MAIN) assert.ok(row.outgoing.every((o) => o.color === MAIN), `round ${round}, ${c.hash}`)
+      if (row.color === MAIN)
+        assert.ok(
+          row.outgoing.every((o) => o.color === MAIN),
+          `round ${round}, ${c.hash}`,
+        )
     })
     const cut = 1 + rnd(commits.length - 1)
     const state = newGraphState()
@@ -105,11 +122,17 @@ test('random histories: lanes connect, and two pages lay out like one', () => {
 test('the main line keeps the first lane when a branch has newer commits', () => {
   // f2, f1: a feature branch newer than main's tip m2; m1 is main's previous commit
   const rows = layoutGraph([commit('f2', ['f1']), commit('m2', ['m1']), commit('f1', ['m1']), commit('m1', [])], newGraphState('m2'))
-  assert.deepEqual(rows.map((r) => r.col), [1, 0, 1, 0])
+  assert.deepEqual(
+    rows.map((r) => r.col),
+    [1, 0, 1, 0],
+  )
   assert.equal(rows[0].incoming.length, 0)
   assertConnected(rows)
   // without pinning the feature branch, being newest, takes the first lane
-  assert.deepEqual(layoutGraph([commit('f2', ['f1']), commit('m2', ['m1']), commit('f1', ['m1']), commit('m1', [])]).map((r) => r.col), [0, 1, 0, 0])
+  assert.deepEqual(
+    layoutGraph([commit('f2', ['f1']), commit('m2', ['m1']), commit('f1', ['m1']), commit('m1', [])]).map((r) => r.col),
+    [0, 1, 0, 0],
+  )
 })
 
 test('lanes past MAX_PASS_LANES keep no straight-through lines', () => {

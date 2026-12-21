@@ -66,7 +66,8 @@ export default {
   opPushDiagnose: '{branch}의 원격 브랜치 확인',
   pushDiverged: { other: '{target}에 {branch}에 없는 커밋이 {count}개 있어(아래) 푸시가 거부되었습니다.' },
   pushStaleLease: {
-    other: '{target}이(가) 마지막 페치 이후 변경되어 {branch}에 없는 커밋이 {count}개 있습니다(아래). 확인하지 않은 커밋을 삭제하지 않도록 강제 푸시를 중단했습니다.',
+    other:
+      '{target}이(가) 마지막 페치 이후 변경되어 {branch}에 없는 커밋이 {count}개 있습니다(아래). 확인하지 않은 커밋을 삭제하지 않도록 강제 푸시를 중단했습니다.',
   },
   pushRemoteMoved: '{target}이(가) 마지막 페치 이후 변경되었지만, 지금은 {branch}에 없는 커밋이 없습니다.',
   pushMoreCommits: { other: '…외 {count}개' },
@@ -74,15 +75,18 @@ export default {
   pushHintPullRebase: "'풀(리베이스)'는 {branch}의 커밋을 이 커밋들 위로 옮깁니다. 그런 다음 다시 푸시하세요.",
   pushHintCheckout: '이 커밋들을 풀하려면 먼저 {branch}을(를) 체크아웃하세요.',
   pushHintForceMine: "모두 내 커밋입니다. '강제 푸시'는 {target}을(를) {branch}(으)로 바꾸고 이 커밋들을 제거합니다.",
-  pushHintForceTheirs: "⚠ 다른 사람의 커밋이 있습니다. '강제 푸시'는 이 커밋들을 {target}에서 삭제합니다. 그 사람에게 남아 있지 않으면 작업이 사라집니다.",
+  pushHintForceTheirs:
+    "⚠ 다른 사람의 커밋이 있습니다. '강제 푸시'는 이 커밋들을 {target}에서 삭제합니다. 그 사람에게 남아 있지 않으면 작업이 사라집니다.",
 
   checkedOutElsewhereTitle: '브랜치가 다른 워크트리에 체크아웃되어 있음',
-  checkedOutElsewhere: '"{branch}"은(는) 이미 다음 위치에 체크아웃되어 있습니다\n{path}\n\nGit에서는 브랜치를 한 번에 하나의 워크트리에만 체크아웃할 수 있습니다. 대신 그 워크트리로 전환할까요?',
+  checkedOutElsewhere:
+    '"{branch}"은(는) 이미 다음 위치에 체크아웃되어 있습니다\n{path}\n\nGit에서는 브랜치를 한 번에 하나의 워크트리에만 체크아웃할 수 있습니다. 대신 그 워크트리로 전환할까요?',
   openWorktree: '워크트리 열기',
   opCheckout: '{ref} 체크아웃',
   checkedOut: '{ref}을(를) 체크아웃했습니다',
   carryTitle: '커밋하지 않은 변경 사항을 가지고 {ref}을(를) 체크아웃할까요?',
-  carryMessage: '커밋하지 않은 변경 사항 일부가 {ref}에서 내용이 다른 파일에 있어 git이 전환을 거부했습니다. 변경 사항 가져가기는 변경 사항을 스태시하고 {ref}을(를) 체크아웃한 뒤 다시 적용합니다. 스태시 후 체크아웃은 변경 사항을 스태시에 남겨 둡니다.',
+  carryMessage:
+    '커밋하지 않은 변경 사항 일부가 {ref}에서 내용이 다른 파일에 있어 git이 전환을 거부했습니다. 변경 사항 가져가기는 변경 사항을 스태시하고 {ref}을(를) 체크아웃한 뒤 다시 적용합니다. 스태시 후 체크아웃은 변경 사항을 스태시에 남겨 둡니다.',
   carryChanges: '변경 사항 가져가기',
   stashAndCheckout: '스태시 후 체크아웃',
   carryDone: '변경 사항과 함께 {ref}을(를) 체크아웃했습니다',
@@ -116,7 +120,8 @@ export default {
   opMerge: '{rev} 병합',
   merged: '{rev}을(를) 병합했습니다',
   mergeIntoCount: '{rev}({current}에 없는 커밋 {count}개)을(를) {current}에 병합',
-  mergeMethodsHelp: '병합: 현재 브랜치에 자체 커밋이 없으면 앞으로 이동(fast-forward)하고, 그렇지 않으면 병합 커밋을 만듭니다.\n항상 병합 커밋 (--no-ff): 병합된 커밋을 하나의 묶음으로 보이게 두며, 한 번에 리버트할 수 있습니다.\n스쿼시: 모든 변경을 하나의 새 커밋으로 만듭니다. 병합된 브랜치의 커밋은 이 브랜치에 들어오지 않으므로 나중에 삭제하려면 강제 삭제가 필요합니다.',
+  mergeMethodsHelp:
+    '병합: 현재 브랜치에 자체 커밋이 없으면 앞으로 이동(fast-forward)하고, 그렇지 않으면 병합 커밋을 만듭니다.\n항상 병합 커밋 (--no-ff): 병합된 커밋을 하나의 묶음으로 보이게 두며, 한 번에 리버트할 수 있습니다.\n스쿼시: 모든 변경을 하나의 새 커밋으로 만듭니다. 병합된 브랜치의 커밋은 이 브랜치에 들어오지 않으므로 나중에 삭제하려면 강제 삭제가 필요합니다.',
   mergeMethodMerge: '병합(가능하면 fast-forward)',
   mergeMethodNoFf: '항상 병합 커밋 (--no-ff)',
   mergeMethodSquash: '하나의 커밋으로 스쿼시',
@@ -148,7 +153,8 @@ export default {
   pushTagTitle: '태그 {tag} 푸시',
   pushTagMessage: '태그 "{tag}"({hash})을(를) 원격에 푸시합니다.',
   deleteTagTitle: '태그 삭제',
-  deleteTagConfirm: '이 저장소에서 태그 "{tag}"을(를) 삭제할까요?\n\n이미 푸시했다면 원격에는 남아 있습니다(원격에서 지우려면 원격에서 삭제를 사용하세요).',
+  deleteTagConfirm:
+    '이 저장소에서 태그 "{tag}"을(를) 삭제할까요?\n\n이미 푸시했다면 원격에는 남아 있습니다(원격에서 지우려면 원격에서 삭제를 사용하세요).',
   opDeleteTag: '태그 {tag} 삭제',
   deletedTag: '태그 {tag}을(를) 삭제했습니다',
   deleteRemoteTagTitle: '원격에서 태그 {tag} 삭제',
@@ -159,7 +165,8 @@ export default {
 
   notCommittedYet: '파일이 아직 커밋되지 않았습니다',
   addedIn: '파일이 {hash}에서 추가되었으므로 이전 리비전이 없습니다',
-  noBaseBranch: '기준 브랜치를 찾지 못해(origin/HEAD, main, master 없음) 커밋하지 않은 변경 사항을 표시합니다. 다른 브랜치와 비교하려면 A를 선택하세요.',
+  noBaseBranch:
+    '기준 브랜치를 찾지 못해(origin/HEAD, main, master 없음) 커밋하지 않은 변경 사항을 표시합니다. 다른 브랜치와 비교하려면 A를 선택하세요.',
 
   methodMerge: '병합',
   methodSquash: '스쿼시',
@@ -204,21 +211,21 @@ export default {
   commitMessage: '커밋 메시지',
   squashAndFinish: '스쿼시 및 마무리',
   emptyMessage: '커밋 메시지가 비어 있습니다.',
-  checkoutInMainConfirm: '{target}은(는) 어디에도 체크아웃되어 있지 않습니다. 병합 커밋을 위해 메인 워크트리(현재 {mainBranch})에서 체크아웃합니다.',
+  checkoutInMainConfirm:
+    '{target}은(는) 어디에도 체크아웃되어 있지 않습니다. 병합 커밋을 위해 메인 워크트리(현재 {mainBranch})에서 체크아웃합니다.',
   checkoutInMainConfirmDetached:
     '{target}은(는) 어디에도 체크아웃되어 있지 않습니다. 병합 커밋을 위해 메인 워크트리(현재 detached HEAD)에서 체크아웃합니다.',
   opFinishMerge: '{worktree} 마무리: {branch}을(를) {target}에 병합',
   opFinishSquash: '{worktree} 마무리: {branch}을(를) {target}에 스쿼시',
   opFinishRebase: '{worktree} 마무리: {branch}을(를) 리베이스 후 {target}에 fast-forward',
   finishStopped: '워크트리 마무리가 중단됨',
-  stoppedRebase:
-    '{worktree}에서 리베이스가 멈췄습니다(충돌: 자세한 내용은 콘솔 참고). 배너에서 해결하거나(충돌 해결… 후 계속) 중단하세요.',
+  stoppedRebase: '{worktree}에서 리베이스가 멈췄습니다(충돌: 자세한 내용은 콘솔 참고). 배너에서 해결하거나(충돌 해결… 후 계속) 중단하세요.',
   stoppedSquash:
     '{worktree}에서 스쿼시 병합이 멈췄습니다(충돌 또는 커밋 실패: 자세한 내용은 콘솔 참고). 배너에서 해결하거나(충돌 해결… 후 계속) 중단하세요.',
-  stoppedMerge:
-    '{worktree}에서 병합이 멈췄습니다(충돌: 자세한 내용은 콘솔 참고). 배너에서 해결하거나(충돌 해결… 후 계속) 중단하세요.',
+  stoppedMerge: '{worktree}에서 병합이 멈췄습니다(충돌: 자세한 내용은 콘솔 참고). 배너에서 해결하거나(충돌 해결… 후 계속) 중단하세요.',
   stoppedAgain: '워크트리와 {branch}은(는) 유지됩니다. 해결한 뒤 워크트리 마무리를 다시 실행해 마무리하세요.',
-  stoppedAgainRebase: '워크트리와 {branch}은(는) 유지됩니다. 해결한 뒤 워크트리 마무리를 다시 실행하면 {target}을(를) fast-forward하고 마무리합니다.',
+  stoppedAgainRebase:
+    '워크트리와 {branch}은(는) 유지됩니다. 해결한 뒤 워크트리 마무리를 다시 실행하면 {target}을(를) fast-forward하고 마무리합니다.',
   doneMerged: '{branch}을(를) {target}에 병합했습니다',
   doneSquashed: '{branch}을(를) {target}에 스쿼시했습니다',
   doneRebased: '{branch}을(를) 리베이스하고 {target}을(를) fast-forward했습니다',
@@ -250,10 +257,13 @@ export default {
   useAsBaseTitle: '{branch}을(를) 기준 브랜치로 사용',
   useAsBaseIntro: '{repo}에서 {current} 대신 {branch}이(가) 기준 브랜치가 됩니다:',
   useAsBaseIntroNone: '{repo}에서 {branch}이(가) 기준 브랜치가 됩니다:',
-  useAsBaseChanges: '• 변경 사항 리뷰와 브랜치 비교…가 이 브랜치와 비교합니다\n• 워크트리 마무리가 {local}에 병합합니다\n• 이 브랜치의 커밋은 보호됩니다(다시 쓰기, 강제 푸시 불가)\n• 로그가 이 브랜치를 메인 브랜치로 그립니다',
+  useAsBaseChanges:
+    '• 변경 사항 리뷰와 브랜치 비교…가 이 브랜치와 비교합니다\n• 워크트리 마무리가 {local}에 병합합니다\n• 이 브랜치의 커밋은 보호됩니다(다시 쓰기, 강제 푸시 불가)\n• 로그가 이 브랜치를 메인 브랜치로 그립니다',
   useAsBaseNoLocal: '로컬 브랜치 {local}이(가) 아직 없습니다. 생길 때까지 워크트리 마무리는 로컬 main 또는 master에 병합합니다.',
-  useAsBaseNote: '이 저장소에 대한 Stashwick 설정에 저장되며 git은 변경되지 않습니다. 되돌리기: {branch}을(를) 마우스 오른쪽 버튼으로 클릭 → 기준 브랜치를 자동으로 되돌리기.',
-  useAsBaseNoteKept: '이 저장소에 대한 Stashwick 설정에 저장되며 git은 변경되지 않습니다. {current}은(는) 계속 보호됩니다. 되돌리기: {branch}을(를) 마우스 오른쪽 버튼으로 클릭 → 기준 브랜치를 자동으로 되돌리기.',
+  useAsBaseNote:
+    '이 저장소에 대한 Stashwick 설정에 저장되며 git은 변경되지 않습니다. 되돌리기: {branch}을(를) 마우스 오른쪽 버튼으로 클릭 → 기준 브랜치를 자동으로 되돌리기.',
+  useAsBaseNoteKept:
+    '이 저장소에 대한 Stashwick 설정에 저장되며 git은 변경되지 않습니다. {current}은(는) 계속 보호됩니다. 되돌리기: {branch}을(를) 마우스 오른쪽 버튼으로 클릭 → 기준 브랜치를 자동으로 되돌리기.',
   useAsBase: '기준으로 사용',
   copyBranchName: '브랜치 이름 복사',
   copyPath: '경로 복사',
@@ -337,7 +347,8 @@ export default {
   pickNoCommit: '커밋하지 않음: 파일과 인덱스만 변경 (--no-commit)',
   pickParent: '변경 기준',
   pickParentOption: '부모 {n}: {commit}',
-  pickMergeHelp: '병합 커밋입니다. 병합의 각 쪽마다 부모가 있습니다. 변경 사항은 선택한 부모와의 차이입니다. 부모 1은 보통 병합된 대상 브랜치이므로, 그 변경 사항은 병합으로 들어온 내용입니다.',
+  pickMergeHelp:
+    '병합 커밋입니다. 병합의 각 쪽마다 부모가 있습니다. 변경 사항은 선택한 부모와의 차이입니다. 부모 1은 보통 병합된 대상 브랜치이므로, 그 변경 사항은 병합으로 들어온 내용입니다.',
   pickStaged: '변경 사항을 파일과 인덱스에 적용했습니다(커밋하지 않음)',
   opAcceptOurs: '{path}에 ours 수락',
   opAcceptTheirs: '{path}에 theirs 수락',
@@ -375,7 +386,8 @@ export default {
   wtOpen: '새 워크트리를 Stashwick에서 열기',
   wtCopy: '무시된 파일 복사(예: .env), 패턴은 공백으로 구분',
   issueLinksTitle: '{repo}의 이슈 링크',
-  issueLinksHelp: '커밋 메시지의 웹 주소와 #123(GitLab의 !123 포함)은 이미 원격 사이트로 연결됩니다. 여기서는 Jira의 SHOP-45 같은 이슈 트래커 참조를 추가할 수 있습니다. 패턴(정규식)과 링크를 지정하며, $0은 전체 일치, $1~$9는 그룹입니다. 패턴을 비우면 제거됩니다.',
+  issueLinksHelp:
+    '커밋 메시지의 웹 주소와 #123(GitLab의 !123 포함)은 이미 원격 사이트로 연결됩니다. 여기서는 Jira의 SHOP-45 같은 이슈 트래커 참조를 추가할 수 있습니다. 패턴(정규식)과 링크를 지정하며, $0은 전체 일치, $1~$9는 그룹입니다. 패턴을 비우면 제거됩니다.',
   issueLinksPattern: '패턴',
   issueLinksUrl: '링크',
   issueLinksBadPattern: '올바른 패턴이 아닙니다: {error}',
@@ -399,7 +411,8 @@ export default {
   removeWorktreeConfirmBranch: '워크트리 폴더를 삭제합니다\n{path}\n\n브랜치가 병합되지 않았다면 삭제하기 전에 확인을 묻습니다.',
   alsoDeleteBranch: '브랜치 "{branch}"도 삭제',
   alsoDeleteRemoteBranch: '원격 브랜치 "{branch}"도 삭제',
-  protectedCommit: '{hash}은(는) 이미 보호된 브랜치(원격의 main, master 또는 기본 브랜치, 또는 선택한 기준 브랜치)에 있어 기록을 변경할 수 없습니다.',
+  protectedCommit:
+    '{hash}은(는) 이미 보호된 브랜치(원격의 main, master 또는 기본 브랜치, 또는 선택한 기준 브랜치)에 있어 기록을 변경할 수 없습니다.',
   removedWorktreeAndBranch: '워크트리 {worktree}와(과) 브랜치 {branch}을(를) 제거했습니다',
   removedWorktree: '워크트리 {worktree}을(를) 제거했습니다',
   notInLinkedWorktree: '"{branch}"은(는) 더 이상 연결된 워크트리에 체크아웃되어 있지 않습니다.',

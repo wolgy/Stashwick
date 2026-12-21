@@ -3,7 +3,8 @@ import type { Translation } from '../types'
 
 export default {
   sameCommit: '{a}와(과) {b}이(가) 같은 커밋({hash})을 가리키므로 비교할 내용이 없습니다.',
-  alreadyContained: '{b}은(는) 이미 {a}에 포함되어 있어 병합 기준점 이후 추가된 내용이 없습니다. 두 쪽의 차이를 보려면 직접 diff로 전환하세요.',
+  alreadyContained:
+    '{b}은(는) 이미 {a}에 포함되어 있어 병합 기준점 이후 추가된 내용이 없습니다. 두 쪽의 차이를 보려면 직접 diff로 전환하세요.',
   ownBaseRemote: '{branch}은(는) 기준 브랜치 자체입니다. {remote}에 없는 내용(푸시하지 않은 커밋)과 커밋하지 않은 변경 사항을 보여줍니다.',
   ownBaseLocal: '{branch}은(는) 기준 브랜치 자체입니다. 커밋하지 않은 변경 사항만 보여줍니다.',
 

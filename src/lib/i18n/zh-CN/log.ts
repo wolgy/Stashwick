@@ -50,8 +50,10 @@ export default {
   checkedOutInWorktree: '已在工作树 {worktree} 中检出',
   gone: '已删除',
   baseMark: '基准',
-  baseTip: '基准分支，自动确定（origin/HEAD，否则为 main 或 master）：审查更改和比较分支…以它为对比对象，完成工作树时合并到它。要选择其他分支：右键点击远程分支 → 用作基准分支…',
-  baseTipChosen: '基准分支，通过“用作基准分支…”选定：审查更改和比较分支…以它为对比对象，完成工作树时合并到它，并且它受保护。撤销：右键点击 → 将基准分支恢复为自动。',
+  baseTip:
+    '基准分支，自动确定（origin/HEAD，否则为 main 或 master）：审查更改和比较分支…以它为对比对象，完成工作树时合并到它。要选择其他分支：右键点击远程分支 → 用作基准分支…',
+  baseTipChosen:
+    '基准分支，通过“用作基准分支…”选定：审查更改和比较分支…以它为对比对象，完成工作树时合并到它，并且它受保护。撤销：右键点击 → 将基准分支恢复为自动。',
   showDiff: '显示差异',
   annotateAt: '注解 {hash} 时的版本',
   showHistory: '显示历史',

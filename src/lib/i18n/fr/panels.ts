@@ -32,9 +32,11 @@ export default {
   stashNoFiles: 'Cette remise ne modifie aucun fichier',
   stashUntrackedOmitted: '{count} autres fichiers non suivis ne sont pas listés',
   stashBranch: 'Branche…',
-  stashBranchTooltip: 'Nouvelle branche là où cette remise a été créée, avec la remise appliquée : pour une remise qui ne s’applique plus à la branche courante',
+  stashBranchTooltip:
+    'Nouvelle branche là où cette remise a été créée, avec la remise appliquée : pour une remise qui ne s’applique plus à la branche courante',
   stashBranchTitle: 'Nouvelle branche depuis {ref}',
-  stashBranchHelp: 'La branche part du commit sur lequel la remise a été créée et est extraite ; la remise y est appliquée puis retirée de la liste. Git refuse si des modifications non validées gênent.',
+  stashBranchHelp:
+    'La branche part du commit sur lequel la remise a été créée et est extraite ; la remise y est appliquée puis retirée de la liste. Git refuse si des modifications non validées gênent.',
   stashBranchOk: 'Créer la branche',
   stashBranchOp: 'Branche {branch} depuis la remise {ref}',
   stashBranchDone: '{branch} extraite avec la remise appliquée',

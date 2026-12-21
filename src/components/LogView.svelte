@@ -1,9 +1,48 @@
 <script lang="ts">
   import Icon from './Icon.svelte'
-  import { api, noteDiff, type BranchInfo, type Commit, type CommitDetail, type FileDiff, type ChangedFile, type LogQuery, type ContainingBranches, type IssueLinks } from '../lib/api'
+  import {
+    api,
+    noteDiff,
+    type BranchInfo,
+    type Commit,
+    type CommitDetail,
+    type FileDiff,
+    type ChangedFile,
+    type LogQuery,
+    type ContainingBranches,
+    type IssueLinks,
+  } from '../lib/api'
   import { app, overlayOpen, repo, op, showMenu, setCopySource, saveConfig, toast, type MenuItem } from '../lib/store.svelte'
   import { layoutGraph, newGraphState, laneColor, mainColor, MAIN, LOCAL_MAIN, type GraphRow, type GraphState } from '../lib/graph'
-  import { branchMenuItems, tagMenuItems, chosenBase, annotate, compareWithCurrent, compareWithWorkingTree, compareTwoCommits, checkout, checkoutTag, newBranch, newTag, resetTo, rebaseOnto, newWorktree, otherWorktree, squashCommits, rewordCommit, interactiveRebaseFrom, pickCommit, undoCommit, fixupCommit, openCommitOnRemote, copyCommitMessage, copyCommitPatch, copyPathMenu, openInEditorItem, trackerLink } from '../lib/actions'
+  import {
+    branchMenuItems,
+    tagMenuItems,
+    chosenBase,
+    annotate,
+    compareWithCurrent,
+    compareWithWorkingTree,
+    compareTwoCommits,
+    checkout,
+    checkoutTag,
+    newBranch,
+    newTag,
+    resetTo,
+    rebaseOnto,
+    newWorktree,
+    otherWorktree,
+    squashCommits,
+    rewordCommit,
+    interactiveRebaseFrom,
+    pickCommit,
+    undoCommit,
+    fixupCommit,
+    openCommitOnRemote,
+    copyCommitMessage,
+    copyCommitPatch,
+    copyPathMenu,
+    openInEditorItem,
+    trackerLink,
+  } from '../lib/actions'
   import { commitMenuRefs, nestIfMore } from '../lib/commitMenu'
   import { splitter, sizeStore, copyText, splitRemote, fmtDate, short, mod, isModKey, fileLabel } from '../lib/ui'
   import { resizable } from '../lib/resizable.svelte'
@@ -54,10 +93,15 @@
   $effect(() => {
     const r = repo()
     if (!r || issueLinks?.repo === r) return
-    api.issueLinks(r).then((links) => repo() === r && (issueLinks = { repo: r, links }), () => {})
+    api.issueLinks(r).then(
+      (links) => repo() === r && (issueLinks = { repo: r, links }),
+      () => {},
+    )
   })
   /** the details' message, with its web addresses, issue numbers and tracker references as links */
-  const messageParts = $derived(detail ? linkify(detail.message, issueLinks?.repo === repo() ? issueLinks.links : null, trackerLink(repo())) : [])
+  const messageParts = $derived(
+    detail ? linkify(detail.message, issueLinks?.repo === repo() ? issueLinks.links : null, trackerLink(repo())) : [],
+  )
   const openLink = (url: string) => api.openUrl(url).catch((err) => toast('error', String(err)))
   /** A message link opens in the browser on a left or middle click, never in the app's own window. */
   function linkClick(e: MouseEvent, url: string) {
@@ -80,7 +124,9 @@
   let contains = $state.raw<{ hash: string; b: ContainingBranches | null; failed?: boolean } | null>(null)
   const CONTAINS_SHOWN = 20
   const containsAll = $derived<{ n: string; kind: RefKind }[]>(
-    contains?.b ? [...contains.b.local.map((n) => ({ n, kind: 'local' as const })), ...contains.b.remote.map((n) => ({ n, kind: 'remote' as const }))] : [],
+    contains?.b
+      ? [...contains.b.local.map((n) => ({ n, kind: 'local' as const })), ...contains.b.remote.map((n) => ({ n, kind: 'remote' as const }))]
+      : [],
   )
   // asked apart from the details (it can take a while without a commit-graph file), and again when
   // refs move; while the Log is hidden, not until it is shown again
@@ -591,7 +637,11 @@
     const rewrite: (MenuItem | '-')[] = c.protected
       ? []
       : [
-          { label: t('log.undoCommit'), disabled: busy || app.status?.head !== c.hash || c.parents.length !== 1, action: () => undoCommit(c) },
+          {
+            label: t('log.undoCommit'),
+            disabled: busy || app.status?.head !== c.hash || c.parents.length !== 1,
+            action: () => undoCommit(c),
+          },
           '-',
           { label: t('log.editCommitMessage'), shortcut: 'F2', action: () => rewordCommit(c) },
           { label: t('log.fixupCommit'), disabled: merge || busy, action: () => fixupCommit(c) },
@@ -673,15 +723,25 @@
     // no Squash when one of them is on a protected branch (its history can't be changed)
     const squash: (MenuItem | '-')[] = list.some((c) => c.protected)
       ? []
-      : ['-', { label: t(merges ? 'log.squashCommitsNoMerges' : 'log.squashCommits', { count: list.length }), disabled: merges, action: () => squashCommits(list) }]
+      : [
+          '-',
+          {
+            label: t(merges ? 'log.squashCommitsNoMerges' : 'log.squashCommits', { count: list.length }),
+            disabled: merges,
+            action: () => squashCommits(list),
+          },
+        ]
     showMenu(e, [
       { label: t('log.copyRevisionNumbers'), action: () => copyText(list.map((c) => c.hash).join('\n')) },
-      ...(list.length === 2 ? ['-' as const, { label: t('log.compareTwo'), action: () => compareTwoCommits(list[1].hash, list[0].hash) }] : []),
+      ...(list.length === 2
+        ? ['-' as const, { label: t('log.compareTwo'), action: () => compareTwoCommits(list[1].hash, list[0].hash) }]
+        : []),
       ...squash,
     ])
   }
 
-  const refKind = (k: RefKind) => t(({ head: 'log.refHead', local: 'log.refLocal', remote: 'log.refRemote', tag: 'log.refTag' } as const)[k])
+  const refKind = (k: RefKind) =>
+    t(({ head: 'log.refHead', local: 'log.refLocal', remote: 'log.refRemote', tag: 'log.refTag' } as const)[k])
 
   // ───── a row's labels (see refLabels.ts, and the Log settings) ─────
   /** local branch → the remote of its upstream of the same name (`main` → `origin` for `origin/main`) */
@@ -697,11 +757,18 @@
   })
   /** remote branch → its remote, for remotes with a `/` in their name */
   const remoteOf = $derived(new Map(app.branches.flatMap((b) => (b.kind === 'remote' ? [[b.name, splitRemote(b).remote] as const] : []))))
-  const labelOpts = $derived({ upstream: upstreams, remoteOf, tags: app.config.settings.logTagLabels, compact: app.config.settings.logCompactLabels })
+  const labelOpts = $derived({
+    upstream: upstreams,
+    remoteOf,
+    tags: app.config.settings.logTagLabels,
+    compact: app.config.settings.logCompactLabels,
+  })
   /** a label's tag icons, front first: the current branch (HEAD), then local branches, remote branches, tags (as IntelliJ IDEA) */
   const stackOrder: Record<RefKind, number> = { head: 0, local: 1, remote: 2, tag: 3 }
   const stackOf = (refs: Ref[], current: boolean) =>
-    refs.map((r, i) => ({ kind: r.kind, current: i === 0 && current })).sort((a, b) => +b.current - +a.current || stackOrder[a.kind] - stackOrder[b.kind])
+    refs
+      .map((r, i) => ({ kind: r.kind, current: i === 0 && current }))
+      .sort((a, b) => +b.current - +a.current || stackOrder[a.kind] - stackOrder[b.kind])
   /** every branch and tag of a row, one line per kind (the labels' tag icons tell the kinds apart) */
   const labelsTip = (labels: RowLabel[]) => {
     const lines = new Map<string, string[]>()
@@ -751,18 +818,41 @@
   const dirKey = (section: string, path: string) => `d:${section}:${path}`
   const dirOpen = (section: string, path: string, holdsCurrent: boolean) => !!tf || !(collapsed[dirKey(section, path)] ?? !holdsCurrent)
   // (rows are built only for the sections and remotes that are open: a folded remote can hold thousands)
-  const localRows = $derived(collapsed.local ? [] : folderRows(locals, (b) => b.name, (p) => dirOpen('l', p, currentName.startsWith(p + '/'))))
+  const localRows = $derived(
+    collapsed.local
+      ? []
+      : folderRows(
+          locals,
+          (b) => b.name,
+          (p) => dirOpen('l', p, currentName.startsWith(p + '/')),
+        ),
+  )
   const remoteRows = $derived(
-    Object.fromEntries(Object.entries(remotesByName).map(([r, list]) => [r, collapsed.remote || remoteFolded(r, list.length) ? [] : folderRows(list, (b) => b.name.slice(r.length + 1), (p) => dirOpen('r:' + r, p, false))])),
+    Object.fromEntries(
+      Object.entries(remotesByName).map(([r, list]) => [
+        r,
+        collapsed.remote || remoteFolded(r, list.length)
+          ? []
+          : folderRows(
+              list,
+              (b) => b.name.slice(r.length + 1),
+              (p) => dirOpen('r:' + r, p, false),
+            ),
+      ]),
+    ),
   )
   const leaves = (rows: FolderRow<BranchInfo>[]) => rows.flatMap((x) => (x.kind === 'leaf' ? [x.item] : []))
 
   // the branches and tags the tree shows, top to bottom (Shift-click selects a range of them)
-  const treeOrder = $derived([
-    ...(collapsed.local ? [] : leaves(localRows)),
-    ...(collapsed.remote ? [] : Object.entries(remotesByName).flatMap(([r, list]) => (remoteFolded(r, list.length) ? [] : leaves(remoteRows[r])))),
-    ...(collapsed.tags ? [] : tags),
-  ].map((b) => b.full))
+  const treeOrder = $derived(
+    [
+      ...(collapsed.local ? [] : leaves(localRows)),
+      ...(collapsed.remote
+        ? []
+        : Object.entries(remotesByName).flatMap(([r, list]) => (remoteFolded(r, list.length) ? [] : leaves(remoteRows[r])))),
+      ...(collapsed.tags ? [] : tags),
+    ].map((b) => b.full),
+  )
 
   /** the set of branches the Log shows (see branchSet.ts) */
   function setBranches(refs: string[]) {
@@ -852,75 +942,116 @@
       <!-- a branch's eye adds it to the set of branches the Log shows, or takes it out; shown on hover, and always on the branches in the set -->
       <!-- a folder of branches (`fix/…`); `base`: the padding of the section's branches -->
       {#snippet dir(row: Extract<FolderRow<BranchInfo>, { kind: 'dir' }>, section: string, base: number)}
-        <button class="node leaf dir" style:padding-left="{base - 12 + row.depth * DIR_INDENT}px" onclick={() => (collapsed[dirKey(section, row.key)] = row.open)} title={row.key}>
-          <span class="caret dim">{row.open ? '▾' : '▸'}</span><span class="ellipsis">🗀 {row.name}</span> <span class="dim">{row.count}</span>
+        <button
+          class="node leaf dir"
+          style:padding-left="{base - 12 + row.depth * DIR_INDENT}px"
+          onclick={() => (collapsed[dirKey(section, row.key)] = row.open)}
+          title={row.key}
+        >
+          <span class="caret dim">{row.open ? '▾' : '▸'}</span><span class="ellipsis">🗀 {row.name}</span>
+          <span class="dim">{row.count}</span>
         </button>
       {/snippet}
       {#snippet eye(b: BranchInfo)}
         {@const shown = shownSet.has(b.full)}
-        <button class="flat eye" class:shown aria-pressed={shown} onclick={() => setBranches(toggleRef(app.logFilter.branches, b.full))} title={t(shown ? 'log.eyeHide' : 'log.eyeShow')}><Icon name="eye" /></button>
+        <button
+          class="flat eye"
+          class:shown
+          aria-pressed={shown}
+          onclick={() => setBranches(toggleRef(app.logFilter.branches, b.full))}
+          title={t(shown ? 'log.eyeHide' : 'log.eyeShow')}
+        >
+          <Icon name="eye" />
+        </button>
       {/snippet}
 
-      <button class="node head" onclick={() => (collapsed.local = !collapsed.local)}>{collapsed.local ? '▸' : '▾'} {t('log.local')} <span class="dim">{locals.length}</span></button>
+      <button class="node head" onclick={() => (collapsed.local = !collapsed.local)}>
+        {collapsed.local ? '▸' : '▾'}
+        {t('log.local')} <span class="dim">{locals.length}</span>
+      </button>
       {#if !collapsed.local}
         {#each localRows as row (row.key)}
           {#if row.kind === 'dir'}
             {@render dir(row, 'l', 22)}
           {:else}
-          {@const b = row.item}
-          <div class="leafrow">
-            <button
-              class="node leaf"
-              style:padding-left="{22 + row.depth * DIR_INDENT}px"
-              class:on={treeSelSet.has(b.full)}
-              class:current={b.current}
-              onclick={(e) => clickTree(b, e)}
-              ondblclick={() => !b.current && checkout(b)}
-              oncontextmenu={(e) => treeMenu(b, e)}
-              title={(row.depth ? b.name + '\n' : '') + (b.upstream ? t('log.tracks', { upstream: b.upstream }) : t('log.noUpstream')) + (otherWorktree(b) ? '\n' + t('log.checkedOutInWorktreeLine', { worktree: b.worktree ?? '' }) : '')}
-            >
-              <span class="ellipsis grow">{b.current ? '◆ ' : ''}{row.name}</span>
-              {#if b.base}{@render baseMark(b)}{/if}
-              {#if otherWorktree(b)}<span class="wt" title={t('log.checkedOutInWorktree', { worktree: b.worktree ?? '' })}>⧉</span>{/if}
-              {#if b.ahead}<span class="ab">↑{b.ahead}</span>{/if}
-              {#if b.behind}<span class="ab">↓{b.behind}</span>{/if}
-              {#if b.gone}<span class="dim small">{t('log.gone')}</span>{/if}
-            </button>
-            {@render eye(b)}
-          </div>
+            {@const b = row.item}
+            <div class="leafrow">
+              <button
+                class="node leaf"
+                style:padding-left="{22 + row.depth * DIR_INDENT}px"
+                class:on={treeSelSet.has(b.full)}
+                class:current={b.current}
+                onclick={(e) => clickTree(b, e)}
+                ondblclick={() => !b.current && checkout(b)}
+                oncontextmenu={(e) => treeMenu(b, e)}
+                title={(row.depth ? b.name + '\n' : '') +
+                  (b.upstream ? t('log.tracks', { upstream: b.upstream }) : t('log.noUpstream')) +
+                  (otherWorktree(b) ? '\n' + t('log.checkedOutInWorktreeLine', { worktree: b.worktree ?? '' }) : '')}
+              >
+                <span class="ellipsis grow">{b.current ? '◆ ' : ''}{row.name}</span>
+                {#if b.base}{@render baseMark(b)}{/if}
+                {#if otherWorktree(b)}<span class="wt" title={t('log.checkedOutInWorktree', { worktree: b.worktree ?? '' })}>⧉</span>{/if}
+                {#if b.ahead}<span class="ab">↑{b.ahead}</span>{/if}
+                {#if b.behind}<span class="ab">↓{b.behind}</span>{/if}
+                {#if b.gone}<span class="dim small">{t('log.gone')}</span>{/if}
+              </button>
+              {@render eye(b)}
+            </div>
           {/if}
         {/each}
       {/if}
 
-      <button class="node head" onclick={() => (collapsed.remote = !collapsed.remote)}>{collapsed.remote ? '▸' : '▾'} {t('log.remote')}</button>
+      <button class="node head" onclick={() => (collapsed.remote = !collapsed.remote)}>
+        {collapsed.remote ? '▸' : '▾'}
+        {t('log.remote')}
+      </button>
       {#if !collapsed.remote}
         {#each Object.entries(remotesByName) as [rname, list] (rname)}
           {@const folded = remoteFolded(rname, list.length)}
-          <button class="node sub" onclick={() => (collapsed['r:' + rname] = !folded)}>{folded ? '▸' : '▾'} {rname} <span class="dim">{list.length}</span></button>
+          <button class="node sub" onclick={() => (collapsed['r:' + rname] = !folded)}>
+            {folded ? '▸' : '▾'}
+            {rname} <span class="dim">{list.length}</span>
+          </button>
           {#if !folded}
             {#each remoteRows[rname] as row (row.key)}
               {#if row.kind === 'dir'}
                 {@render dir(row, 'r:' + rname, 34)}
               {:else}
-              {@const b = row.item}
-              <div class="leafrow">
-                <button class="node leaf" style:padding-left="{34 + row.depth * DIR_INDENT}px" title={row.depth ? b.name : undefined} class:on={treeSelSet.has(b.full)} onclick={(e) => clickTree(b, e)} ondblclick={() => checkout(b)} oncontextmenu={(e) => treeMenu(b, e)}>
-                  <span class="ellipsis">{row.name}</span>
-                  {#if b.base}{@render baseMark(b)}{/if}
-                </button>
-                {@render eye(b)}
-              </div>
+                {@const b = row.item}
+                <div class="leafrow">
+                  <button
+                    class="node leaf"
+                    style:padding-left="{34 + row.depth * DIR_INDENT}px"
+                    title={row.depth ? b.name : undefined}
+                    class:on={treeSelSet.has(b.full)}
+                    onclick={(e) => clickTree(b, e)}
+                    ondblclick={() => checkout(b)}
+                    oncontextmenu={(e) => treeMenu(b, e)}
+                  >
+                    <span class="ellipsis">{row.name}</span>
+                    {#if b.base}{@render baseMark(b)}{/if}
+                  </button>
+                  {@render eye(b)}
+                </div>
               {/if}
             {/each}
           {/if}
         {/each}
       {/if}
 
-      <button class="node head" onclick={() => (collapsed.tags = !collapsed.tags)}>{collapsed.tags ? '▸' : '▾'} {t('log.tags')} <span class="dim">{tags.length}</span></button>
+      <button class="node head" onclick={() => (collapsed.tags = !collapsed.tags)}>
+        {collapsed.tags ? '▸' : '▾'}
+        {t('log.tags')} <span class="dim">{tags.length}</span>
+      </button>
       {#if !collapsed.tags}
         {#each tags as b (b.full)}
           <div class="leafrow">
-            <button class="node leaf" class:on={treeSelSet.has(b.full)} onclick={(e) => clickTree(b, e)} oncontextmenu={(e) => treeMenu(b, e)}>
+            <button
+              class="node leaf"
+              class:on={treeSelSet.has(b.full)}
+              onclick={(e) => clickTree(b, e)}
+              oncontextmenu={(e) => treeMenu(b, e)}
+            >
               <span class="ellipsis">{b.name}</span>
             </button>
             {@render eye(b)}
@@ -934,14 +1065,31 @@
   <!-- commit table -->
   <div class="center" class:labels-first={app.config.settings.logLabelsFirst} style={colStyle} bind:clientWidth={centerW}>
     <div class="filters row">
-      <input type="text" class="grow" placeholder={t('log.filterText')} bind:this={textFilter} bind:value={app.logFilter.text} spellcheck="false" />
+      <input
+        type="text"
+        class="grow"
+        placeholder={t('log.filterText')}
+        bind:this={textFilter}
+        bind:value={app.logFilter.text}
+        spellcheck="false"
+      />
       <input type="text" style="width:130px" placeholder={t('log.filterUser')} bind:value={app.logFilter.author} spellcheck="false" />
       <input type="text" style="width:170px" placeholder={t('log.filterPath')} bind:value={app.logFilter.path} spellcheck="false" />
       {#if shownNames.length}
-        <span class="chip" title={shownNames.join('\n')}><span class="ellipsis">⎇ {shownNames.join(', ')}</span> <button class="flat x" onclick={() => setBranches([])} title={t('log.clearBranchFilter')}><Icon name="close" /></button></span>
+        <span class="chip" title={shownNames.join('\n')}>
+          <span class="ellipsis">⎇ {shownNames.join(', ')}</span>
+          <button class="flat x" onclick={() => setBranches([])} title={t('log.clearBranchFilter')}><Icon name="close" /></button>
+        </span>
       {/if}
-      {#if filtered}<button class="flat" onclick={() => Object.assign(app.logFilter, { text: '', author: '', path: '' })}>{t('log.clear')}</button>{/if}
-      <select bind:value={app.config.settings.logOrder} onchange={saveConfig} title={t(app.config.settings.logOrder === 'topo' ? 'log.orderTopoTip' : 'log.orderDateTip')} aria-label={t('log.order')}>
+      {#if filtered}<button class="flat" onclick={() => Object.assign(app.logFilter, { text: '', author: '', path: '' })}>
+          {t('log.clear')}
+        </button>{/if}
+      <select
+        bind:value={app.config.settings.logOrder}
+        onchange={saveConfig}
+        title={t(app.config.settings.logOrder === 'topo' ? 'log.orderTopoTip' : 'log.orderDateTip')}
+        aria-label={t('log.order')}
+      >
         <option value="date">{t('log.orderDate')}</option>
         <option value="topo">{t('log.orderTopo')}</option>
       </select>
@@ -967,7 +1115,16 @@
       {/each}
     </div>
     <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
-    <div class="scroller" bind:this={scroller} bind:clientHeight={viewH} onscroll={onScroll} tabindex="0" onkeydown={onKey} onpointerdown={(e) => setCopySource(commitCopy, e)} role="grid">
+    <div
+      class="scroller"
+      bind:this={scroller}
+      bind:clientHeight={viewH}
+      onscroll={onScroll}
+      tabindex="0"
+      onkeydown={onKey}
+      onpointerdown={(e) => setCopySource(commitCopy, e)}
+      role="grid"
+    >
       {#if error}
         <div class="empty">{error}</div>
       {:else if !commits.length && !loading}
@@ -989,10 +1146,28 @@
           >
             <svg class="graph" width={layout.graph} height={ROW}>
               {#if g && !filtered}
-                {#each shownEdges(g.passes, (p) => Math.min(p.from, p.to)) as p}<path d={curve(x(p.from), 0, x(p.to), ROW)} stroke={laneColor(p.color)} />{/each}
-                {#each shownEdges(g.incoming, (p) => Math.min(p.from, g.col)) as p}<path d={curve(x(p.from), 0, x(g.col), ROW / 2)} stroke={laneColor(p.color)} />{/each}
-                {#each shownEdges(g.outgoing, (p) => Math.min(p.to, g.col)) as p}<path d={curve(x(g.col), ROW / 2, x(p.to), ROW)} stroke={laneColor(p.color)} />{/each}
-                <circle cx={x(g.col)} cy={ROW / 2} r={c.parents.length > 1 ? 3 : 4} fill={laneColor(g.color)} stroke="var(--bg2)" stroke-width="1.5"><title>{mainTip(c)}</title></circle>
+                {#each shownEdges(g.passes, (p) => Math.min(p.from, p.to)) as p}<path
+                    d={curve(x(p.from), 0, x(p.to), ROW)}
+                    stroke={laneColor(p.color)}
+                  />{/each}
+                {#each shownEdges(g.incoming, (p) => Math.min(p.from, g.col)) as p}<path
+                    d={curve(x(p.from), 0, x(g.col), ROW / 2)}
+                    stroke={laneColor(p.color)}
+                  />{/each}
+                {#each shownEdges(g.outgoing, (p) => Math.min(p.to, g.col)) as p}<path
+                    d={curve(x(g.col), ROW / 2, x(p.to), ROW)}
+                    stroke={laneColor(p.color)}
+                  />{/each}
+                <circle
+                  cx={x(g.col)}
+                  cy={ROW / 2}
+                  r={c.parents.length > 1 ? 3 : 4}
+                  fill={laneColor(g.color)}
+                  stroke="var(--bg2)"
+                  stroke-width="1.5"
+                >
+                  <title>{mainTip(c)}</title>
+                </circle>
               {:else}
                 {@const m = mainColor(c)}
                 <circle cx="9" cy={ROW / 2} r="3.5" fill={m === null ? 'var(--accent)' : laneColor(m)}><title>{mainTip(c)}</title></circle>
@@ -1009,8 +1184,9 @@
                   class:current={l.current}
                   ondblclick={() => labelCheckout(l, c.hash)}
                   oncontextmenu={(e) => labelMenu(refs, e, c)}
-                  ><RefIcons refs={stackOf(refs, l.current)} />{labelText(l)}</span
                 >
+                  <RefIcons refs={stackOf(refs, l.current)} />{labelText(l)}
+                </span>
               {/each}
             </span>
             <span class="c-author ellipsis muted">{c.author}</span>
@@ -1029,28 +1205,43 @@
     {#if detail}
       <ChangedFiles bind:this={fileList} files={detail.files} selected={diffFile?.path ?? null} onOpen={openFile} onMenu={fileMenu} />
       <div class="meta selectable">
-        <div class="msg">{#each messageParts as part}{#if part.url}<a
+        <div class="msg">
+          {#each messageParts as part}{#if part.url}<a
                 href={part.url}
                 title={part.url}
                 draggable="false"
                 onclick={(e) => linkClick(e, part.url!)}
                 onauxclick={(e) => linkClick(e, part.url!)}
-                oncontextmenu={(e) => linkMenu(part.url!, e)}>{part.text}</a
-              >{:else}{part.text}{/if}{/each}</div>
+                oncontextmenu={(e) => linkMenu(part.url!, e)}
+              >
+                {part.text}
+              </a>{:else}{part.text}{/if}{/each}
+        </div>
         <div class="kv">
           <span class="dim">{t('log.commit')}</span>
-          <span class="mono">{detail.hash.slice(0, 12)} <button class="flat tiny" onclick={() => copyText(detail!.hash)}>{t('log.copyHash')}</button></span>
+          <span class="mono">
+            {detail.hash.slice(0, 12)} <button class="flat tiny" onclick={() => copyText(detail!.hash)}>{t('log.copyHash')}</button>
+          </span>
           <span class="dim">{t('log.author')}</span><span>{detail.author} &lt;{detail.email}&gt;</span>
           <span class="dim">{t('log.date')}</span><span>{fmtDate(detail.authorTime)}</span>
           {#if detail.committer !== detail.author || detail.commitTime !== detail.authorTime}
-            <span class="dim">{t('log.committer')}</span><span>{detail.committer} &lt;{detail.committerEmail}&gt;, {fmtDate(detail.commitTime)}</span>
+            <span class="dim">{t('log.committer')}</span><span>
+              {detail.committer} &lt;{detail.committerEmail}&gt;, {fmtDate(detail.commitTime)}
+            </span>
           {/if}
           {#if detailRefs.length}
             <span class="dim">{t('log.refs')}</span>
             <span class="detail-refs">
               {#each detailRefs as r}
                 <!-- svelte-ignore a11y_no_static_element_interactions -->
-                <span class="rlabel" class:current={r.current} ondblclick={() => labelCheckout(r, detail!.hash)} oncontextmenu={(e) => labelMenu([r], e)}><RefIcons refs={[r]} />{r.name}</span>
+                <span
+                  class="rlabel"
+                  class:current={r.current}
+                  ondblclick={() => labelCheckout(r, detail!.hash)}
+                  oncontextmenu={(e) => labelMenu([r], e)}
+                >
+                  <RefIcons refs={[r]} />{r.name}
+                </span>
               {/each}
             </span>
           {/if}
@@ -1063,9 +1254,19 @@
             {:else if !containsAll.length}
               <span class="dim">{t('log.inBranchesNone')}</span>
             {:else}
-              {#each containsAll.slice(0, CONTAINS_SHOWN) as b (b.kind + b.n)}<span class="ref {b.kind}" title={refKind(b.kind)}>{b.n}</span>{/each}
+              {#each containsAll.slice(0, CONTAINS_SHOWN) as b (b.kind + b.n)}<span class="ref {b.kind}" title={refKind(b.kind)}>
+                  {b.n}
+                </span>{/each}
               {#if containsAll.length > CONTAINS_SHOWN}
-                <span class="dim" title={containsAll.slice(CONTAINS_SHOWN).map((b) => b.n).join('\n')}>{t('log.inBranchesMore', { count: containsAll.length - CONTAINS_SHOWN })}</span>
+                <span
+                  class="dim"
+                  title={containsAll
+                    .slice(CONTAINS_SHOWN)
+                    .map((b) => b.n)
+                    .join('\n')}
+                >
+                  {t('log.inBranchesMore', { count: containsAll.length - CONTAINS_SHOWN })}
+                </span>
               {/if}
             {/if}
           </span>
@@ -1088,7 +1289,9 @@
   <div class="modal-back" onclick={(e) => e.target === e.currentTarget && (diffFile = null)}>
     <div class="modal">
       <div class="modal-head row">
-        <span class="grow ellipsis"><b>{diffFile.path}</b> <span class="dim">· {short(detail?.hash ?? '')} {detail?.message.split('\n')[0]}</span></span>
+        <span class="grow ellipsis">
+          <b>{diffFile.path}</b> <span class="dim">· {short(detail?.hash ?? '')} {detail?.message.split('\n')[0]}</span>
+        </span>
         <button class="flat" onclick={() => stepFile(-1)} title={t('log.previousFile')}><Icon name="previous" /></button>
         <button class="flat" onclick={() => stepFile(1)} title={t('log.nextFile')}><Icon name="next" /></button>
         <button class="flat" onclick={() => (diffFile = null)} title={t('common.close')}><Icon name="close" /></button>
@@ -1100,7 +1303,10 @@
           title={fileLabel(diffFile)}
           blameSides={detail && repo()
             ? {
-                old: diffFile.status === 'A' || !detail.parents.length ? null : { repo: repo()!, path: diffFile.origPath ?? diffFile.path, rev: detail.parents[0] },
+                old:
+                  diffFile.status === 'A' || !detail.parents.length
+                    ? null
+                    : { repo: repo()!, path: diffFile.origPath ?? diffFile.path, rev: detail.parents[0] },
                 new: diffFile.status === 'D' ? null : { repo: repo()!, path: diffFile.path, rev: detail.hash },
               }
             : undefined}

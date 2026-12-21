@@ -62,11 +62,13 @@ export default {
   forcePushConfirm: '{branch} を強制プッシュしますか? ブランチにないリモートのコミットは失われます (--force-with-lease で保護されます)。',
   pushed: '{branch} をプッシュしました',
   pushRejectedTitle: '{branch} のプッシュが拒否されました',
-  pushServerRefused: 'サーバーがプッシュを拒否しました。何を受け入れるかはサーバーが決めるため、強制プッシュしても解決しません。サーバーの応答:',
+  pushServerRefused:
+    'サーバーがプッシュを拒否しました。何を受け入れるかはサーバーが決めるため、強制プッシュしても解決しません。サーバーの応答:',
   opPushDiagnose: '{branch} のリモートブランチを確認',
   pushDiverged: { other: '{target} には {branch} にないコミットが {count} 件あるため (下記)、プッシュは拒否されました。' },
   pushStaleLease: {
-    other: '{target} は前回のフェッチ以降に変更され、{branch} にないコミットが {count} 件あります (下記)。確認しないまま削除しないよう、強制プッシュは中止されました。',
+    other:
+      '{target} は前回のフェッチ以降に変更され、{branch} にないコミットが {count} 件あります (下記)。確認しないまま削除しないよう、強制プッシュは中止されました。',
   },
   pushRemoteMoved: '{target} は前回のフェッチ以降に変更されましたが、現在 {branch} にないコミットはありません。',
   pushMoreCommits: { other: '…ほか {count} 件' },
@@ -74,20 +76,24 @@ export default {
   pushHintPullRebase: '「プル (リベース)」は {branch} のコミットをそれらの上に積み直します。その後もう一度プッシュしてください。',
   pushHintCheckout: 'それらをプルするには、先に {branch} をチェックアウトしてください。',
   pushHintForceMine: 'すべてあなたのコミットです。「強制プッシュ」は {target} を {branch} で置き換え、それらを取り除きます。',
-  pushHintForceTheirs: '⚠ ほかの人のコミットが含まれています。「強制プッシュ」はそれらを {target} から削除します。その人の手元に残っていなければ、作業は失われます。',
+  pushHintForceTheirs:
+    '⚠ ほかの人のコミットが含まれています。「強制プッシュ」はそれらを {target} から削除します。その人の手元に残っていなければ、作業は失われます。',
 
   checkedOutElsewhereTitle: 'ブランチは別のワークツリーでチェックアウトされています',
-  checkedOutElsewhere: '「{branch}」はすでに次の場所でチェックアウトされています:\n{path}\n\nGit では 1 つのブランチを同時に 1 つのワークツリーでしかチェックアウトできません。代わりにそのワークツリーに切り替えますか?',
+  checkedOutElsewhere:
+    '「{branch}」はすでに次の場所でチェックアウトされています:\n{path}\n\nGit では 1 つのブランチを同時に 1 つのワークツリーでしかチェックアウトできません。代わりにそのワークツリーに切り替えますか?',
   openWorktree: 'ワークツリーを開く',
   opCheckout: '{ref} をチェックアウト',
   checkedOut: '{ref} をチェックアウトしました',
   carryTitle: 'コミットされていない変更を持ったまま {ref} をチェックアウトしますか？',
-  carryMessage: 'コミットされていない変更の一部が {ref} では内容が異なるファイルにあるため、git は切り替えを拒否しました。「変更を持っていく」は変更をスタッシュし、{ref} をチェックアウトしてから変更を戻します。「スタッシュしてチェックアウト」は変更をスタッシュに残します。',
+  carryMessage:
+    'コミットされていない変更の一部が {ref} では内容が異なるファイルにあるため、git は切り替えを拒否しました。「変更を持っていく」は変更をスタッシュし、{ref} をチェックアウトしてから変更を戻します。「スタッシュしてチェックアウト」は変更をスタッシュに残します。',
   carryChanges: '変更を持っていく',
   stashAndCheckout: 'スタッシュしてチェックアウト',
   carryDone: '変更を持ったまま {ref} をチェックアウトしました',
   carryStashed: '{ref} をチェックアウトしました。変更はスタッシュにあります',
-  carryConflicts: '{ref} をチェックアウトしましたが、変更の一部が競合しています。競合を解決してください。変更はスタッシュにも残っています。',
+  carryConflicts:
+    '{ref} をチェックアウトしましたが、変更の一部が競合しています。競合を解決してください。変更はスタッシュにも残っています。',
   carryNotRestored: '{ref} をチェックアウトしましたが、変更を戻せなかったためスタッシュに残しています: {error}',
   carryPartial: '{ref} をチェックアウトしましたが、戻せたのは変更の一部だけです。すべての変更はスタッシュに残っています: {error}',
   newBranch: '新規ブランチ',
@@ -105,7 +111,8 @@ export default {
   deleteRemoteBranchConfirm: 'リモートブランチ「{branch}」を削除しますか?\nサーバー上から削除されます。',
   opDelete: '{branch} を削除',
   notMergedTitle: 'ブランチは完全にはマージされていません',
-  notMerged: '「{branch}」は完全にはマージされていません。それでも削除しますか? マージされていないコミットには reflog からしか到達できなくなります。',
+  notMerged:
+    '「{branch}」は完全にはマージされていません。それでも削除しますか? マージされていないコミットには reflog からしか到達できなくなります。',
   forceDelete: '強制削除',
   opForceDelete: '{branch} を強制削除',
   renameBranchTitle: 'ブランチの名前を変更',
@@ -116,7 +123,8 @@ export default {
   opMerge: '{rev} をマージ',
   merged: '{rev} をマージしました',
   mergeIntoCount: '{rev}（{current} にないコミット {count} 個）を {current} にマージ',
-  mergeMethodsHelp: 'マージ：現在のブランチに独自のコミットがなければ前に進め（早送り）、そうでなければマージコミットを作成します。\n常にマージコミット (--no-ff)：マージされたコミットをひとまとまりとして残し、まとめてリバートできます。\nスカッシュ：すべての変更を 1 つの新しいコミットにします。マージ元のコミットはこのブランチに入らないため、後で削除するには強制削除が必要です。',
+  mergeMethodsHelp:
+    'マージ：現在のブランチに独自のコミットがなければ前に進め（早送り）、そうでなければマージコミットを作成します。\n常にマージコミット (--no-ff)：マージされたコミットをひとまとまりとして残し、まとめてリバートできます。\nスカッシュ：すべての変更を 1 つの新しいコミットにします。マージ元のコミットはこのブランチに入らないため、後で削除するには強制削除が必要です。',
   mergeMethodMerge: 'マージ（可能なら早送り）',
   mergeMethodNoFf: '常にマージコミット (--no-ff)',
   mergeMethodSquash: '1 つのコミットにスカッシュ',
@@ -148,18 +156,21 @@ export default {
   pushTagTitle: 'タグ {tag} をプッシュ',
   pushTagMessage: 'タグ「{tag}」({hash}) をリモートにプッシュします。',
   deleteTagTitle: 'タグを削除',
-  deleteTagConfirm: 'このリポジトリのタグ「{tag}」を削除しますか?\n\nプッシュ済みの場合、リモートには残ります (削除するには「リモートで削除」を使用してください)。',
+  deleteTagConfirm:
+    'このリポジトリのタグ「{tag}」を削除しますか?\n\nプッシュ済みの場合、リモートには残ります (削除するには「リモートで削除」を使用してください)。',
   opDeleteTag: 'タグ {tag} を削除',
   deletedTag: 'タグ {tag} を削除しました',
   deleteRemoteTagTitle: 'リモートのタグ {tag} を削除',
-  deleteRemoteTagConfirm: 'リモートのタグ「{tag}」を削除しますか? ローカルのタグは残ります。すでにフェッチした人の手元にはコピーが残ります。',
+  deleteRemoteTagConfirm:
+    'リモートのタグ「{tag}」を削除しますか? ローカルのタグは残ります。すでにフェッチした人の手元にはコピーが残ります。',
   deleteOnRemote: 'リモートで削除',
   opDeleteRemoteTag: '{remote} のタグ {tag} を削除',
   deletedOn: '{remote} の {tag} を削除しました',
 
   notCommittedYet: 'このファイルはまだコミットされていません',
   addedIn: 'このファイルは {hash} で追加されました。これより前のリビジョンはありません',
-  noBaseBranch: 'ベースブランチが見つかりません (origin/HEAD、main、master のいずれもありません)。未コミットの変更を表示しています。別のブランチと比較するには A を選択してください。',
+  noBaseBranch:
+    'ベースブランチが見つかりません (origin/HEAD、main、master のいずれもありません)。未コミットの変更を表示しています。別のブランチと比較するには A を選択してください。',
 
   methodMerge: 'マージ',
   methodSquash: 'スカッシュ',
@@ -204,7 +215,8 @@ export default {
   commitMessage: 'コミットメッセージ',
   squashAndFinish: 'スカッシュして完了',
   emptyMessage: 'コミットメッセージが空です。',
-  checkoutInMainConfirm: '{target} はどこにもチェックアウトされていません: マージコミットのため、メインのワークツリー (現在 {mainBranch}) でチェックアウトされます。',
+  checkoutInMainConfirm:
+    '{target} はどこにもチェックアウトされていません: マージコミットのため、メインのワークツリー (現在 {mainBranch}) でチェックアウトされます。',
   checkoutInMainConfirmDetached:
     '{target} はどこにもチェックアウトされていません: マージコミットのため、メインのワークツリー (現在 detached HEAD) でチェックアウトされます。',
   opFinishMerge: '{worktree} を完了: {branch} を {target} にマージ',
@@ -218,7 +230,8 @@ export default {
   stoppedMerge:
     '{worktree} でマージが停止しました (コンフリクト: 詳細はコンソール)。バナーから解決する (「コンフリクトを解決…」の後「続行」) か、「中止」してください。',
   stoppedAgain: 'ワークツリーと {branch} は残ります。その後、もう一度「ワークツリーを完了」を実行して完了してください。',
-  stoppedAgainRebase: 'ワークツリーと {branch} は残ります。その後、もう一度「ワークツリーを完了」を実行して {target} をファストフォワードし、完了してください。',
+  stoppedAgainRebase:
+    'ワークツリーと {branch} は残ります。その後、もう一度「ワークツリーを完了」を実行して {target} をファストフォワードし、完了してください。',
   doneMerged: '{branch} を {target} にマージしました',
   doneSquashed: '{branch} を {target} にスカッシュしました',
   doneRebased: '{branch} をリベースして {target} にファストフォワードしました',
@@ -250,10 +263,14 @@ export default {
   useAsBaseTitle: '{branch} をベースブランチとして使用',
   useAsBaseIntro: '{repo} では、{current} に代わって {branch} がベースブランチになります:',
   useAsBaseIntroNone: '{repo} では、{branch} がベースブランチになります:',
-  useAsBaseChanges: '• 変更をレビューとブランチを比較… はこのブランチと比較します\n• ワークツリーを完了すると {local} にマージします\n• このブランチのコミットは保護されます (書き換えと強制プッシュは不可)\n• ログはこのブランチをメインブランチとして描画します',
-  useAsBaseNoLocal: 'ローカルブランチ {local} はまだありません: 作成されるまで、ワークツリーを完了するとローカルの main または master にマージします。',
-  useAsBaseNote: 'このリポジトリの Stashwick の設定に保存され、git は変更されません。元に戻すには: {branch} を右クリック → ベースブランチを自動に戻す。',
-  useAsBaseNoteKept: 'このリポジトリの Stashwick の設定に保存され、git は変更されません。{current} は引き続き保護されます。元に戻すには: {branch} を右クリック → ベースブランチを自動に戻す。',
+  useAsBaseChanges:
+    '• 変更をレビューとブランチを比較… はこのブランチと比較します\n• ワークツリーを完了すると {local} にマージします\n• このブランチのコミットは保護されます (書き換えと強制プッシュは不可)\n• ログはこのブランチをメインブランチとして描画します',
+  useAsBaseNoLocal:
+    'ローカルブランチ {local} はまだありません: 作成されるまで、ワークツリーを完了するとローカルの main または master にマージします。',
+  useAsBaseNote:
+    'このリポジトリの Stashwick の設定に保存され、git は変更されません。元に戻すには: {branch} を右クリック → ベースブランチを自動に戻す。',
+  useAsBaseNoteKept:
+    'このリポジトリの Stashwick の設定に保存され、git は変更されません。{current} は引き続き保護されます。元に戻すには: {branch} を右クリック → ベースブランチを自動に戻す。',
   useAsBase: 'ベースとして使用',
   copyBranchName: 'ブランチ名をコピー',
   copyPath: 'パスをコピー',
@@ -297,7 +314,8 @@ export default {
   squashed: { other: '{count} 個のコミットをスカッシュしました' },
   finishCurrentFirst: '先に現在のマージ / リベース / チェリーピックを完了するか中止してください。',
   opInteractiveRebase: { other: '{count} 個のコミットの対話的リベース' },
-  rebaseStoppedEdit: 'edit を指定したコミットでリベースが停止しました。変更して (コミットパネルでアメンド)、バナーの「続行」をクリックしてください。',
+  rebaseStoppedEdit:
+    'edit を指定したコミットでリベースが停止しました。変更して (コミットパネルでアメンド)、バナーの「続行」をクリックしてください。',
   rebaseFinished: 'リベースが完了しました',
   resolveConflictsFirst: 'コミットする前にすべてのコンフリクトを解決してください。',
   nothingToCommit: 'コミットするものはありません。',
@@ -313,7 +331,8 @@ export default {
   amended: 'コミットをアメンドしました',
   committed: 'コミットしました',
   undoCommit: 'コミットを取り消し',
-  undoPushedConfirm: '{hash} はすでに {upstream} にプッシュされています。それでも取り消しますか? この後のプッシュには強制プッシュが必要です。',
+  undoPushedConfirm:
+    '{hash} はすでに {upstream} にプッシュされています。それでも取り消しますか? この後のプッシュには強制プッシュが必要です。',
   opUndoCommit: 'コミット {hash} を取り消し',
   commitUndone: 'コミットを取り消しました。変更はステージされています',
   stageFirst: '先にコミットに取り込む変更をステージしてください。',
@@ -338,7 +357,8 @@ export default {
   pickNoCommit: 'コミットしない：ファイルとインデックスのみ変更 (--no-commit)',
   pickParent: '変更の基準',
   pickParentOption: '親 {n}: {commit}',
-  pickMergeHelp: 'これはマージコミットで、マージの両側それぞれに親があります。変更は選んだ親との差分です。親 1 は通常マージ先のブランチなので、その変更はマージで取り込まれた内容です。',
+  pickMergeHelp:
+    'これはマージコミットで、マージの両側それぞれに親があります。変更は選んだ親との差分です。親 1 は通常マージ先のブランチなので、その変更はマージで取り込まれた内容です。',
   pickStaged: '変更をファイルとインデックスに適用しました（コミットはしていません）',
   // ours / theirs は git のコンフリクトの両側の名前のため英語のまま
   opAcceptOurs: '{path} で ours を適用',
@@ -377,7 +397,8 @@ export default {
   wtOpen: '新しいワークツリーを Stashwick で開く',
   wtCopy: '無視されたファイルをコピー（例: .env）、パターンは空白で区切る',
   issueLinksTitle: '{repo} の課題リンク',
-  issueLinksHelp: 'コミットメッセージ内の Web アドレスと #123（GitLab では !123 も）は、すでにリモートのサイトへのリンクです。ここでは Jira の SHOP-45 のような課題管理の参照を追加できます。パターン（正規表現）とリンクを指定し、$0 は一致全体、$1〜$9 はそのグループです。パターンを空にすると削除されます。',
+  issueLinksHelp:
+    'コミットメッセージ内の Web アドレスと #123（GitLab では !123 も）は、すでにリモートのサイトへのリンクです。ここでは Jira の SHOP-45 のような課題管理の参照を追加できます。パターン（正規表現）とリンクを指定し、$0 は一致全体、$1〜$9 はそのグループです。パターンを空にすると削除されます。',
   issueLinksPattern: 'パターン',
   issueLinksUrl: 'リンク',
   issueLinksBadPattern: '無効なパターンです: {error}',
@@ -401,7 +422,8 @@ export default {
   removeWorktreeConfirmBranch: 'ワークツリーのフォルダを削除します\n{path}\n\nブランチがマージされていない場合は、削除する前に確認します。',
   alsoDeleteBranch: 'ブランチ「{branch}」も削除',
   alsoDeleteRemoteBranch: 'リモートブランチ「{branch}」も削除',
-  protectedCommit: '{hash} はすでに保護ブランチ（リモートの main、master、デフォルトブランチ、または選択したベースブランチ）にあるため、その履歴は変更できません。',
+  protectedCommit:
+    '{hash} はすでに保護ブランチ（リモートの main、master、デフォルトブランチ、または選択したベースブランチ）にあるため、その履歴は変更できません。',
   removedWorktreeAndBranch: 'ワークツリー {worktree} とブランチ {branch} を削除しました',
   removedWorktree: 'ワークツリー {worktree} を削除しました',
   notInLinkedWorktree: '「{branch}」はもうリンクされたワークツリーでチェックアウトされていません。',

@@ -61,7 +61,13 @@
   let collapsedDirs = $state<Record<string, boolean>>({})
   const grouped = $derived(app.config.settings.groupByDir)
   const rows = $derived.by((): TreeRow<ChangedFile>[] =>
-    grouped ? fileTree(shown, (f) => f.path, (k) => !!collapsedDirs[k]) : shown.map((f) => ({ kind: 'file', key: f.path, item: f, depth: 0 })),
+    grouped
+      ? fileTree(
+          shown,
+          (f) => f.path,
+          (k) => !!collapsedDirs[k],
+        )
+      : shown.map((f) => ({ kind: 'file', key: f.path, item: f, depth: 0 })),
   )
   // a vendor import can change tens of thousands of files: draw the first rows until asked
   const ROW_LIMIT = 2000
@@ -125,10 +131,26 @@
     <span class="grow ellipsis">{title ?? t('commit.changedFiles')} <span class="dim">{files.length}</span></span>
     {#if totals}{@render counts(totals)}{/if}
     {#if viewed && files.length}
-      <span class="progress" class:done={nViewed === files.length} title={t('commit.viewedTip')}>{t('commit.viewedProgress', { viewed: nViewed, total: files.length })}</span>
-      <button class="flat tiny" class:on={hideViewed} title={hideViewed ? t('commit.showViewedTip') : t('commit.hideViewedTip')} onclick={toggleHide}>{t('commit.hideViewed')}</button>
+      <span class="progress" class:done={nViewed === files.length} title={t('commit.viewedTip')}>
+        {t('commit.viewedProgress', { viewed: nViewed, total: files.length })}
+      </span>
+      <button
+        class="flat tiny"
+        class:on={hideViewed}
+        title={hideViewed ? t('commit.showViewedTip') : t('commit.hideViewedTip')}
+        onclick={toggleHide}
+      >
+        {t('commit.hideViewed')}
+      </button>
     {/if}
-    <button class="flat tiny" class:on={grouped} title={grouped ? t('commit.groupedByDirTip') : t('commit.groupByDirTip')} onclick={toggleGroupByDir}>🗀 {t('commit.folders')}</button>
+    <button
+      class="flat tiny"
+      class:on={grouped}
+      title={grouped ? t('commit.groupedByDirTip') : t('commit.groupByDirTip')}
+      onclick={toggleGroupByDir}
+    >
+      🗀 {t('commit.folders')}
+    </button>
   </div>
   <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
   <div class="cfiles" bind:this={listEl} tabindex="0" onkeydown={onKey} role="listbox">
@@ -137,7 +159,12 @@
     {#each drawn as row (row.key)}
       {#if row.kind === 'dir'}
         <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-        <div class="cfile row cdir" style="padding-left:{10 + row.depth * 16}px" title={row.dir} onclick={() => (collapsedDirs[row.key] = !collapsedDirs[row.key])}>
+        <div
+          class="cfile row cdir"
+          style="padding-left:{10 + row.depth * 16}px"
+          title={row.dir}
+          onclick={() => (collapsedDirs[row.key] = !collapsedDirs[row.key])}
+        >
           <span class="caret dim">{collapsedDirs[row.key] ? '▸' : '▾'}</span>
           <span class="ellipsis">🗀 {row.name}</span>
           <span class="dim small">{row.count}</span>

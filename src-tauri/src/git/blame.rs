@@ -1,7 +1,7 @@
 //! Annotate: who last changed each line.
 
-use super::*;
 use super::repo::has_head;
+use super::*;
 
 /// Files with more lines are annotated only up to here (`-L 1,N`), which also keeps blame fast.
 const MAX_BLAME_LINES: usize = 50_000;
@@ -220,7 +220,8 @@ fn blame_capped(repo: &Path, path: &str, rev: Option<&str>, slot: &str, cap: usi
     }
     let total_lines = content.iter().filter(|&&b| b == b'\n').count() + usize::from(content.last().is_some_and(|&b| b != b'\n'));
     let truncated = total_lines > cap;
-    let done = |(commits, lines): (Vec<BlameCommit>, Vec<BlameLine>)| Ok(Blame { commits, lines, total_lines, truncated, ..Default::default() });
+    let done =
+        |(commits, lines): (Vec<BlameCommit>, Vec<BlameLine>)| Ok(Blame { commits, lines, total_lines, truncated, ..Default::default() });
     if total_lines == 0 {
         return done((vec![], vec![]));
     }

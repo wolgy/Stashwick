@@ -1,11 +1,11 @@
 //! Finish Worktree: land a worktree's branch on its target branch.
 
-use super::*;
 use super::compare::resolve_commit;
 use super::protect::ensure_rebase_keeps_protected;
 use super::remote::left_right;
 use super::repo::{has_conflicts, nothing_staged, run_checkout};
 use super::workspace::local_base;
+use super::*;
 
 str_enum!(
     /// Finish Worktree: how the worktree's branch lands on the target.
@@ -38,7 +38,10 @@ pub(super) fn pending_squash(git_dir: &Path) -> Option<(String, String)> {
     }
     let m = std::fs::read_to_string(git_dir.join(SQUASH_MARKER)).ok()?;
     let mut l = m.lines();
-    Some((l.next().map(String::from).unwrap_or_else(|| msg!("finish.theBranch")), l.next().map(String::from).unwrap_or_else(|| msg!("finish.theTarget"))))
+    Some((
+        l.next().map(String::from).unwrap_or_else(|| msg!("finish.theBranch")),
+        l.next().map(String::from).unwrap_or_else(|| msg!("finish.theTarget")),
+    ))
 }
 
 /// Leave a stopped squash merge of `branch` into `target` for the banner: Continue commits it with
@@ -544,7 +547,10 @@ mod tests {
         assert!(!git_dir(&r).unwrap().join("SQUASH_MSG").exists());
         // the branch isn't merged as far as git can tell: deleting it needs -D
         worktree_action(&r, WorktreeAction::Remove, &wts, "").unwrap();
-        assert!(finish_delete_branch(&r, "agent", "main", false).unwrap_err() == msg!("finish.notMergedKept", branch = "agent", target = "main"));
+        assert!(
+            finish_delete_branch(&r, "agent", "main", false).unwrap_err()
+                == msg!("finish.notMergedKept", branch = "agent", target = "main")
+        );
         finish_delete_branch(&r, "agent", "main", true).unwrap();
         assert!(run(&r, &["rev-parse", "--verify", "-q", "refs/heads/agent"]).is_err());
         finish_cleanup(&r, &wt);
@@ -612,7 +618,9 @@ mod tests {
         assert!(status(&r).unwrap().files.iter().any(|f| f.conflict));
         assert!(wt.exists() && run(&r, &["rev-parse", "--verify", "-q", "refs/heads/agent"]).is_ok());
         // busy now: a second finish is refused
-        assert!(all_problems(&finish_plan(&wt, None).unwrap()).iter().any(|e| has_msg(e, "finish.targetInProgress") && has_msg(e, "op.merge")));
+        assert!(
+            all_problems(&finish_plan(&wt, None).unwrap()).iter().any(|e| has_msg(e, "finish.targetInProgress") && has_msg(e, "op.merge"))
+        );
         sequencer(&r, SequencerOp::Merge, SequencerAction::Abort).unwrap();
 
         // squash: shown as a merge with the prepared message; Abort resets, Continue commits it
@@ -620,7 +628,10 @@ mod tests {
         let res = finish_worktree(&wt, "main", FinishMethod::Squash, false, msg).unwrap();
         assert!(res.stopped.is_some(), "{}", res.log);
         let st = repo_state(&r).unwrap();
-        assert!(st.kind == "merging" && st.detail.as_deref() == Some(msg!("repo.squashPending", branch = "agent", target = "main").as_str()), "{st:?}");
+        assert!(
+            st.kind == "merging" && st.detail.as_deref() == Some(msg!("repo.squashPending", branch = "agent", target = "main").as_str()),
+            "{st:?}"
+        );
         sequencer(&r, SequencerOp::Merge, SequencerAction::Abort).unwrap();
         assert!(repo_state(&r).unwrap().kind == StateKind::None && status(&r).unwrap().files.is_empty());
         finish_worktree(&wt, "main", FinishMethod::Squash, false, msg).unwrap();

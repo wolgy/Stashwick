@@ -42,9 +42,20 @@
   onpointerdown={(e) => (downOnBackdrop = e.target === e.currentTarget)}
   onclick={(e) => backdropCloses && downOnBackdrop && e.target === e.currentTarget && onclose()}
 >
-  <div class="panel" class:wide={size === 'wide'} class:narrow={size === 'narrow'} class:large={size === 'large'} class:huge={size === 'huge'} role="dialog" aria-modal="true" aria-label={title}>
+  <div
+    class="panel"
+    class:wide={size === 'wide'}
+    class:narrow={size === 'narrow'}
+    class:large={size === 'large'}
+    class:huge={size === 'huge'}
+    role="dialog"
+    aria-modal="true"
+    aria-label={title}
+  >
     <div class="head row">
-      <b class="grow ellipsis">{#if heading}{@render heading()}{:else}{title}{/if}</b>
+      <b class="grow ellipsis">
+        {#if heading}{@render heading()}{:else}{title}{/if}
+      </b>
       {@render actions?.()}
       <button class="flat" disabled={closeDisabled} onclick={onclose} title={t('common.close')}><Icon name="close" /></button>
     </div>

@@ -14,7 +14,8 @@ export default {
   editRemote: '편집…',
   editRemoteTooltip: '페치 / 푸시 URL 변경',
   noRemotes: '원격이 없습니다. 푸시와 풀을 하려면 원격을 추가하세요.',
-  remotesHint: '더블클릭하면 URL을 변경하고, 우클릭하면 이름을 변경하거나 제거할 수 있습니다. 원격을 제거해도 서버의 내용은 바뀌지 않습니다.',
+  remotesHint:
+    '더블클릭하면 URL을 변경하고, 우클릭하면 이름을 변경하거나 제거할 수 있습니다. 원격을 제거해도 서버의 내용은 바뀌지 않습니다.',
 
   stashesTitle: '스태시',
   stashChanges: '변경 사항 스태시…',
@@ -31,9 +32,11 @@ export default {
   stashNoFiles: '이 스태시는 파일을 변경하지 않습니다',
   stashUntrackedOmitted: '추적되지 않는 파일 {count}개는 표시되지 않았습니다',
   stashBranch: '브랜치…',
-  stashBranchTooltip: '이 스태시를 만든 위치에 새 브랜치를 만들고 그곳에 스태시를 적용합니다. 현재 브랜치에 더 이상 적용되지 않는 스태시에 사용합니다',
+  stashBranchTooltip:
+    '이 스태시를 만든 위치에 새 브랜치를 만들고 그곳에 스태시를 적용합니다. 현재 브랜치에 더 이상 적용되지 않는 스태시에 사용합니다',
   stashBranchTitle: '{ref}에서 새 브랜치',
-  stashBranchHelp: '브랜치는 스태시를 만든 커밋에서 시작하며 체크아웃됩니다. 스태시는 그곳에 적용되고 목록에서 제거됩니다. 커밋되지 않은 변경 사항이 방해가 되면 Git이 거부합니다.',
+  stashBranchHelp:
+    '브랜치는 스태시를 만든 커밋에서 시작하며 체크아웃됩니다. 스태시는 그곳에 적용되고 목록에서 제거됩니다. 커밋되지 않은 변경 사항이 방해가 되면 Git이 거부합니다.',
   stashBranchOk: '브랜치 만들기',
   stashBranchOp: '{ref}에서 스태시 브랜치 {branch}',
   stashBranchDone: '스태시를 적용하고 {branch}을(를) 체크아웃했습니다',

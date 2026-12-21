@@ -54,8 +54,10 @@ export default {
   checkedOutInWorktree: 'Con checkout en el árbol de trabajo {worktree}',
   gone: 'eliminado',
   baseMark: 'base',
-  baseTip: 'Rama base, detectada automáticamente (origin/HEAD, si no main o master): Revisar cambios y Comparar ramas… comparan con ella, Finalizar árbol de trabajo fusiona en ella. Para elegir otra: clic derecho en una rama remota → Usar como rama base…',
-  baseTipChosen: 'Rama base, elegida con Usar como rama base…: Revisar cambios y Comparar ramas… comparan con ella, Finalizar árbol de trabajo fusiona en ella y está protegida. Para deshacerlo: clic derecho → Volver a la rama base automática.',
+  baseTip:
+    'Rama base, detectada automáticamente (origin/HEAD, si no main o master): Revisar cambios y Comparar ramas… comparan con ella, Finalizar árbol de trabajo fusiona en ella. Para elegir otra: clic derecho en una rama remota → Usar como rama base…',
+  baseTipChosen:
+    'Rama base, elegida con Usar como rama base…: Revisar cambios y Comparar ramas… comparan con ella, Finalizar árbol de trabajo fusiona en ella y está protegida. Para deshacerlo: clic derecho → Volver a la rama base automática.',
   showDiff: 'Mostrar diff',
   annotateAt: 'Anotar en {hash}',
   showHistory: 'Mostrar historial',
@@ -69,7 +71,8 @@ export default {
   orderDateTip: 'Los commits más recientes primero, de todas las ramas',
   orderTopoTip: 'Los commits de cada rama juntos, por antiguos que sean',
   firstParent: 'Solo primer padre',
-  firstParentTip: 'Sigue solo el primer padre de los commits de fusión: cada fusión es una fila, sin los commits que trajo. Muestra qué se fusionó en una rama y cuándo.',
+  firstParentTip:
+    'Sigue solo el primer padre de los commits de fusión: cada fusión es una fila, sin los commits que trajo. Muestra qué se fusionó en una rama y cuándo.',
   subject: 'Asunto',
   author: 'Autor',
   date: 'Fecha',

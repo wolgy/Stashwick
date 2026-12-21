@@ -1,7 +1,7 @@
 //! File diffs, and staging, unstaging or discarding single lines.
 
-use super::*;
 use super::log::commit_parents;
+use super::*;
 use crate::patch::{Base64, ImageDiff, ImageSide};
 
 str_enum!(
@@ -315,7 +315,18 @@ pub fn commit_file_diff(repo: &Path, hash: &str, parents: Option<Vec<String>>, p
     let d = match parents.first() {
         Some(p) => diff_view(repo, &tree_diff(not_option("commit", p)?, Some(hash)), path, orig)?,
         None => {
-            let root = ["diff-tree", "--root", "-p", "--no-commit-id", "-M", "--no-color", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", hash];
+            let root = [
+                "diff-tree",
+                "--root",
+                "-p",
+                "--no-commit-id",
+                "-M",
+                "--no-color",
+                "--no-ext-diff",
+                "--src-prefix=a/",
+                "--dst-prefix=b/",
+                hash,
+            ];
             diff_view(repo, &root, path, orig)?
         }
     };
@@ -346,13 +357,8 @@ mod tests {
         let d = file_diff(&r, "a.txt", None, false, false, None).unwrap();
         assert_eq!(d.hunks.len(), 2);
         // stage only the second hunk's changes
-        let sel: Vec<LineSel> = d.hunks[1]
-            .lines
-            .iter()
-            .enumerate()
-            .filter(|(_, l)| l.kind != ' ')
-            .map(|(i, _)| LineSel { hunk: 1, line: i })
-            .collect();
+        let sel: Vec<LineSel> =
+            d.hunks[1].lines.iter().enumerate().filter(|(_, l)| l.kind != ' ').map(|(i, _)| LineSel { hunk: 1, line: i }).collect();
         apply_lines(&r, "a.txt", None, LineMode::Stage, &d.fingerprint, sel).unwrap();
         let staged = file_diff(&r, "a.txt", None, true, false, None).unwrap();
         assert_eq!(staged.hunks.len(), 1);
@@ -362,19 +368,15 @@ mod tests {
         assert!(unstaged.hunks[0].lines.iter().any(|l| l.text == "TWO"));
 
         // unstage single '+' line (and its '-') back
-        let sel: Vec<LineSel> = staged.hunks[0]
-            .lines
-            .iter()
-            .enumerate()
-            .filter(|(_, l)| l.kind != ' ')
-            .map(|(i, _)| LineSel { hunk: 0, line: i })
-            .collect();
+        let sel: Vec<LineSel> =
+            staged.hunks[0].lines.iter().enumerate().filter(|(_, l)| l.kind != ' ').map(|(i, _)| LineSel { hunk: 0, line: i }).collect();
         apply_lines(&r, "a.txt", None, LineMode::Unstage, &staged.fingerprint, sel).unwrap();
         assert!(file_diff(&r, "a.txt", None, true, false, None).unwrap().hunks.is_empty());
 
         // discard just the "TWO" change
         let d = file_diff(&r, "a.txt", None, false, false, None).unwrap();
-        let sel: Vec<LineSel> = d.hunks[0].lines.iter().enumerate().filter(|(_, l)| l.kind != ' ').map(|(i, _)| LineSel { hunk: 0, line: i }).collect();
+        let sel: Vec<LineSel> =
+            d.hunks[0].lines.iter().enumerate().filter(|(_, l)| l.kind != ' ').map(|(i, _)| LineSel { hunk: 0, line: i }).collect();
         apply_lines(&r, "a.txt", None, LineMode::Discard, &d.fingerprint, sel).unwrap();
         assert!(fs::read_to_string(r.join("a.txt")).unwrap().contains("\n2\n"));
         assert!(fs::read_to_string(r.join("a.txt")).unwrap().contains("ELEVEN"));
@@ -387,7 +389,10 @@ mod tests {
         assert_eq!(det.files.len(), 2);
         assert_eq!(det.message, "first\n\nbody");
         let fd = commit_file_diff(&r, &commits[0].hash, None, "a.txt", None).unwrap();
-        assert_eq!(commit_file_diff(&r, &commits[0].hash, Some(commits[0].parents.clone()), "a.txt", None).unwrap().hunks.len(), fd.hunks.len());
+        assert_eq!(
+            commit_file_diff(&r, &commits[0].hash, Some(commits[0].parents.clone()), "a.txt", None).unwrap().hunks.len(),
+            fd.hunks.len()
+        );
         assert_eq!(fd.hunks[0].lines.len(), 12);
         fs::remove_dir_all(&r).ok();
     }
@@ -437,14 +442,22 @@ mod tests {
         // CRLF: change two lines in separate hunks? one hunk; stage only first change
         fs::write(r.join("w.txt"), "ONE\r\ntwo\r\nTHREE\r\n").unwrap();
         let d = file_diff(&r, "w.txt", None, false, false, None).unwrap();
-        let idx: Vec<usize> = d.hunks[0].lines.iter().enumerate().filter(|(_, l)| l.text == "one" || l.text == "ONE").map(|(i, _)| i).collect();
-        apply_lines(&r, "w.txt", None, LineMode::Stage, &d.fingerprint, idx.into_iter().map(|line| LineSel { hunk: 0, line }).collect()).unwrap();
+        let idx: Vec<usize> =
+            d.hunks[0].lines.iter().enumerate().filter(|(_, l)| l.text == "one" || l.text == "ONE").map(|(i, _)| i).collect();
+        apply_lines(&r, "w.txt", None, LineMode::Stage, &d.fingerprint, idx.into_iter().map(|line| LineSel { hunk: 0, line }).collect())
+            .unwrap();
         let idx_content = run_s(&r, &["show", ":w.txt"]).unwrap();
         assert_eq!(idx_content, "ONE\r\ntwo\r\nthree\r\n");
         // no-EOL: modify last line, stage it
         fs::write(r.join("n.txt"), "x\nY").unwrap();
         let d = file_diff(&r, "n.txt", None, false, false, None).unwrap();
-        let idx: Vec<LineSel> = d.hunks[0].lines.iter().enumerate().filter(|(_, l)| l.kind == '+' || l.kind == '-').map(|(i, _)| LineSel { hunk: 0, line: i }).collect();
+        let idx: Vec<LineSel> = d.hunks[0]
+            .lines
+            .iter()
+            .enumerate()
+            .filter(|(_, l)| l.kind == '+' || l.kind == '-')
+            .map(|(i, _)| LineSel { hunk: 0, line: i })
+            .collect();
         apply_lines(&r, "n.txt", None, LineMode::Stage, &d.fingerprint, idx).unwrap();
         assert_eq!(run_s(&r, &["show", ":n.txt"]).unwrap(), "x\nY");
         // staged new file: unstage only one of its lines
@@ -465,7 +478,11 @@ mod tests {
     }
 
     fn sel_where(d: &FileDiff, pred: impl Fn(&patch::DiffLine) -> bool) -> Vec<LineSel> {
-        d.hunks.iter().enumerate().flat_map(|(hi, h)| h.lines.iter().enumerate().filter(|(_, l)| pred(l)).map(move |(li, _)| LineSel { hunk: hi, line: li })).collect()
+        d.hunks
+            .iter()
+            .enumerate()
+            .flat_map(|(hi, h)| h.lines.iter().enumerate().filter(|(_, l)| pred(l)).map(move |(li, _)| LineSel { hunk: hi, line: li }))
+            .collect()
     }
 
     #[test]

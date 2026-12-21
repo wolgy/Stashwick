@@ -60,10 +60,12 @@ export default {
   pushForce: 'Force-Push (--force-with-lease)',
   pushTags: 'Annotierte Tags pushen (--follow-tags)',
   forcePush: 'Force-Push',
-  forcePushConfirm: 'Force-Push für {branch}? Commits auf dem Remote, die nicht in deinem Branch sind, gehen verloren (geschützt durch --force-with-lease).',
+  forcePushConfirm:
+    'Force-Push für {branch}? Commits auf dem Remote, die nicht in deinem Branch sind, gehen verloren (geschützt durch --force-with-lease).',
   pushed: '{branch} gepusht',
   pushRejectedTitle: 'Push von {branch} abgelehnt',
-  pushServerRefused: 'Der Server hat den Push abgelehnt. Ein Force-Push hilft nicht: Der Server entscheidet, was er annimmt. Seine Antwort:',
+  pushServerRefused:
+    'Der Server hat den Push abgelehnt. Ein Force-Push hilft nicht: Der Server entscheidet, was er annimmt. Seine Antwort:',
   opPushDiagnose: 'Remote-Branch von {branch} prüfen',
   pushDiverged: {
     one: '{target} hat {count} Commit, der {branch} fehlt (unten), daher wurde der Push abgelehnt.',
@@ -71,7 +73,8 @@ export default {
   },
   pushStaleLease: {
     one: '{target} hat sich seit dem letzten Fetch geändert: Es hat {count} Commit, der {branch} fehlt (unten). Der Force-Push wurde gestoppt, damit er ihn nicht ungesehen löscht.',
-    other: '{target} hat sich seit dem letzten Fetch geändert: Es hat {count} Commits, die {branch} fehlen (unten). Der Force-Push wurde gestoppt, damit er sie nicht ungesehen löscht.',
+    other:
+      '{target} hat sich seit dem letzten Fetch geändert: Es hat {count} Commits, die {branch} fehlen (unten). Der Force-Push wurde gestoppt, damit er sie nicht ungesehen löscht.',
   },
   pushRemoteMoved: '{target} hat sich seit dem letzten Fetch geändert, hat aber jetzt keine Commits, die {branch} fehlen.',
   pushMoreCommits: { one: '…und {count} weiterer', other: '…und {count} weitere' },
@@ -79,20 +82,24 @@ export default {
   pushHintPullRebase: 'Pull (Rebase) setzt die Commits von {branch} auf sie auf; danach erneut pushen.',
   pushHintCheckout: 'Um sie zu pullen, checke zuerst {branch} aus.',
   pushHintForceMine: 'Sie sind alle von dir. Force-Push ersetzt {target} durch {branch} und entfernt sie dort.',
-  pushHintForceTheirs: '⚠ Einige sind von anderen. Force-Push löscht sie aus {target}: Ihre Arbeit ist verloren, falls sie sie nicht noch haben.',
+  pushHintForceTheirs:
+    '⚠ Einige sind von anderen. Force-Push löscht sie aus {target}: Ihre Arbeit ist verloren, falls sie sie nicht noch haben.',
 
   checkedOutElsewhereTitle: 'Branch ist in einem anderen Worktree ausgecheckt',
-  checkedOutElsewhere: '„{branch}“ ist bereits ausgecheckt in\n{path}\n\nGit erlaubt einen Branch immer nur in einem Worktree. Stattdessen zu diesem Worktree wechseln?',
+  checkedOutElsewhere:
+    '„{branch}“ ist bereits ausgecheckt in\n{path}\n\nGit erlaubt einen Branch immer nur in einem Worktree. Stattdessen zu diesem Worktree wechseln?',
   openWorktree: 'Worktree öffnen',
   opCheckout: '{ref} auschecken',
   checkedOut: '{ref} ausgecheckt',
   carryTitle: '{ref} mit nicht committeten Änderungen auschecken?',
-  carryMessage: 'Einige deiner nicht committeten Änderungen liegen in Dateien, die auf {ref} anders sind, daher hat git den Wechsel verweigert. Änderungen mitnehmen stasht sie, checkt {ref} aus und wendet sie dort wieder an. Stashen und auschecken lässt sie im Stash.',
+  carryMessage:
+    'Einige deiner nicht committeten Änderungen liegen in Dateien, die auf {ref} anders sind, daher hat git den Wechsel verweigert. Änderungen mitnehmen stasht sie, checkt {ref} aus und wendet sie dort wieder an. Stashen und auschecken lässt sie im Stash.',
   carryChanges: 'Änderungen mitnehmen',
   stashAndCheckout: 'Stashen und auschecken',
   carryDone: '{ref} mit deinen Änderungen ausgecheckt',
   carryStashed: '{ref} ausgecheckt; deine Änderungen sind im Stash',
-  carryConflicts: '{ref} ausgecheckt, aber einige deiner Änderungen stehen in Konflikt: Löse die Konflikte. Die Änderungen bleiben auch im Stash.',
+  carryConflicts:
+    '{ref} ausgecheckt, aber einige deiner Änderungen stehen in Konflikt: Löse die Konflikte. Die Änderungen bleiben auch im Stash.',
   carryNotRestored: '{ref} ausgecheckt, aber deine Änderungen konnten nicht wieder angewendet werden und bleiben im Stash: {error}',
   carryPartial: '{ref} ausgecheckt, aber nur ein Teil deiner Änderungen wurde wieder angewendet; alle bleiben im Stash: {error}',
   newBranch: 'Neuer Branch',
@@ -110,7 +117,8 @@ export default {
   deleteRemoteBranchConfirm: 'Remote-Branch „{branch}“ löschen?\nDas löscht ihn auf dem Server.',
   opDelete: '{branch} löschen',
   notMergedTitle: 'Branch nicht vollständig gemergt',
-  notMerged: '„{branch}“ ist nicht vollständig gemergt. Trotzdem löschen? Seine nicht gemergten Commits sind dann nur noch über das Reflog erreichbar.',
+  notMerged:
+    '„{branch}“ ist nicht vollständig gemergt. Trotzdem löschen? Seine nicht gemergten Commits sind dann nur noch über das Reflog erreichbar.',
   forceDelete: 'Löschen erzwingen',
   opForceDelete: '{branch} erzwungen löschen',
   renameBranchTitle: 'Branch umbenennen',
@@ -121,7 +129,8 @@ export default {
   opMerge: '{rev} mergen',
   merged: '{rev} gemergt',
   mergeIntoCount: '{rev} ({count} Commits, die nicht in {current} sind) in {current} mergen',
-  mergeMethodsHelp: 'Merge: rückt den Branch vor, wenn er nichts Eigenes hat (Fast-Forward), sonst ein Merge-Commit.\nImmer ein Merge-Commit (--no-ff): die gemergten Commits bleiben als Gruppe sichtbar und lassen sich gemeinsam revertieren.\nSquash: alle Änderungen als ein neuer Commit; die Commits des gemergten Branches kommen nicht in diesen Branch, sein späteres Löschen braucht daher „Löschen erzwingen“.',
+  mergeMethodsHelp:
+    'Merge: rückt den Branch vor, wenn er nichts Eigenes hat (Fast-Forward), sonst ein Merge-Commit.\nImmer ein Merge-Commit (--no-ff): die gemergten Commits bleiben als Gruppe sichtbar und lassen sich gemeinsam revertieren.\nSquash: alle Änderungen als ein neuer Commit; die Commits des gemergten Branches kommen nicht in diesen Branch, sein späteres Löschen braucht daher „Löschen erzwingen“.',
   mergeMethodMerge: 'Merge (Fast-Forward, wenn möglich)',
   mergeMethodNoFf: 'Immer ein Merge-Commit (--no-ff)',
   mergeMethodSquash: 'Zu einem Commit squashen',
@@ -153,7 +162,8 @@ export default {
   pushTagTitle: 'Tag {tag} pushen',
   pushTagMessage: 'Tag „{tag}“ ({hash}) auf das Remote pushen.',
   deleteTagTitle: 'Tag löschen',
-  deleteTagConfirm: 'Tag „{tag}“ in diesem Repository löschen?\n\nWurde er gepusht, bleibt er auf dem Remote (nutze dafür Auf Remote löschen).',
+  deleteTagConfirm:
+    'Tag „{tag}“ in diesem Repository löschen?\n\nWurde er gepusht, bleibt er auf dem Remote (nutze dafür Auf Remote löschen).',
   opDeleteTag: 'Tag {tag} löschen',
   deletedTag: 'Tag {tag} gelöscht',
   deleteRemoteTagTitle: 'Tag {tag} auf Remote löschen',
@@ -164,7 +174,8 @@ export default {
 
   notCommittedYet: 'Die Datei ist noch nicht committet',
   addedIn: 'Die Datei wurde in {hash} hinzugefügt: Es gibt keine frühere Revision',
-  noBaseBranch: 'Kein Basis-Branch gefunden (kein origin/HEAD, main oder master): Angezeigt werden die nicht committeten Änderungen. Wähle A, um mit einem anderen Branch zu vergleichen.',
+  noBaseBranch:
+    'Kein Basis-Branch gefunden (kein origin/HEAD, main oder master): Angezeigt werden die nicht committeten Änderungen. Wähle A, um mit einem anderen Branch zu vergleichen.',
 
   methodMerge: 'Merge',
   methodSquash: 'Squash',
@@ -212,7 +223,8 @@ export default {
   commitMessage: 'Commit-Nachricht',
   squashAndFinish: 'Squashen und abschließen',
   emptyMessage: 'Die Commit-Nachricht ist leer.',
-  checkoutInMainConfirm: '{target} ist nirgends ausgecheckt: Er wird für den Merge-Commit im Haupt-Worktree ausgecheckt (derzeit auf {mainBranch}).',
+  checkoutInMainConfirm:
+    '{target} ist nirgends ausgecheckt: Er wird für den Merge-Commit im Haupt-Worktree ausgecheckt (derzeit auf {mainBranch}).',
   checkoutInMainConfirmDetached:
     '{target} ist nirgends ausgecheckt: Er wird für den Merge-Commit im Haupt-Worktree ausgecheckt (derzeit auf einem detached HEAD).',
   opFinishMerge: '{worktree} abschließen: {branch} in {target} mergen',
@@ -226,7 +238,8 @@ export default {
   stoppedMerge:
     'Der Merge ist in {worktree} angehalten (Konflikte: Details in der Konsole). Löse sie über das Banner (Konflikte auflösen…, dann Fortsetzen) oder brich ab.',
   stoppedAgain: 'Der Worktree und {branch} bleiben erhalten. Führe danach Worktree abschließen erneut aus, um fertig zu werden.',
-  stoppedAgainRebase: 'Der Worktree und {branch} bleiben erhalten. Führe danach Worktree abschließen erneut aus, um {target} per Fast-Forward zu aktualisieren und fertig zu werden.',
+  stoppedAgainRebase:
+    'Der Worktree und {branch} bleiben erhalten. Führe danach Worktree abschließen erneut aus, um {target} per Fast-Forward zu aktualisieren und fertig zu werden.',
   doneMerged: '{branch} in {target} gemergt',
   doneSquashed: '{branch} in {target} gesquasht',
   doneRebased: '{branch} rebased und per Fast-Forward in {target} gebracht',
@@ -258,10 +271,14 @@ export default {
   useAsBaseTitle: '{branch} als Basis-Branch verwenden',
   useAsBaseIntro: 'In {repo} wird {branch} statt {current} zum Basis-Branch:',
   useAsBaseIntroNone: 'In {repo} wird {branch} zum Basis-Branch:',
-  useAsBaseChanges: '• Änderungen prüfen und Branches vergleichen… vergleichen mit ihm\n• Worktree abschließen merged in {local}\n• Seine Commits sind geschützt (kein Umschreiben, kein Force-Push)\n• Das Log zeichnet ihn als Hauptbranch',
-  useAsBaseNoLocal: 'Es gibt noch keinen lokalen Branch {local}: Bis es ihn gibt, merged Worktree abschließen in das lokale main oder master.',
-  useAsBaseNote: 'Gespeichert in den Stashwick-Einstellungen für dieses Repository; git wird nicht geändert. Rückgängig: Rechtsklick auf {branch} → Basis-Branch auf automatisch zurücksetzen.',
-  useAsBaseNoteKept: 'Gespeichert in den Stashwick-Einstellungen für dieses Repository; git wird nicht geändert. {current} bleibt geschützt. Rückgängig: Rechtsklick auf {branch} → Basis-Branch auf automatisch zurücksetzen.',
+  useAsBaseChanges:
+    '• Änderungen prüfen und Branches vergleichen… vergleichen mit ihm\n• Worktree abschließen merged in {local}\n• Seine Commits sind geschützt (kein Umschreiben, kein Force-Push)\n• Das Log zeichnet ihn als Hauptbranch',
+  useAsBaseNoLocal:
+    'Es gibt noch keinen lokalen Branch {local}: Bis es ihn gibt, merged Worktree abschließen in das lokale main oder master.',
+  useAsBaseNote:
+    'Gespeichert in den Stashwick-Einstellungen für dieses Repository; git wird nicht geändert. Rückgängig: Rechtsklick auf {branch} → Basis-Branch auf automatisch zurücksetzen.',
+  useAsBaseNoteKept:
+    'Gespeichert in den Stashwick-Einstellungen für dieses Repository; git wird nicht geändert. {current} bleibt geschützt. Rückgängig: Rechtsklick auf {branch} → Basis-Branch auf automatisch zurücksetzen.',
   useAsBase: 'Als Basis verwenden',
   copyBranchName: 'Branch-Namen kopieren',
   copyPath: 'Pfad kopieren',
@@ -297,15 +314,18 @@ export default {
   opEditMessage: 'Nachricht von {hash} bearbeiten',
   messageUpdated: 'Commit-Nachricht aktualisiert',
   mergeCommitsNoSquash: 'Merge-Commits können nicht gesquasht werden.',
-  pushedWarningSquash: '⚠ Einige dieser Commits sind bereits nach {upstream} gepusht. Nach dem Squashen musst du einen Force-Push ausführen.',
+  pushedWarningSquash:
+    '⚠ Einige dieser Commits sind bereits nach {upstream} gepusht. Nach dem Squashen musst du einen Force-Push ausführen.',
   squashTitle: { one: '{count} Commit squashen', other: '{count} Commits squashen' },
-  squashExplain: 'Die Commits werden an der Stelle des ältesten zu einem zusammengeführt. Commits dazwischen werden danach erneut angewendet.',
+  squashExplain:
+    'Die Commits werden an der Stelle des ältesten zu einem zusammengeführt. Commits dazwischen werden danach erneut angewendet.',
   squash: 'Squashen',
   opSquash: { one: '{count} Commit squashen', other: '{count} Commits squashen' },
   squashed: { one: '{count} Commit gesquasht', other: '{count} Commits gesquasht' },
   finishCurrentFirst: 'Schließe zuerst den laufenden Merge / Rebase / Cherry-Pick ab oder brich ihn ab.',
   opInteractiveRebase: { one: 'Interaktiver Rebase von {count} Commit', other: 'Interaktiver Rebase von {count} Commits' },
-  rebaseStoppedEdit: 'Der Rebase ist bei einem mit edit markierten Commit angehalten. Ändere ihn (Commit-Panel, Amend) und klicke dann im Banner auf Fortsetzen.',
+  rebaseStoppedEdit:
+    'Der Rebase ist bei einem mit edit markierten Commit angehalten. Ändere ihn (Commit-Panel, Amend) und klicke dann im Banner auf Fortsetzen.',
   rebaseFinished: 'Rebase abgeschlossen',
   resolveConflictsFirst: 'Löse vor dem Committen alle Konflikte auf.',
   nothingToCommit: 'Nichts zu committen.',
@@ -347,7 +367,8 @@ export default {
   pickNoCommit: 'Nicht committen: nur Dateien und Index ändern (--no-commit)',
   pickParent: 'Änderungen relativ zu',
   pickParentOption: 'Elternteil {n}: {commit}',
-  pickMergeHelp: 'Dies ist ein Merge-Commit: Er hat für jede Seite des Merges einen Elternteil. Seine Änderungen sind der Unterschied zum gewählten Elternteil; Elternteil 1 ist meist der Branch, in den gemergt wurde, seine Änderungen sind also das, was der Merge gebracht hat.',
+  pickMergeHelp:
+    'Dies ist ein Merge-Commit: Er hat für jede Seite des Merges einen Elternteil. Seine Änderungen sind der Unterschied zum gewählten Elternteil; Elternteil 1 ist meist der Branch, in den gemergt wurde, seine Änderungen sind also das, was der Merge gebracht hat.',
   pickStaged: 'Änderungen auf Dateien und Index angewendet, nicht committet',
   opAcceptOurs: 'ours übernehmen für {path}',
   opAcceptTheirs: 'theirs übernehmen für {path}',
@@ -373,7 +394,8 @@ export default {
 
   newWorktree: 'Neuer Worktree',
   newWorktreeFrom: 'Neuer Worktree von {ref}',
-  newWorktreeExplain: 'Erstellt ein zweites Arbeitsverzeichnis für dieses Repository, damit du an einem anderen Branch arbeiten kannst, ohne zu stashen oder zu wechseln.',
+  newWorktreeExplain:
+    'Erstellt ein zweites Arbeitsverzeichnis für dieses Repository, damit du an einem anderen Branch arbeiten kannst, ohne zu stashen oder zu wechseln.',
   branch: 'Branch',
   wtModeNew: 'Neuen Branch erstellen',
   wtModeExisting: 'Vorhandenen lokalen Branch auschecken',
@@ -385,7 +407,8 @@ export default {
   wtOpen: 'Den neuen Worktree in Stashwick öffnen',
   wtCopy: 'Ignorierte Dateien kopieren (z. B. .env), Muster durch Leerzeichen getrennt',
   issueLinksTitle: 'Issue-Links in {repo}',
-  issueLinksHelp: 'In Commit-Nachrichten sind Webadressen und #123 (und GitLabs !123) bereits Links zur Seite des Remotes. Hier kannst du die Verweise deines Issue-Trackers ergänzen, z. B. Jiras SHOP-45: ein Muster (regulärer Ausdruck) und den Link, wobei $0 der ganze Treffer und $1 bis $9 seine Gruppen sind. Leeres Muster entfernt ihn.',
+  issueLinksHelp:
+    'In Commit-Nachrichten sind Webadressen und #123 (und GitLabs !123) bereits Links zur Seite des Remotes. Hier kannst du die Verweise deines Issue-Trackers ergänzen, z. B. Jiras SHOP-45: ein Muster (regulärer Ausdruck) und den Link, wobei $0 der ganze Treffer und $1 bis $9 seine Gruppen sind. Leeres Muster entfernt ihn.',
   issueLinksPattern: 'Muster',
   issueLinksUrl: 'Link',
   issueLinksBadPattern: 'Kein gültiges Muster: {error}',
@@ -395,7 +418,10 @@ export default {
   enterRemoteStart: 'Gib den Remote-Branch (z. B. origin/feature) als Startpunkt ein.',
   opAddWorktree: 'Worktree {worktree} hinzufügen',
   worktreeCreated: 'Worktree erstellt: {path}',
-  worktreeCreatedCopied: { one: 'Worktree erstellt: {path}. {count} ignorierte Datei kopiert.', other: 'Worktree erstellt: {path}. {count} ignorierte Dateien kopiert.' },
+  worktreeCreatedCopied: {
+    one: 'Worktree erstellt: {path}. {count} ignorierte Datei kopiert.',
+    other: 'Worktree erstellt: {path}. {count} ignorierte Dateien kopiert.',
+  },
   worktreeCopyFailed: 'Worktree erstellt: {path}, aber nicht alle ignorierten Dateien wurden kopiert: {error}',
   opRemoveWorktree: 'Worktree {worktree} entfernen',
   worktreeDirtyTitle: 'Worktree hat lokale Änderungen',
@@ -409,7 +435,8 @@ export default {
   removeWorktreeConfirmBranch: 'Den Worktree-Ordner löschen?\n{path}\n\nIst der Branch nicht gemergt, wirst du vor dem Löschen gefragt.',
   alsoDeleteBranch: 'Auch Branch „{branch}“ löschen',
   alsoDeleteRemoteBranch: 'Auch Remote-Branch „{branch}“ löschen',
-  protectedCommit: '{hash} ist bereits auf einem geschützten Branch (main, master oder Standard-Branch eines Remotes oder der gewählte Basis-Branch): seine Historie kann nicht geändert werden.',
+  protectedCommit:
+    '{hash} ist bereits auf einem geschützten Branch (main, master oder Standard-Branch eines Remotes oder der gewählte Basis-Branch): seine Historie kann nicht geändert werden.',
   removedWorktreeAndBranch: 'Worktree {worktree} und Branch {branch} entfernt',
   removedWorktree: 'Worktree {worktree} entfernt',
   notInLinkedWorktree: '„{branch}“ ist in keinem verknüpften Worktree mehr ausgecheckt.',

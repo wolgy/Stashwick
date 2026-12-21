@@ -23,15 +23,18 @@ export default {
   fewerEditors: 'Afficher moins',
   editorsFoundNote: 'Trouvés dans la liste des apps installées de cet ordinateur et dans le PATH ; rien n’est envoyé nulle part.',
   findEditors: 'Rechercher les éditeurs installés',
-  findEditorsHelp: 'Affiche un bouton pour chaque éditeur installé sur cet ordinateur, pour remplir la commande de l’éditeur. Désactivé : Stashwick ne recherche pas d’éditeurs.',
+  findEditorsHelp:
+    'Affiche un bouton pour chaque éditeur installé sur cet ordinateur, pour remplir la commande de l’éditeur. Désactivé : Stashwick ne recherche pas d’éditeurs.',
   browseEditorTip: 'Choisir le programme de l’éditeur (sur macOS, son app)',
   chooseEditor: 'Choisir l’éditeur',
   terminal: 'Terminal',
   terminalSystem: 'Celui du système ({name})',
   terminalSystemNone: 'Celui du système (aucun trouvé)',
   terminalCustom: 'Commande personnalisée',
-  terminalHelp: 'L’application de terminal qu’« Ouvrir dans le terminal » (sur un dépôt ou un worktree de la barre latérale) ouvre dans ce dossier.',
-  terminalCommandHint: 'Le dossier est ajouté à la fin de cette commande, ou placé là où se trouve <code>{dir}</code> : p. ex. <code>wezterm start --cwd</code>, <code>foot --working-directory={dir}</code>. Sur macOS, <code>open -na NomApp --args …</code> trouve l’application où qu’elle soit installée.',
+  terminalHelp:
+    'L’application de terminal qu’« Ouvrir dans le terminal » (sur un dépôt ou un worktree de la barre latérale) ouvre dans ce dossier.',
+  terminalCommandHint:
+    'Le dossier est ajouté à la fin de cette commande, ou placé là où se trouve <code>{dir}</code> : p. ex. <code>wezterm start --cwd</code>, <code>foot --working-directory={dir}</code>. Sur macOS, <code>open -na NomApp --args …</code> trouve l’application où qu’elle soit installée.',
   pullStrategy: 'Stratégie de pull',
   pullMerge: 'Fusion',
   pullRebase: 'Rebase',
@@ -39,7 +42,8 @@ export default {
   logPageSize: 'Taille de page du Journal',
   logPageSizeHelp: 'Nombre de commits que le Journal charge à la fois ; au moins 100.',
   treeClick: 'Sur un simple clic dans l’arbre des branches',
-  treeClickHelp: 'Le double-clic extrait toujours la branche ; le clic droit propose à la fois Aller à la tête de la branche et Afficher seulement dans le Journal.',
+  treeClickHelp:
+    'Le double-clic extrait toujours la branche ; le clic droit propose à la fois Aller à la tête de la branche et Afficher seulement dans le Journal.',
   treeClickJump: 'Aller à la tête de la branche',
   treeClickFilter: 'Filtrer le Journal',
   treeClickNone: 'Ne rien faire',
@@ -54,7 +58,8 @@ export default {
   logLabelsFirst: 'Afficher les étiquettes de branche avant le message du commit',
   logLabelsFirstHelp: 'Désactivé : les étiquettes suivent le message, et les messages restent alignés.',
   logCompactLabels: 'N’afficher que la première étiquette',
-  logCompactLabelsHelp: 'Chaque commit a une étiquette : la première branche ou le premier tag ; les icônes de tag empilées devant indiquent combien elle en regroupe (comme IntelliJ IDEA). Survolez l’étiquette pour toutes les voir.',
+  logCompactLabelsHelp:
+    'Chaque commit a une étiquette : la première branche ou le premier tag ; les icônes de tag empilées devant indiquent combien elle en regroupe (comme IntelliJ IDEA). Survolez l’étiquette pour toutes les voir.',
   logTagLabels: 'Afficher les noms des tags dans les lignes du journal',
   logTagLabelsHelp: 'Désactivé : les tags n’apparaissent que dans les détails du commit et l’arbre des branches.',
   theme: 'Thème',
@@ -77,8 +82,7 @@ export default {
     'Ajoute une commande <code>stashwick</code> : <code>stashwick .</code> dans un terminal ouvre le dépôt où vous vous trouvez, <code>stashwick path/to/repo</code> un autre. Réinstallez-la après avoir déplacé Stashwick.',
   cliAppImageHint:
     'Pour ouvrir des dépôts avec <code>stashwick .</code> depuis un terminal, ajoutez cette ligne à votre profil de shell (p. ex. <code>~/.bashrc</code>) :',
-  cliLinuxHint:
-    '<code>{name} .</code> dans un terminal ouvre le dépôt où vous vous trouvez, <code>{name} path/to/repo</code> un autre.',
+  cliLinuxHint: '<code>{name} .</code> dans un terminal ouvre le dépôt où vous vous trouvez, <code>{name} path/to/repo</code> un autre.',
   cliWindowsRun: 'Pour ouvrir le dépôt où vous vous trouvez depuis PowerShell, exécutez',
   cliWindowsAddToPath: 'ou ajoutez <code>{dir}</code> à votre PATH et exécutez <code>{name} .</code>',
 } satisfies Translation<typeof en>

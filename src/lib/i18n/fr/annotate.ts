@@ -16,7 +16,8 @@ export default {
   linesNM: 'lignes {start}–{end}',
   lineHistory: 'Historique',
   inHead: 'lignes {start}–{end} dans HEAD',
-  inHeadTip: 'Des modifications non commitées au-dessus ont déplacé ces lignes ; l’historique les suit telles qu’elles sont dans le dernier commit',
+  inHeadTip:
+    'Des modifications non commitées au-dessus ont déplacé ces lignes ; l’historique les suit telles qu’elles sont dans le dernier commit',
   lineHistoryLoading: 'Lecture de l’historique…',
   lineHistoryNone: 'Aucun commit n’a modifié ces lignes',
   lineHistoryItemTip: 'Double-cliquez pour afficher le commit dans le journal',

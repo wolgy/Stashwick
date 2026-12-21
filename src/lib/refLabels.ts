@@ -23,7 +23,10 @@ export const labelText = (l: RowLabel) => (l.remote ? `${l.remote} & ${l.name}` 
  * folded into it (`origin & main` → `main`, `origin/main`), then (compact) the row's other labels.
  */
 export const labelRefs = (l: RowLabel): { name: string; kind: RefKind }[] =>
-  [l, ...l.more].flatMap((x) => [{ name: x.name, kind: x.kind }, ...(x.remote ? [{ name: `${x.remote}/${x.name}`, kind: 'remote' as const }] : [])])
+  [l, ...l.more].flatMap((x) => [
+    { name: x.name, kind: x.kind },
+    ...(x.remote ? [{ name: `${x.remote}/${x.name}`, kind: 'remote' as const }] : []),
+  ])
 
 const GROUPS: LabelGroup[] = ['local', 'remote', 'tag']
 const groupOf = (kind: RefKind): LabelGroup => (kind === 'head' ? 'local' : kind)

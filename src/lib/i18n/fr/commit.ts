@@ -2,7 +2,8 @@ import type en from '../en/commit'
 import type { Translation } from '../types'
 
 export default {
-  conflictNote: 'Ce fichier contient des conflits de fusion. Double-cliquez dessus ou appuyez sur « Résoudre » pour ouvrir l’outil de fusion.',
+  conflictNote:
+    'Ce fichier contient des conflits de fusion. Double-cliquez dessus ou appuyez sur « Résoudre » pour ouvrir l’outil de fusion.',
   badNamesLeftOut: {
     one: '{count} fichier écarté : son nom n’est pas en UTF-8 valide. Utilisez un terminal pour lui.',
     many: '{count} fichiers écartés : leur nom n’est pas en UTF-8 valide. Utilisez un terminal pour eux.',

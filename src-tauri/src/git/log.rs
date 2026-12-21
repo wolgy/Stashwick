@@ -1,9 +1,9 @@
 //! The Log: commits, their refs and details.
 
-use super::*;
 use super::protect::protected_names;
 use super::remote::split_remote_ref;
 use super::workspace::base_override;
+use super::*;
 
 str_enum!(
     /// A ref label on a commit in the Log.
@@ -733,7 +733,9 @@ mod tests {
         for i in 0..25 {
             sh(&d, &["commit", "-q", "--allow-empty", "-m", &format!("c{i}")]);
         }
-        let page = |skip: usize, limit: usize| log(&d, &LogQuery { skip, limit, ..Default::default() }).unwrap().into_iter().map(|c| c.subject).collect::<Vec<_>>();
+        let page = |skip: usize, limit: usize| {
+            log(&d, &LogQuery { skip, limit, ..Default::default() }).unwrap().into_iter().map(|c| c.subject).collect::<Vec<_>>()
+        };
         let all = page(0, 0);
         assert_eq!(all.len(), 25);
         // in order (continuing a kept git log), out of order and again (a new one with --skip)
@@ -830,7 +832,11 @@ mod tests {
         sh(&r, &["update-ref", "refs/remotes/origin/main", "HEAD~1"]);
         // each commit's subject and one of its marks, from the Log's query
         let marks = |r: &Path, mark: fn(&Commit) -> bool| {
-            log(r, &LogQuery { in_main: true, ..Default::default() }).unwrap().iter().map(|c| (c.subject.clone(), mark(c))).collect::<Vec<_>>()
+            log(r, &LogQuery { in_main: true, ..Default::default() })
+                .unwrap()
+                .iter()
+                .map(|c| (c.subject.clone(), mark(c)))
+                .collect::<Vec<_>>()
         };
         let in_main = |r: &Path| marks(r, |c| c.in_main);
         let protected = |r: &Path| marks(r, |c| c.protected);

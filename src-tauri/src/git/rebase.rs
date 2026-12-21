@@ -1,10 +1,10 @@
 //! Rewriting history: squash, reword and the interactive rebase.
 
-use super::*;
 use super::compare::resolve_commit;
 use super::finish::is_ancestor;
 use super::log::commit_parents;
 use super::protect::ensure_not_protected;
+use super::*;
 
 str_enum!(
     /// A row of the interactive rebase's todo list.
@@ -211,7 +211,6 @@ fn rewrite_commits(repo: &Path, sel: &[String], message: &str, what: Rewrite) ->
     run_rebase_todo(repo, base.as_deref(), &todo)
 }
 
-
 #[derive(Serialize, Debug, Clone)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
@@ -381,7 +380,13 @@ mod tests {
             stage(&r, &[format!("f{i}.txt")]).unwrap();
             commit(&r, &format!("c{i}"), false, false).unwrap();
         }
-        let subjects = |r: &Path| log(r, &LogQuery { branches: vec!["HEAD".into()], ..Default::default() }).unwrap().into_iter().map(|c| c.subject).collect::<Vec<_>>();
+        let subjects = |r: &Path| {
+            log(r, &LogQuery { branches: vec!["HEAD".into()], ..Default::default() })
+                .unwrap()
+                .into_iter()
+                .map(|c| c.subject)
+                .collect::<Vec<_>>()
+        };
         let tree = run_s(&r, &["rev-parse", "HEAD^{tree}"]).unwrap();
         // HEAD: amended in place, staged changes stay staged and out of the commit
         fs::write(r.join("f1.txt"), "staged\n").unwrap();
@@ -413,7 +418,13 @@ mod tests {
             ids.push(run_s(&r, &["rev-parse", "HEAD"]).unwrap().trim().to_string());
         }
         let tree = |r: &Path| run_s(r, &["rev-parse", "HEAD^{tree}"]).unwrap();
-        let subjects = |r: &Path| log(r, &LogQuery { branches: vec!["HEAD".into()], ..Default::default() }).unwrap().into_iter().map(|c| c.subject).collect::<Vec<_>>();
+        let subjects = |r: &Path| {
+            log(r, &LogQuery { branches: vec!["HEAD".into()], ..Default::default() })
+                .unwrap()
+                .into_iter()
+                .map(|c| c.subject)
+                .collect::<Vec<_>>()
+        };
         let before = tree(&r);
         // uncommitted changes survive (autostash)
         fs::write(r.join("f1.txt"), "dirty\n").unwrap();
@@ -530,7 +541,8 @@ mod tests {
     fn interactive_rebase_squash_and_fixup() {
         let r = tmp_repo("irebase-squash");
         commit_with(&r, &[("base.txt", "0\n")], "c0");
-        let ids: Vec<String> = (1..=5).map(|i| commit_with(&r, &[(&format!("f{i}.txt"), &format!("{i}\n"))], &format!("c{i}\n\nbody {i}"))).collect();
+        let ids: Vec<String> =
+            (1..=5).map(|i| commit_with(&r, &[(&format!("f{i}.txt"), &format!("{i}\n"))], &format!("c{i}\n\nbody {i}"))).collect();
         let tree = run_s(&r, &["rev-parse", "HEAD^{tree}"]).unwrap();
         let steps = [
             step(&ids[0], "pick", Some("c1 + c2\n\nbody 1\n\nbody 2")),
@@ -584,7 +596,11 @@ mod tests {
     fn interactive_rebase_conflict_stops_then_abort() {
         let r = tmp_repo("irebase-conflict");
         commit_with(&r, &[("f.txt", "a\n")], "c0");
-        let ids: Vec<String> = ["b", "c", "d"].iter().enumerate().map(|(i, v)| commit_with(&r, &[("f.txt", &format!("{v}\n"))], &format!("c{}", i + 1))).collect();
+        let ids: Vec<String> = ["b", "c", "d"]
+            .iter()
+            .enumerate()
+            .map(|(i, v)| commit_with(&r, &[("f.txt", &format!("{v}\n"))], &format!("c{}", i + 1)))
+            .collect();
         let head = ids[2].clone();
         fs::write(r.join("dirty.txt"), "x\n").unwrap();
         stage(&r, &["dirty.txt".into()]).unwrap();

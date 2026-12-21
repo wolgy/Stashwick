@@ -19,7 +19,8 @@
     if (repo()) {
       app.refsToken
       wtKey
-      api.worktreeList(repo()!)
+      api
+        .worktreeList(repo()!)
         .then((w) => ((worktrees = w), (wtError = '')))
         .catch((e) => ((worktrees = []), (wtError = String(e))))
     }
@@ -31,21 +32,28 @@
   }
   function wtMenu(e: MouseEvent, w: Worktree) {
     const gone = w.bare || w.prunable !== null
-    showMenu(e, worktreeMenuItems(w.path, {
-      open: { label: t('panels.openInStashwick'), disabled: w.current || gone, action: () => openWt(w) },
-      branch: w.branch,
-      noFolder: gone,
-      noReview: gone,
-      noFinish: w.main || gone,
-      beforeFinish: close,
-      tail: [
-        '-',
-        { label: w.locked !== null ? t('panels.unlockWorktree') : t('panels.lockWorktree'), disabled: w.main, action: () => lockWorktree(w) },
-        { label: t('panels.moveWorktree'), disabled: w.main || w.locked !== null, action: () => moveWorktree(w) },
-        '-',
-        { label: t('panels.removeWorktree'), danger: true, disabled: w.main, action: () => removeWorktree(w) },
-      ],
-    }))
+    showMenu(
+      e,
+      worktreeMenuItems(w.path, {
+        open: { label: t('panels.openInStashwick'), disabled: w.current || gone, action: () => openWt(w) },
+        branch: w.branch,
+        noFolder: gone,
+        noReview: gone,
+        noFinish: w.main || gone,
+        beforeFinish: close,
+        tail: [
+          '-',
+          {
+            label: w.locked !== null ? t('panels.unlockWorktree') : t('panels.lockWorktree'),
+            disabled: w.main,
+            action: () => lockWorktree(w),
+          },
+          { label: t('panels.moveWorktree'), disabled: w.main || w.locked !== null, action: () => moveWorktree(w) },
+          '-',
+          { label: t('panels.removeWorktree'), danger: true, disabled: w.main, action: () => removeWorktree(w) },
+        ],
+      }),
+    )
   }
   const stale = $derived(worktrees.some((w) => w.prunable !== null))
 </script>
@@ -59,7 +67,12 @@
     {#if wtError}<div class="empty err">{wtError}</div>{/if}
     {#each worktrees as w (w.path)}
       <!-- svelte-ignore a11y_no_static_element_interactions -->
-      <div class="srow row wrow" class:cur={w.current} oncontextmenu={(e) => wtMenu(e, w)} ondblclick={() => !w.current && w.prunable === null && !w.bare && openWt(w)}>
+      <div
+        class="srow row wrow"
+        class:cur={w.current}
+        oncontextmenu={(e) => wtMenu(e, w)}
+        ondblclick={() => !w.current && w.prunable === null && !w.bare && openWt(w)}
+      >
         <div class="grow wmain">
           <div class="row">
             <b class="ellipsis">{repoName(w.path)}</b>
@@ -68,13 +81,23 @@
             {#if w.locked !== null}<span class="tag warn" title={w.locked || t('panels.tagLocked')}>🔒 {t('panels.tagLocked')}</span>{/if}
             {#if w.prunable !== null}<span class="tag bad" title={w.prunable}>{t('panels.tagMissing')}</span>{/if}
             <span class="mono branch ellipsis">
-              {#if w.bare}{t('panels.bare')}{:else if w.branch}⎇ {w.branch}{:else}{t('panels.detachedAt', { hash: w.head ? short(w.head) : '' })}{/if}
+              {#if w.bare}{t('panels.bare')}{:else if w.branch}⎇ {w.branch}{:else}{t('panels.detachedAt', {
+                  hash: w.head ? short(w.head) : '',
+                })}{/if}
             </span>
           </div>
           <div class="dim small mono ellipsis selectable" title={w.path}>{w.path}</div>
         </div>
-        {#if !w.current && !w.bare && w.prunable === null}<button onclick={() => openWt(w)} title={t('panels.openWorktreeTooltip')}>{t('common.open')}</button>{/if}
-        {#if !w.bare && w.prunable === null}<button class="flat" onclick={() => openInEditor([w.path])} title={t('panels.openInEditorTooltip')}><Icon name="edit" /></button>{/if}
+        {#if !w.current && !w.bare && w.prunable === null}<button onclick={() => openWt(w)} title={t('panels.openWorktreeTooltip')}>
+            {t('common.open')}
+          </button>{/if}
+        {#if !w.bare && w.prunable === null}<button
+            class="flat"
+            onclick={() => openInEditor([w.path])}
+            title={t('panels.openInEditorTooltip')}
+          >
+            <Icon name="edit" />
+          </button>{/if}
         <button class="flat" onclick={(e) => wtMenu(e, w)} title={t('panels.more')}><Icon name="more" /></button>
       </div>
     {:else}

@@ -16,9 +16,11 @@ export default {
   signInText: '回答',
   signIn: 'サインイン',
   signInHostTitle: '不明なホスト',
-  signInHostMessage: 'このホストへの最初の接続です。接続する前にフィンガープリントを確認してください。承認すると known hosts に追加されます。',
+  signInHostMessage:
+    'このホストへの最初の接続です。接続する前にフィンガープリントを確認してください。承認すると known hosts に追加されます。',
   signInConnect: '接続',
-  gitTooOld: 'Stashwick には Git {min} 以降が必要ですが、使用中の Git は {version} です。ワークツリーが一覧表示されません。新しい Git をインストールするか、設定 → Git 実行ファイルで選択してください。',
+  gitTooOld:
+    'Stashwick には Git {min} 以降が必要ですが、使用中の Git は {version} です。ワークツリーが一覧表示されません。新しい Git をインストールするか、設定 → Git 実行ファイルで選択してください。',
   reposAdded: { other: '{workspace} に {count} 個のリポジトリを追加しました' },
   openRepoFailed: 'リポジトリを開けませんでした',
   repoAdded: '{repo} を {workspace} に追加しました',

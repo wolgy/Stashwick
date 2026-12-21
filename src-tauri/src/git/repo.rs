@@ -1,7 +1,7 @@
 //! A checkout's git dirs and what is in progress in it.
 
-use super::*;
 use super::finish::pending_squash;
+use super::*;
 
 str_enum!(
     /// What is in progress in a checkout (repo_state); `None`: nothing.
@@ -135,11 +135,7 @@ pub fn repo_state(repo: &Path) -> R<RepoState> {
 pub(super) fn repo_state_in(gd: &Path) -> RepoState {
     let read = |p: &str| std::fs::read_to_string(gd.join(p)).ok().map(|s| s.trim().to_string());
     let branch = |s: String| s.trim_start_matches("refs/heads/").to_string();
-    let mut st = RepoState {
-        ours_label: msg!("repo.oursHead"),
-        theirs_label: msg!("repo.theirs"),
-        ..Default::default()
-    };
+    let mut st = RepoState { ours_label: msg!("repo.oursHead"), theirs_label: msg!("repo.theirs"), ..Default::default() };
     for dir in ["rebase-merge", "rebase-apply"] {
         if gd.join(dir).is_dir() && (dir == "rebase-merge" || !gd.join(dir).join("applying").exists()) {
             st.kind = StateKind::Rebasing;
@@ -169,11 +165,7 @@ pub(super) fn repo_state_in(gd: &Path) -> RepoState {
         st.kind = StateKind::Merging;
         let msg = read("MERGE_MSG").and_then(|m| m.lines().next().map(|s| s.to_string()));
         st.detail = msg.clone();
-        let theirs = msg
-            .as_deref()
-            .and_then(|m| m.split('\'').nth(1))
-            .map(|s| s.to_string())
-            .unwrap_or_else(|| msg!("repo.mergedBranch"));
+        let theirs = msg.as_deref().and_then(|m| m.split('\'').nth(1)).map(|s| s.to_string()).unwrap_or_else(|| msg!("repo.mergedBranch"));
         st.theirs_label = msg!("repo.theirsOf", name = theirs);
     } else if gd.join("CHERRY_PICK_HEAD").exists() {
         st.kind = StateKind::CherryPicking;

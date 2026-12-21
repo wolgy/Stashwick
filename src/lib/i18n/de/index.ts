@@ -17,4 +17,22 @@ import panels from './panels'
 import settings from './settings'
 import be from './be'
 
-export default { common, actions, store, log, rebase, refs, commit, diff, merge, annotate, sidebar, overview, compare, app, panels, settings, be } satisfies Dict
+export default {
+  common,
+  actions,
+  store,
+  log,
+  rebase,
+  refs,
+  commit,
+  diff,
+  merge,
+  annotate,
+  sidebar,
+  overview,
+  compare,
+  app,
+  panels,
+  settings,
+  be,
+} satisfies Dict

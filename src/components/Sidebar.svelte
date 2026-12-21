@@ -1,14 +1,57 @@
 <script lang="ts">
   import { open } from '@tauri-apps/plugin-dialog'
   import {
-    app, workspace, setActiveRepo, selectWorkspace, addRepoPaths, removeRepo, newWorkspace, saveConfig, showMenu, promptText, confirm, toast, openInEditor, openInTerminal, dialog, listedRepo, visibleWorktrees, refreshSummaries, setCopySource, toggleSidebar,
-} from '../lib/store.svelte'
+    app,
+    workspace,
+    setActiveRepo,
+    selectWorkspace,
+    addRepoPaths,
+    removeRepo,
+    newWorkspace,
+    saveConfig,
+    showMenu,
+    promptText,
+    confirm,
+    toast,
+    openInEditor,
+    openInTerminal,
+    dialog,
+    listedRepo,
+    visibleWorktrees,
+    refreshSummaries,
+    setCopySource,
+    toggleSidebar,
+  } from '../lib/store.svelte'
   import Icon from './Icon.svelte'
   import { api, type Worktree } from '../lib/api'
   import { samePath, repoName, summaryBranch, modLabel, headLabel, changesLabel, stateLabel } from '../lib/ui'
   import { formatLocale, t } from '../lib/i18n'
-  import { removeWorktree, lockWorktree, cloneRepository, initRepository, fetchWorkspace, pullWorkspace, worktreeMenuItems, copyItems, editIssueLinks } from '../lib/actions'
-  import { groupRepos, numberedRepos, reposIn, sectionIdOf, placeRepo, setSection, moveInSection, moveSection, addSection, deleteSection, foldState, setAllFolded, type Section } from '../lib/sections'
+  import {
+    removeWorktree,
+    lockWorktree,
+    cloneRepository,
+    initRepository,
+    fetchWorkspace,
+    pullWorkspace,
+    worktreeMenuItems,
+    copyItems,
+    editIssueLinks,
+  } from '../lib/actions'
+  import {
+    groupRepos,
+    numberedRepos,
+    reposIn,
+    sectionIdOf,
+    placeRepo,
+    setSection,
+    moveInSection,
+    moveSection,
+    addSection,
+    deleteSection,
+    foldState,
+    setAllFolded,
+    type Section,
+  } from '../lib/sections'
 
   let filter = $state('')
   const ws = $derived(workspace())
@@ -103,7 +146,15 @@
       saveConfig()
     }
     showMenu(e, [
-      { label: t('sidebar.sectionOverview'), disabled: !n, action: () => { app.overviewSection = sec.id; app.overview = true; app.view = 'overview' } },
+      {
+        label: t('sidebar.sectionOverview'),
+        disabled: !n,
+        action: () => {
+          app.overviewSection = sec.id
+          app.overview = true
+          app.view = 'overview'
+        },
+      },
       { label: t('sidebar.fetchSection'), disabled: !n || !!app.bulk, action: () => fetchWorkspace(sec.id) },
       { label: t('sidebar.pullSection'), disabled: !n || !!app.bulk, action: () => pullWorkspace(sec.id) },
       '-',
@@ -134,7 +185,9 @@
   // rows other than the active one aren't watched: say when their counts were read
   const changesTitle = (p: string) => {
     const at = app.summaryAt[p]
-    return isActive(p) || !at ? t('sidebar.changedFiles') : t('sidebar.changedFilesAsOf', { time: new Date(at).toLocaleTimeString(formatLocale()) })
+    return isActive(p) || !at
+      ? t('sidebar.changedFiles')
+      : t('sidebar.changedFilesAsOf', { time: new Date(at).toLocaleTimeString(formatLocale()) })
   }
 
   function shownWorktrees(r: string) {
@@ -151,18 +204,40 @@
     saveConfig()
   }
   function wtMenu(e: MouseEvent, main: string, w: Worktree) {
-    showMenu(e, worktreeMenuItems(w.path, {
-      open: { label: t('common.open'), disabled: isActive(w.path), action: () => setActiveRepo(w.path) },
-      branch: w.branch,
-      tail: [
-        '-',
-        // the worktree actions run against the active repo; make it this repo first
-        { label: w.locked !== null ? t('sidebar.unlock') : t('sidebar.lock'), action: () => { if (!isActive(w.path)) setActiveRepo(main); lockWorktree(w) } },
-        { label: t('sidebar.worktrees'), action: () => { if (!isActive(w.path)) setActiveRepo(main); app.worktreesOpen = true } },
-        '-',
-        { label: t('sidebar.removeWorktree'), danger: true, action: () => { if (!isActive(w.path)) setActiveRepo(main); removeWorktree(w) } },
-      ],
-    }))
+    showMenu(
+      e,
+      worktreeMenuItems(w.path, {
+        open: { label: t('common.open'), disabled: isActive(w.path), action: () => setActiveRepo(w.path) },
+        branch: w.branch,
+        tail: [
+          '-',
+          // the worktree actions run against the active repo; make it this repo first
+          {
+            label: w.locked !== null ? t('sidebar.unlock') : t('sidebar.lock'),
+            action: () => {
+              if (!isActive(w.path)) setActiveRepo(main)
+              lockWorktree(w)
+            },
+          },
+          {
+            label: t('sidebar.worktrees'),
+            action: () => {
+              if (!isActive(w.path)) setActiveRepo(main)
+              app.worktreesOpen = true
+            },
+          },
+          '-',
+          {
+            label: t('sidebar.removeWorktree'),
+            danger: true,
+            action: () => {
+              if (!isActive(w.path)) setActiveRepo(main)
+              removeWorktree(w)
+            },
+          },
+        ],
+      }),
+    )
   }
 
   // ───── drag to reorder (pointer events: HTML5 drag & drop is unreliable in the webview) ─────
@@ -276,9 +351,27 @@
         action: () => selectWorkspace(w.id),
       })),
       '-',
-      { label: t('sidebar.workspaceOverview'), disabled: !ws.repos.length, action: () => { app.overviewSection = null; app.overview = true; app.view = 'overview' } },
-      { label: t('sidebar.fetchAll'), shortcut: `${modLabel}Shift+F`, disabled: !ws.repos.length || !!app.bulk, action: () => fetchWorkspace() },
-      { label: t('sidebar.pullAll'), shortcut: `${modLabel}Shift+T`, disabled: !ws.repos.length || !!app.bulk, action: () => pullWorkspace() },
+      {
+        label: t('sidebar.workspaceOverview'),
+        disabled: !ws.repos.length,
+        action: () => {
+          app.overviewSection = null
+          app.overview = true
+          app.view = 'overview'
+        },
+      },
+      {
+        label: t('sidebar.fetchAll'),
+        shortcut: `${modLabel}Shift+F`,
+        disabled: !ws.repos.length || !!app.bulk,
+        action: () => fetchWorkspace(),
+      },
+      {
+        label: t('sidebar.pullAll'),
+        shortcut: `${modLabel}Shift+T`,
+        disabled: !ws.repos.length || !!app.bulk,
+        action: () => pullWorkspace(),
+      },
       '-',
       {
         label: t('sidebar.newWorkspace'),
@@ -310,7 +403,10 @@
         danger: true,
         disabled: app.config.workspaces.length < 2,
         action: async () => {
-          if (!(await confirm(t('sidebar.deleteWorkspace'), t('sidebar.deleteWorkspaceConfirm', { name: ws.name }), t('common.delete'), true))) return
+          if (
+            !(await confirm(t('sidebar.deleteWorkspace'), t('sidebar.deleteWorkspaceConfirm', { name: ws.name }), t('common.delete'), true))
+          )
+            return
           app.config.workspaces = app.config.workspaces.filter((w) => w.id !== ws.id)
           selectWorkspace(app.config.workspaces[0].id)
         },
@@ -324,12 +420,30 @@
     const first = sibs.indexOf(path) === 0
     const last = sibs.indexOf(path) === sibs.length - 1
     showMenu(e, [
-      { label: t('sidebar.openInEditor'), action: () => { setActiveRepo(path); openInEditor([path]) } },
+      {
+        label: t('sidebar.openInEditor'),
+        action: () => {
+          setActiveRepo(path)
+          openInEditor([path])
+        },
+      },
       { label: t('sidebar.openInTerminal'), action: () => openInTerminal(path) },
       ...copyItems(path, summaryBranch(app.summaries[path]?.branch)),
       '-',
-      { label: t('sidebar.worktrees'), action: () => { setActiveRepo(path); app.worktreesOpen = true } },
-      { label: t('sidebar.remotes'), action: () => { setActiveRepo(path); app.remotesOpen = true } },
+      {
+        label: t('sidebar.worktrees'),
+        action: () => {
+          setActiveRepo(path)
+          app.worktreesOpen = true
+        },
+      },
+      {
+        label: t('sidebar.remotes'),
+        action: () => {
+          setActiveRepo(path)
+          app.remotesOpen = true
+        },
+      },
       { label: t('sidebar.issueLinks'), action: () => editIssueLinks(path) },
       '-',
       ...others.map((w) => ({
@@ -369,7 +483,9 @@
       <span class="ws-label dim">{t('sidebar.workspaceCaption')}</span>
       <span class="row"><span class="grow ellipsis ws-name">{ws.name}</span><span class="dim">▾</span></span>
     </button>
-    <button class="flat hide" onclick={toggleSidebar} title={t('sidebar.hideSidebar', { shortcut: `${modLabel}\\` })}><Icon name="sidebar" /></button>
+    <button class="flat hide" onclick={toggleSidebar} title={t('sidebar.hideSidebar', { shortcut: `${modLabel}\\` })}>
+      <Icon name="sidebar" />
+    </button>
   </div>
   {#if app.bulk}
     <div class="bulk row dim" title={t('sidebar.bulkProgress', { title: app.bulk.title, done: app.bulk.done, total: app.bulk.total })}>
@@ -382,117 +498,126 @@
   </div>
 
   <!-- ⌘C copies the active repository / worktree name (capture: the fold arrow stops pointerdown) -->
-  <div class="list" bind:this={listEl} class:dragging={drag?.active} role="presentation" onpointerdowncapture={(e) => setCopySource(() => active && repoName(active), e)}>
+  <div
+    class="list"
+    bind:this={listEl}
+    class:dragging={drag?.active}
+    role="presentation"
+    onpointerdowncapture={(e) => setCopySource(() => active && repoName(active), e)}
+  >
     {#each rows as row, i (row.kind === 'repo' ? row.path : `§${row.section.id}`)}
       {#if row.kind === 'section'}
-      {@const sec = row.section}
-      {@const folded = row.folded}
-      <div
-        class="section row"
-        data-row
-        class:drop-before={drag?.active && drag.to === i}
-        class:drop-after={drag?.active && drag.to === rows.length && i === rows.length - 1}
-        role="button"
-        tabindex="0"
-        onclick={() => !filter && toggleSection(sec)}
-        onkeydown={(e) => {
-          if (e.key !== 'Enter' && e.key !== ' ') return
-          e.preventDefault()
-          if (!filter) toggleSection(sec)
-        }}
-        oncontextmenu={(e) => sectionMenu(e, sec)}
-        title={folded ? t('sidebar.showSection', { count: row.count }) : t('sidebar.hideSection')}
-      >
-        <span class="fold">{folded ? '▸' : '▾'}</span>
-        <span class="grow ellipsis">{sec.name}</span>
-        {#if folded && row.attention}<span class="dot" title={t('sidebar.sectionAttention', { count: row.attention })}>●</span>{/if}
-        <span class="dim">{row.count}</span>
-      </div>
-      {:else}
-      {@const path = row.path}
-      {@const num = numbered.indexOf(path)}
-      {@const s = app.summaries[path]}
-      {@const wts = shownWorktrees(path)}
-      {@const nWt = visibleWorktrees(path).length}
-      {@const folded = app.config.collapsedRepos.includes(path)}
-      <div
-        class="entry"
-        class:in-section={row.sectionId !== null}
-        data-row
-        class:drop-before={drag?.active && drag.to === i}
-        class:drop-after={drag?.active && drag.to === rows.length && i === rows.length - 1}
-        class:dragged={drag?.active && drag.path === path}
-      >
-      <button
-        class="repo"
-        class:active={isActive(path)}
-        class:parent-active={!isActive(path) && activeEntry === path}
-        onclick={() => !suppressClick && setActiveRepo(path)}
-        onpointerdown={(e) => dragStart(e, path)}
-        onpointermove={dragMove}
-        onpointerup={dragEnd}
-        onpointercancel={() => (drag = null)}
-        oncontextmenu={(e) => repoMenu(e, path)}
-        title={path + (num >= 0 && num < 9 ? `\n${modLabel}${num + 1}` : '') + (filter ? '' : `\n${t('sidebar.dragToReorder')}`)}
-      >
-        <div class="row">
-          {#if nWt}
-            <span
-              class="fold"
-              role="button"
-              tabindex="-1"
-              title={folded ? t('sidebar.showWorktrees', { count: nWt }) : t('sidebar.hideWorktrees')}
-              onclick={(e) => toggleCollapsed(e, path)}
-              onpointerdown={(e) => e.stopPropagation()}
-              onkeydown={() => {}}
-            >{folded ? '▸' : '▾'}</span>
-          {/if}
-          <span class="name grow ellipsis">{repoName(path)}</span>
-          {#if folded && nWt}<span class="wt dim" title={t('sidebar.linkedWorktrees', { count: nWt })}>⧉{nWt}</span>{/if}
-          {#if s?.linked}<span class="wt" title={t('sidebar.linkedWorktree')}>⧉</span>{/if}
-          {#if app.bulk?.pending.includes(path)}<span class="dim" title="{app.bulk.title}…">⋯</span>{/if}
-          {#if bulkError(path)}<span class="err" title={t('sidebar.fetchPullFailed', { error: bulkError(path) ?? '' })}>⚠</span>{/if}
-          {#if s?.conflicts}<span class="badge conflict" title={t('sidebar.conflicts')}>!{s.conflicts}</span>
-          {:else if s?.changes}<span class="badge" title={changesTitle(path)}>{changesLabel(s)}</span>{/if}
-        </div>
-        <div class="row sub">
-          {#if s?.error}
-            <span class="err ellipsis grow">⚠ {s.error}</span>
-          {:else}
-            <span class="branch ellipsis grow">⎇ {s?.branch ?? '…'}</span>
-            {#if s?.state}<span class="state">{stateLabel(s.state)}</span>{/if}
-            {#if s?.ahead}<span class="ab" title={t('sidebar.ahead')}>↑{s.ahead}</span>{/if}
-            {#if s?.behind}<span class="ab" title={t('sidebar.behind')}>↓{s.behind}</span>{/if}
-          {/if}
-        </div>
-      </button>
-      {#each wts as w (w.path)}
-        {@const ws_ = app.summaries[w.path]}
-        <button
-          class="repo wtrow"
-          class:active={isActive(w.path)}
-          onclick={() => setActiveRepo(w.path)}
-          oncontextmenu={(e) => wtMenu(e, path, w)}
-          title={w.path + (w.locked !== null ? `\n${w.locked ? t('sidebar.lockedReason', { reason: w.locked }) : t('sidebar.locked')}` : '')}
+        {@const sec = row.section}
+        {@const folded = row.folded}
+        <div
+          class="section row"
+          data-row
+          class:drop-before={drag?.active && drag.to === i}
+          class:drop-after={drag?.active && drag.to === rows.length && i === rows.length - 1}
+          role="button"
+          tabindex="0"
+          onclick={() => !filter && toggleSection(sec)}
+          onkeydown={(e) => {
+            if (e.key !== 'Enter' && e.key !== ' ') return
+            e.preventDefault()
+            if (!filter) toggleSection(sec)
+          }}
+          oncontextmenu={(e) => sectionMenu(e, sec)}
+          title={folded ? t('sidebar.showSection', { count: row.count }) : t('sidebar.hideSection')}
         >
-          <div class="row">
-            <span class="wt">⧉</span>
-            <span class="name ellipsis grow">{repoName(w.path)}</span>
-            {#if w.locked !== null}<span class="dim" title={t('sidebar.locked')}>🔒</span>{/if}
-            {#if app.bulk?.pending.includes(w.path)}<span class="dim" title="{app.bulk.title}…">⋯</span>{/if}
-            {#if bulkError(w.path)}<span class="err" title={t('sidebar.pullFailed', { error: bulkError(w.path) ?? '' })}>⚠</span>{/if}
-            {#if ws_?.conflicts}<span class="badge conflict" title={t('sidebar.conflicts')}>!{ws_.conflicts}</span>
-            {:else if ws_?.changes}<span class="badge" title={changesTitle(w.path)}>{changesLabel(ws_)}</span>{/if}
-          </div>
-          <div class="row sub">
-            <span class="branch ellipsis grow">⎇ {headLabel(w.branch, w.head)}</span>
-            {#if ws_?.state}<span class="state">{stateLabel(ws_.state)}</span>{/if}
-            {#if ws_?.ahead}<span class="ab" title={t('sidebar.ahead')}>↑{ws_.ahead}</span>{/if}
-            {#if ws_?.behind}<span class="ab" title={t('sidebar.behind')}>↓{ws_.behind}</span>{/if}
-          </div>
-        </button>
-      {/each}
-      </div>
+          <span class="fold">{folded ? '▸' : '▾'}</span>
+          <span class="grow ellipsis">{sec.name}</span>
+          {#if folded && row.attention}<span class="dot" title={t('sidebar.sectionAttention', { count: row.attention })}>●</span>{/if}
+          <span class="dim">{row.count}</span>
+        </div>
+      {:else}
+        {@const path = row.path}
+        {@const num = numbered.indexOf(path)}
+        {@const s = app.summaries[path]}
+        {@const wts = shownWorktrees(path)}
+        {@const nWt = visibleWorktrees(path).length}
+        {@const folded = app.config.collapsedRepos.includes(path)}
+        <div
+          class="entry"
+          class:in-section={row.sectionId !== null}
+          data-row
+          class:drop-before={drag?.active && drag.to === i}
+          class:drop-after={drag?.active && drag.to === rows.length && i === rows.length - 1}
+          class:dragged={drag?.active && drag.path === path}
+        >
+          <button
+            class="repo"
+            class:active={isActive(path)}
+            class:parent-active={!isActive(path) && activeEntry === path}
+            onclick={() => !suppressClick && setActiveRepo(path)}
+            onpointerdown={(e) => dragStart(e, path)}
+            onpointermove={dragMove}
+            onpointerup={dragEnd}
+            onpointercancel={() => (drag = null)}
+            oncontextmenu={(e) => repoMenu(e, path)}
+            title={path + (num >= 0 && num < 9 ? `\n${modLabel}${num + 1}` : '') + (filter ? '' : `\n${t('sidebar.dragToReorder')}`)}
+          >
+            <div class="row">
+              {#if nWt}
+                <span
+                  class="fold"
+                  role="button"
+                  tabindex="-1"
+                  title={folded ? t('sidebar.showWorktrees', { count: nWt }) : t('sidebar.hideWorktrees')}
+                  onclick={(e) => toggleCollapsed(e, path)}
+                  onpointerdown={(e) => e.stopPropagation()}
+                  onkeydown={() => {}}
+                >
+                  {folded ? '▸' : '▾'}
+                </span>
+              {/if}
+              <span class="name grow ellipsis">{repoName(path)}</span>
+              {#if folded && nWt}<span class="wt dim" title={t('sidebar.linkedWorktrees', { count: nWt })}>⧉{nWt}</span>{/if}
+              {#if s?.linked}<span class="wt" title={t('sidebar.linkedWorktree')}>⧉</span>{/if}
+              {#if app.bulk?.pending.includes(path)}<span class="dim" title="{app.bulk.title}…">⋯</span>{/if}
+              {#if bulkError(path)}<span class="err" title={t('sidebar.fetchPullFailed', { error: bulkError(path) ?? '' })}>⚠</span>{/if}
+              {#if s?.conflicts}<span class="badge conflict" title={t('sidebar.conflicts')}>!{s.conflicts}</span>
+              {:else if s?.changes}<span class="badge" title={changesTitle(path)}>{changesLabel(s)}</span>{/if}
+            </div>
+            <div class="row sub">
+              {#if s?.error}
+                <span class="err ellipsis grow">⚠ {s.error}</span>
+              {:else}
+                <span class="branch ellipsis grow">⎇ {s?.branch ?? '…'}</span>
+                {#if s?.state}<span class="state">{stateLabel(s.state)}</span>{/if}
+                {#if s?.ahead}<span class="ab" title={t('sidebar.ahead')}>↑{s.ahead}</span>{/if}
+                {#if s?.behind}<span class="ab" title={t('sidebar.behind')}>↓{s.behind}</span>{/if}
+              {/if}
+            </div>
+          </button>
+          {#each wts as w (w.path)}
+            {@const ws_ = app.summaries[w.path]}
+            <button
+              class="repo wtrow"
+              class:active={isActive(w.path)}
+              onclick={() => setActiveRepo(w.path)}
+              oncontextmenu={(e) => wtMenu(e, path, w)}
+              title={w.path +
+                (w.locked !== null ? `\n${w.locked ? t('sidebar.lockedReason', { reason: w.locked }) : t('sidebar.locked')}` : '')}
+            >
+              <div class="row">
+                <span class="wt">⧉</span>
+                <span class="name ellipsis grow">{repoName(w.path)}</span>
+                {#if w.locked !== null}<span class="dim" title={t('sidebar.locked')}>🔒</span>{/if}
+                {#if app.bulk?.pending.includes(w.path)}<span class="dim" title="{app.bulk.title}…">⋯</span>{/if}
+                {#if bulkError(w.path)}<span class="err" title={t('sidebar.pullFailed', { error: bulkError(w.path) ?? '' })}>⚠</span>{/if}
+                {#if ws_?.conflicts}<span class="badge conflict" title={t('sidebar.conflicts')}>!{ws_.conflicts}</span>
+                {:else if ws_?.changes}<span class="badge" title={changesTitle(w.path)}>{changesLabel(ws_)}</span>{/if}
+              </div>
+              <div class="row sub">
+                <span class="branch ellipsis grow">⎇ {headLabel(w.branch, w.head)}</span>
+                {#if ws_?.state}<span class="state">{stateLabel(ws_.state)}</span>{/if}
+                {#if ws_?.ahead}<span class="ab" title={t('sidebar.ahead')}>↑{ws_.ahead}</span>{/if}
+                {#if ws_?.behind}<span class="ab" title={t('sidebar.behind')}>↓{ws_.behind}</span>{/if}
+              </div>
+            </button>
+          {/each}
+        </div>
       {/if}
     {/each}
     {#if !hasRepos && (filter || !ws.sections?.length)}

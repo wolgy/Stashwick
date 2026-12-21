@@ -25,9 +25,11 @@ export default {
   'git.badStartPoint': 'Point de départ « {value} » non valide : ne doit pas commencer par « - »',
   'git.badStash': 'Remise « {value} » non valide : ne doit pas commencer par « - »',
   'git.badParent': 'Le parent {parent} n’existe pas : le commit a {count} parents',
-  'remote.noBaseBranch': 'Aucune branche de base trouvée : pas de HEAD distant, ni main ni master. Choisissez-en une avec Utiliser comme branche de base… sur une branche distante.',
+  'remote.noBaseBranch':
+    'Aucune branche de base trouvée : pas de HEAD distant, ni main ni master. Choisissez-en une avec Utiliser comme branche de base… sur une branche distante.',
   'remote.prIsBase': '{branch} est la branche de base : une pull request va d’une autre branche vers elle',
-  'remote.noPullRequestPage': 'Stashwick ne connaît pas la page de pull request de {host} (il connaît GitHub, GitLab, Bitbucket, Azure DevOps, Gitea, Forgejo et Codeberg)',
+  'remote.noPullRequestPage':
+    'Stashwick ne connaît pas la page de pull request de {host} (il connaît GitHub, GitLab, Bitbucket, Azure DevOps, Gitea, Forgejo et Codeberg)',
   'app.notWebAddress': 'Pas une adresse web : {url}',
   // stash.rs
   'stash.gone': 'Cette remise n’existe plus : elle a été appliquée et retirée ou supprimée entre-temps.',
@@ -59,8 +61,7 @@ export default {
     'Fusion squash de {branch} dans {target} (Terminer l’arbre de travail) : résolvez les conflits, puis Continuer pour commiter',
   'finish.theBranch': 'la branche',
   'finish.theTarget': 'la cible',
-  'finish.isMain':
-    'Ceci est l’arbre de travail principal : Terminer l’arbre de travail intègre la branche d’un arbre de travail lié.',
+  'finish.isMain': 'Ceci est l’arbre de travail principal : Terminer l’arbre de travail intègre la branche d’un arbre de travail lié.',
   'finish.detached': 'L’arbre de travail est en HEAD détaché : créez d’abord une branche pour ses commits.',
   'op.merge': 'fusion',
   'op.rebase': 'rebase',
@@ -73,12 +74,10 @@ export default {
     many: 'L’arbre de travail contient des modifications non commitées ({count} fichiers) : commitez-les ou abandonnez-les d’abord.',
     other: 'L’arbre de travail contient des modifications non commitées ({count} fichiers) : commitez-les ou abandonnez-les d’abord.',
   },
-  'finish.noTarget':
-    'Aucune branche cible : il n’existe ni main ni master en local (ni branche locale de la branche de base).',
+  'finish.noTarget': 'Aucune branche cible : il n’existe ni main ni master en local (ni branche locale de la branche de base).',
   'finish.noSuchTarget': 'Il n’existe aucune branche locale « {target} » dans laquelle fusionner.',
   'finish.targetIsBranch': 'L’arbre de travail est sur {target}, la branche cible elle-même.',
-  'finish.targetFolderMissing':
-    '{target} est extraite dans {path}, dont le dossier est manquant : purgez d’abord les arbres de travail.',
+  'finish.targetFolderMissing': '{target} est extraite dans {path}, dont le dossier est manquant : purgez d’abord les arbres de travail.',
   'finish.targetInProgress': '{target} est extraite dans {path}, où une opération est en cours ({op}).',
   'finish.targetDirty': {
     one: '{target} est extraite dans {path}, qui contient des modifications non commitées ({count} fichier).',
@@ -95,8 +94,7 @@ export default {
   'finish.noBranchOrTarget': 'Aucune branche ni cible',
   'finish.nothingToMerge': '{target} contient déjà tous les commits de {branch} : rien à fusionner',
   'finish.noRebaseNeeded': '{branch} est déjà basée sur {target} : aucun rebase nécessaire',
-  'finish.cantCheckOut':
-    '{target} n’est extraite nulle part et ne peut pas être extraite dans l’arbre de travail principal : {reason}.',
+  'finish.cantCheckOut': '{target} n’est extraite nulle part et ne peut pas être extraite dans l’arbre de travail principal : {reason}.',
   'finish.checkingOutInMain': '{target} n’est extraite nulle part : extraction dans l’arbre de travail principal',
   'finish.cantFastForward': '{target} ne peut pas être avancée rapidement jusqu’à {branch}.',
   'finish.fastForwardingRef': '{target} n’est extraite nulle part : avance rapide de la branche elle-même',
@@ -116,8 +114,7 @@ export default {
     many: '{branch} est à jour avec {upstream} ({count} commits à pousser)',
     other: '{branch} est à jour avec {upstream} ({count} commits à pousser)',
   },
-  'workspace.diverged':
-    '{branch} et {upstream} ont divergé ({ahead} en avance, {behind} en retard) : fusion ou rebase nécessaire',
+  'workspace.diverged': '{branch} et {upstream} ont divergé ({ahead} en avance, {behind} en retard) : fusion ou rebase nécessaire',
   'workspace.fastForwarded': {
     one: '{branch} : avance rapide de {count} commit depuis {upstream}',
     many: '{branch} : avance rapide de {count} commits depuis {upstream}',
@@ -135,13 +132,16 @@ export default {
   'remote.emptyUrl': 'L’URL est vide.',
   'remote.noRemote': 'Ce dépôt n’a pas de dépôt distant.',
   'remote.unknownWebPage': 'Page web inconnue pour le dépôt distant « {remote} » ({url}).',
-  'remote.pushDiverged': '{target} contient des commits que votre branche n’a pas : le push a été rejeté. Tirez-les d’abord, ou remplacez-les par un push forcé.',
-  'remote.pushStaleLease': '{target} a changé depuis la dernière récupération : le push forcé a été refusé, car il aurait supprimé des commits que vous n’avez pas vus.',
+  'remote.pushDiverged':
+    '{target} contient des commits que votre branche n’a pas : le push a été rejeté. Tirez-les d’abord, ou remplacez-les par un push forcé.',
+  'remote.pushStaleLease':
+    '{target} a changé depuis la dernière récupération : le push forcé a été refusé, car il aurait supprimé des commits que vous n’avez pas vus.',
   'remote.pushRemoteRejected': 'Le serveur a refusé le push vers {target} : {reason}',
   'remote.badExpected': 'Commit non valide pour le push forcé : « {value} » n’est pas un hash de commit complet.',
   'branches.notRemote': '{name} : n’est pas une branche distante',
   'branches.mergeNoSkip': 'Une fusion ne peut pas être passée.',
-  'branches.squashStaged': "Le squash demande un index vide : commitez ou retirez de l'index vos modifications indexées d'abord, sinon elles iraient dans le commit de squash.",
+  'branches.squashStaged':
+    "Le squash demande un index vide : commitez ou retirez de l'index vos modifications indexées d'abord, sinon elles iraient dans le commit de squash.",
   'branches.noTagName': 'Aucun nom de tag indiqué.',
   'log.inMainFailed': 'La vérification de présence dans main a échoué.',
   'log.failed': 'Échec de git log',
@@ -154,8 +154,7 @@ export default {
   'rebase.squashTwo': 'Sélectionnez au moins deux commits à squasher.',
   'rebase.mergeNoSquash': '{commit} est un commit de fusion ; les commits de fusion ne peuvent pas être squashés.',
   'rebase.mergeNoReword': '{commit} est un commit de fusion ; le message d’un commit de fusion ne peut pas être modifié.',
-  'rebase.mergeNoRebase':
-    '{commit} est un commit de fusion ; les commits de fusion ne peuvent pas être rebasés interactivement.',
+  'rebase.mergeNoRebase': '{commit} est un commit de fusion ; les commits de fusion ne peuvent pas être rebasés interactivement.',
   'rebase.mergeNoFixup': '{commit} est un commit de fusion ; un fixup n’est pas possible sur un commit de fusion.',
   'rebase.mergeBetweenSquash':
     'Il y a un commit de fusion ({merge}) entre {from} et HEAD ; un historique contenant des fusions ne peut pas être squashé.',
@@ -166,17 +165,14 @@ export default {
   'rebase.mergeBetweenFixup':
     'Il y a un commit de fusion ({merge}) entre {from} et HEAD ; un fixup n’est pas possible dans un historique contenant des fusions.',
   'rebase.listFailed': 'Impossible de lister les commits à rebaser.',
-  'rebase.branchChanged':
-    'La branche a changé depuis la création de la liste. Rouvrez Rebaser interactivement à partir d’ici….',
+  'rebase.branchChanged': 'La branche a changé depuis la création de la liste. Rouvrez Rebaser interactivement à partir d’ici….',
   'rebase.emptyMessageOf': 'Le message de {commit} est vide.',
   'rebase.squashFirst': '{commit} ne peut pas être en squash : aucun commit avant lui dans lequel le fusionner.',
   'rebase.fixupFirst': '{commit} ne peut pas être en fixup : aucun commit avant lui dans lequel le fusionner.',
-  'rebase.allDropped':
-    'Tous les commits sont supprimés (drop). Conservez-en au moins un (ou utilisez plutôt Réinitialiser).',
+  'rebase.allDropped': 'Tous les commits sont supprimés (drop). Conservez-en au moins un (ou utilisez plutôt Réinitialiser).',
   'rebase.notHead': '{commit} n’est plus le dernier commit (HEAD).',
   'rebase.undoRoot': 'Le premier commit du dépôt ne peut pas être annulé.',
-  'rebase.undoMerge':
-    '{commit} est un commit de fusion ; utilisez plutôt Réinitialiser la branche courante ici….',
+  'rebase.undoMerge': '{commit} est un commit de fusion ; utilisez plutôt Réinitialiser la branche courante ici….',
   'rebase.nothingStaged': 'Rien n’est indexé. Indexez d’abord les modifications à intégrer au commit.',
   'protect.commit': '{commit} est déjà sur {branch}, une branche protégée : son historique ne peut pas être modifié.',
   'protect.amend': 'Le dernier commit est déjà sur {branch}, une branche protégée : il ne peut pas être amendé.',
@@ -224,8 +220,7 @@ export default {
   'watch.notWorkingTree': '{path} : n’est pas un arbre de travail',
   'cli.noSuchPath': '{path} : aucun fichier ou dossier de ce nom',
   'cli.writeFailed': 'Impossible d’écrire {path} : {error}',
-  'cli.notOurs':
-    '{path} existe déjà et n’a pas été installé par Stashwick. Supprimez-le ou renommez-le, puis réessayez.',
+  'cli.notOurs': '{path} existe déjà et n’a pas été installé par Stashwick. Supprimez-le ou renommez-le, puis réessayez.',
   'cli.translocated':
     'Stashwick s’exécute depuis l’image disque ou un emplacement temporaire. Déplacez Stashwick dans le dossier Applications, ouvrez-le depuis cet endroit et réinstallez la commande.',
   'cli.noHome': 'HOME n’est pas défini',

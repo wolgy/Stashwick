@@ -3,7 +3,8 @@ import type { Translation } from '../types'
 
 export default {
   sameCommit: '{a} と {b} は同じコミット ({hash}) を指しています。比較するものはありません。',
-  alreadyContained: '{b} はすでに {a} に含まれているため、マージベース以降に追加されたものはありません。2 つの違いを見るには「直接の差分」に切り替えてください。',
+  alreadyContained:
+    '{b} はすでに {a} に含まれているため、マージベース以降に追加されたものはありません。2 つの違いを見るには「直接の差分」に切り替えてください。',
   ownBaseRemote: '{branch} はベースブランチ自体です。{remote} にないもの (未プッシュのコミット) と未コミットの変更を表示しています。',
   ownBaseLocal: '{branch} はベースブランチ自体です。未コミットの変更のみを表示しています。',
 

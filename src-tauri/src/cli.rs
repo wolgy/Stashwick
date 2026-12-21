@@ -293,7 +293,8 @@ pub fn install_tool(fallback: &Path) -> R<Installed> {
     if let Some(f) = install(&install_dirs(&candidates, shell.as_deref()), &script)? {
         return Ok(Installed { path: f.to_string_lossy().into_owned(), on_path: shell.map(|_| true), command: None });
     }
-    std::fs::create_dir_all(fallback).map_err(|e| msg!("cli.createFailed", path = fallback.display().to_string(), error = e.to_string()))?;
+    std::fs::create_dir_all(fallback)
+        .map_err(|e| msg!("cli.createFailed", path = fallback.display().to_string(), error = e.to_string()))?;
     let f = fallback.join("stashwick");
     write_script(&f, &script)?;
     let command = format!("sudo mkdir -p /usr/local/bin && sudo ln -sf {} /usr/local/bin/stashwick", sh_quote(&f.to_string_lossy()));

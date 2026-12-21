@@ -214,7 +214,9 @@ mod tests {
         assert_eq!(kind_of("Password for 'https://me@github.com': "), PromptKind::Secret);
         assert_eq!(kind_of("Enter passphrase for key '/home/me/.ssh/id_ed25519': "), PromptKind::Secret);
         assert_eq!(
-            kind_of("The authenticity of host 'example.com' can't be established.\nED25519 key fingerprint is SHA256:x.\nAre you sure you want to continue connecting (yes/no/[fingerprint])? "),
+            kind_of(
+                "The authenticity of host 'example.com' can't be established.\nED25519 key fingerprint is SHA256:x.\nAre you sure you want to continue connecting (yes/no/[fingerprint])? "
+            ),
             PromptKind::YesNo
         );
         // the words before " for " decide, not the place after it

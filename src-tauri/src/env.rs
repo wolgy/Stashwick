@@ -237,9 +237,9 @@ pub fn command_with_shell_env(program: &str) -> std::process::Command {
 /// with fork and exec in place of the faster posix_spawn.
 fn command_with(program: &str, vars: &[(String, String)]) -> std::process::Command {
     let path = vars.iter().find(|(k, _)| k == "PATH").map(|(_, v)| v.as_str());
-    let found = path.filter(|_| cfg!(unix) && !program.contains('/')).and_then(|p| {
-        std::env::split_paths(p).filter(|d| d.is_absolute()).map(|d| d.join(program)).find(|f| is_executable(f))
-    });
+    let found = path
+        .filter(|_| cfg!(unix) && !program.contains('/'))
+        .and_then(|p| std::env::split_paths(p).filter(|d| d.is_absolute()).map(|d| d.join(program)).find(|f| is_executable(f)));
     let mut c = match found {
         Some(f) => std::process::Command::new(f),
         None => std::process::Command::new(program),
@@ -305,7 +305,10 @@ mod tests {
         assert_eq!(log(true), "in b");
 
         // outside a git run, the user's own settings stay
-        assert_eq!(inherited_git_vars(&["PATH", "GIT_AUTHOR_NAME", "GIT_EDITOR", "GIT_SSH_COMMAND", "GIT_CONFIG_GLOBAL", "GIT_COMMITTER_DATE"]), ["GIT_COMMITTER_DATE"]);
+        assert_eq!(
+            inherited_git_vars(&["PATH", "GIT_AUTHOR_NAME", "GIT_EDITOR", "GIT_SSH_COMMAND", "GIT_CONFIG_GLOBAL", "GIT_COMMITTER_DATE"]),
+            ["GIT_COMMITTER_DATE"]
+        );
 
         // a newer git with one more repository variable fails here
         let local = git::run_s(&b, &["rev-parse", "--local-env-vars"]).unwrap();

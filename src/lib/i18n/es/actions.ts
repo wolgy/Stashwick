@@ -79,7 +79,8 @@ export default {
   pushStaleLease: {
     one: '{target} cambió desde el último fetch: tiene {count} commit que {branch} no tiene (abajo). Se detuvo el push forzado para no borrarlo sin que lo hayas visto.',
     many: '{target} cambió desde el último fetch: tiene {count} commits que {branch} no tiene (abajo). Se detuvo el push forzado para no borrarlos sin que los hayas visto.',
-    other: '{target} cambió desde el último fetch: tiene {count} commits que {branch} no tiene (abajo). Se detuvo el push forzado para no borrarlos sin que los hayas visto.',
+    other:
+      '{target} cambió desde el último fetch: tiene {count} commits que {branch} no tiene (abajo). Se detuvo el push forzado para no borrarlos sin que los hayas visto.',
   },
   pushRemoteMoved: '{target} cambió desde el último fetch, pero ahora no tiene commits que le falten a {branch}.',
   pushMoreCommits: { one: '…y {count} más', many: '…y {count} más', other: '…y {count} más' },
@@ -87,7 +88,8 @@ export default {
   pushHintPullRebase: 'Traer (rebase) pone los commits de {branch} encima de ellos; después, vuelve a hacer push.',
   pushHintCheckout: 'Para traerlos, haz checkout de {branch} primero.',
   pushHintForceMine: 'Todos son tuyos. Push forzado reemplaza {target} con {branch} y los quita de ahí.',
-  pushHintForceTheirs: '⚠ Algunos son de otras personas. Push forzado los borra de {target}: su trabajo se pierde, salvo que aún lo conserven.',
+  pushHintForceTheirs:
+    '⚠ Algunos son de otras personas. Push forzado los borra de {target}: su trabajo se pierde, salvo que aún lo conserven.',
 
   checkedOutElsewhereTitle: 'La rama tiene checkout en otro árbol de trabajo',
   checkedOutElsewhere:
@@ -96,12 +98,14 @@ export default {
   opCheckout: 'Checkout de {ref}',
   checkedOut: 'Checkout de {ref} hecho',
   carryTitle: '¿Cambiar a {ref} con cambios sin confirmar?',
-  carryMessage: 'Algunos de tus cambios sin confirmar están en archivos que difieren en {ref}, así que git se negó a cambiar. Llevar cambios los guarda en el stash, cambia a {ref} y los vuelve a aplicar allí. Stash y cambiar los deja en el stash.',
+  carryMessage:
+    'Algunos de tus cambios sin confirmar están en archivos que difieren en {ref}, así que git se negó a cambiar. Llevar cambios los guarda en el stash, cambia a {ref} y los vuelve a aplicar allí. Stash y cambiar los deja en el stash.',
   carryChanges: 'Llevar cambios',
   stashAndCheckout: 'Stash y cambiar',
   carryDone: 'Cambiado a {ref} con tus cambios',
   carryStashed: 'Cambiado a {ref}; tus cambios están en el stash',
-  carryConflicts: 'Cambiado a {ref}, pero algunos de tus cambios entran en conflicto: resuelve los conflictos. Los cambios también se conservan en el stash.',
+  carryConflicts:
+    'Cambiado a {ref}, pero algunos de tus cambios entran en conflicto: resuelve los conflictos. Los cambios también se conservan en el stash.',
   carryNotRestored: 'Cambiado a {ref}, pero no se pudieron volver a aplicar tus cambios y se conservan en el stash: {error}',
   carryPartial: 'Cambiado a {ref}, pero solo se volvió a aplicar una parte de tus cambios; todos se conservan en el stash: {error}',
   newBranch: 'Nueva rama',
@@ -131,7 +135,8 @@ export default {
   opMerge: 'Merge de {rev}',
   merged: 'Merge de {rev} completado',
   mergeIntoCount: 'Fusionar {rev} ({count} commits que no están en {current}) en {current}',
-  mergeMethodsHelp: 'Merge: avanza la rama si no tiene commits propios (fast-forward); si no, crea un commit de merge.\nSiempre un commit de merge (--no-ff): los commits fusionados quedan visibles como grupo y se pueden revertir de una vez.\nSquash: todos los cambios en un commit nuevo; los commits de la rama fusionada no entran en esta rama, así que borrarla después requiere Forzar eliminación.',
+  mergeMethodsHelp:
+    'Merge: avanza la rama si no tiene commits propios (fast-forward); si no, crea un commit de merge.\nSiempre un commit de merge (--no-ff): los commits fusionados quedan visibles como grupo y se pueden revertir de una vez.\nSquash: todos los cambios en un commit nuevo; los commits de la rama fusionada no entran en esta rama, así que borrarla después requiere Forzar eliminación.',
   mergeMethodMerge: 'Merge (fast-forward si es posible)',
   mergeMethodNoFf: 'Siempre un commit de merge (--no-ff)',
   mergeMethodSquash: 'Squash en un solo commit',
@@ -206,8 +211,7 @@ export default {
   },
   finishMethodsHelp:
     '• Merge: git merge {branch} donde el destino tiene el checkout.\n• Squash: un único commit nuevo en el destino con todos los cambios de {branch}; a continuación editas su mensaje. Los commits propios de {branch} no quedan entonces en el destino, así que eliminar {branch} necesita -D (forzado).\n• Rebase y luego fast-forward: rebase de {branch} sobre el destino en este árbol de trabajo y luego mover el destino hasta ella.',
-  finishConflictNote:
-    'Si hay un conflicto, se detiene ahí para que lo resuelvas (banner); el árbol de trabajo y la rama se conservan.',
+  finishConflictNote: 'Si hay un conflicto, se detiene ahí para que lo resuelvas (banner); el árbol de trabajo y la rama se conservan.',
   targetBranch: 'Rama destino',
   baseBranchOption: '{branch} (rama base)',
   method: 'Método',
@@ -216,11 +220,9 @@ export default {
   finishDeleteBranch: 'Luego borrar la rama {branch} (-d; -D tras Squash)',
   finishPush: 'Luego hacer push de la rama destino',
   continueEllipsis: 'Continuar…',
-  worktreeLockedUntick:
-    '{worktree} está bloqueado: desbloquéalo primero o desmarca «eliminar el árbol de trabajo».',
+  worktreeLockedUntick: '{worktree} está bloqueado: desbloquéalo primero o desmarca «eliminar el árbol de trabajo».',
   branchKept: '{branch} se conserva: no se puede borrar mientras el árbol de trabajo la tenga en checkout.',
-  mainCantCheckout:
-    '{target} no tiene checkout en ningún sitio y el árbol de trabajo principal no puede hacer su checkout: {problem}.',
+  mainCantCheckout: '{target} no tiene checkout en ningún sitio y el árbol de trabajo principal no puede hacer su checkout: {problem}.',
   squashIntoTitle: 'Squash de {branch} en {target}',
   squashIntoMessage: {
     one: 'Un único commit nuevo en {target} con los cambios de {count} commit.',
@@ -279,10 +281,14 @@ export default {
   useAsBaseTitle: 'Usar {branch} como rama base',
   useAsBaseIntro: 'En {repo}, {branch} pasa a ser la rama base en lugar de {current}:',
   useAsBaseIntroNone: 'En {repo}, {branch} pasa a ser la rama base:',
-  useAsBaseChanges: '• Revisar cambios y Comparar ramas… comparan con ella\n• Finalizar árbol de trabajo fusiona en {local}\n• Sus commits quedan protegidos (sin reescritura ni push forzado)\n• El Log la dibuja como una rama principal',
-  useAsBaseNoLocal: 'Todavía no hay una rama local {local}: hasta que exista, Finalizar árbol de trabajo fusiona en la main o master local.',
-  useAsBaseNote: 'Se guarda en la configuración de Stashwick para este repositorio; git no cambia. Para deshacerlo: clic derecho en {branch} → Volver a la rama base automática.',
-  useAsBaseNoteKept: 'Se guarda en la configuración de Stashwick para este repositorio; git no cambia. {current} sigue protegida. Para deshacerlo: clic derecho en {branch} → Volver a la rama base automática.',
+  useAsBaseChanges:
+    '• Revisar cambios y Comparar ramas… comparan con ella\n• Finalizar árbol de trabajo fusiona en {local}\n• Sus commits quedan protegidos (sin reescritura ni push forzado)\n• El Log la dibuja como una rama principal',
+  useAsBaseNoLocal:
+    'Todavía no hay una rama local {local}: hasta que exista, Finalizar árbol de trabajo fusiona en la main o master local.',
+  useAsBaseNote:
+    'Se guarda en la configuración de Stashwick para este repositorio; git no cambia. Para deshacerlo: clic derecho en {branch} → Volver a la rama base automática.',
+  useAsBaseNoteKept:
+    'Se guarda en la configuración de Stashwick para este repositorio; git no cambia. {current} sigue protegida. Para deshacerlo: clic derecho en {branch} → Volver a la rama base automática.',
   useAsBase: 'Usar como base',
   copyBranchName: 'Copiar nombre de rama',
   copyPath: 'Copiar ruta',
@@ -321,8 +327,7 @@ export default {
   pushedWarningSquash:
     '⚠ Algunos de estos commits ya se enviaron con push a {upstream}. Después del squash tendrás que hacer un push forzado.',
   squashTitle: { one: 'Squash de {count} commit', many: 'Squash de {count} commits', other: 'Squash de {count} commits' },
-  squashExplain:
-    'Los commits se combinan en uno en la posición del más antiguo. Los commits intermedios se reaplican después de él.',
+  squashExplain: 'Los commits se combinan en uno en la posición del más antiguo. Los commits intermedios se reaplican después de él.',
   squash: 'Squash',
   opSquash: { one: 'Squash de {count} commit', many: 'Squash de {count} commits', other: 'Squash de {count} commits' },
   squashed: {
@@ -355,8 +360,7 @@ export default {
   amended: 'Amend del commit completado',
   committed: 'Commit hecho',
   undoCommit: 'Deshacer commit',
-  undoPushedConfirm:
-    '{hash} ya se envió con push a {upstream}. ¿Deshacerlo de todos modos? Después, el push necesitará ser forzado.',
+  undoPushedConfirm: '{hash} ya se envió con push a {upstream}. ¿Deshacerlo de todos modos? Después, el push necesitará ser forzado.',
   opUndoCommit: 'Deshacer el commit {hash}',
   commitUndone: 'Commit deshecho; sus cambios están preparados',
   stageFirst: 'Prepara primero los cambios que quieres incorporar al commit.',
@@ -382,7 +386,8 @@ export default {
   pickNoCommit: 'No hacer commit: solo cambiar los archivos y el índice (--no-commit)',
   pickParent: 'Cambios respecto a',
   pickParentOption: 'Padre {n}: {commit}',
-  pickMergeHelp: 'Es un commit de merge: tiene un padre por cada lado del merge. Sus cambios son la diferencia con el padre que elijas; el padre 1 suele ser la rama en la que se fusionó, así que sus cambios son lo que trajo el merge.',
+  pickMergeHelp:
+    'Es un commit de merge: tiene un padre por cada lado del merge. Sus cambios son la diferencia con el padre que elijas; el padre 1 suele ser la rama en la que se fusionó, así que sus cambios son lo que trajo el merge.',
   pickStaged: 'Cambios aplicados a los archivos y al índice, sin commit',
   // "ours" / "theirs" are git's own names for the two sides, kept in English.
   opAcceptOurs: 'Aceptar ours para {path}',
@@ -434,7 +439,8 @@ export default {
   wtOpen: 'Abrir el nuevo árbol de trabajo en Stashwick',
   wtCopy: 'Copiar archivos ignorados (p. ej. .env), patrones separados por espacios',
   issueLinksTitle: 'Enlaces a incidencias en {repo}',
-  issueLinksHelp: 'En los mensajes de commit, las direcciones web y #123 (y !123 de GitLab) ya son enlaces al sitio del remoto. Aquí puedes añadir las referencias de tu gestor de incidencias, p. ej. SHOP-45 de Jira: un patrón (expresión regular) y el enlace, donde $0 es la coincidencia completa y $1 a $9 sus grupos. Deja el patrón vacío para quitarlo.',
+  issueLinksHelp:
+    'En los mensajes de commit, las direcciones web y #123 (y !123 de GitLab) ya son enlaces al sitio del remoto. Aquí puedes añadir las referencias de tu gestor de incidencias, p. ej. SHOP-45 de Jira: un patrón (expresión regular) y el enlace, donde $0 es la coincidencia completa y $1 a $9 sus grupos. Deja el patrón vacío para quitarlo.',
   issueLinksPattern: 'Patrón',
   issueLinksUrl: 'Enlace',
   issueLinksBadPattern: 'Patrón no válido: {error}',
@@ -444,12 +450,14 @@ export default {
   enterRemoteStart: 'Escribe la rama remota (p. ej. origin/feature) como punto de partida.',
   opAddWorktree: 'Añadir el árbol de trabajo {worktree}',
   worktreeCreated: 'Árbol de trabajo creado: {path}',
-  worktreeCreatedCopied: { one: 'Worktree creado: {path}. Se copió {count} archivo ignorado.', other: 'Worktree creado: {path}. Se copiaron {count} archivos ignorados.' },
+  worktreeCreatedCopied: {
+    one: 'Worktree creado: {path}. Se copió {count} archivo ignorado.',
+    other: 'Worktree creado: {path}. Se copiaron {count} archivos ignorados.',
+  },
   worktreeCopyFailed: 'Worktree creado: {path}, pero no se copiaron todos los archivos ignorados: {error}',
   opRemoveWorktree: 'Eliminar el árbol de trabajo {worktree}',
   worktreeDirtyTitle: 'El árbol de trabajo tiene cambios locales',
-  worktreeDirty:
-    '«{worktree}» tiene archivos modificados o sin seguimiento. ¿Eliminarlo de todos modos? Esos cambios se perderán.',
+  worktreeDirty: '«{worktree}» tiene archivos modificados o sin seguimiento. ¿Eliminarlo de todos modos? Esos cambios se perderán.',
   forceRemove: 'Forzar eliminación',
   opForceRemoveWorktree: 'Forzar la eliminación del árbol de trabajo {worktree}',
   worktreeLocked: 'El árbol de trabajo «{worktree}» está bloqueado. Desbloquéalo primero.',
@@ -460,7 +468,8 @@ export default {
     'Borrar la carpeta del árbol de trabajo\n{path}\n\nSi la rama no está fusionada, se te preguntará antes de borrarla.',
   alsoDeleteBranch: 'Eliminar también la rama «{branch}»',
   alsoDeleteRemoteBranch: 'Eliminar también la rama remota «{branch}»',
-  protectedCommit: '{hash} ya está en una rama protegida (la main, master o rama predeterminada de un remoto, o la rama base elegida): su historial no se puede cambiar.',
+  protectedCommit:
+    '{hash} ya está en una rama protegida (la main, master o rama predeterminada de un remoto, o la rama base elegida): su historial no se puede cambiar.',
   removedWorktreeAndBranch: 'Se eliminaron el árbol de trabajo {worktree} y la rama {branch}',
   removedWorktree: 'Se eliminó el árbol de trabajo {worktree}',
   notInLinkedWorktree: '«{branch}» ya no tiene checkout en ningún árbol de trabajo vinculado.',

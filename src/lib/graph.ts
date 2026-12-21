@@ -139,10 +139,9 @@ export function layoutGraph(commits: Commit[], state: GraphState = newGraphState
   return rows
 }
 
-const LANE_COLORS = [
-  '#4c9aff', '#f5a623', '#36b37e', '#e5556f', '#a77bf3', '#00b8d9', '#ff8b3d', '#8bc34a', '#f06292', '#ffd54f',
-]
+const LANE_COLORS = ['#4c9aff', '#f5a623', '#36b37e', '#e5556f', '#a77bf3', '#00b8d9', '#ff8b3d', '#8bc34a', '#f06292', '#ffd54f']
 /** grey: settled; tan: on main, but only here (a tone none of the lanes has) */
 const MAIN_COLOR = '#8a8f98'
 const LOCAL_MAIN_COLOR = '#b08a5a'
-export const laneColor = (i: number) => (i === MAIN ? MAIN_COLOR : i === LOCAL_MAIN ? LOCAL_MAIN_COLOR : LANE_COLORS[i % LANE_COLORS.length])
+export const laneColor = (i: number) =>
+  i === MAIN ? MAIN_COLOR : i === LOCAL_MAIN ? LOCAL_MAIN_COLOR : LANE_COLORS[i % LANE_COLORS.length]

@@ -16,9 +16,11 @@ export default {
   signInText: 'Antwort',
   signIn: 'Anmelden',
   signInHostTitle: 'Unbekannter Host',
-  signInHostMessage: 'Dies ist die erste Verbindung zu diesem Host. Prüfe seinen Fingerabdruck, bevor du dich verbindest: Einmal akzeptiert, wird er zu deinen bekannten Hosts hinzugefügt.',
+  signInHostMessage:
+    'Dies ist die erste Verbindung zu diesem Host. Prüfe seinen Fingerabdruck, bevor du dich verbindest: Einmal akzeptiert, wird er zu deinen bekannten Hosts hinzugefügt.',
   signInConnect: 'Verbinden',
-  gitTooOld: 'Stashwick braucht Git {min} oder neuer, verwendet wird Git {version}: Worktrees werden nicht aufgelistet. Installiere ein neueres Git oder wähle eines unter Einstellungen → Git-Programm.',
+  gitTooOld:
+    'Stashwick braucht Git {min} oder neuer, verwendet wird Git {version}: Worktrees werden nicht aufgelistet. Installiere ein neueres Git oder wähle eines unter Einstellungen → Git-Programm.',
   reposAdded: { one: '{count} Repository zu {workspace} hinzugefügt', other: '{count} Repositories zu {workspace} hinzugefügt' },
   openRepoFailed: 'Das Repository konnte nicht geöffnet werden',
   repoAdded: '{repo} zu {workspace} hinzugefügt',

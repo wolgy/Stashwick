@@ -81,7 +81,7 @@ test('a CRLF file keeps CRLF in markers, added newlines and typed text', () => {
 
 test('random edits: one-sided and identical changes always merge to the changed side', () => {
   let seed = 42
-  const rnd = (n: number) => ((seed = (seed * 1103515245 + 12345) % 2 ** 31) % n)
+  const rnd = (n: number) => (seed = (seed * 1103515245 + 12345) % 2 ** 31) % n
   const text = (n: number) => Array.from({ length: n }, () => `l${rnd(6)}\n`).join('')
   const edit = (t: string) => {
     const ls = t.split(/(?<=\n)/).filter(Boolean)

@@ -13,7 +13,9 @@
   <div class="cbody mono selectable">
     {#each app.console as c (c.id)}
       <div class="centry" class:fail={!c.ok}>
-        <div><span class="dim">{new Date(c.time).toLocaleTimeString(formatLocale())}</span> <b>{c.title}</b> <span class="dim">{c.repo}</span></div>
+        <div>
+          <span class="dim">{new Date(c.time).toLocaleTimeString(formatLocale())}</span> <b>{c.title}</b> <span class="dim">{c.repo}</span>
+        </div>
         {#if c.output}<pre>{c.output}</pre>{/if}
       </div>
     {:else}

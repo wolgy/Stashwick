@@ -31,7 +31,10 @@ export default {
   copyRevisionNumbers: 'Revisionsnummern kopieren',
   compareTwo: 'Diese 2 Commits vergleichen',
   squashCommits: { one: '{count} Commit squashen…', other: '{count} Commits squashen…' },
-  squashCommitsNoMerges: { one: '{count} Commit squashen… (keine Merge-Commits)', other: '{count} Commits squashen… (keine Merge-Commits)' },
+  squashCommitsNoMerges: {
+    one: '{count} Commit squashen… (keine Merge-Commits)',
+    other: '{count} Commits squashen… (keine Merge-Commits)',
+  },
   showInLogOnly: 'Nur im Log anzeigen',
   jumpToBranchHead: 'Zur Branch-Spitze springen',
   jumpHidden: 'Der Text-, Benutzer- oder Pfadfilter blendet die Spitze von {branch} aus.',
@@ -50,8 +53,10 @@ export default {
   checkedOutInWorktree: 'Ausgecheckt im Worktree {worktree}',
   gone: 'entfernt',
   baseMark: 'Basis',
-  baseTip: 'Basis-Branch, automatisch gefunden (origin/HEAD, sonst main oder master): Änderungen prüfen und Branches vergleichen… vergleichen mit ihm, Worktree abschließen merged in ihn. Einen anderen wählen: Rechtsklick auf einen Remote-Branch → Als Basis-Branch verwenden…',
-  baseTipChosen: 'Basis-Branch, gewählt mit „Als Basis-Branch verwenden…“: Änderungen prüfen und Branches vergleichen… vergleichen mit ihm, Worktree abschließen merged in ihn, und er ist geschützt. Rückgängig: Rechtsklick → Basis-Branch auf automatisch zurücksetzen.',
+  baseTip:
+    'Basis-Branch, automatisch gefunden (origin/HEAD, sonst main oder master): Änderungen prüfen und Branches vergleichen… vergleichen mit ihm, Worktree abschließen merged in ihn. Einen anderen wählen: Rechtsklick auf einen Remote-Branch → Als Basis-Branch verwenden…',
+  baseTipChosen:
+    'Basis-Branch, gewählt mit „Als Basis-Branch verwenden…“: Änderungen prüfen und Branches vergleichen… vergleichen mit ihm, Worktree abschließen merged in ihn, und er ist geschützt. Rückgängig: Rechtsklick → Basis-Branch auf automatisch zurücksetzen.',
   showDiff: 'Diff anzeigen',
   annotateAt: 'Annotieren bei {hash}',
   showHistory: 'Historie anzeigen',
@@ -65,7 +70,8 @@ export default {
   orderDateTip: 'Neueste Commits zuerst, über alle Branches hinweg',
   orderTopoTip: 'Commits jedes Branches zusammen, egal wie alt sie sind',
   firstParent: 'Nur erster Elternteil',
-  firstParentTip: 'Folgt bei Merge-Commits nur dem ersten Elternteil: jeder Merge ist eine Zeile, ohne die Commits, die er mitgebracht hat. Zeigt, was wann in einen Branch gemergt wurde.',
+  firstParentTip:
+    'Folgt bei Merge-Commits nur dem ersten Elternteil: jeder Merge ist eine Zeile, ohne die Commits, die er mitgebracht hat. Zeigt, was wann in einen Branch gemergt wurde.',
   subject: 'Betreff',
   author: 'Autor',
   date: 'Datum',

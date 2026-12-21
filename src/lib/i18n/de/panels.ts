@@ -14,7 +14,8 @@ export default {
   editRemote: 'Bearbeiten…',
   editRemoteTooltip: 'Fetch- / Push-URL ändern',
   noRemotes: 'Keine Remotes. Füge eines hinzu, um zu pushen und zu pullen.',
-  remotesHint: 'Doppelklick ändert die URL, Rechtsklick zum Umbenennen oder Entfernen. Das Entfernen eines Remotes ändert nie etwas auf dem Server.',
+  remotesHint:
+    'Doppelklick ändert die URL, Rechtsklick zum Umbenennen oder Entfernen. Das Entfernen eines Remotes ändert nie etwas auf dem Server.',
 
   stashesTitle: 'Stashes',
   stashChanges: 'Änderungen stashen…',
@@ -30,9 +31,11 @@ export default {
   stashNoFiles: 'Dieser Stash ändert keine Dateien',
   stashUntrackedOmitted: '{count} weitere nicht versionierte Dateien nicht aufgeführt',
   stashBranch: 'Branch…',
-  stashBranchTooltip: 'Neuer Branch dort, wo dieser Stash erstellt wurde, mit dem Stash dort angewendet: für einen Stash, der sich nicht mehr auf den aktuellen Branch anwenden lässt',
+  stashBranchTooltip:
+    'Neuer Branch dort, wo dieser Stash erstellt wurde, mit dem Stash dort angewendet: für einen Stash, der sich nicht mehr auf den aktuellen Branch anwenden lässt',
   stashBranchTitle: 'Neuer Branch aus {ref}',
-  stashBranchHelp: 'Der Branch beginnt beim Commit, auf dem der Stash erstellt wurde, und wird ausgecheckt; der Stash wird dort angewendet und aus der Liste entfernt. Git lehnt ab, wenn nicht committete Änderungen im Weg sind.',
+  stashBranchHelp:
+    'Der Branch beginnt beim Commit, auf dem der Stash erstellt wurde, und wird ausgecheckt; der Stash wird dort angewendet und aus der Liste entfernt. Git lehnt ab, wenn nicht committete Änderungen im Weg sind.',
   stashBranchOk: 'Branch erstellen',
   stashBranchOp: 'Branch {branch} aus Stash {ref}',
   stashBranchDone: '{branch} ausgecheckt, Stash angewendet',

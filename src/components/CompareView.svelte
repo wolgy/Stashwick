@@ -1,7 +1,16 @@
 <script lang="ts">
   import Icon from './Icon.svelte'
   import { untrack } from 'svelte'
-  import { api, type ChangedFile, type Commit, type CompareCommits, type CompareFiles, type CompareMode, type FileDiff, noteDiff } from '../lib/api'
+  import {
+    api,
+    type ChangedFile,
+    type Commit,
+    type CompareCommits,
+    type CompareFiles,
+    type CompareMode,
+    type FileDiff,
+    noteDiff,
+  } from '../lib/api'
   import { app, overlayOpen, showMenu, closeTab, toast, viewedKey, loadViewed, saveViewed, type CompareTarget } from '../lib/store.svelte'
   import { showInLog, showHistory, annotate, reviewWorktree, copyPathMenu, openInEditorItem } from '../lib/actions'
   import { splitter, copyText, splitRemote, short, fmtDate, revLabel, fileLabel, isTyping } from '../lib/ui'
@@ -118,12 +127,24 @@
     if (ownBase) n.push(ownBase)
     if (identical) n.push(t('compare.sameCommit', { a: aName, b: bName, hash: short(commits!.a) }))
     if (files?.note) n.push(files.note)
-    if (!identical && cmp?.mode === 'merge-base' && files?.mode === 'merge-base' && commits && !commits.onlyB.length && commits.onlyA.length && cmp.b !== null)
+    if (
+      !identical &&
+      cmp?.mode === 'merge-base' &&
+      files?.mode === 'merge-base' &&
+      commits &&
+      !commits.onlyB.length &&
+      commits.onlyA.length &&
+      cmp.b !== null
+    )
       n.push(t('compare.alreadyContained', { a: aName, b: bName }))
     return n
   })
   const filesTitle = $derived(
-    !files ? t('compare.changedFiles') : files.mode === 'merge-base' ? t('compare.changesSinceMergeBase', { hash: short(files.base) }) : t('compare.changedFilesDirect'),
+    !files
+      ? t('compare.changedFiles')
+      : files.mode === 'merge-base'
+        ? t('compare.changesSinceMergeBase', { hash: short(files.base) })
+        : t('compare.changedFilesDirect'),
   )
 
   // ───── commits ─────
@@ -149,7 +170,9 @@
     untrack(() => (marks = k ? loadViewed(k) : {}))
   })
   // a mark counts while the file's change is still the one that was marked
-  const viewed = $derived(new Set((files?.files ?? []).filter((f) => f.fingerprint !== undefined && marks[f.path] === f.fingerprint).map((f) => f.path)))
+  const viewed = $derived(
+    new Set((files?.files ?? []).filter((f) => f.fingerprint !== undefined && marks[f.path] === f.fingerprint).map((f) => f.path)),
+  )
   function setViewed(f: ChangedFile, on: boolean) {
     const c = app.compare
     if (!c || !files) return
@@ -168,7 +191,14 @@
     if (k === 'n' || k === 'p') {
       e.preventDefault()
       if (!changesList?.step(k === 'n' ? 1 : -1, true) && files?.files.length)
-        toast('info', viewed.size === files.files.length ? t('compare.allViewed') : k === 'n' ? t('compare.noUnviewedAfter') : t('compare.noUnviewedBefore'))
+        toast(
+          'info',
+          viewed.size === files.files.length
+            ? t('compare.allViewed')
+            : k === 'n'
+              ? t('compare.noUnviewedAfter')
+              : t('compare.noUnviewedBefore'),
+        )
     } else if (k === 'v' && file) {
       e.preventDefault()
       setViewed(file, !viewed.has(file.path))
@@ -182,9 +212,7 @@
     const remote = app.branches.find((b) => b.kind === 'remote' && b.name === cmp.a)
     const local = remote ? splitRemote(remote).branch : cmp.a
     if (local !== br) return null
-    return remote
-      ? t('compare.ownBaseRemote', { branch: br, remote: cmp.a })
-      : t('compare.ownBaseLocal', { branch: br })
+    return remote ? t('compare.ownBaseRemote', { branch: br, remote: cmp.a }) : t('compare.ownBaseLocal', { branch: br })
   })
 
   // ───── files ─────
@@ -195,7 +223,11 @@
   function fileMenu(f: ChangedFile, e: MouseEvent) {
     showMenu(e, [
       { label: t('compare.showDiff'), action: () => openFile(f) },
-      { label: files?.b ? t('compare.annotateAt', { rev: revLabel(cmp?.b ?? files.b) }) : t('compare.annotate'), disabled: f.status === 'D', action: () => annotateFile(f) },
+      {
+        label: files?.b ? t('compare.annotateAt', { rev: revLabel(cmp?.b ?? files.b) }) : t('compare.annotate'),
+        disabled: f.status === 'D',
+        action: () => annotateFile(f),
+      },
       { label: t('compare.showHistory'), disabled: f.status === '?', action: () => showHistory(f.path) },
       openInEditorItem(f.path, cmp?.repo),
       '-',
@@ -210,16 +242,29 @@
   <div class="compare">
     <div class="bar row">
       <RefPicker prefix="A" value={cmp.a} onPick={(v) => v !== null && app.compare && (app.compare.a = v)} />
-      <button class="flat" onclick={swap} disabled={cmp.b === null} title={cmp.b === null ? t('compare.workingTreeOnlyB') : t('compare.swap')}><Icon name="swap" /></button>
+      <button
+        class="flat"
+        onclick={swap}
+        disabled={cmp.b === null}
+        title={cmp.b === null ? t('compare.workingTreeOnlyB') : t('compare.swap')}
+      >
+        <Icon name="swap" />
+      </button>
       <RefPicker prefix="B" value={cmp.b} worktree onPick={(v) => app.compare && (app.compare.b = v)} />
       <div class="seg">
-        <button class:on={cmp.mode === 'merge-base'} onclick={() => setMode('merge-base')} title={t('compare.mergeBaseModeTitle')}>{t('compare.mergeBaseMode')}</button>
-        <button class:on={cmp.mode === 'direct'} onclick={() => setMode('direct')} title={t('compare.directModeTitle')}>{t('compare.directMode')}</button>
+        <button class:on={cmp.mode === 'merge-base'} onclick={() => setMode('merge-base')} title={t('compare.mergeBaseModeTitle')}>
+          {t('compare.mergeBaseMode')}
+        </button>
+        <button class:on={cmp.mode === 'direct'} onclick={() => setMode('direct')} title={t('compare.directModeTitle')}>
+          {t('compare.directMode')}
+        </button>
       </div>
       <span class="grow"></span>
       {#if loading}<span class="dim small">{t('compare.comparing')}</span>{/if}
       {#if files?.mergeBase && files.mode === 'merge-base'}
-        <span class="dim small" title={t('compare.mergeBaseTitle', { hash: files.mergeBase })}>{t('compare.mergeBase')} <span class="mono">{short(files.mergeBase)}</span></span>
+        <span class="dim small" title={t('compare.mergeBaseTitle', { hash: files.mergeBase })}>
+          {t('compare.mergeBase')} <span class="mono">{short(files.mergeBase)}</span>
+        </span>
       {/if}
       <button class="flat" onclick={() => reviewWorktree(cmp.repo)} title={t('compare.reviewTitle')}>{t('compare.review')}</button>
       <button class="flat" onclick={() => closeTab('compare')} title={t('common.close')}><Icon name="close" /></button>
@@ -230,11 +275,21 @@
       <div class="left" style="width:{left.size}px">
         <div class="commits" style="height:{top.size}px">
           <div class="ctabs row">
-            <button class:on={tab === 'b'} onclick={() => (tab = 'b')} title={t('compare.commitsOnlyInTitle', { inRef: bName, notRef: aName })}>
-              <span class="ellipsis">{t('compare.commitsOnlyIn', { inRef: bName, notRef: aName })}</span> <span class="badge">{count(commits?.onlyB, commits?.moreB)}</span>
+            <button
+              class:on={tab === 'b'}
+              onclick={() => (tab = 'b')}
+              title={t('compare.commitsOnlyInTitle', { inRef: bName, notRef: aName })}
+            >
+              <span class="ellipsis">{t('compare.commitsOnlyIn', { inRef: bName, notRef: aName })}</span>
+              <span class="badge">{count(commits?.onlyB, commits?.moreB)}</span>
             </button>
-            <button class:on={tab === 'a'} onclick={() => (tab = 'a')} title={t('compare.commitsOnlyInTitle', { inRef: aName, notRef: bName })}>
-              <span class="ellipsis">{t('compare.commitsOnlyIn', { inRef: aName, notRef: bName })}</span> <span class="badge">{count(commits?.onlyA, commits?.moreA)}</span>
+            <button
+              class:on={tab === 'a'}
+              onclick={() => (tab = 'a')}
+              title={t('compare.commitsOnlyInTitle', { inRef: aName, notRef: bName })}
+            >
+              <span class="ellipsis">{t('compare.commitsOnlyIn', { inRef: aName, notRef: bName })}</span>
+              <span class="badge">{count(commits?.onlyA, commits?.moreA)}</span>
             </button>
           </div>
           <div class="clist">
@@ -245,7 +300,12 @@
             {/if}
             {#each list as c (c.hash)}
               <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-              <div class="crow row" onclick={() => showInLog(c.hash)} oncontextmenu={(e) => commitMenu(c, e)} title={`${c.subject}\n${short(c.hash)} · ${c.author} · ${fmtDate(c.time)}\n\n${t('compare.clickToShowInLog')}`}>
+              <div
+                class="crow row"
+                onclick={() => showInLog(c.hash)}
+                oncontextmenu={(e) => commitMenu(c, e)}
+                title={`${c.subject}\n${short(c.hash)} · ${c.author} · ${fmtDate(c.time)}\n\n${t('compare.clickToShowInLog')}`}
+              >
                 <span class="subject ellipsis grow" class:dim={c.parents.length > 1}>{c.subject}</span>
                 {#each c.refs.slice(0, 2) as r}<span class="ref {r.kind}" class:current={r.current}>{r.name}</span>{/each}
                 <span class="muted ellipsis author">{c.author}</span>
@@ -270,7 +330,13 @@
               onOpen={(f) => openFile(f)}
               onMenu={fileMenu}
               title={filesTitle}
-              empty={files ? (identical ? t('compare.sameCommitEmpty') : t('compare.noDifferences')) : loading ? t('compare.comparing') : ''}
+              empty={files
+                ? identical
+                  ? t('compare.sameCommitEmpty')
+                  : t('compare.noDifferences')
+                : loading
+                  ? t('compare.comparing')
+                  : ''}
             />
           {/if}
         </div>
@@ -283,7 +349,8 @@
           title={file ? fileLabel(file) : ''}
           blameSides={file && files && cmp
             ? {
-                old: file.status === 'A' || file.status === '?' ? null : { repo: cmp.repo, path: file.origPath ?? file.path, rev: files.base },
+                old:
+                  file.status === 'A' || file.status === '?' ? null : { repo: cmp.repo, path: file.origPath ?? file.path, rev: files.base },
                 new: file.status === 'D' ? null : { repo: cmp.repo, path: file.path, rev: files.b },
               }
             : undefined}

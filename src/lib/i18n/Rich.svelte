@@ -9,4 +9,6 @@
   const parts = $derived(tRich(k, p))
 </script>
 
-{#each parts as s, i (i)}{#if s.tag === 'code'}<code>{s.text}</code>{:else if s.tag === 'b'}<b>{s.text}</b>{:else if s.tag === 'em'}<em>{s.text}</em>{:else if s.tag === 'kbd'}<kbd>{s.text}</kbd>{:else}{s.text}{/if}{/each}
+{#each parts as s, i (i)}{#if s.tag === 'code'}<code>{s.text}</code>{:else if s.tag === 'b'}<b>{s.text}</b>{:else if s.tag === 'em'}<em>
+      {s.text}
+    </em>{:else if s.tag === 'kbd'}<kbd>{s.text}</kbd>{:else}{s.text}{/if}{/each}

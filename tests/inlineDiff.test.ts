@@ -10,13 +10,19 @@ const changed = (d: LineDeco) => (d.segs ?? []).filter((s) => s.k).map((s) => `$
 
 test('lines only added or only deleted keep their kind', () => {
   const d = decos([' ', 'a'], ['+', 'b'], [' ', 'c'], ['-', 'd'])
-  assert.deepEqual(d.map((x) => x.kind), [null, 'add', null, 'del'])
+  assert.deepEqual(
+    d.map((x) => x.kind),
+    [null, 'add', null, 'del'],
+  )
   assert.ok(d.every((x) => x.segs === null))
 })
 
 test('a deleted line followed by an added one is a modification with word highlights', () => {
   const d = decos(['-', 'const total = price * qty'], ['+', 'const total = price * quantity'])
-  assert.deepEqual(d.map((x) => x.kind), ['mod', 'mod'])
+  assert.deepEqual(
+    d.map((x) => x.kind),
+    ['mod', 'mod'],
+  )
   assert.deepEqual(changed(d[0]), ['mod:qty'])
   assert.deepEqual(changed(d[1]), ['mod:quantity'])
 })
@@ -38,14 +44,23 @@ test('whole lines inserted or deleted around a changed line keep their own kind'
 
 test('an inserted line before an indented changed line', () => {
   const h = decorateHunk([L('-', '  call(x)'), L('+', '  prepare()'), L('+', '  call(y)')])
-  assert.deepEqual(h.decos.map((x) => x.kind), ['mod', 'add', 'mod'])
+  assert.deepEqual(
+    h.decos.map((x) => x.kind),
+    ['mod', 'add', 'mod'],
+  )
   assert.deepEqual(changed(h.decos[2]), ['mod:y'])
-  assert.deepEqual(h.rows, [[null, 1], [0, 2]]) // side by side, the pair shares a row
+  assert.deepEqual(h.rows, [
+    [null, 1],
+    [0, 2],
+  ]) // side by side, the pair shares a row
 })
 
 test('a completely rewritten line has no word highlights', () => {
   const d = decos(['-', 'alpha beta'], ['+', 'gamma delta'])
-  assert.deepEqual(d.map((x) => x.kind), ['mod', 'mod'])
+  assert.deepEqual(
+    d.map((x) => x.kind),
+    ['mod', 'mod'],
+  )
   assert.ok(d.every((x) => x.segs === null))
 })
 
@@ -68,7 +83,10 @@ test('segments rebuild the original text', () => {
 test('only the first limit lines are decorated', () => {
   const h = decorateHunk([L(' ', 'a'), L('-', 'b'), L('+', 'c')], 2)
   assert.equal(h.decos.length, 2)
-  assert.deepEqual(h.rows, [[0, 0], [1, null]])
+  assert.deepEqual(h.rows, [
+    [0, 0],
+    [1, null],
+  ])
 })
 
 test('continuous scripts (Chinese, Japanese…) are compared a character at a time', () => {
@@ -87,7 +105,10 @@ test('text moved to the next line of a modified block still matches', () => {
     ['+', ' * in a race (someone changed the items) compute runs once more.'],
     ['+', ' * a line of its own'],
   )
-  assert.deepEqual(d.map((x) => x.kind), ['mod', 'mod', 'mod', 'mod', 'add'])
+  assert.deepEqual(
+    d.map((x) => x.kind),
+    ['mod', 'mod', 'mod', 'mod', 'add'],
+  )
   assert.deepEqual(changed(d[0]), ['mod:order'])
   assert.deepEqual(changed(d[1]), ['del:, never writes wrong data'])
   assert.deepEqual(changed(d[2]), ['add:see PlanInputs, '])
@@ -129,7 +150,13 @@ test('a block too long to diff as one is diffed pair by pair, an over-long line 
   assert.deepEqual(changed(d[0]), ['mod:old0'])
   assert.deepEqual(changed(d[23]), ['mod:new11'])
   const long = decos(['-', `${words(300, 'x')} a`], ['+', `${words(300, 'x')} b`])
-  assert.deepEqual(long.map((x) => [x.kind, x.segs]), [['mod', null], ['mod', null]])
+  assert.deepEqual(
+    long.map((x) => [x.kind, x.segs]),
+    [
+      ['mod', null],
+      ['mod', null],
+    ],
+  )
 })
 
 test('an added comment marker or a removed indent is inserted / deleted, not replaced', () => {

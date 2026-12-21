@@ -26,7 +26,8 @@ fn lock_keys(paths: &[&str], shared: bool) -> Vec<String> {
 
 fn with_locks<S: AsRef<str>, T>(paths: &[S], shared: bool, f: impl FnOnce() -> T) -> T {
     let paths: Vec<&str> = paths.iter().map(|p| p.as_ref()).collect();
-    let locks: Vec<Arc<Mutex<()>>> = lock_keys(&paths, shared).into_iter().map(|k| lock(&REPO_LOCKS).entry(k).or_default().clone()).collect();
+    let locks: Vec<Arc<Mutex<()>>> =
+        lock_keys(&paths, shared).into_iter().map(|k| lock(&REPO_LOCKS).entry(k).or_default().clone()).collect();
     let _guards: Vec<_> = locks.iter().map(|l| lock(l)).collect();
     let _own: Vec<_> = paths.iter().map(|p| crate::watch::own_op(p)).collect();
     f()

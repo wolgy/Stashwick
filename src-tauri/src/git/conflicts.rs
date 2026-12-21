@@ -39,7 +39,8 @@ pub fn conflict_versions(repo: &Path, path: &str) -> R<ConflictVersions> {
     };
     // Non-UTF-8 text (Latin-1, GBK…) would be corrupted by the lossy round
     // trip through the editor, so treat it like binary: pick a side only.
-    let binary = too_large || [&b, &o, &t, &w].iter().any(|x| x.as_ref().is_some_and(|v| v.contains(&0) || std::str::from_utf8(v).is_err()));
+    let binary =
+        too_large || [&b, &o, &t, &w].iter().any(|x| x.as_ref().is_some_and(|v| v.contains(&0) || std::str::from_utf8(v).is_err()));
     let st = repo_state(repo)?;
     let s = |v: Option<Vec<u8>>| v.map(|x| lossy(&x));
     Ok(ConflictVersions {

@@ -4,7 +4,9 @@ import { linkify } from '../src/lib/links.ts'
 
 const gh = { issue: 'https://github.com/acme/shop/issues/{n}', mergeRequest: null }
 const linked = (text: string, ...args: Parameters<typeof linkify> extends [string, ...infer R] ? R : never) =>
-  linkify(text, ...args).filter((s) => s.url).map((s) => [s.text, s.url])
+  linkify(text, ...args)
+    .filter((s) => s.url)
+    .map((s) => [s.text, s.url])
 
 test('web addresses, without the sentence punctuation after them', () => {
   assert.deepEqual(linked('See https://example.com/a?b=1#x. Also (http://x.org/p).', null, null), [
@@ -16,7 +18,12 @@ test('web addresses, without the sentence punctuation after them', () => {
   // also inside brackets of the sentence's own
   assert.deepEqual(linked('(see https://x.org/a_(b)). Done', null, null)[0][0], 'https://x.org/a_(b)')
   // and the text around is kept whole
-  assert.equal(linkify('a https://x.org b', null, null).map((s) => s.text).join(''), 'a https://x.org b')
+  assert.equal(
+    linkify('a https://x.org b', null, null)
+      .map((s) => s.text)
+      .join(''),
+    'a https://x.org b',
+  )
 })
 
 test('#123 on its own, not inside words, entities or addresses', () => {

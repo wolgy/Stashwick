@@ -33,7 +33,8 @@ export default {
   stashBranch: 'Rama…',
   stashBranchTooltip: 'Nueva rama donde se creó este stash, con el stash aplicado allí: para un stash que ya no se aplica a la rama actual',
   stashBranchTitle: 'Nueva rama desde {ref}',
-  stashBranchHelp: 'La rama empieza en el commit donde se creó el stash y se hace checkout; el stash se aplica allí y se quita de la lista. Git se niega si hay cambios sin confirmar en medio.',
+  stashBranchHelp:
+    'La rama empieza en el commit donde se creó el stash y se hace checkout; el stash se aplica allí y se quita de la lista. Git se niega si hay cambios sin confirmar en medio.',
   stashBranchOk: 'Crear rama',
   stashBranchOp: 'Rama {branch} desde el stash {ref}',
   stashBranchDone: 'Checkout de {branch} con el stash aplicado',

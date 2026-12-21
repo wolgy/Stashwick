@@ -20,14 +20,28 @@
     if (repo()) {
       app.refsToken
       stashesEdited
-      api.stashList(repo()!)
+      api
+        .stashList(repo()!)
         .then((s) => ((stashes = s), (stashError = '')))
         .catch((e) => ((stashes = []), (stashError = String(e))))
     }
   })
   async function stashAct(action: StashAction, s: StashEntry) {
-    if (action === 'drop' && !(await confirm(t('panels.dropStashTitle'), t('panels.dropStashConfirm', { ref: s.ref, message: s.message }), t('panels.dropStashOk'), true))) return
-    const title = { pop: t('panels.stashPopOp', { ref: s.ref }), apply: t('panels.stashApplyOp', { ref: s.ref }), drop: t('panels.stashDropOp', { ref: s.ref }) }[action]
+    if (
+      action === 'drop' &&
+      !(await confirm(
+        t('panels.dropStashTitle'),
+        t('panels.dropStashConfirm', { ref: s.ref, message: s.message }),
+        t('panels.dropStashOk'),
+        true,
+      ))
+    )
+      return
+    const title = {
+      pop: t('panels.stashPopOp', { ref: s.ref }),
+      apply: t('panels.stashApplyOp', { ref: s.ref }),
+      drop: t('panels.stashDropOp', { ref: s.ref }),
+    }[action]
     await op(title, (r) => api.stashAction(r, action, s.hash))
     if (action !== 'apply') stashesEdited++
   }
@@ -41,7 +55,9 @@
     })
     const name = r?.name?.trim()
     if (!name) return
-    await op(t('panels.stashBranchOp', { ref: s.ref, branch: name }), (x) => api.stashBranch(x, s.hash, name), { success: t('panels.stashBranchDone', { branch: name }) })
+    await op(t('panels.stashBranchOp', { ref: s.ref, branch: name }), (x) => api.stashBranch(x, s.hash, name), {
+      success: t('panels.stashBranchDone', { branch: name }),
+    })
     stashesEdited++
   }
 
@@ -70,7 +86,8 @@
     diff = null
     if (!o) return
     const id = ++contentReq
-    api.stashContent(o.repo, o.hash)
+    api
+      .stashContent(o.repo, o.hash)
       .then((c) => {
         if (id !== contentReq) return
         content = c
@@ -101,7 +118,11 @@
   <button class="flat" onclick={() => stashAct('drop', s)} title={t('panels.stashDeleteTooltip')}><Icon name="trash" /></button>
 {/snippet}
 
-<Panel title={open ? `${open.ref}: ${open.message}` : t('panels.stashesTitle')} size={open ? 'huge' : 'normal'} onclose={() => (app.stashOpen = false)}>
+<Panel
+  title={open ? `${open.ref}: ${open.message}` : t('panels.stashesTitle')}
+  size={open ? 'huge' : 'normal'}
+  onclose={() => (app.stashOpen = false)}
+>
   {#snippet heading()}
     {#if open}
       <button class="flat back-btn" onclick={() => (opened = null)} title={t('panels.stashBackTooltip')}><Icon name="previous" /></button>
@@ -128,7 +149,9 @@
           <div class="empty dim">{t('panels.stashLoading')}</div>
         {:else}
           <ChangedFiles files={content.files} selected={file?.path ?? null} onOpen={openFile} empty={t('panels.stashNoFiles')} />
-          {#if content.untrackedOmitted}<div class="empty dim small">{t('panels.stashUntrackedOmitted', { count: content.untrackedOmitted })}</div>{/if}
+          {#if content.untrackedOmitted}<div class="empty dim small">
+              {t('panels.stashUntrackedOmitted', { count: content.untrackedOmitted })}
+            </div>{/if}
         {/if}
       </div>
       <div class="splitter" use:splitter={filesPane.drag}></div>
@@ -146,7 +169,9 @@
           <span class="mono dim">{s.ref}</span>
           <span class="grow ellipsis" title={s.message}>{s.message}</span>
           <span class="dim small">{fmtDate(s.time)}</span>
-          <button onclick={() => (opened = { repo: repo()!, hash: s.hash })} title={t('panels.stashShowTooltip')}>{t('panels.stashShow')}</button>
+          <button onclick={() => (opened = { repo: repo()!, hash: s.hash })} title={t('panels.stashShowTooltip')}>
+            {t('panels.stashShow')}
+          </button>
           {@render stashButtons(s)}
         </div>
       {:else}

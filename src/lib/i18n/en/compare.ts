@@ -4,9 +4,11 @@ import type { Area } from '../types'
 export default {
   // notes above the lists; `{a}` and `{b}` are the compared revisions (branch names, HEAD…)
   sameCommit: '{a} and {b} point to the same commit ({hash}): there is nothing to compare.',
-  alreadyContained: '{b} is already contained in {a}, so it adds nothing since the merge base. Switch to Direct diff to see how the two differ.',
+  alreadyContained:
+    '{b} is already contained in {a}, so it adds nothing since the merge base. Switch to Direct diff to see how the two differ.',
   /** `{branch}` is the checked-out branch, `{remote}` its remote counterpart (e.g. origin/main) */
-  ownBaseRemote: "{branch} is the base branch itself: this shows what it has that {remote} doesn't (unpushed commits) and its uncommitted changes.",
+  ownBaseRemote:
+    "{branch} is the base branch itself: this shows what it has that {remote} doesn't (unpushed commits) and its uncommitted changes.",
   ownBaseLocal: '{branch} is the base branch itself: this shows only its uncommitted changes.',
 
   changedFiles: 'Changed files',

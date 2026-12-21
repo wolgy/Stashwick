@@ -1,7 +1,7 @@
 //! Compare two revisions, or one with the working tree.
 
+use super::diff::{Src, diff_view, tree_diff, with_images};
 use super::*;
-use super::diff::{diff_view, tree_diff, with_images, Src};
 
 str_enum!(
     /// Compare A with B: "merge-base" diffs merge-base(A, B) → B, "direct" diffs A → B.
@@ -420,10 +420,18 @@ mod tests {
         assert_eq!(c.merge_base.as_deref(), Some(base.as_str()));
         assert!(!c.more_a && !c.more_b);
         let swapped = compare_commits(&r, "feat", Some("main")).unwrap();
-        assert_eq!((subjects(&swapped.only_b), subjects(&swapped.only_a)), (vec!["m1".to_string()], vec!["f2".to_string(), "f1".to_string()]));
+        assert_eq!(
+            (subjects(&swapped.only_b), subjects(&swapped.only_a)),
+            (vec!["m1".to_string()], vec!["f2".to_string(), "f1".to_string()])
+        );
 
         // merge-base mode shows only what feat added; direct mode also shows main's b.txt change (reversed)
-        let list = |f: &CompareFiles| f.files.iter().map(|x| format!("{} {}{}", x.status, x.orig_path.as_deref().map(|o| format!("{o} → ")).unwrap_or_default(), x.path)).collect::<Vec<_>>();
+        let list = |f: &CompareFiles| {
+            f.files
+                .iter()
+                .map(|x| format!("{} {}{}", x.status, x.orig_path.as_deref().map(|o| format!("{o} → ")).unwrap_or_default(), x.path))
+                .collect::<Vec<_>>()
+        };
         let mb = compare_files(&r, "main", Some("feat"), CompareMode::MergeBase).unwrap();
         assert_eq!((mb.mode.as_str(), mb.base.as_str(), mb.note.is_none()), ("merge-base", base.as_str(), true));
         assert_eq!(list(&mb), ["M a.txt", "A img.bin", "A new.txt", "R r.txt → s.txt"]);
@@ -513,7 +521,10 @@ mod tests {
         fs::write(wt.join("new.txt"), "n1\n").unwrap();
         let fps = |wt: &Path| -> HashMap<String, String> {
             let f = compare_files(wt, "main", None, CompareMode::MergeBase).unwrap();
-            f.files.into_iter().map(|f| (format!("{} {}", f.status, f.path), f.fingerprint.expect("compare files have a fingerprint"))).collect()
+            f.files
+                .into_iter()
+                .map(|f| (format!("{} {}", f.status, f.path), f.fingerprint.expect("compare files have a fingerprint")))
+                .collect()
         };
         let first = fps(&wt);
         let mut keys: Vec<_> = first.keys().cloned().collect();
@@ -525,7 +536,10 @@ mod tests {
         fs::write(wt.join("new.txt"), "n1\nn2\n").unwrap();
         let second = fps(&wt);
         assert_ne!(second["? new.txt"], first["? new.txt"]);
-        assert_eq!((&second["M a.txt"], &second["M b.txt"], &second["D gone.txt"]), (&first["M a.txt"], &first["M b.txt"], &first["D gone.txt"]));
+        assert_eq!(
+            (&second["M a.txt"], &second["M b.txt"], &second["D gone.txt"]),
+            (&first["M a.txt"], &first["M b.txt"], &first["D gone.txt"])
+        );
         // a modified tracked file changes; staging it (same content) keeps its fingerprint
         fs::write(wt.join("b.txt"), "b local 2\n").unwrap();
         let third = fps(&wt);
@@ -541,7 +555,14 @@ mod tests {
         assert_ne!(fourth["M a.txt"], first["M a.txt"]);
         assert_eq!(fourth["? new.txt"], second["? new.txt"]);
         // the same file content compared as a branch (committed side) matches across calls too
-        let committed = |r: &Path| compare_files(r, "main", Some("agent"), CompareMode::MergeBase).unwrap().files.into_iter().map(|f| (f.path, f.fingerprint.unwrap())).collect::<HashMap<_, _>>();
+        let committed = |r: &Path| {
+            compare_files(r, "main", Some("agent"), CompareMode::MergeBase)
+                .unwrap()
+                .files
+                .into_iter()
+                .map(|f| (f.path, f.fingerprint.unwrap()))
+                .collect::<HashMap<_, _>>()
+        };
         assert_eq!(committed(&r), committed(&r));
         let before = committed(&r)["a.txt"].clone();
         fs::write(wt.join("a.txt"), "a agent 3\n").unwrap();

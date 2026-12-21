@@ -1,7 +1,17 @@
 <script lang="ts">
   import { app, showMenu, copyName } from '../lib/store.svelte'
   import type { BranchInfo } from '../lib/api'
-  import { branchMenuItems, tagMenuItems, newBranch, checkoutRevision, checkout, checkoutTag, newWorktree, otherWorktree, compareBranches } from '../lib/actions'
+  import {
+    branchMenuItems,
+    tagMenuItems,
+    newBranch,
+    checkoutRevision,
+    checkout,
+    checkoutTag,
+    newWorktree,
+    otherWorktree,
+    compareBranches,
+  } from '../lib/actions'
   import { filterRefs, listNav, fmtDate, short, isCopyKey } from '../lib/ui'
   import { tick } from 'svelte'
   import { t } from '../lib/i18n'
@@ -38,8 +48,7 @@
       e.preventDefault()
       copyName(all[active].name)
       close()
-    }
-    else if (e.key === 'Enter' && all[active]) {
+    } else if (e.key === 'Enter' && all[active]) {
       const b = all[active]
       close()
       if (isTag(b)) checkoutTag(b)
@@ -59,19 +68,69 @@
     <input bind:this={input} type="text" placeholder={t('refs.searchPlaceholder')} bind:value={q} onkeydown={onKey} spellcheck="false" />
     <div class="list">
       {#if !q}
-        <button class="item act" onclick={() => { close(); newBranch() }}>＋ {t('refs.newBranch')}</button>
-        <button class="item act" onclick={() => { close(); checkoutRevision() }}>⎋ {t('refs.checkoutTagOrRevision')}</button>
-        <button class="item act" onclick={() => { close(); compareBranches() }}>⇄ {t('refs.compareBranches')}</button>
-        <button class="item act" onclick={() => { close(); newWorktree() }}>⧉ {t('refs.newWorktree')}</button>
-        <button class="item act" onclick={() => { close(); app.worktreesOpen = true }}>⧉ {t('refs.manageWorktrees')}</button>
-        <button class="item act" onclick={() => { close(); app.remotesOpen = true }}>⇅ {t('refs.manageRemotes')}</button>
+        <button
+          class="item act"
+          onclick={() => {
+            close()
+            newBranch()
+          }}
+        >
+          ＋ {t('refs.newBranch')}
+        </button>
+        <button
+          class="item act"
+          onclick={() => {
+            close()
+            checkoutRevision()
+          }}
+        >
+          ⎋ {t('refs.checkoutTagOrRevision')}
+        </button>
+        <button
+          class="item act"
+          onclick={() => {
+            close()
+            compareBranches()
+          }}
+        >
+          ⇄ {t('refs.compareBranches')}
+        </button>
+        <button
+          class="item act"
+          onclick={() => {
+            close()
+            newWorktree()
+          }}
+        >
+          ⧉ {t('refs.newWorktree')}
+        </button>
+        <button
+          class="item act"
+          onclick={() => {
+            close()
+            app.worktreesOpen = true
+          }}
+        >
+          ⧉ {t('refs.manageWorktrees')}
+        </button>
+        <button
+          class="item act"
+          onclick={() => {
+            close()
+            app.remotesOpen = true
+          }}
+        >
+          ⇅ {t('refs.manageRemotes')}
+        </button>
       {/if}
       {#if locals.length}<div class="section-title">{t('refs.local')}</div>{/if}
       {#each locals as b, i (b.full)}
         <button class="item" class:active={active === i} onclick={(e) => openMenu(b, e)} onmouseenter={() => (active = i)}>
           <span class="star">{b.current ? '◆' : ''}</span>
           <span class="name ellipsis grow" class:cur={b.current}>{b.name}</span>
-          {#if otherWorktree(b)}<span class="ab" title={t('refs.checkedOutInWorktree', { worktree: b.worktree ?? '' })}>⧉ {t('refs.worktree')}</span>{/if}
+          {#if otherWorktree(b)}<span class="ab" title={t('refs.checkedOutInWorktree', { worktree: b.worktree ?? '' })}>
+              ⧉ {t('refs.worktree')}
+            </span>{/if}
           {#if b.ahead}<span class="ab">↑{b.ahead}</span>{/if}
           {#if b.behind}<span class="ab">↓{b.behind}</span>{/if}
           {#if b.upstream}<span class="dim up ellipsis">{b.gone ? t('refs.upstreamGone') : b.upstream}</span>{/if}
@@ -80,7 +139,13 @@
       {/each}
       {#if remotes.length}<div class="section-title">{t('refs.remote')}</div>{/if}
       {#each remotes as b, i (b.full)}
-        <button class="item" class:active={active === locals.length + i} onclick={(e) => openMenu(b, e)} onmouseenter={() => (active = locals.length + i)} title={fmtDate(b.time)}>
+        <button
+          class="item"
+          class:active={active === locals.length + i}
+          onclick={(e) => openMenu(b, e)}
+          onmouseenter={() => (active = locals.length + i)}
+          title={fmtDate(b.time)}
+        >
           <span class="star"></span>
           <span class="name ellipsis grow">{b.name}</span>
           <span class="chev">›</span>

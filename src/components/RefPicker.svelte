@@ -30,7 +30,8 @@
     const out: Item[] = []
     if (worktree && (fuzzyMatch(q, 'working tree') || fuzzyMatch(q, t('common.workingTree'))))
       out.push({ key: 'wt', value: null, text: t('common.workingTree'), hint: t('refs.hintWorkingTree') })
-    for (const b of refs.locals) out.push({ key: b.full, value: b.name, text: b.name, hint: b.current ? t('refs.hintCurrent') : t('refs.hintLocal') })
+    for (const b of refs.locals)
+      out.push({ key: b.full, value: b.name, text: b.name, hint: b.current ? t('refs.hintCurrent') : t('refs.hintLocal') })
     for (const b of refs.remotes) out.push({ key: b.full, value: b.name, text: b.name, hint: t('refs.hintRemote') })
     for (const b of refs.tags) out.push({ key: b.full, value: b.name, text: b.name, hint: t('refs.hintTag') })
     // anything else git understands: a hash, HEAD~3, a stash…
@@ -75,7 +76,11 @@
 </script>
 
 <div class="picker">
-  <button class="pbtn" onclick={show} title={value === null ? t('refs.pickerTitleWorkingTree', { prefix }) : t('refs.pickerTitle', { prefix, rev: value })}>
+  <button
+    class="pbtn"
+    onclick={show}
+    title={value === null ? t('refs.pickerTitleWorkingTree', { prefix }) : t('refs.pickerTitle', { prefix, rev: value })}
+  >
     <span class="dim">{prefix}</span>
     <span class="ellipsis mono">{revLabel(value)}</span>
     <span class="dim">▾</span>
@@ -87,7 +92,13 @@
       <input bind:this={input} type="text" placeholder={t('refs.pickerPlaceholder')} bind:value={q} onkeydown={onKey} spellcheck="false" />
       <div class="list" bind:this={list}>
         {#each items as it, i (it.key)}
-          <button class="item" class:active={active === i} class:cur={it.value === value} onclick={() => pick(it)} onmouseenter={() => (active = i)}>
+          <button
+            class="item"
+            class:active={active === i}
+            class:cur={it.value === value}
+            onclick={() => pick(it)}
+            onmouseenter={() => (active = i)}
+          >
             <span class="name ellipsis grow">{it.text}</span>
             <span class="dim hint">{it.hint}</span>
           </button>

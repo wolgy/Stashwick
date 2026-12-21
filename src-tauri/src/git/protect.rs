@@ -5,9 +5,9 @@
 //! pull with rebase, Finish Worktree by rebase), force-push to such a branch or delete it on the
 //! remote. A local `main` is not protected: commits on it that aren't pushed yet can still be changed.
 
-use super::*;
 use super::finish::is_ancestor;
 use super::log::default_branches;
+use super::*;
 
 /// The protected branches' full ref names, whether they exist or not: `main` and `master` of each
 /// remote in `remotes` (their names; matched whole, so `origin/feature/main` is not one) and each

@@ -1,12 +1,12 @@
 //! Branches and tags: list, check out, create, delete, merge, rebase, reset.
 
-use super::*;
-use super::finish::{current_branch, end_pending_squash, squash_merge, Squashed};
+use super::finish::{Squashed, current_branch, end_pending_squash, squash_merge};
 use super::log::{commit_parents, default_branches};
+use super::protect::{ensure_rebase_keeps_protected, protected_names};
 use super::remote::{split_remote, split_remote_ref};
 use super::repo::{has_branch, has_conflicts, nothing_staged, run_checkout};
-use super::protect::{ensure_rebase_keeps_protected, protected_names};
 use super::workspace::base_ref;
+use super::*;
 
 str_enum!(
     /// A branch list entry: `Stash` is refs/stash (the latest stash; the frontend only keeps its hash).
@@ -235,8 +235,8 @@ fn parse_branches(raw: &str, remotes: &[String]) -> Vec<BranchInfo> {
             worktree: if f[6].is_empty() { None } else { Some(f[6].into()) },
             annotated: kind == BranchKind::Tag && f[7] == "tag",
             subject: f[8].into(),
-            protected: false, // branches()
-            base: false,      // branches()
+            protected: false,  // branches()
+            base: false,       // branches()
             base_local: false, // branches()
         });
     }
@@ -258,11 +258,7 @@ pub fn checkout(repo: &Path, name: &str, kind: CheckoutKind) -> R<String> {
             local = split_remote_ref(repo, name)?.1;
             // `origin/--x` passes the check above; its branch half becomes an argument of its own
             not_option("branch", &local)?;
-            if has_branch(repo, &local) {
-                &["checkout", &local]
-            } else {
-                &["checkout", "-b", &local, "--track", name]
-            }
+            if has_branch(repo, &local) { &["checkout", &local] } else { &["checkout", "-b", &local, "--track", name] }
         }
         CheckoutKind::Tag | CheckoutKind::Commit => &["checkout", "--detach", name],
         CheckoutKind::Local => &["checkout", name],
@@ -344,11 +340,7 @@ pub fn checkout_carry(repo: &Path, name: &str, kind: CheckoutKind, carry: bool) 
 pub fn create_branch(repo: &Path, name: &str, start: &str, do_checkout: bool) -> R<String> {
     not_option("branch name", name)?;
     let start = if start.is_empty() { "HEAD" } else { not_option("start point", start)? };
-    if do_checkout {
-        run_checkout(repo, || run_op(repo, &["checkout", "-b", name, start]))
-    } else {
-        run_op(repo, &["branch", name, start])
-    }
+    if do_checkout { run_checkout(repo, || run_op(repo, &["checkout", "-b", name, start])) } else { run_op(repo, &["branch", name, start]) }
 }
 
 pub fn delete_branch(repo: &Path, name: &str, kind: BranchScope, force: bool) -> R<String> {
@@ -545,11 +537,7 @@ pub fn reset(repo: &Path, hash: &str, mode: ResetMode) -> R<String> {
 pub fn create_tag(repo: &Path, name: &str, rev: &str, message: &str) -> R<String> {
     not_option("tag name", name)?;
     not_option("revision", rev)?;
-    if message.trim().is_empty() {
-        run_op(repo, &["tag", name, rev])
-    } else {
-        run_op(repo, &["tag", "-a", name, "-m", message, rev])
-    }
+    if message.trim().is_empty() { run_op(repo, &["tag", name, rev]) } else { run_op(repo, &["tag", "-a", name, "-m", message, rev]) }
 }
 
 fn tag_args<'a>(remote: &'a str, name: &str) -> R<(&'a str, String)> {
@@ -688,7 +676,9 @@ mod tests {
         let d = tmp_repo("branch-tags");
         sh(&d, &["commit", "-q", "--allow-empty", "-m", "one"]);
         sh(&d, &["tag", "-a", "v1", "-m", "first release"]);
-        let tags = |d: &Path| branches(d).unwrap().into_iter().filter(|b| b.kind == "tag").map(|b| (b.name, b.annotated, b.subject)).collect::<Vec<_>>();
+        let tags = |d: &Path| {
+            branches(d).unwrap().into_iter().filter(|b| b.kind == "tag").map(|b| (b.name, b.annotated, b.subject)).collect::<Vec<_>>()
+        };
         assert_eq!(tags(&d), [("v1".to_string(), true, "first release".to_string())]);
         assert_eq!(tags(&d).len(), 1, "from what was kept");
         // a new tag, and one moved: read again
@@ -737,7 +727,18 @@ mod tests {
         commit_with(&r, &[("f.txt", "a\nb\nc\n"), ("g.txt", "x\n")], "base");
         sh(&r, &["checkout", "-q", "-b", "side"]);
         fs::write(r.join("f.txt"), "a\nSIDE\nc\n").unwrap();
-        sh(&r, &["commit", "-q", "-a", "--author=Orig <orig@example.com>", "--date=2020-01-02T03:04:05Z", "-m", "pick one\n\n#123 keep this line\nbody"]);
+        sh(
+            &r,
+            &[
+                "commit",
+                "-q",
+                "-a",
+                "--author=Orig <orig@example.com>",
+                "--date=2020-01-02T03:04:05Z",
+                "-m",
+                "pick one\n\n#123 keep this line\nbody",
+            ],
+        );
         commit_with(&r, &[("g.txt", "y\n")], "pick two");
         sh(&r, &["checkout", "-q", "main"]);
         commit_with(&r, &[("f.txt", "a\nMAIN\nc\n")], "main change");
@@ -761,7 +762,11 @@ mod tests {
             assert!(prepared.contains(&format!("{} Conflicts:\n{}\tf.txt", comment.unwrap_or("#"), comment.unwrap_or("#"))), "{prepared}");
             resolve(&r);
             sequencer(&r, SequencerOp::Merge, SequencerAction::Continue).unwrap();
-            assert_eq!(run_s(&r, &["log", "-1", "--format=%P%n%B"]).unwrap().lines().skip(1).collect::<Vec<_>>(), ["Merge branch 'side'", ""], "{comment:?}");
+            assert_eq!(
+                run_s(&r, &["log", "-1", "--format=%P%n%B"]).unwrap().lines().skip(1).collect::<Vec<_>>(),
+                ["Merge branch 'side'", ""],
+                "{comment:?}"
+            );
             assert_eq!(run_s(&r, &["log", "-1", "--format=%P"]).unwrap().split_whitespace().count(), 2, "a merge commit");
             assert_eq!(status(&r).unwrap().state.kind, "");
             let _ = fs::remove_dir_all(&r);
@@ -779,7 +784,10 @@ mod tests {
         assert_eq!(status(&r).unwrap().state.kind, "");
         assert_eq!(subjects_of(&r), ["pick two", "pick one", "main change", "base"]);
         assert_eq!(run_s(&r, &["log", "-1", "--format=%B", "HEAD~1"]).unwrap().trim_end(), "pick one\n\n#123 keep this line\nbody");
-        assert_eq!(run_s(&r, &["log", "-1", "--format=%an <%ae> %ad", "--date=iso-strict", "HEAD~1"]).unwrap().trim(), "Orig <orig@example.com> 2020-01-02T03:04:05Z");
+        assert_eq!(
+            run_s(&r, &["log", "-1", "--format=%an <%ae> %ad", "--date=iso-strict", "HEAD~1"]).unwrap().trim(),
+            "Orig <orig@example.com> 2020-01-02T03:04:05Z"
+        );
         assert_eq!(fs::read_to_string(r.join("g.txt")).unwrap(), "y\n");
 
         // one commit (no sequencer state to continue)
@@ -888,8 +896,13 @@ mod tests {
         // lightweight vs annotated: the hash is the commit, the subject the tag message or commit subject
         let tag_list = |r: &Path| branches(r).unwrap().into_iter().filter(|b| b.kind == "tag").collect::<Vec<_>>();
         let tags = tag_list(&r);
-        let get = |l: &[BranchInfo], n: &str| l.iter().find(|t| t.name == n).map(|t| (t.hash.clone(), t.annotated, t.time, t.subject.clone()));
-        let names = |l: &[BranchInfo]| { let mut v: Vec<String> = l.iter().map(|t| t.name.clone()).collect(); v.sort(); v };
+        let get =
+            |l: &[BranchInfo], n: &str| l.iter().find(|t| t.name == n).map(|t| (t.hash.clone(), t.annotated, t.time, t.subject.clone()));
+        let names = |l: &[BranchInfo]| {
+            let mut v: Vec<String> = l.iter().map(|t| t.name.clone()).collect();
+            v.sort();
+            v
+        };
         assert_eq!(names(&tags), ["light", "rel/v2", "v1"]);
         let light = get(&tags, "light").unwrap();
         assert_eq!((light.0.as_str(), light.1, light.3.as_str()), (c1.as_str(), false, "first"));

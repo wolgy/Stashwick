@@ -1,13 +1,74 @@
 import { open } from '@tauri-apps/plugin-dialog'
 import { listen } from '@tauri-apps/api/event'
-import { api, type BranchScope, type CheckoutKind, type ErrorCode, type BulkProgress, type BulkResult, type PullGroup, type BlameCommit, type BranchInfo, type Commit, type CompareMode, type FinishMethod, type FinishPlan, type FinishResult, type RebaseStep, type MergeMethod, type PickOptions, type Remote, type ResetMode, type SequencerAction, type Worktree, type WorktreeMode } from './api'
 import {
-  app, op, newOpId, cancelDone, dialog, confirm, promptText, repo, toast, openWorktree, forgetRepoPath, saveConfig, addRepoPaths, workspace, openCompare, logConsole, refreshAll, visibleWorktrees, stateOp, openInEditor, openInTerminal, logFilter, copyName, listedRepo, type MenuItem, type Field,
+  api,
+  type BranchScope,
+  type CheckoutKind,
+  type ErrorCode,
+  type BulkProgress,
+  type BulkResult,
+  type PullGroup,
+  type BlameCommit,
+  type BranchInfo,
+  type Commit,
+  type CompareMode,
+  type FinishMethod,
+  type FinishPlan,
+  type FinishResult,
+  type RebaseStep,
+  type MergeMethod,
+  type PickOptions,
+  type Remote,
+  type ResetMode,
+  type SequencerAction,
+  type Worktree,
+  type WorktreeMode,
+} from './api'
+import {
+  app,
+  op,
+  newOpId,
+  cancelDone,
+  dialog,
+  confirm,
+  promptText,
+  repo,
+  toast,
+  openWorktree,
+  forgetRepoPath,
+  saveConfig,
+  addRepoPaths,
+  workspace,
+  openCompare,
+  logConsole,
+  refreshAll,
+  visibleWorktrees,
+  stateOp,
+  openInEditor,
+  openInTerminal,
+  logFilter,
+  copyName,
+  listedRepo,
+  type MenuItem,
+  type Field,
 } from './store.svelte'
 import { t } from './i18n'
 import type { TrackerLink } from './links'
 import { reposIn, mapRepos, sectionById } from './sections'
-import { samePath, normPath, joinPath, parentDir, resolvePath, splitRemote, short, repoName, splitPath, sourceRoot, jvmReference, deletableUpstream } from './ui'
+import {
+  samePath,
+  normPath,
+  joinPath,
+  parentDir,
+  resolvePath,
+  splitRemote,
+  short,
+  repoName,
+  splitPath,
+  sourceRoot,
+  jvmReference,
+  deletableUpstream,
+} from './ui'
 
 export async function fetchAll() {
   await op(t('actions.opFetch'), (r, cancel) => api.fetch(r, cancel), { success: t('actions.fetchedAll'), cancellable: true })
@@ -100,11 +161,33 @@ async function runBulk(title: string, paths: string[], call: (run: number) => Pr
 
 /** Console title of one repository's result in a Fetch All / Pull All run. */
 const outcomeTitle = (o: BulkResult['outcome'], p: { title: string; repo: string }) =>
-  t(({ fetched: 'actions.bulkRepoFetched', updated: 'actions.bulkRepoUpdated', 'up-to-date': 'actions.bulkRepoUpToDate', skipped: 'actions.bulkRepoSkipped', error: 'actions.bulkRepoFailed' } as const)[o], p)
+  t(
+    (
+      {
+        fetched: 'actions.bulkRepoFetched',
+        updated: 'actions.bulkRepoUpdated',
+        'up-to-date': 'actions.bulkRepoUpToDate',
+        skipped: 'actions.bulkRepoSkipped',
+        error: 'actions.bulkRepoFailed',
+      } as const
+    )[o],
+    p,
+  )
 
 /** How many repositories had an outcome, for the result toast ("2 updated"). */
 const outcomeCount = (o: BulkResult['outcome'], count: number) =>
-  t(({ fetched: 'actions.bulkCountFetched', updated: 'actions.bulkCountUpdated', 'up-to-date': 'actions.bulkCountUpToDate', skipped: 'actions.bulkCountSkipped', error: 'actions.bulkCountFailed' } as const)[o], { count })
+  t(
+    (
+      {
+        fetched: 'actions.bulkCountFetched',
+        updated: 'actions.bulkCountUpdated',
+        'up-to-date': 'actions.bulkCountUpToDate',
+        skipped: 'actions.bulkCountSkipped',
+        error: 'actions.bulkCountFailed',
+      } as const
+    )[o],
+    { count },
+  )
 
 /**
  * One Console entry per repository that did something worth reading, flags on skipped/failed rows,
@@ -160,7 +243,11 @@ export async function pullWorkspace(section: string | null = null) {
   if (!repos.length) return
   const title = sec ? t('actions.pullSectionTitle', { section: sec.name }) : t('actions.pullAllTitle')
   const groups: PullGroup[] = repos.map((r) => ({ repo: r, worktrees: visibleWorktrees(r).map((w) => w.path) }))
-  await runBulk(title, groups.flatMap((g) => [g.repo, ...g.worktrees]), (run) => api.pullRepos(run, groups))
+  await runBulk(
+    title,
+    groups.flatMap((g) => [g.repo, ...g.worktrees]),
+    (run) => api.pullRepos(run, groups),
+  )
 }
 
 /** Fetch one repository or worktree (Overview row). */
@@ -193,8 +280,14 @@ export async function pushDialog(branch: string | null = null, presetForce = fal
       if (!commits.length) message = t('actions.pushNothing', { branch: br, upstream: info.upstream })
       else {
         const p = { branch: br, upstream: info.upstream }
-        message = commits.length > shown ? t('actions.pushOutgoingMore', { ...p, count: shown }) : t('actions.pushOutgoing', { ...p, count: commits.length })
-        detail = commits.slice(0, shown).map((c) => `${short(c.hash)}  ${c.subject}`).join('\n')
+        message =
+          commits.length > shown
+            ? t('actions.pushOutgoingMore', { ...p, count: shown })
+            : t('actions.pushOutgoing', { ...p, count: commits.length })
+        detail = commits
+          .slice(0, shown)
+          .map((c) => `${short(c.hash)}  ${c.subject}`)
+          .join('\n')
         if (commits.length > shown) detail += '\n…'
       }
       if (info.behind) message += '\n' + t('actions.pushBehind', { count: info.behind })
@@ -220,7 +313,8 @@ export async function pushDialog(branch: string | null = null, presetForce = fal
     ok: t('actions.push'),
   })
   if (!res) return
-  if (res.force && !(await confirm(t('actions.forcePush'), t('actions.forcePushConfirm', { branch: br }), t('actions.forcePush'), true))) return
+  if (res.force && !(await confirm(t('actions.forcePush'), t('actions.forcePushConfirm', { branch: br }), t('actions.forcePush'), true)))
+    return
   await pushOp(branch, br, !!res.force, !!res.tags)
 }
 
@@ -254,7 +348,9 @@ async function pushRejected(branch: string | null, br: string, tags: boolean, er
     await dialog({ title, message: t('actions.pushServerRefused'), detail: err, ok: t('common.close'), cancel: null })
     return
   }
-  const d = await op(t('actions.opPushDiagnose', { branch: br }), (x, cancel) => api.pushDiagnosis(x, branch, cancel), { cancellable: true })
+  const d = await op(t('actions.opPushDiagnose', { branch: br }), (x, cancel) => api.pushDiagnosis(x, branch, cancel), {
+    cancellable: true,
+  })
   if (!d) return
   const p = { target: d.target, branch: br, count: d.remoteOnlyCount }
   const rebase = app.config.settings.pullRebase
@@ -276,7 +372,9 @@ async function pushRejected(branch: string | null, br: string, tags: boolean, er
           : t('actions.pushHintForceTheirs', p),
   ]
   const more = d.remoteOnlyCount - d.remoteOnly.length
-  const detail = d.remoteOnly.map((c) => `${short(c.hash)}  ${c.author}  ${c.subject}`).join('\n') + (more > 0 ? '\n' + t('actions.pushMoreCommits', { count: more }) : '')
+  const detail =
+    d.remoteOnly.map((c) => `${short(c.hash)}  ${c.author}  ${c.subject}`).join('\n') +
+    (more > 0 ? '\n' + t('actions.pushMoreCommits', { count: more }) : '')
   const pullLabel = t(rebase ? 'actions.opPullRebase' : 'actions.opPullMerge')
   const force = { label: t('actions.forcePush'), danger: true }
   const main = canPull ? { label: pullLabel } : canForce ? force : null
@@ -316,7 +414,13 @@ export async function checkout(b: { name: string; kind: BranchInfo['kind'] | 'co
   }
   const wt = otherWorktree(b)
   if (wt) {
-    if (await confirm(t('actions.checkedOutElsewhereTitle'), t('actions.checkedOutElsewhere', { branch: b.name, path: wt }), t('actions.openWorktree')))
+    if (
+      await confirm(
+        t('actions.checkedOutElsewhereTitle'),
+        t('actions.checkedOutElsewhere', { branch: b.name, path: wt }),
+        t('actions.openWorktree'),
+      )
+    )
       await openWorktree(wt)
     return
   }
@@ -363,7 +467,9 @@ export async function newBranch(start = '', startLabel = '') {
   })
   const name = r?.name?.trim()
   if (!name) return
-  await op(t('actions.opNewBranch', { branch: name }), (x) => api.createBranch(x, name, start, !!r!.checkout), { success: t('actions.created', { branch: name }) })
+  await op(t('actions.opNewBranch', { branch: name }), (x) => api.createBranch(x, name, start, !!r!.checkout), {
+    success: t('actions.created', { branch: name }),
+  })
 }
 
 export async function checkoutRevision() {
@@ -390,7 +496,8 @@ export async function deleteBranch(b: BranchInfo) {
 }
 
 /** Whether `name` is a protected remote branch (a remote's main, master or default branch, e.g. origin/main). */
-const isProtectedBranch = (name: string | null | undefined) => !!name && app.branches.some((x) => x.kind === 'remote' && x.name === name && x.protected)
+const isProtectedBranch = (name: string | null | undefined) =>
+  !!name && app.branches.some((x) => x.kind === 'remote' && x.name === name && x.protected)
 
 /** Delete a branch (`-d`); when it isn't fully merged, offer to force it. True when it was deleted. */
 async function deleteBranchNamed(name: string, kind: BranchScope) {
@@ -416,11 +523,16 @@ export async function mergeInto(rev: string) {
   if (app.status?.state.kind) return toast('error', t('actions.finishCurrentFirst'))
   const cur = app.status?.branch ?? 'HEAD'
   // its commits not in the current branch, oldest first: the count, and a squash's message
-  const incoming = await api.compareCommits(r0, 'HEAD', rev).then((c) => c.onlyB.map((x) => x.subject).reverse(), () => null)
+  const incoming = await api.compareCommits(r0, 'HEAD', rev).then(
+    (c) => c.onlyB.map((x) => x.subject).reverse(),
+    () => null,
+  )
   const res = await dialog({
     title: t('actions.merge'),
     message:
-      (incoming ? t('actions.mergeIntoCount', { rev, current: cur, count: incoming.length }) : t('actions.mergeConfirm', { rev, current: cur })) +
+      (incoming
+        ? t('actions.mergeIntoCount', { rev, current: cur, count: incoming.length })
+        : t('actions.mergeConfirm', { rev, current: cur })) +
       '\n\n' +
       t('actions.mergeMethodsHelp'),
     fields: [
@@ -474,7 +586,10 @@ export async function newTag(rev: string, label: string) {
       label: t('actions.pushAfterCreating'),
       type: 'select',
       value: '',
-      options: [{ value: '', label: t('actions.dontPush') }, ...remotes.map((x) => ({ value: x, label: t('actions.pushTo', { remote: x }) }))],
+      options: [
+        { value: '', label: t('actions.dontPush') },
+        ...remotes.map((x) => ({ value: x, label: t('actions.pushTo', { remote: x }) })),
+      ],
     })
   const r = await dialog({ title: t('actions.newTagOn', { target: label }), fields, ok: t('actions.createTag') })
   const name = r?.name?.trim()
@@ -482,7 +597,10 @@ export async function newTag(rev: string, label: string) {
   const ok = await op(t('actions.opTag', { tag: name }), (x) => api.createTag(x, name, rev, r!.message ?? ''))
   const remote = remotes.length === 1 ? (r!.push ? def : '') : String(r!.push ?? '')
   if (ok !== undefined && remote)
-    await op(t('actions.opPushTag', { tag: name, remote }), (x, cancel) => api.pushTag(x, remote, name, cancel), { success: t('actions.pushedTo', { tag: name, remote }), cancellable: true })
+    await op(t('actions.opPushTag', { tag: name, remote }), (x, cancel) => api.pushTag(x, remote, name, cancel), {
+      success: t('actions.pushedTo', { tag: name, remote }),
+      cancellable: true,
+    })
 }
 
 // ───────── tags ─────────
@@ -510,7 +628,15 @@ async function pickRemote(title: string, message: string, ok: string, danger = f
   const res = await dialog({
     title,
     message,
-    fields: [{ key: 'remote', label: t('actions.remote'), type: 'select', value: remotes.def, options: remotes.list.map((x) => ({ value: x, label: x })) }],
+    fields: [
+      {
+        key: 'remote',
+        label: t('actions.remote'),
+        type: 'select',
+        value: remotes.def,
+        options: remotes.list.map((x) => ({ value: x, label: x })),
+      },
+    ],
     ok,
     danger,
   })
@@ -524,15 +650,24 @@ export async function checkoutTag(tag: TagRef) {
 }
 
 export async function pushTag(tag: TagRef) {
-  const remote = await pickRemote(t('actions.pushTagTitle', { tag: tag.name }), t('actions.pushTagMessage', { tag: tag.name, hash: short(tag.hash) }), t('actions.push'))
+  const remote = await pickRemote(
+    t('actions.pushTagTitle', { tag: tag.name }),
+    t('actions.pushTagMessage', { tag: tag.name, hash: short(tag.hash) }),
+    t('actions.push'),
+  )
   if (remote)
-    await op(t('actions.opPushTag', { tag: tag.name, remote }), (r, cancel) => api.pushTag(r, remote, tag.name, cancel), { success: t('actions.pushedTo', { tag: tag.name, remote }), cancellable: true })
+    await op(t('actions.opPushTag', { tag: tag.name, remote }), (r, cancel) => api.pushTag(r, remote, tag.name, cancel), {
+      success: t('actions.pushedTo', { tag: tag.name, remote }),
+      cancellable: true,
+    })
 }
 
 async function deleteTag(tag: TagRef) {
   const msg = t('actions.deleteTagConfirm', { tag: tag.name })
   if (!(await confirm(t('actions.deleteTagTitle'), msg, t('common.delete'), true))) return
-  await op(t('actions.opDeleteTag', { tag: tag.name }), (r) => api.deleteTag(r, tag.name), { success: t('actions.deletedTag', { tag: tag.name }) })
+  await op(t('actions.opDeleteTag', { tag: tag.name }), (r) => api.deleteTag(r, tag.name), {
+    success: t('actions.deletedTag', { tag: tag.name }),
+  })
 }
 
 export async function deleteRemoteTag(tag: TagRef) {
@@ -632,7 +767,13 @@ export async function editIssueLinks(path: string) {
     message: t('actions.issueLinksHelp'),
     fields: [
       { key: 'pattern', label: t('actions.issueLinksPattern'), type: 'text', value: cur?.pattern ?? '', placeholder: '[A-Z]+-\\d+' },
-      { key: 'url', label: t('actions.issueLinksUrl'), type: 'text', value: cur?.url ?? '', placeholder: 'https://acme.atlassian.net/browse/$0' },
+      {
+        key: 'url',
+        label: t('actions.issueLinksUrl'),
+        type: 'text',
+        value: cur?.url ?? '',
+        placeholder: 'https://acme.atlassian.net/browse/$0',
+      },
     ],
     ok: t('common.save'),
   })
@@ -697,8 +838,15 @@ export async function useAsBaseBranch(b: BranchInfo) {
   // Finish Worktree merges into a local branch: without one of this name it keeps its target (see local_base)
   const noLocal = app.branches.some((x) => x.kind === 'local' && x.name === local) ? '' : `\n\n${t('actions.useAsBaseNoLocal', { local })}`
   // the automatic base, when it is a remote branch, is protected whatever the choice
-  const note = current?.kind === 'remote' ? t('actions.useAsBaseNoteKept', { current: current.name, branch: b.name }) : t('actions.useAsBaseNote', { branch: b.name })
-  const ok = await confirm(t('actions.useAsBaseTitle', { branch: b.name }), `${intro}\n${t('actions.useAsBaseChanges', { local })}${noLocal}\n\n${note}`, t('actions.useAsBase'))
+  const note =
+    current?.kind === 'remote'
+      ? t('actions.useAsBaseNoteKept', { current: current.name, branch: b.name })
+      : t('actions.useAsBaseNote', { branch: b.name })
+  const ok = await confirm(
+    t('actions.useAsBaseTitle', { branch: b.name }),
+    `${intro}\n${t('actions.useAsBaseChanges', { local })}${noLocal}\n\n${note}`,
+    t('actions.useAsBase'),
+  )
   if (ok && repo() === r) await setChosenBase(r, b.name)
 }
 
@@ -731,7 +879,8 @@ export async function reviewWorktree(path: string) {
 
 // ───────── finish a worktree ─────────
 
-const methodLabel = (m: FinishMethod) => (m === 'merge' ? t('actions.methodMerge') : m === 'squash' ? t('actions.methodSquash') : t('actions.methodRebase'))
+const methodLabel = (m: FinishMethod) =>
+  m === 'merge' ? t('actions.methodMerge') : m === 'squash' ? t('actions.methodSquash') : t('actions.methodRebase')
 
 /** Squash message offered: the only subject, or the oldest as the title with every subject listed. */
 function squashMessage(branch: string, subjects: string[]) {
@@ -744,7 +893,9 @@ function finishWhere(p: FinishPlan) {
   const target = p.target ?? ''
   if (p.targetCheckout) return t('actions.finishWhereCheckedOut', { target, checkout: repoName(p.targetCheckout) })
   if (p.mainProblem) return t('actions.finishWhereMainProblem', { target, problem: p.mainProblem })
-  return p.mainBranch ? t('actions.finishWhereMain', { target, mainBranch: p.mainBranch }) : t('actions.finishWhereMainDetached', { target })
+  return p.mainBranch
+    ? t('actions.finishWhereMain', { target, mainBranch: p.mainBranch })
+    : t('actions.finishWhereMainDetached', { target })
 }
 
 /** Show why a worktree can't be finished; with uncommitted changes, offer to open it to commit. */
@@ -779,7 +930,9 @@ export async function finishWorktree(path: string) {
   const res = await dialog({
     title: t('actions.finishWorktreeTitle', { worktree: repoName(path) }),
     message:
-      (plan.target ? t('actions.finishLand', { branch, count: plan.ahead, target: plan.target }) : t('actions.finishLandNoTarget', { branch, count: plan.ahead })) +
+      (plan.target
+        ? t('actions.finishLand', { branch, count: plan.ahead, target: plan.target })
+        : t('actions.finishLandNoTarget', { branch, count: plan.ahead })) +
       '\n' +
       t('actions.finishMethodsHelp', { branch }) +
       '\n\n' +
@@ -830,7 +983,8 @@ export async function finishWorktree(path: string) {
   }
   // decided by the backend (finish_plan), which does what it says
   const checkoutMain = method === 'merge' ? (noFf ? plan.mainCheckout.mergeNoFf : plan.mainCheckout.merge) : plan.mainCheckout[method]
-  if (checkoutMain && plan.mainProblem) return finishRefused(path, plan, [t('actions.mainCantCheckout', { target, problem: plan.mainProblem })])
+  if (checkoutMain && plan.mainProblem)
+    return finishRefused(path, plan, [t('actions.mainCantCheckout', { target, problem: plan.mainProblem })])
   let message = ''
   if (method === 'squash' && plan.ahead > 0) {
     const m = await dialog({
@@ -847,7 +1001,9 @@ export async function finishWorktree(path: string) {
     message = String(m.message ?? '')
     if (!message.trim()) return toast('error', t('actions.emptyMessage'))
   } else if (checkoutMain && target !== plan.base) {
-    const msg = plan.mainBranch ? t('actions.checkoutInMainConfirm', { target, mainBranch: plan.mainBranch }) : t('actions.checkoutInMainConfirmDetached', { target })
+    const msg = plan.mainBranch
+      ? t('actions.checkoutInMainConfirm', { target, mainBranch: plan.mainBranch })
+      : t('actions.checkoutInMainConfirmDetached', { target })
     if (!(await confirm(t('actions.finishWorktree'), msg, t('common.continue')))) return
   }
 
@@ -858,18 +1014,32 @@ export async function finishWorktree(path: string) {
   const name = repoName(path)
   let result: FinishResult | undefined
   const fp = { worktree: name, branch, target }
-  const finishTitle = method === 'merge' ? t('actions.opFinishMerge', fp) : method === 'squash' ? t('actions.opFinishSquash', fp) : t('actions.opFinishRebase', fp)
-  await op(finishTitle, async () => {
-    result = await api.finishWorktree(path, target, method, noFf, message)
-    return result.log
-  }, { affects: [path] }) // started from the sidebar, the active repository may be another one
+  const finishTitle =
+    method === 'merge'
+      ? t('actions.opFinishMerge', fp)
+      : method === 'squash'
+        ? t('actions.opFinishSquash', fp)
+        : t('actions.opFinishRebase', fp)
+  await op(
+    finishTitle,
+    async () => {
+      result = await api.finishWorktree(path, target, method, noFf, message)
+      return result.log
+    },
+    { affects: [path] },
+  ) // started from the sidebar, the active repository may be another one
   if (!result) return
   if (result.stopped) {
     const where = result.stopped
     if (!samePath(repo() ?? '', where)) await openWorktree(where)
     app.view = 'commit'
     const wp = { worktree: repoName(where) }
-    const stopped = method === 'rebase' ? t('actions.stoppedRebase', wp) : method === 'squash' ? t('actions.stoppedSquash', wp) : t('actions.stoppedMerge', wp)
+    const stopped =
+      method === 'rebase'
+        ? t('actions.stoppedRebase', wp)
+        : method === 'squash'
+          ? t('actions.stoppedSquash', wp)
+          : t('actions.stoppedMerge', wp)
     const again = method === 'rebase' ? t('actions.stoppedAgainRebase', { branch, target }) : t('actions.stoppedAgain', { branch })
     await dialog({
       title: t('actions.finishStopped'),
@@ -902,11 +1072,19 @@ export async function finishWorktree(path: string) {
     }
   }
   if (deleteBranch && at) {
-    const ok = await op(t('actions.opDeleteBranch', { branch }), () => api.finishDeleteBranch(at, branch, target, method === 'squash' && plan.ahead > 0), { affects })
+    const ok = await op(
+      t('actions.opDeleteBranch', { branch }),
+      () => api.finishDeleteBranch(at, branch, target, method === 'squash' && plan.ahead > 0),
+      { affects },
+    )
     if (ok !== undefined) done.push(t('actions.doneDeleted', { branch }))
   }
   if (res.push) {
-    const ok = await op(t('actions.pushTitle', { branch: target }), (_, cancel) => api.push(at ?? path, target, false, false, null, cancel), { affects, cancellable: true })
+    const ok = await op(
+      t('actions.pushTitle', { branch: target }),
+      (_, cancel) => api.push(at ?? path, target, false, false, null, cancel),
+      { affects, cancellable: true },
+    )
     if (ok !== undefined) done.push(t('actions.donePushed', { branch: target }))
   }
   toast('success', done.join(', '))
@@ -922,7 +1100,12 @@ export function tagMenuItems(tag: TagRef, extra: (MenuItem | '-')[] = []): (Menu
     { label: t('actions.checkoutEllipsis'), action: () => checkoutTag(tag) },
     { label: t('actions.newBranchFromRef', { ref: tag.name }), action: () => newBranch(tag.name, tag.name) },
   ]
-  if (cur) items.push({ label: t('actions.mergeRefInto', { ref: tag.name, current: cur }), disabled: stopped(), action: () => mergeInto(tag.name) })
+  if (cur)
+    items.push({
+      label: t('actions.mergeRefInto', { ref: tag.name, current: cur }),
+      disabled: stopped(),
+      action: () => mergeInto(tag.name),
+    })
   items.push(
     '-',
     { label: t('actions.showInLog'), action: () => showInLog(tag.hash, `refs/tags/${tag.name}`) },
@@ -978,8 +1161,14 @@ export function copyPathMenu(selected: string[], root = repo() ?? ''): MenuItem 
       return s === null ? null : after(s, p)
     })
     return [
-      ...item(t('actions.copyAbsolutePath'), paths.map((p) => (root ? joinPath(root, p) : null))),
-      ...item(t('actions.copyFileName'), paths.map((p) => splitPath(p).name)),
+      ...item(
+        t('actions.copyAbsolutePath'),
+        paths.map((p) => (root ? joinPath(root, p) : null)),
+      ),
+      ...item(
+        t('actions.copyFileName'),
+        paths.map((p) => splitPath(p).name),
+      ),
       '-',
       ...item(t('actions.copyPathFromContentRoot'), fromContent),
       ...item(t('actions.copyPathFromSourceRoot'), fromSource),
@@ -1016,7 +1205,16 @@ export function copyItems(path: string, branch?: string | null): MenuItem[] {
  */
 export function worktreeMenuItems(
   path: string,
-  o: { open: MenuItem; branch?: string | null; noFolder?: boolean; noReview?: boolean; noFinish?: boolean; beforeFinish?: () => void; extra?: (MenuItem | '-')[]; tail?: (MenuItem | '-')[] },
+  o: {
+    open: MenuItem
+    branch?: string | null
+    noFolder?: boolean
+    noReview?: boolean
+    noFinish?: boolean
+    beforeFinish?: () => void
+    extra?: (MenuItem | '-')[]
+    tail?: (MenuItem | '-')[]
+  },
 ): (MenuItem | '-')[] {
   return [
     o.open,
@@ -1026,7 +1224,14 @@ export function worktreeMenuItems(
     '-',
     ...(o.extra ?? []),
     { label: t('actions.reviewChanges'), disabled: o.noReview, action: () => reviewWorktree(path) },
-    { label: t('actions.finishWorktreeEllipsis'), disabled: o.noFinish, action: () => { o.beforeFinish?.(); finishWorktree(path) } },
+    {
+      label: t('actions.finishWorktreeEllipsis'),
+      disabled: o.noFinish,
+      action: () => {
+        o.beforeFinish?.()
+        finishWorktree(path)
+      },
+    },
     ...(o.tail ?? []),
   ]
 }
@@ -1111,7 +1316,10 @@ export async function squashCommits(commits: Commit[]) {
   } catch (e) {
     return toast('error', String(e))
   }
-  const p = await pushedOf(r, commits.map((c) => c.hash))
+  const p = await pushedOf(
+    r,
+    commits.map((c) => c.hash),
+  )
   const warning = p?.pushed.length ? '\n' + t('actions.pushedWarningSquash', { upstream: p.upstream }) : ''
   const res = await dialog({
     title: t('actions.squashTitle', { count: commits.length }),
@@ -1123,9 +1331,18 @@ export async function squashCommits(commits: Commit[]) {
   if (!res) return
   const message = String(res.message ?? '')
   if (!message.trim()) return toast('error', t('actions.emptyMessage'))
-  await op(t('actions.opSquash', { count: commits.length }), (x) => api.squash(x, commits.map((c) => c.hash), message), {
-    success: t('actions.squashed', { count: commits.length }),
-  })
+  await op(
+    t('actions.opSquash', { count: commits.length }),
+    (x) =>
+      api.squash(
+        x,
+        commits.map((c) => c.hash),
+        message,
+      ),
+    {
+      success: t('actions.squashed', { count: commits.length }),
+    },
+  )
 }
 
 /** Open the Interactive Rebase dialog for the commits from `c` (inclusive) to HEAD. */
@@ -1139,7 +1356,10 @@ export async function interactiveRebaseFrom(c: Commit) {
   } catch (e) {
     return toast('error', String(e))
   }
-  const p = await pushedOf(r, commits.map((x) => x.hash))
+  const p = await pushedOf(
+    r,
+    commits.map((x) => x.hash),
+  )
   app.rebase = { repo: r, from: c.hash, commits, upstream: p?.upstream ?? null, pushed: p?.pushed ?? [] }
 }
 
@@ -1177,7 +1397,14 @@ export async function commitChanges(
   if (!o.staged && !o.amend) {
     if (!o.unstaged.length && !st.state.kind) return (toast('info', t('actions.nothingToCommit')), false)
     if (o.unstaged.length) {
-      if (!(await confirm(t('actions.nothingStagedTitle'), t('actions.nothingStaged', { count: o.unstaged.length }), t('actions.stageAllCommit')))) return false
+      if (
+        !(await confirm(
+          t('actions.nothingStagedTitle'),
+          t('actions.nothingStaged', { count: o.unstaged.length }),
+          t('actions.stageAllCommit'),
+        ))
+      )
+        return false
       if ((await op(t('actions.opStageAll'), (r) => api.stage(r, o.unstaged))) === undefined) return false
     }
   }
@@ -1198,7 +1425,12 @@ export async function undoCommit(c: Commit) {
   if (
     st?.upstream &&
     !st.ahead &&
-    !(await confirm(t('actions.undoCommit'), t('actions.undoPushedConfirm', { hash: short(c.hash), upstream: st.upstream }), t('actions.undoCommit'), true))
+    !(await confirm(
+      t('actions.undoCommit'),
+      t('actions.undoPushedConfirm', { hash: short(c.hash), upstream: st.upstream }),
+      t('actions.undoCommit'),
+      true,
+    ))
   )
     return
   await op(t('actions.opUndoCommit', { hash: short(c.hash) }), (x) => api.undoCommit(x, c.hash), { success: t('actions.commitUndone') })
@@ -1218,7 +1450,9 @@ export async function fixupCommit(c: Commit) {
       t('actions.fixupConfirm', { count: staged.length, subject: c.subject }),
       isHead ? '' : t('actions.fixupRewritten'),
       p?.pushed.length ? t('actions.pushedWarningFixup', { upstream: p.upstream }) : '',
-    ].filter(Boolean).join('\n'),
+    ]
+      .filter(Boolean)
+      .join('\n'),
     t('actions.fixup'),
     false,
     staged.map((f) => f.path).join('\n'),
@@ -1268,11 +1502,16 @@ export const openCommitOnRemote = (c: Commit) => withRepo((r) => api.openCommitO
 /** `message`: the full message when the caller already has it; else it's loaded (the log row has only the subject) */
 export const copyCommitMessage = (c: Commit, message?: string) =>
   withRepo(async (r) =>
-    copyName(message ?? (await api.commitDetail(r, c.hash)).message, { copied: t('actions.copiedCommitMessage'), failed: t('actions.copyCommitMessageFailed') }),
+    copyName(message ?? (await api.commitDetail(r, c.hash)).message, {
+      copied: t('actions.copiedCommitMessage'),
+      failed: t('actions.copyCommitMessageFailed'),
+    }),
   )
 /** the commit as a patch that `git am` can apply */
 export const copyCommitPatch = (c: Commit) =>
-  withRepo(async (r) => copyName(await api.commitPatch(r, c.hash), { copied: t('actions.copiedCommitPatch'), failed: t('actions.copyCommitPatchFailed') }))
+  withRepo(async (r) =>
+    copyName(await api.commitPatch(r, c.hash), { copied: t('actions.copiedCommitPatch'), failed: t('actions.copyCommitPatchFailed') }),
+  )
 
 /**
  * Cherry-pick or revert `c`. `ask`: with options (record origin, don't commit); a merge commit
@@ -1292,7 +1531,10 @@ export async function pickCommit(kind: 'pick' | 'revert', c: Commit, ask = false
         label: t('actions.pickParent'),
         type: 'select',
         value: '1',
-        options: c.parents.map((p, i) => ({ value: String(i + 1), label: t('actions.pickParentOption', { n: i + 1, commit: describe(p) }) })),
+        options: c.parents.map((p, i) => ({
+          value: String(i + 1),
+          label: t('actions.pickParentOption', { n: i + 1, commit: describe(p) }),
+        })),
       })
     const res = await dialog({
       title: kind === 'pick' ? t('actions.pickTitle', { hash: short(c.hash) }) : t('actions.revertTitle', { hash: short(c.hash) }),
@@ -1311,14 +1553,22 @@ export async function pickCommit(kind: 'pick' | 'revert', c: Commit, ask = false
 
 /** Resolve a conflicted file with one side's version (or its deletion). True when it worked. */
 export async function acceptSide(path: string, side: 'ours' | 'theirs') {
-  return (await op(side === 'ours' ? t('actions.opAcceptOurs', { path }) : t('actions.opAcceptTheirs', { path }), (r) => api.acceptSide(r, path, side))) !== undefined
+  return (
+    (await op(side === 'ours' ? t('actions.opAcceptOurs', { path }) : t('actions.opAcceptTheirs', { path }), (r) =>
+      api.acceptSide(r, path, side),
+    )) !== undefined
+  )
 }
 
 export async function sequencer(action: SequencerAction) {
   const kind = app.status?.state.kind
   const opName = kind && stateOp[kind]
   if (!opName) return
-  if (action === 'abort' && !(await confirm(t('actions.abortTitle', { op: opName }), t('actions.abortConfirm', { op: opName }), t('common.abort'), true))) return
+  if (
+    action === 'abort' &&
+    !(await confirm(t('actions.abortTitle', { op: opName }), t('actions.abortConfirm', { op: opName }), t('common.abort'), true))
+  )
+    return
   await op(`${opName} --${action}`, (r) => api.sequencer(r, opName, action))
 }
 
@@ -1414,7 +1664,13 @@ export async function addToGitignore(files: string[], dirs: string[] = []) {
     title: t('actions.addToGitignore'),
     message: t('actions.ignoreRootNote'),
     fields: [
-      { key: 'what', label: t('actions.ignore'), type: 'select', value: choices[0].value, options: choices.map(({ value, label }) => ({ value, label })) },
+      {
+        key: 'what',
+        label: t('actions.ignore'),
+        type: 'select',
+        value: choices[0].value,
+        options: choices.map(({ value, label }) => ({ value, label })),
+      },
       {
         key: 'where',
         label: t('actions.writeTo'),
@@ -1476,7 +1732,13 @@ export async function newWorktree(from?: { name: string; kind: string; remote?: 
       { key: 'branch', label: t('actions.wtBranchName'), type: 'text', value: mode === 'detached' ? '' : local, placeholder: 'feature/…' },
       { key: 'start', label: t('actions.wtStart'), type: 'text', value: mode === 'existing' ? '' : (from?.name ?? '') },
       { key: 'path', label: t('actions.wtFolder'), type: 'text', placeholder: joinPath(parentDir(main), `${base}-…`) },
-      { key: 'copy', label: t('actions.wtCopy'), type: 'text', value: app.config.worktreeCopy[baseKey(r)] ?? '', placeholder: '.env  *.local.yml  .idea/' },
+      {
+        key: 'copy',
+        label: t('actions.wtCopy'),
+        type: 'text',
+        value: app.config.worktreeCopy[baseKey(r)] ?? '',
+        placeholder: '.env  *.local.yml  .idea/',
+      },
       { key: 'open', label: t('actions.wtOpen'), type: 'checkbox', value: true },
     ],
     ok: t('actions.createWorktree'),
@@ -1520,7 +1782,11 @@ async function removeWorktreeAt(main: string, path: string, affects?: string[]) 
     handled: (_, code) => (dirty = code === 'worktree-dirty'),
     affects,
   })
-  if (!dirty || !(await confirm(t('actions.worktreeDirtyTitle'), t('actions.worktreeDirty', { worktree: name }), t('actions.forceRemove'), true))) return ok
+  if (
+    !dirty ||
+    !(await confirm(t('actions.worktreeDirtyTitle'), t('actions.worktreeDirty', { worktree: name }), t('actions.forceRemove'), true))
+  )
+    return ok
   return op(t('actions.opForceRemoveWorktree', { worktree: name }), () => api.worktreeAction(main, 'force-remove', path), { affects })
 }
 
@@ -1530,7 +1796,12 @@ export async function removeWorktree(w: Worktree) {
   if (!r || w.main) return
   const label = repoName(w.path)
   if (w.locked !== null)
-    return toast('error', w.locked ? t('actions.worktreeLockedReason', { worktree: label, reason: w.locked }) : t('actions.worktreeLocked', { worktree: label }))
+    return toast(
+      'error',
+      w.locked
+        ? t('actions.worktreeLockedReason', { worktree: label, reason: w.locked })
+        : t('actions.worktreeLocked', { worktree: label }),
+    )
   const branch = w.branch
   // the Sidebar may have just switched to this repository, its branch list not loaded yet: read it
   const branches = app.branches.length ? app.branches : await api.branches(r).catch(() => [])
@@ -1620,15 +1891,24 @@ export async function addRemote() {
 }
 
 export async function renameRemote(rm: Remote) {
-  const n = await promptText(t('actions.renameRemoteTitle', { remote: rm.name }), t('actions.renameRemoteLabel'), rm.name, t('common.rename'))
+  const n = await promptText(
+    t('actions.renameRemoteTitle', { remote: rm.name }),
+    t('actions.renameRemoteLabel'),
+    rm.name,
+    t('common.rename'),
+  )
   if (n && n !== rm.name)
-    await op(t('actions.opRenameRemote', { remote: rm.name }), (x) => api.remoteRename(x, rm.name, n), { success: t('actions.renamedRemote', { remote: rm.name, newName: n }) })
+    await op(t('actions.opRenameRemote', { remote: rm.name }), (x) => api.remoteRename(x, rm.name, n), {
+      success: t('actions.renamedRemote', { remote: rm.name, newName: n }),
+    })
 }
 
 export async function removeRemote(rm: Remote) {
   const msg = t('actions.removeRemoteConfirm', { remote: rm.name })
   if (!(await confirm(t('actions.removeRemoteTitle'), msg, t('common.remove'), true))) return
-  await op(t('actions.opRemoveRemote', { remote: rm.name }), (x) => api.remoteRemove(x, rm.name), { success: t('actions.removedRemote', { remote: rm.name }) })
+  await op(t('actions.opRemoveRemote', { remote: rm.name }), (x) => api.remoteRemove(x, rm.name), {
+    success: t('actions.removedRemote', { remote: rm.name }),
+  })
 }
 
 /** Change the fetch and push URL of a remote; only the fields that were edited are written. */
@@ -1638,7 +1918,9 @@ export async function editRemoteUrls(rm: Remote) {
   const extra = [
     rm.urls.length > 1 ? t('actions.multipleFetchUrls', { count: rm.urls.length }) : '',
     rm.pushUrls.length > 1 ? t('actions.multiplePushUrls', { count: rm.pushUrls.length }) : '',
-  ].filter(Boolean).join('\n')
+  ]
+    .filter(Boolean)
+    .join('\n')
   const res = await dialog({
     title: t('actions.changeUrlTitle', { remote: rm.name }),
     message: extra || undefined,
@@ -1653,12 +1935,16 @@ export async function editRemoteUrls(rm: Remote) {
   const push = String(res.push ?? '').trim()
   if (!url) return toast('error', t('actions.urlEmpty'))
   if (url === url0 && push === push0) return
-  await op(t('actions.changeUrlTitle', { remote: rm.name }), async (x) => {
-    const out: string[] = []
-    if (url !== url0) out.push(await api.remoteSetUrl(x, rm.name, url, false))
-    if (push !== push0) out.push(await api.remoteSetUrl(x, rm.name, push, true))
-    return out.filter(Boolean).join('\n')
-  }, { success: t('actions.updatedRemote', { remote: rm.name }) })
+  await op(
+    t('actions.changeUrlTitle', { remote: rm.name }),
+    async (x) => {
+      const out: string[] = []
+      if (url !== url0) out.push(await api.remoteSetUrl(x, rm.name, url, false))
+      if (push !== push0) out.push(await api.remoteSetUrl(x, rm.name, push, true))
+      return out.filter(Boolean).join('\n')
+    },
+    { success: t('actions.updatedRemote', { remote: rm.name }) },
+  )
 }
 
 // ───────── clone / init ─────────
@@ -1687,7 +1973,10 @@ export async function cloneRepository() {
   const path = joinPath(parent, name)
   app.config.cloneParent = parent
   saveConfig()
-  const out = await op(t('actions.opClone', { name }), () => api.cloneRepo(parent, url, name), { global: true, success: t('actions.clonedInto', { path }) })
+  const out = await op(t('actions.opClone', { name }), () => api.cloneRepo(parent, url, name), {
+    global: true,
+    success: t('actions.clonedInto', { path }),
+  })
   if (out === undefined) return
   await addRepoPaths([path], true)
   await openWorktree(path)
@@ -1699,7 +1988,10 @@ export async function initRepository() {
   if (!dir || Array.isArray(dir)) return
   const title = t('actions.opInit', { name: repoName(dir) })
   let inside = ''
-  let out = await op(title, () => api.initRepo(dir, false), { global: true, handled: (e, code) => !!(inside = code === 'inside-repository' ? e : '') })
+  let out = await op(title, () => api.initRepo(dir, false), {
+    global: true,
+    handled: (e, code) => !!(inside = code === 'inside-repository' ? e : ''),
+  })
   if (inside) {
     if (!(await confirm(t('actions.insideRepoTitle'), t('actions.insideRepo', { error: inside }), t('actions.createRepository')))) return
     out = await op(title, () => api.initRepo(dir, true), { global: true })

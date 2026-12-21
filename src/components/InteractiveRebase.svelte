@@ -93,7 +93,8 @@
   })
   const unchanged = $derived(
     rows.every(
-      (r, i) => r.c.hash === task?.commits[i]?.hash && (r.action === 'pick' || (r.action === 'reword' && r.msg.trim() === r.c.message.trim())),
+      (r, i) =>
+        r.c.hash === task?.commits[i]?.hash && (r.action === 'pick' || (r.action === 'reword' && r.msg.trim() === r.c.message.trim())),
     ),
   )
   const pushedCount = $derived(rows.filter((r) => pushed.has(r.c.hash)).length)
@@ -233,19 +234,36 @@
         >
           <div class="line row">
             <span class="grip dim" title={t('rebase.dragToReorder')}>⋮⋮</span>
-            <select bind:value={r.action} disabled={running} title={t(ACTIONS.find((a) => a.value === r.action)?.hint ?? 'rebase.hintPick')} onfocus={() => (sel = i)}>
+            <select
+              bind:value={r.action}
+              disabled={running}
+              title={t(ACTIONS.find((a) => a.value === r.action)?.hint ?? 'rebase.hintPick')}
+              onfocus={() => (sel = i)}
+            >
               {#each ACTIONS as a}<option value={a.value} title={t(a.hint)}>{a.value}</option>{/each}
             </select>
             <span class="mono dim">{short(r.c.hash)}</span>
             <span class="subj grow ellipsis" title={r.c.message}>
-              {#if r.action === 'squash' || r.action === 'fixup'}<span class="dim">↳ </span>{/if}{r.action === 'reword' ? r.msg.split('\n')[0] : r.c.subject}
+              {#if r.action === 'squash' || r.action === 'fixup'}<span class="dim">↳ </span>{/if}{r.action === 'reword'
+                ? r.msg.split('\n')[0]
+                : r.c.subject}
             </span>
             {#if into}
-              <span class="into small ellipsis" title={t(r.action === 'squash' ? 'rebase.squashedInto' : 'rebase.fixedUpInto', { hash: short(into.c.hash), subject: into.c.subject })}>{t('rebase.intoHash', { hash: short(into.c.hash) })}</span>
+              <span
+                class="into small ellipsis"
+                title={t(r.action === 'squash' ? 'rebase.squashedInto' : 'rebase.fixedUpInto', {
+                  hash: short(into.c.hash),
+                  subject: into.c.subject,
+                })}
+              >
+                {t('rebase.intoHash', { hash: short(into.c.hash) })}
+              </span>
             {:else if g?.bad}
               <span class="into small bad">{t('rebase.nothingToCombineInto')}</span>
             {/if}
-            {#if pushed.has(r.c.hash)}<span class="tag warn" title={t('rebase.alreadyPushedTo', { upstream: task.upstream ?? '' })}>{t('rebase.pushed')}</span>{/if}
+            {#if pushed.has(r.c.hash)}<span class="tag warn" title={t('rebase.alreadyPushedTo', { upstream: task.upstream ?? '' })}>
+                {t('rebase.pushed')}
+              </span>{/if}
             <span class="dim small ellipsis author">{r.c.author}</span>
             <span class="dim small date">{fmtDate(r.c.time)}</span>
           </div>
@@ -253,7 +271,8 @@
             {#if g && hasSquash(g)}
               <div class="note dim small">{t('rebase.rewordInCombined')}</div>
             {:else}
-              <textarea rows="3" bind:value={r.msg} disabled={running} placeholder={t('rebase.newCommitMessage')} spellcheck="false"></textarea>
+              <textarea rows="3" bind:value={r.msg} disabled={running} placeholder={t('rebase.newCommitMessage')} spellcheck="false"
+              ></textarea>
             {/if}
           {/if}
         </div>
@@ -267,13 +286,31 @@
           <label class="field">
             <span class="row lbl">
               <span class="grow ellipsis">
-                <Rich k="rebase.combinedFor" p={{ hash: short(h), count: g.members.length, hashes: g.members.map((m) => short(rows[m].c.hash)).join(', ') }} />
+                <Rich
+                  k="rebase.combinedFor"
+                  p={{ hash: short(h), count: g.members.length, hashes: g.members.map((m) => short(rows[m].c.hash)).join(', ') }}
+                />
               </span>
               {#if combined[h] !== undefined}
-                <button class="flat small" disabled={running} onclick={(e) => { e.preventDefault(); delete combined[h] }} title={t('rebase.rebuildMessage')}>{t('rebase.reset')}</button>
+                <button
+                  class="flat small"
+                  disabled={running}
+                  onclick={(e) => {
+                    e.preventDefault()
+                    delete combined[h]
+                  }}
+                  title={t('rebase.rebuildMessage')}
+                >
+                  {t('rebase.reset')}
+                </button>
               {/if}
             </span>
-            <textarea rows="5" value={messageOf(g) ?? ''} disabled={running} oninput={(e) => (combined[h] = e.currentTarget.value)} spellcheck="false"></textarea>
+            <textarea
+              rows="5"
+              value={messageOf(g) ?? ''}
+              disabled={running}
+              oninput={(e) => (combined[h] = e.currentTarget.value)}
+              spellcheck="false"></textarea>
           </label>
         {/each}
       </div>
@@ -283,7 +320,9 @@
       {#each errors as e}<div class="err small">{e}</div>{/each}
       {#if pushedCount}
         <div class="warn small">
-          ⚠ {pushedCount === rows.length ? t('rebase.allPushed', { upstream: task.upstream ?? '' }) : t('rebase.somePushed', { count: pushedCount, upstream: task.upstream ?? '' })}
+          ⚠ {pushedCount === rows.length
+            ? t('rebase.allPushed', { upstream: task.upstream ?? '' })
+            : t('rebase.somePushed', { count: pushedCount, upstream: task.upstream ?? '' })}
         </div>
       {/if}
       {#if edits}<div class="dim small">{t('rebase.editStops')}</div>{/if}

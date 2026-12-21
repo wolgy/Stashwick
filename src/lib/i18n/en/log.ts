@@ -72,8 +72,10 @@ export default {
   gone: 'gone',
   /** small mark next to the base branch in the branch tree: keep it short */
   baseMark: 'base',
-  baseTip: 'Base branch, found automatically (origin/HEAD, else main or master): Review Changes and Compare Branches… compare against it, Finish Worktree merges into it. To choose another: right-click a remote branch → Use as Base Branch…',
-  baseTipChosen: 'Base branch, chosen with Use as Base Branch…: Review Changes and Compare Branches… compare against it, Finish Worktree merges into it, and it is protected. Undo: right-click → Reset Base Branch to Automatic.',
+  baseTip:
+    'Base branch, found automatically (origin/HEAD, else main or master): Review Changes and Compare Branches… compare against it, Finish Worktree merges into it. To choose another: right-click a remote branch → Use as Base Branch…',
+  baseTipChosen:
+    'Base branch, chosen with Use as Base Branch…: Review Changes and Compare Branches… compare against it, Finish Worktree merges into it, and it is protected. Undo: right-click → Reset Base Branch to Automatic.',
   // file context menu
   showDiff: 'Show Diff',
   /** {hash}: a short commit hash */
@@ -94,7 +96,8 @@ export default {
   orderTopoTip: "Each branch's commits kept together, however old they are",
   /** Checkbox in the Log's filter bar (git log --first-parent) */
   firstParent: 'First parent only',
-  firstParentTip: 'Follow only the first parent of merge commits: each merge is one row, without the commits it brought in. Shows what was merged into a branch, and when.',
+  firstParentTip:
+    'Follow only the first parent of merge commits: each merge is one row, without the commits it brought in. Shows what was merged into a branch, and when.',
   // columns and commit details
   subject: 'Subject',
   author: 'Author',

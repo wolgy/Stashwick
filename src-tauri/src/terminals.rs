@@ -142,11 +142,18 @@ fn default_terminal(env: &Env) -> Option<Terminal> {
                 return Some(Terminal { name: var.into(), words: crate::split_command(var) });
             }
             let desktop: Vec<&str> = env.desktop.split(':').collect();
-            let desktop_ids: Vec<&str> = DESKTOPS.iter().filter(|(d, _)| desktop.iter().any(|w| w.eq_ignore_ascii_case(d))).flat_map(|(_, ids)| ids.iter().copied()).collect();
+            let desktop_ids: Vec<&str> = DESKTOPS
+                .iter()
+                .filter(|(d, _)| desktop.iter().any(|w| w.eq_ignore_ascii_case(d)))
+                .flat_map(|(_, ids)| ids.iter().copied())
+                .collect();
             let all_ids: Vec<&str> = KNOWN.iter().filter(|k| k.os == Os::Linux).map(|k| k.id).collect();
             let found = |ids: &[&str]| ids.iter().filter_map(|id| env.known(id)).find(|k| (env.installed)(k.program())).map(Terminal::from);
             found(&desktop_ids)
-                .or_else(|| (env.installed)("x-terminal-emulator").then(|| Terminal { name: "x-terminal-emulator".into(), words: vec!["x-terminal-emulator".into()] }))
+                .or_else(|| {
+                    (env.installed)("x-terminal-emulator")
+                        .then(|| Terminal { name: "x-terminal-emulator".into(), words: vec!["x-terminal-emulator".into()] })
+                })
                 .or_else(|| found(&all_ids))
         }
     }
@@ -219,8 +226,10 @@ pub fn this_computer(chosen: &str) -> TerminalChoices {
 /// Whether program `name` is on PATH; on Windows also as `name.exe`. Its entry is enough: Windows
 /// Terminal's `wt.exe` is an app alias, a link that can't be followed to a file.
 fn on_path(name: &str) -> bool {
-    let files: Vec<String> = if cfg!(windows) && Path::new(name).extension().is_none() { vec![format!("{name}.exe"), name.into()] } else { vec![name.into()] };
-    let dirs = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).filter(|d| d.is_absolute()).collect::<Vec<_>>()).unwrap_or_default();
+    let files: Vec<String> =
+        if cfg!(windows) && Path::new(name).extension().is_none() { vec![format!("{name}.exe"), name.into()] } else { vec![name.into()] };
+    let dirs =
+        std::env::var_os("PATH").map(|p| std::env::split_paths(&p).filter(|d| d.is_absolute()).collect::<Vec<_>>()).unwrap_or_default();
     dirs.iter().flat_map(|d| files.iter().map(move |f| d.join(f))).any(|p| p.symlink_metadata().is_ok())
 }
 
@@ -315,7 +324,10 @@ mod tests {
         assert!(command("", "", dir, &env(Os::Linux, NONE)).is_err());
         assert_eq!(choices("", &env(Os::Linux, NONE)).default_name, None);
         // a chosen one even when not found on PATH: starting it tells what is wrong
-        assert_eq!(command("xfce4-terminal", "", dir, &env(Os::Linux, NONE)).unwrap(), ["xfce4-terminal", "--working-directory=/home/u/repo"]);
+        assert_eq!(
+            command("xfce4-terminal", "", dir, &env(Os::Linux, NONE)).unwrap(),
+            ["xfce4-terminal", "--working-directory=/home/u/repo"]
+        );
     }
 
     #[test]

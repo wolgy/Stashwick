@@ -6,7 +6,8 @@ export default {
   welcome: 'Add, clone or init a repository with the buttons on the left to get started.',
   welcomeWorkspaces: 'Workspaces group related repositories; switch with the selector at the top-left.',
   /** keyboard shortcuts; `{mod}` is ⌘ on macOS, "Ctrl+" elsewhere */
-  shortcutsHint: '{mod}K commit · {mod}Shift+K push · {mod}T pull · {mod}Shift+F / {mod}Shift+T fetch / pull all · {mod}B branches · {mod}L log · {mod}F search log · {mod}1–9 switch repo · F5 refresh',
+  shortcutsHint:
+    '{mod}K commit · {mod}Shift+K push · {mod}T pull · {mod}Shift+F / {mod}Shift+T fetch / pull all · {mod}B branches · {mod}L log · {mod}F search log · {mod}1–9 switch repo · F5 refresh',
 
   // toolbar
   worktreesTitle: 'Worktrees: list, add, open and remove',
@@ -28,7 +29,8 @@ export default {
   review: 'Review',
   reviewTitle: 'Review Changes: this checkout against its base branch since the merge base, uncommitted and untracked files included',
   finish: 'Finish…',
-  finishTitle: "Finish Worktree: merge, squash or rebase this worktree's branch into the base branch, then remove the worktree and delete the branch",
+  finishTitle:
+    "Finish Worktree: merge, squash or rebase this worktree's branch into the base branch, then remove the worktree and delete the branch",
   fetch: 'Fetch',
   fetchTitle: 'Fetch all remotes',
   pull: 'Pull',

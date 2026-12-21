@@ -14,7 +14,8 @@ export default {
   editRemote: '編集…',
   editRemoteTooltip: 'フェッチ / プッシュの URL を変更',
   noRemotes: 'リモートがありません。プッシュやプルを行うには追加してください。',
-  remotesHint: 'ダブルクリックで URL を変更、右クリックで名前変更または削除します。リモートを削除してもサーバー上の内容は一切変わりません。',
+  remotesHint:
+    'ダブルクリックで URL を変更、右クリックで名前変更または削除します。リモートを削除してもサーバー上の内容は一切変わりません。',
 
   stashesTitle: 'スタッシュ',
   stashChanges: '変更をスタッシュ…',
@@ -30,9 +31,11 @@ export default {
   stashNoFiles: 'このスタッシュはファイルを変更しません',
   stashUntrackedOmitted: 'ほかに {count} 個の未追跡ファイルは表示されていません',
   stashBranch: 'ブランチ…',
-  stashBranchTooltip: 'このスタッシュを作成した位置に新しいブランチを作り、そこでスタッシュを適用します（現在のブランチに適用できなくなったスタッシュ向け）',
+  stashBranchTooltip:
+    'このスタッシュを作成した位置に新しいブランチを作り、そこでスタッシュを適用します（現在のブランチに適用できなくなったスタッシュ向け）',
   stashBranchTitle: '{ref} から新しいブランチ',
-  stashBranchHelp: 'ブランチはスタッシュを作成したコミットから始まり、チェックアウトされます。スタッシュはそこで適用され、一覧から削除されます。コミットされていない変更が妨げになる場合、Git は拒否します。',
+  stashBranchHelp:
+    'ブランチはスタッシュを作成したコミットから始まり、チェックアウトされます。スタッシュはそこで適用され、一覧から削除されます。コミットされていない変更が妨げになる場合、Git は拒否します。',
   stashBranchOk: 'ブランチを作成',
   stashBranchOp: '{ref} からスタッシュブランチ {branch}',
   stashBranchDone: 'スタッシュを適用して {branch} をチェックアウトしました',
@@ -60,7 +63,8 @@ export default {
   detachedAt: 'detached {hash}',
   openWorktreeTooltip: 'Stashwick をこのワークツリーに切り替え',
   openInEditorTooltip: 'エディターで開く',
-  worktreesHint: '1 つのブランチを同時にチェックアウトできるのは 1 つのワークツリーだけです。ダブルクリックで開き、右クリックでその他の操作を行えます。',
+  worktreesHint:
+    '1 つのブランチを同時にチェックアウトできるのは 1 つのワークツリーだけです。ダブルクリックで開き、右クリックでその他の操作を行えます。',
 
   consoleTitle: 'コンソール',
   clearConsole: 'クリア',

@@ -3,8 +3,16 @@
   import { untrack } from 'svelte'
   import { api, type BulkResult, type RepoDetails, type RepoSummary } from '../lib/api'
   import {
-    app, workspace, setActiveRepo, showMenu, openInEditor, openCompare, closeTab, visibleWorktrees, refreshSummaries,
-} from '../lib/store.svelte'
+    app,
+    workspace,
+    setActiveRepo,
+    showMenu,
+    openInEditor,
+    openCompare,
+    closeTab,
+    visibleWorktrees,
+    refreshSummaries,
+  } from '../lib/store.svelte'
   import { fetchWorkspace, pullWorkspace, fetchOne, pullOne, reviewWorktree, finishWorktree, worktreeMenuItems } from '../lib/actions'
   import { samePath, repoName, summaryBranch, fmtDate, stateLabel } from '../lib/ui'
   import { t } from '../lib/i18n'
@@ -38,7 +46,12 @@
   const section = $derived(sectionById(ws, app.overviewSection))
   const shownRepos = $derived(section ? reposIn(ws, section.id) : ws.repos)
   const inProgress = (k: string) =>
-    ({ merging: t('overview.mergeInProgress'), rebasing: t('overview.rebaseInProgress'), 'cherry-picking': t('overview.cherryPickInProgress'), reverting: t('overview.revertInProgress') })[k] ?? k
+    ({
+      merging: t('overview.mergeInProgress'),
+      rebasing: t('overview.rebaseInProgress'),
+      'cherry-picking': t('overview.cherryPickInProgress'),
+      reverting: t('overview.revertInProgress'),
+    })[k] ?? k
   let details = $state.raw<Record<string, { key: string; d: RepoDetails }>>({})
 
   function makeRow(path: string, main: string, linked: boolean, order: number, wtBranch: string | null): Row {
@@ -49,13 +62,31 @@
     if (s?.conflicts) r.push([4, t('overview.conflictedFiles', { count: s.conflicts })])
     if (s?.state) r.push([4, inProgress(s.state)])
     if (note?.outcome === 'error') r.push([3, t('overview.lastFetchFailed', { error: note.message.split('\n')[0] })])
-    if (s?.ahead && s.behind) r.push([3, s.upstream ? t('overview.divergedFrom', { upstream: s.upstream, ahead: s.ahead, behind: s.behind }) : t('overview.divergedFromUpstream', { ahead: s.ahead, behind: s.behind })])
-    else if (s?.behind) r.push([2, s.upstream ? t('overview.behindBranch', { count: s.behind, upstream: s.upstream }) : t('overview.behindUpstream', { count: s.behind })])
+    if (s?.ahead && s.behind)
+      r.push([
+        3,
+        s.upstream
+          ? t('overview.divergedFrom', { upstream: s.upstream, ahead: s.ahead, behind: s.behind })
+          : t('overview.divergedFromUpstream', { ahead: s.ahead, behind: s.behind }),
+      ])
+    else if (s?.behind)
+      r.push([
+        2,
+        s.upstream
+          ? t('overview.behindBranch', { count: s.behind, upstream: s.upstream })
+          : t('overview.behindUpstream', { count: s.behind }),
+      ])
     const uncommitted = (s?.changes ?? 0) - (s?.conflicts ?? 0)
     if (uncommitted > 0) r.push([1, t('overview.uncommittedChanges', { count: uncommitted })])
     const branch = s ? summaryBranch(s.branch) : wtBranch
     return {
-      path, main, linked, order, s, branch, note,
+      path,
+      main,
+      linked,
+      order,
+      s,
+      branch,
+      note,
       d: details[path]?.d,
       level: Math.max(0, ...r.map((x) => x[0])),
       reasons: r.map((x) => x[1]),
@@ -159,18 +190,25 @@
 
   function rowMenu(e: MouseEvent, r: Row) {
     const base = compareBase(r)
-    showMenu(e, worktreeMenuItems(r.path, {
-      open: { label: t('common.open'), action: () => openRow(r) },
-      branch: r.branch,
-      noReview: !!r.s?.error,
-      noFinish: !r.linked || !!r.s?.error,
-      extra: [
-        { label: t('overview.fetch'), disabled: !!app.bulk, action: () => fetchOne(r.path) },
-        { label: t('overview.pullFastForward'), disabled: !!app.bulk, action: () => pullOne(r.path) },
-        '-',
-        { label: base ? t('overview.compareWith', { base }) : t('overview.compareWithBase'), disabled: !base, action: () => compareRow(r) },
-      ],
-    }))
+    showMenu(
+      e,
+      worktreeMenuItems(r.path, {
+        open: { label: t('common.open'), action: () => openRow(r) },
+        branch: r.branch,
+        noReview: !!r.s?.error,
+        noFinish: !r.linked || !!r.s?.error,
+        extra: [
+          { label: t('overview.fetch'), disabled: !!app.bulk, action: () => fetchOne(r.path) },
+          { label: t('overview.pullFastForward'), disabled: !!app.bulk, action: () => pullOne(r.path) },
+          '-',
+          {
+            label: base ? t('overview.compareWith', { base }) : t('overview.compareWithBase'),
+            disabled: !base,
+            action: () => compareRow(r),
+          },
+        ],
+      }),
+    )
   }
 
   const counts = $derived({
@@ -182,16 +220,28 @@
 
 <div class="overview">
   <div class="bar row">
-    <b class="ellipsis">{ws.name}{#if section}{` › ${section.name}`}{/if}</b>
+    <b class="ellipsis">
+      {ws.name}{#if section}{` › ${section.name}`}{/if}
+    </b>
     <span class="dim small">
-      {t('overview.repositories', { count: counts.repos })}{#if counts.worktrees} · {t('overview.worktrees', { count: counts.worktrees })}{/if}
-      {#if counts.attention} · <span class="warn">{t('overview.needAttention', { count: counts.attention })}</span>{/if}
+      {t('overview.repositories', { count: counts.repos })}{#if counts.worktrees}
+        · {t('overview.worktrees', { count: counts.worktrees })}{/if}
+      {#if counts.attention}
+        · <span class="warn">{t('overview.needAttention', { count: counts.attention })}</span>{/if}
     </span>
     <span class="grow"></span>
-    {#if app.bulk}<span class="dim small">{app.bulk.title}… {app.bulk.done}/{app.bulk.total}</span>{:else if loading}<span class="dim small">{t('common.loading')}</span>{/if}
+    {#if app.bulk}<span class="dim small">{app.bulk.title}… {app.bulk.done}/{app.bulk.total}</span>{:else if loading}<span
+        class="dim small"
+      >
+        {t('common.loading')}
+      </span>{/if}
     <!-- the whole workspace, also in a section's Overview (the section's header menu fetches or pulls just that section) -->
-    <button class="flat" disabled={!!app.bulk || !ws.repos.length} onclick={() => fetchWorkspace()} title={t('overview.fetchAllTitle')}>⇣ {t('overview.fetchAll')}</button>
-    <button class="flat" disabled={!!app.bulk || !ws.repos.length} onclick={() => pullWorkspace()} title={t('overview.pullAllTitle')}>⤓ {t('overview.pullAll')}</button>
+    <button class="flat" disabled={!!app.bulk || !ws.repos.length} onclick={() => fetchWorkspace()} title={t('overview.fetchAllTitle')}>
+      ⇣ {t('overview.fetchAll')}
+    </button>
+    <button class="flat" disabled={!!app.bulk || !ws.repos.length} onclick={() => pullWorkspace()} title={t('overview.pullAllTitle')}>
+      ⤓ {t('overview.pullAll')}
+    </button>
     <button class="flat" onclick={reload} title={t('common.refresh')}><Icon name="refresh" /></button>
     <button class="flat" onclick={() => closeTab('overview')} title={t('common.close')}><Icon name="close" /></button>
   </div>
@@ -200,7 +250,9 @@
     <table>
       <thead>
         <tr>
-          <th class="mark" title={t('overview.needsAttentionFirst')}><button class="flat" onclick={() => sortOn('attention')}>⚑{arrow('attention')}</button></th>
+          <th class="mark" title={t('overview.needsAttentionFirst')}>
+            <button class="flat" onclick={() => sortOn('attention')}>⚑{arrow('attention')}</button>
+          </th>
           <th><button class="flat" onclick={() => sortOn('name')}>{t('overview.colName')}{arrow('name')}</button></th>
           <th><button class="flat" onclick={() => sortOn('branch')}>{t('overview.colBranch')}{arrow('branch')}</button></th>
           <th class="num"><button class="flat" onclick={() => sortOn('changes')}>{t('overview.colChanges')}{arrow('changes')}</button></th>
@@ -246,29 +298,60 @@
             </td>
             <td class="num">
               {#if s?.conflicts}<span class="badge conflict" title={t('overview.conflicts')}>!{s.conflicts}</span>{/if}
-              {#if s && s.changes > s.conflicts}<span class="badge" title={t('overview.changedFiles')}>{s.changes - s.conflicts}{s.changesCapped ? '+' : ''}</span>{/if}
+              {#if s && s.changes > s.conflicts}<span class="badge" title={t('overview.changedFiles')}>
+                  {s.changes - s.conflicts}{s.changesCapped ? '+' : ''}
+                </span>{/if}
             </td>
             <td class="num ab">
               {#if s?.ahead}<span title={t('overview.aheadToPush')}>↑{s.ahead}</span>{/if}
               {#if s?.behind}<span title={t('overview.behindToPull')}>↓{s.behind}</span>{/if}
             </td>
-            <td>{#if s?.state}<span class="state">{stateLabel(s.state)}</span>{/if}</td>
+            <td>
+              {#if s?.state}<span class="state">{stateLabel(s.state)}</span>{/if}
+            </td>
             <td class="muted small nowrap">{r.d?.lastCommit ? fmtDate(r.d.lastCommit) : ''}</td>
             <td class="note small">
               {#if r.note}
                 <span class="ellipsis" class:err={r.note.outcome === 'error'} class:dim={r.note.outcome !== 'error'} title={r.note.message}>
-                  {t(r.note.outcome === 'error' ? 'overview.noteFailed' : 'overview.noteSkipped', { message: r.note.message.split('\n')[0] })}
+                  {t(r.note.outcome === 'error' ? 'overview.noteFailed' : 'overview.noteSkipped', {
+                    message: r.note.message.split('\n')[0],
+                  })}
                 </span>
               {/if}
             </td>
             <td class="acts">
               <button class="flat" onclick={() => openRow(r)} title={t('overview.openTitle')}>{t('common.open')}</button>
-              <button class="flat" disabled={!!app.bulk} onclick={() => fetchOne(r.path)} title={t('overview.fetchTitle')}>{t('overview.fetch')}</button>
-              <button class="flat" disabled={!!app.bulk} onclick={() => pullOne(r.path)} title={t('overview.pullTitle')}>{t('overview.pull')}</button>
-              <button class="flat" disabled={!base} onclick={() => compareRow(r)} title={base ? t('overview.compareTitle', { branch: r.branch ?? 'HEAD', base }) : t('overview.noBaseTitle')}>{t('overview.compare')}</button>
-              <button class="flat" disabled={!!s?.error} onclick={() => reviewWorktree(r.path)} title={r.d?.base ? t('overview.reviewTitle', { base: r.d.base }) : t('overview.reviewTitleNoBase')}>{t('overview.review')}</button>
+              <button class="flat" disabled={!!app.bulk} onclick={() => fetchOne(r.path)} title={t('overview.fetchTitle')}>
+                {t('overview.fetch')}
+              </button>
+              <button class="flat" disabled={!!app.bulk} onclick={() => pullOne(r.path)} title={t('overview.pullTitle')}>
+                {t('overview.pull')}
+              </button>
+              <button
+                class="flat"
+                disabled={!base}
+                onclick={() => compareRow(r)}
+                title={base ? t('overview.compareTitle', { branch: r.branch ?? 'HEAD', base }) : t('overview.noBaseTitle')}
+              >
+                {t('overview.compare')}
+              </button>
+              <button
+                class="flat"
+                disabled={!!s?.error}
+                onclick={() => reviewWorktree(r.path)}
+                title={r.d?.base ? t('overview.reviewTitle', { base: r.d.base }) : t('overview.reviewTitleNoBase')}
+              >
+                {t('overview.review')}
+              </button>
               <button class="flat" onclick={() => openInEditor([r.path])} title={t('overview.openInEditor')}>{t('overview.editor')}</button>
-              {#if r.linked}<button class="flat" disabled={!!s?.error} onclick={() => finishWorktree(r.path)} title={t('overview.finishTitle')}>{t('overview.finish')}</button>{/if}
+              {#if r.linked}<button
+                  class="flat"
+                  disabled={!!s?.error}
+                  onclick={() => finishWorktree(r.path)}
+                  title={t('overview.finishTitle')}
+                >
+                  {t('overview.finish')}
+                </button>{/if}
             </td>
           </tr>
         {:else}

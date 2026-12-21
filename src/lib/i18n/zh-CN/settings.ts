@@ -15,7 +15,8 @@ export default {
   gitExecutableHint: '留空则使用 PATH 中的“git”。',
   editorCommand: '编辑器命令',
   editorCommandHint: '文件路径会附加在该命令后面。',
-  editorExamples: '例如 <code>zed</code>、<code>code</code>、<code>subl</code>、<code>idea</code>；含空格的路径需加引号：<code>"C:\\Program Files\\…\\subl.exe"</code>',
+  editorExamples:
+    '例如 <code>zed</code>、<code>code</code>、<code>subl</code>、<code>idea</code>；含空格的路径需加引号：<code>"C:\\Program Files\\…\\subl.exe"</code>',
   editorsFound: '在此电脑上找到：',
   useEditorTip: '使用 {command}',
   moreEditors: { other: '另外 {count} 个' },
@@ -30,7 +31,8 @@ export default {
   terminalSystemNone: '系统默认（未找到）',
   terminalCustom: '自定义命令',
   terminalHelp: '“在终端中打开”（侧边栏中仓库或工作树的菜单）用来在该文件夹中打开的终端应用。',
-  terminalCommandHint: '文件夹会追加到此命令末尾，或放在 <code>{dir}</code> 所在的位置：例如 <code>wezterm start --cwd</code>、<code>foot --working-directory={dir}</code>。在 macOS 上，<code>open -na 应用名 --args …</code> 无论应用安装在哪里都能找到它。',
+  terminalCommandHint:
+    '文件夹会追加到此命令末尾，或放在 <code>{dir}</code> 所在的位置：例如 <code>wezterm start --cwd</code>、<code>foot --working-directory={dir}</code>。在 macOS 上，<code>open -na 应用名 --args …</code> 无论应用安装在哪里都能找到它。',
   pullStrategy: '拉取策略',
   pullMerge: '合并',
   pullRebase: '变基',
@@ -46,12 +48,14 @@ export default {
   hiddenWorktreeDirsHint: '每行一个。',
   hiddenWorktreeDirsHelp: '仅在侧边栏中隐藏；工作树面板仍会列出它们。路径会隐藏该文件夹及其中的所有内容；单独的名称会隐藏所有同名文件夹。',
   watchFiles: '监视文件更改',
-  watchFilesHelp: '工作区中任一仓库或工作树的文件、分支或 HEAD 在磁盘上发生变化时立即刷新。关闭时：Stashwick 处于焦点期间，每 4 秒检查一次打开的仓库，其他仓库每 30 秒检查一次。',
+  watchFilesHelp:
+    '工作区中任一仓库或工作树的文件、分支或 HEAD 在磁盘上发生变化时立即刷新。关闭时：Stashwick 处于焦点期间，每 4 秒检查一次打开的仓库，其他仓库每 30 秒检查一次。',
   sectionLog: '日志',
   logLabelsFirst: '在提交信息前显示分支标签',
   logLabelsFirstHelp: '关闭时：标签显示在提交信息之后，各行提交信息对齐。',
   logCompactLabels: '只显示第一个标签',
-  logCompactLabelsHelp: '每个提交只显示一个标签：第一个分支或标签，前面叠起的标签图标表示它代表几个（同 IntelliJ IDEA）。悬停在标签上可查看全部。',
+  logCompactLabelsHelp:
+    '每个提交只显示一个标签：第一个分支或标签，前面叠起的标签图标表示它代表几个（同 IntelliJ IDEA）。悬停在标签上可查看全部。',
   logTagLabels: '在日志行中显示标签名',
   logTagLabelsHelp: '关闭时：标签只显示在提交详情和分支树中。',
   theme: '主题',
@@ -66,8 +70,10 @@ export default {
   installCliNeedsAdmin: 'PATH 中没有无需管理员密码即可写入的文件夹，因此命令已保存为 {path}。要完成安装，请在终端中运行：',
   copyCommand: '复制命令',
   installCliDone: '已安装 {path}。在终端中运行“stashwick .”可打开你所在的仓库，或运行“stashwick path/to/repo”。',
-  installCliDoneNotOnPath: '已安装 {path}。在终端中运行“stashwick .”可打开你所在的仓库，或运行“stashwick path/to/repo”。如果找不到该命令，请将 {dir} 添加到 PATH。',
-  cliMacHint: '添加 <code>stashwick</code> 命令：在终端中运行 <code>stashwick .</code> 打开你所在的仓库，<code>stashwick path/to/repo</code> 打开其他仓库。移动 Stashwick 后需重新安装。',
+  installCliDoneNotOnPath:
+    '已安装 {path}。在终端中运行“stashwick .”可打开你所在的仓库，或运行“stashwick path/to/repo”。如果找不到该命令，请将 {dir} 添加到 PATH。',
+  cliMacHint:
+    '添加 <code>stashwick</code> 命令：在终端中运行 <code>stashwick .</code> 打开你所在的仓库，<code>stashwick path/to/repo</code> 打开其他仓库。移动 Stashwick 后需重新安装。',
   cliAppImageHint: '要在终端中用 <code>stashwick .</code> 打开仓库，请将这一行添加到 shell 配置文件（如 <code>~/.bashrc</code>）：',
   cliLinuxHint: '在终端中运行 <code>{name} .</code> 打开你所在的仓库，<code>{name} path/to/repo</code> 打开其他仓库。',
   cliWindowsRun: '要在 PowerShell 中打开你所在的仓库，请运行',

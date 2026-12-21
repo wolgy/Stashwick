@@ -1,8 +1,8 @@
 //! Working tree status and the summary rows of the workspace.
 
-use super::*;
 use super::repo::repo_state_in;
 use super::worktrees::last_activity;
+use super::*;
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
 #[serde(rename_all = "camelCase")]

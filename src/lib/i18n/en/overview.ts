@@ -65,7 +65,8 @@ export default {
   review: 'Review',
   /** `{base}` is the base branch's name */
   reviewTitle: 'Review Changes: everything since it forked from {base}, uncommitted and untracked files included, with Viewed marks',
-  reviewTitleNoBase: 'Review Changes: everything since it forked from the base branch, uncommitted and untracked files included, with Viewed marks',
+  reviewTitleNoBase:
+    'Review Changes: everything since it forked from the base branch, uncommitted and untracked files included, with Viewed marks',
   editor: 'Editor',
   openInEditor: 'Open in Editor',
   finish: 'Finish…',
