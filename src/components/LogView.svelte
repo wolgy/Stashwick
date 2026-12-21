@@ -735,14 +735,14 @@
     <div class="filters row">
       <input
         type="text"
-        class="grow"
+        class="f-text"
         placeholder={t('log.filterText')}
         bind:this={textFilter}
         bind:value={app.logFilter.text}
         spellcheck="false"
       />
-      <input type="text" style="width:130px" placeholder={t('log.filterUser')} bind:value={app.logFilter.author} spellcheck="false" />
-      <input type="text" style="width:170px" placeholder={t('log.filterPath')} bind:value={app.logFilter.path} spellcheck="false" />
+      <input type="text" class="f-user" placeholder={t('log.filterUser')} bind:value={app.logFilter.author} spellcheck="false" />
+      <input type="text" class="f-path" placeholder={t('log.filterPath')} bind:value={app.logFilter.path} spellcheck="false" />
       {#if shownNames.length}
         <span class="chip" title={shownNames.join('\n')}>
           <span class="ellipsis">⎇ {shownNames.join(', ')}</span>
@@ -926,6 +926,20 @@
     background: var(--panel);
     border-bottom: 1px solid var(--border);
   }
+  /* In a narrow window the User and Path boxes give up width first, and no box or the branch chip goes
+     below a readable size (with fixed widths, the Text box and the chip were squeezed to a few pixels). */
+  .f-text {
+    flex: 1 1 120px;
+    min-width: 80px;
+  }
+  .f-user {
+    flex: 0 1 130px;
+    min-width: 60px;
+  }
+  .f-path {
+    flex: 0 1 170px;
+    min-width: 70px;
+  }
   .first-parent {
     gap: 4px;
     white-space: nowrap;
@@ -940,7 +954,7 @@
     font-size: 12px;
     white-space: nowrap;
     max-width: 260px;
-    min-width: 0;
+    min-width: 110px;
   }
   .chip .x {
     flex: none;
