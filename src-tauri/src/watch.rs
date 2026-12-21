@@ -178,43 +178,56 @@ pub fn relevant(kind: &EventKind) -> bool {
     }
 }
 
-/// Paths to watch for a checkout: (path, recursive). `dirs`: on Linux every folder of the working
-/// tree to watch (relative, see `tree_dirs`), each without recursion; unused elsewhere.
-fn specs(l: &Layout, dirs: &[String], linux: bool) -> Vec<(String, bool)> {
+/// A path to watch, with or without the folders below it.
+#[derive(Debug, Clone, PartialEq)]
+struct WatchPath {
+    path: String,
+    recursive: bool,
+}
+
+impl WatchPath {
+    fn new(path: impl Into<String>, recursive: bool) -> Self {
+        WatchPath { path: path.into(), recursive }
+    }
+}
+
+/// Paths to watch for a checkout. `dirs`: on Linux every folder of the working tree to watch
+/// (relative, see `tree_dirs`), each without recursion; unused elsewhere.
+fn specs(l: &Layout, dirs: &[String], linux: bool) -> Vec<WatchPath> {
     let main = l.git_dir == l.common_dir;
     let mut v = Vec::new();
     if !linux {
-        v.push((l.root.clone(), true));
+        v.push(WatchPath::new(&l.root, true));
         for d in [&l.git_dir, &l.common_dir] {
             if under(d, &l.root).is_none() {
-                v.push((d.clone(), true));
+                v.push(WatchPath::new(d, true));
             }
         }
         return v;
     }
-    v.push((l.root.clone(), false));
+    v.push(WatchPath::new(&l.root, false));
     for d in dirs {
         // another watched checkout (and what is inside it) watches itself
         if !l.nested.iter().any(|n| under(d, n).is_some()) {
-            v.push((format!("{}/{d}", l.root), false));
+            v.push(WatchPath::new(format!("{}/{d}", l.root), false));
         }
     }
-    v.push((l.git_dir.clone(), false));
+    v.push(WatchPath::new(&l.git_dir, false));
     if !main {
-        v.push((l.common_dir.clone(), false));
+        v.push(WatchPath::new(&l.common_dir, false));
     } else if Path::new(&l.git_dir).join("worktrees").is_dir() {
-        v.push((format!("{}/worktrees", l.git_dir), false));
+        v.push(WatchPath::new(format!("{}/worktrees", l.git_dir), false));
     }
-    v.push((format!("{}/refs", l.common_dir), true));
+    v.push(WatchPath::new(format!("{}/refs", l.common_dir), true));
     v
 }
 
-/// Every checkout's watch paths merged: one entry per path (recursive wins), and nothing that a
-/// recursive watch already covers.
-fn union<'a>(all: impl Iterator<Item = &'a Vec<(String, bool)>>) -> HashMap<String, bool> {
+/// Every checkout's watch paths merged into path → recursive: one entry per path (recursive wins),
+/// and nothing that a recursive watch already covers.
+fn union<'a>(all: impl Iterator<Item = &'a Vec<WatchPath>>) -> HashMap<String, bool> {
     let mut m: HashMap<String, bool> = HashMap::new();
-    for (p, r) in all.flatten() {
-        *m.entry(p.clone()).or_insert(*r) |= *r;
+    for w in all.flatten() {
+        *m.entry(w.path.clone()).or_insert(w.recursive) |= w.recursive;
     }
     let rec: Vec<String> = m.iter().filter(|(_, r)| **r).map(|(p, _)| p.clone()).collect();
     m.retain(|p, _| !rec.iter().any(|r| r != p && under(p, r).is_some()));
@@ -326,7 +339,15 @@ fn probe(key: &str) -> git::R<(Layout, Vec<String>)> {
 
 // ───────── Stashwick's own operations ─────────
 
-static OWN: LazyLock<Mutex<HashMap<String, (usize, Instant)>>> = LazyLock::new(Default::default);
+/// Stashwick's own operations on one checkout.
+struct OwnState {
+    /// how many are running
+    running: usize,
+    /// when the last one ended
+    last_ended: Instant,
+}
+
+static OWN: LazyLock<Mutex<HashMap<String, OwnState>>> = LazyLock::new(Default::default);
 
 /// Marks a git operation of Stashwick's own on `repo` while it is alive: changes it makes are not
 /// reported (the frontend refreshes after every operation).
@@ -334,15 +355,15 @@ pub struct OwnOp(String);
 
 pub fn own_op(repo: &str) -> OwnOp {
     let k = norm(repo);
-    lock(&OWN).entry(k.clone()).or_insert((0, Instant::now())).0 += 1;
+    lock(&OWN).entry(k.clone()).or_insert(OwnState { running: 0, last_ended: Instant::now() }).running += 1;
     OwnOp(k)
 }
 
 impl Drop for OwnOp {
     fn drop(&mut self) {
-        if let Some(e) = lock(&OWN).get_mut(&self.0) {
-            e.0 -= 1;
-            e.1 = Instant::now();
+        if let Some(s) = lock(&OWN).get_mut(&self.0) {
+            s.running -= 1;
+            s.last_ended = Instant::now();
         }
     }
 }
@@ -350,7 +371,7 @@ impl Drop for OwnOp {
 /// The checkouts (normalized keys) an operation of Stashwick's own was running on when an event
 /// arrived at `at`: one look at OWN per event, usually finding none.
 fn own_busy_at(at: Instant) -> HashSet<String> {
-    lock(&OWN).iter().filter(|(_, (n, t))| *n > 0 || at < *t + GRACE).map(|(k, _)| k.clone()).collect()
+    lock(&OWN).iter().filter(|(_, s)| s.running > 0 || at < s.last_ended + GRACE).map(|(k, _)| k.clone()).collect()
 }
 
 // ───────── the watcher ─────────
@@ -378,7 +399,7 @@ struct Target {
     key: String,
     layout: Layout,
     dirs: Vec<String>,
-    specs: Vec<(String, bool)>,
+    specs: Vec<WatchPath>,
 }
 
 struct Inner {
@@ -473,9 +494,9 @@ impl Watch {
         let mut i = lock(&self.shared.inner);
         let root = canon(path);
         i.targets.retain(|t| t.layout.root != root && norm(&t.key) != norm(path));
-        for f in apply(&mut i) {
-            (self.shared.emit)(Notice::Failed(f));
-        }
+        let failed = apply(&mut i);
+        drop(i);
+        report_failed(&self.shared, failed);
     }
 }
 
@@ -484,6 +505,9 @@ impl Watch {
 fn apply(i: &mut Inner) -> Vec<Failed> {
     let linux = cfg!(target_os = "linux");
     let mut failed = Vec::new();
+    // Dropping a checkout whose paths failed changes the others' `nested` (a checkout inside
+    // another is no longer left out of it), so their paths change too: recompute and watch again
+    // until every remaining path is watched.
     loop {
         let roots: Vec<String> = i.targets.iter().map(|t| t.layout.root.clone()).collect();
         for t in &mut i.targets {
@@ -538,7 +562,7 @@ fn apply(i: &mut Inner) -> Vec<Failed> {
             // inotify may have added part of a recursive watch before it failed
             let _ = w.unwatch(Path::new(&p));
             i.targets.retain(|t| {
-                let hit = t.specs.iter().any(|(s, _)| *s == p);
+                let hit = t.specs.iter().any(|s| s.path == p);
                 if hit {
                     failed.push(Failed { path: t.key.clone(), error: error.clone() });
                 }
@@ -569,9 +593,28 @@ struct Pending {
     paths: HashSet<String>,
     /// something else changed too (the index, the root folder, HEAD…) or more paths than kept
     other: bool,
-    /// folders that appeared at the top of the working tree (or `worktrees`, `worktrees/<name>` in the git dir): the
-    /// checkout is probed again and they get a watch if needed
+    /// folders that appeared at the top of the working tree (or `worktrees`, `worktrees/<name>` in
+    /// the git dir): the checkout is probed again and they get a watch if needed
     created: Vec<String>,
+}
+
+impl Pending {
+    fn new(now: Instant) -> Self {
+        Pending { first: now, last: now, refs: false, paths: HashSet::new(), other: false, created: Vec::new() }
+    }
+
+    /// One more change at `now`: `refs` when HEAD or refs moved; `file` the working-tree file it
+    /// concerns, None for anything else.
+    fn add(&mut self, now: Instant, refs: bool, file: Option<&str>) {
+        self.last = now;
+        self.refs |= refs;
+        match file {
+            Some(f) if self.paths.len() < PATHS_KEPT || self.paths.contains(f) => {
+                self.paths.insert(f.to_string());
+            }
+            _ => self.other = true,
+        }
+    }
 }
 
 fn worker(shared: Arc<Shared>, rx: mpsc::Receiver<Msg>) {
@@ -620,31 +663,12 @@ fn note(shared: &Shared, ev: &notify::Event, at: Instant, pending: &mut HashMap<
         return;
     }
     let now = Instant::now();
-    let mut add = |key: &str, refs: bool, created: Option<&str>, file: Option<&str>| {
-        let p = pending.entry(key.to_string()).or_insert(Pending {
-            first: now,
-            last: now,
-            refs: false,
-            paths: HashSet::new(),
-            other: false,
-            created: Vec::new(),
-        });
-        p.last = now;
-        p.refs |= refs;
-        p.created.extend(created.map(str::to_string));
-        match file {
-            Some(f) if p.paths.len() < PATHS_KEPT || p.paths.contains(f) => {
-                p.paths.insert(f.to_string());
-            }
-            _ => p.other = true,
-        }
-    };
     let mut i = lock(&shared.inner);
     if rescan {
         // the OS dropped events (queue overflow): everything may have changed
         for t in &mut i.targets {
             t.layout.ignored_dirs.clear();
-            add(&t.key, true, None, None);
+            pending.entry(t.key.clone()).or_insert_with(|| Pending::new(now)).add(now, true, None);
         }
         return;
     }
@@ -655,7 +679,7 @@ fn note(shared: &Shared, ev: &notify::Event, at: Instant, pending: &mut HashMap<
     } else {
         i.targets.iter().filter(|t| own.contains(&norm(&t.key))).map(|t| t.layout.common_dir.clone()).collect()
     };
-    let created = matches!(ev.kind, EventKind::Create(_) | EventKind::Modify(ModifyKind::Name(_)));
+    let created_or_renamed = matches!(ev.kind, EventKind::Create(_) | EventKind::Modify(ModifyKind::Name(_)));
     // Windows reports a folder as modified when something inside it changes; that change has its
     // own event, so a folder's own modification says nothing (and would defeat filter_ignored)
     let modified = matches!(ev.kind, EventKind::Modify(k) if !matches!(k, ModifyKind::Name(_)));
@@ -672,15 +696,20 @@ fn note(shared: &Shared, ev: &notify::Event, at: Instant, pending: &mut HashMap<
             if kind == Kind::Ignore || busy.contains(&t.layout.common_dir) {
                 continue;
             }
+            let is_top_entry = under(&p, &t.layout.root).is_some_and(|r| !r.is_empty() && !r.contains('/'));
             // `worktrees/<name>` too: a new linked worktree may be inside this working tree (`linked`)
-            let top = under(&p, &t.layout.root).is_some_and(|r| !r.is_empty() && !r.contains('/'))
-                || under(&p, &t.layout.git_dir)
-                    .is_some_and(|r| r == "worktrees" || r.strip_prefix("worktrees/").is_some_and(|n| !n.contains('/')));
+            let is_worktree_entry = under(&p, &t.layout.git_dir)
+                .is_some_and(|r| r == "worktrees" || r.strip_prefix("worktrees/").is_some_and(|n| !n.contains('/')));
             let file = if kind == Kind::WorkTree { tree_path(&t.layout, &p) } else { None };
             // Linux watches each folder on its own: a new one anywhere needs a watch (when git
             // doesn't ignore it); elsewhere only the top level matters (its ignored entries)
-            let probe_again = top || (cfg!(target_os = "linux") && file.is_some());
-            add(&t.key, kind == Kind::Refs, (created && probe_again && path.is_dir()).then_some(p.as_str()), file);
+            let probe_again = is_top_entry || is_worktree_entry || (cfg!(target_os = "linux") && file.is_some());
+            let new_dir = created_or_renamed && probe_again && path.is_dir();
+            let entry = pending.entry(t.key.clone()).or_insert_with(|| Pending::new(now));
+            entry.add(now, kind == Kind::Refs, file);
+            if new_dir {
+                entry.created.push(p.clone());
+            }
         }
     }
 }
@@ -778,9 +807,7 @@ fn reprobe(shared: &Shared, key: &str, created: &[String]) {
         Err(_) => Vec::new(),
     };
     drop(i);
-    for f in failed {
-        (shared.emit)(Notice::Failed(f));
-    }
+    report_failed(shared, failed);
 }
 
 /// An error from the OS watcher, e.g. inotify's limit reached while adding a new folder: the
@@ -803,6 +830,12 @@ fn watch_error(shared: &Shared, e: notify::Error) {
     }
     failed.extend(apply(&mut i));
     drop(i);
+    report_failed(shared, failed);
+}
+
+/// Report checkouts that can no longer be watched. Called without `inner` (`emit` runs the app's
+/// code) but still holding `sync`, so no sync can watch a checkout again before its failure is out.
+fn report_failed(shared: &Shared, failed: Vec<Failed>) {
     for f in failed {
         (shared.emit)(Notice::Failed(f));
     }
@@ -811,9 +844,9 @@ fn watch_error(shared: &Shared, e: notify::Error) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::git::test_util::{sh, tmp_repo};
     use notify::event::CreateKind;
     use std::fs;
-    use std::path::PathBuf;
 
     fn main_layout() -> Layout {
         Layout {
@@ -1043,6 +1076,7 @@ mod tests {
 
     #[test]
     fn watch_paths() {
+        let w = WatchPath::new;
         let main = main_layout();
         let linked = Layout {
             root: "/r/.worktrees/a".into(),
@@ -1054,8 +1088,8 @@ mod tests {
             Layout { root: "/wt/b".into(), git_dir: "/r/.git/worktrees/b".into(), common_dir: "/r/.git".into(), ..Default::default() };
         // recursive OS watching: the working tree, plus git dirs outside it
         let s = |l: &Layout| specs(l, &["src".into(), ".worktrees".into()], false);
-        assert_eq!(s(&main), vec![("/r".to_string(), true)]);
-        assert_eq!(s(&away), vec![("/wt/b".to_string(), true), ("/r/.git/worktrees/b".to_string(), true), ("/r/.git".to_string(), true)]);
+        assert_eq!(s(&main), vec![w("/r", true)]);
+        assert_eq!(s(&away), vec![w("/wt/b", true), w("/r/.git/worktrees/b", true), w("/r/.git", true)]);
         let u = union([s(&main), s(&linked), s(&away)].iter());
         let mut u: Vec<_> = u.into_iter().collect();
         u.sort();
@@ -1065,43 +1099,31 @@ mod tests {
         assert_eq!(
             l,
             vec![
-                ("/r".into(), false),
-                ("/r/src".into(), false),
-                ("/r/src/lib".into(), false),
-                ("/r/.worktrees".into(), false),
-                ("/r/.git".into(), false),
-                ("/r/.git/refs".into(), true)
+                w("/r", false),
+                w("/r/src", false),
+                w("/r/src/lib", false),
+                w("/r/.worktrees", false),
+                w("/r/.git", false),
+                w("/r/.git/refs", true)
             ]
         );
         let l = specs(&away, &["src".into()], true);
         assert_eq!(
             l,
-            vec![
-                ("/wt/b".into(), false),
-                ("/wt/b/src".into(), false),
-                ("/r/.git/worktrees/b".into(), false),
-                ("/r/.git".into(), false),
-                ("/r/.git/refs".into(), true)
-            ]
+            vec![w("/wt/b", false), w("/wt/b/src", false), w("/r/.git/worktrees/b", false), w("/r/.git", false), w("/r/.git/refs", true)]
         );
         // the same path from two checkouts once; recursive wins
-        let u = union([vec![("/r/.git".to_string(), false)], vec![("/r/.git".to_string(), true)]].iter());
+        let u = union([vec![w("/r/.git", false)], vec![w("/r/.git", true)]].iter());
         assert_eq!(u.get("/r/.git"), Some(&true));
         assert_eq!(u.len(), 1);
     }
 
-    fn sh(repo: &Path, args: &[&str]) {
-        git::run(repo, args).unwrap_or_else(|e| panic!("git {args:?}: {e}"));
-    }
-
     #[test]
     fn linux_tree_folders() {
-        let d: PathBuf = std::env::temp_dir().join(format!("stashwick-test-treedirs-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&d);
+        let d = tmp_repo("treedirs");
         for f in ["src/lib", "src/target/debug", "pkg/a/node_modules/x", "pkg/a/dist/js", "pkg/a/src", "keep/dist"] {
             fs::create_dir_all(d.join(f)).unwrap();
         }
-        sh(&d, &["init", "-q"]);
         fs::write(d.join(".gitignore"), "target/\ndist/\n").unwrap();
         // a folder holding a tracked file isn't ignored as a whole
         fs::write(d.join("keep/dist/tracked.js"), "x").unwrap();
@@ -1126,36 +1148,20 @@ mod tests {
     /// watched itself; one elsewhere isn't listed.
     #[test]
     fn probe_lists_linked_worktrees_inside() {
-        let d: PathBuf = std::env::temp_dir().join(format!("stashwick-test-linked-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&d);
-        fs::create_dir_all(d.join("r")).unwrap();
-        let r = d.join("r");
-        sh(&r, &["init", "-q", "-b", "main"]);
-        sh(
-            &r,
-            &[
-                "-c",
-                "user.name=T",
-                "-c",
-                "user.email=t@example.com",
-                "-c",
-                "commit.gpgsign=false",
-                "commit",
-                "-q",
-                "--allow-empty",
-                "-m",
-                "first",
-            ],
-        );
+        let r = tmp_repo("linked");
+        sh(&r, &["commit", "-q", "--allow-empty", "-m", "first"]);
+        let outside = r.with_file_name(format!("{}-b", r.file_name().unwrap().to_string_lossy()));
+        let _ = fs::remove_dir_all(&outside);
         sh(&r, &["worktree", "add", "-q", "-b", "a", ".worktrees/a"]);
-        sh(&r, &["worktree", "add", "-q", "-b", "b", "../b"]);
+        sh(&r, &["worktree", "add", "-q", "-b", "b", &outside.to_string_lossy()]);
         let (l, dirs) = probe(&r.to_string_lossy()).unwrap();
         assert_eq!(l.linked, vec![".worktrees/a".to_string()]);
         assert_eq!(tree_kind(".worktrees/a/x.txt", &Layout { nested: l.linked.clone(), ..l.clone() }), Kind::Ignore);
         if cfg!(target_os = "linux") {
             assert!(!dirs.iter().any(|x| x.starts_with(".worktrees/a")), "{dirs:?}");
         }
-        let _ = fs::remove_dir_all(&d);
+        let _ = fs::remove_dir_all(&r);
+        let _ = fs::remove_dir_all(&outside);
     }
 
     /// End to end with the OS watcher (FSEvents, inotify or ReadDirectoryChangesW): a change gives
@@ -1163,14 +1169,8 @@ mod tests {
     /// for slow CI machines; quiet periods are a few times the debounce.
     #[test]
     fn watcher_reports_one_debounced_change() {
-        let d: PathBuf = std::env::temp_dir().join(format!("stashwick-test-watch-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&d);
+        let d = tmp_repo("watch");
         fs::create_dir_all(d.join("src")).unwrap();
-        sh(&d, &["init", "-q", "-b", "main"]);
-        sh(&d, &["config", "user.name", "T"]);
-        sh(&d, &["config", "user.email", "t@example.com"]);
-        sh(&d, &["config", "commit.gpgsign", "false"]);
-        sh(&d, &["config", "core.autocrlf", "false"]);
         fs::write(d.join(".gitignore"), "build/\n").unwrap();
         fs::write(d.join("src/.gitignore"), "out/\n").unwrap();
         fs::write(d.join("a.txt"), "a\n").unwrap();
