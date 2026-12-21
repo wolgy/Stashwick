@@ -46,6 +46,7 @@
   import { t } from '../lib/i18n'
   import { rowLabels, labelText, labelRefs, labelsTip, stackOf } from '../lib/refLabels'
   import type { RefKind } from '../lib/bindings/RefKind'
+  import { newest } from '../lib/newest'
   import DiffView from './DiffView.svelte'
   import RefIcons from './RefIcons.svelte'
   import CommitDetails from './CommitDetails.svelte'
@@ -80,7 +81,7 @@
   // raw: only ever replaced, and a commit can list tens of thousands of files
   let detail = $state.raw<CommitDetail | null>(null)
   /** a newer selection wins over slower details still loading */
-  let detailReq = 0
+  const detailLoad = newest()
   let detailTimer: ReturnType<typeof setTimeout> | undefined
   // the log row can only show the labels that fit; the details list them all (from the loaded rows, so
   // they follow ref moves; a commit outside the loaded rows shows none)
@@ -97,7 +98,7 @@
   let commitDetails = $state<CommitDetails>()
   let fileDiff = $state.raw<FileDiff | null>(null) // only replaced; large diffs would be proxied line by line
   /** a newer file (or commit, or repository) wins over a slower diff still loading */
-  let fileReq = 0
+  const fileLoad = newest()
   let textFilter = $state<HTMLInputElement>()
 
   /** Escape closes the diff. ⌘F / Ctrl+F goes to the text filter instead of the webview's find,
@@ -195,7 +196,7 @@
   // bottom of the view, so both stay put, if those are within the first KEEP_PAGES pages; further down it
   // loads one page and goes back to the top (reading thousands of commits again on every fetch is slow).
   const KEEP_PAGES = 2
-  let reqId = 0
+  const pageLoad = newest()
   let keepLoaded = false
   /** the list for the current filters is loaded: what waits for it (Show in Log, a jump) can go on */
   let settled = $state(false)
@@ -242,7 +243,7 @@
   async function load(reset: boolean, upTo?: number) {
     const r = repo()
     if (!r) return
-    const id = ++reqId
+    const isNewest = pageLoad.begin()
     const pageSize = app.config.settings.logPageSize
     let limit = pageSize
     if (!reset && upTo !== undefined) limit = Math.max(1, Math.ceil((upTo + 1 - commits.length) / pageSize)) * pageSize
@@ -259,7 +260,7 @@
     try {
       const q = query(reset ? 0 : commits.length, limit)
       const page = await api.log(r, q)
-      if (id !== reqId) return
+      if (!isNewest()) return
       if (reset) {
         laidTip = mainLineTip(q)
         graphState = newGraphState(laidTip)
@@ -280,13 +281,13 @@
       }
       if (reset && !selected && commits.length) select(commits[0].hash)
     } catch (e) {
-      if (id === reqId) {
+      if (isNewest()) {
         error = String(e)
         commits = []
         graph = []
       }
     } finally {
-      if (id === reqId) {
+      if (isNewest()) {
         loading = false
         if (reset) settled = true
       }
@@ -317,7 +318,7 @@
   // A branch filter that hides the head gives way to all branches; the author / text / path filters
   // stay, and when they hide it a message says so and the view stays where it is.
   let jump = $state.raw<{ hash: string; name: string } | null>(null)
-  let jumpReq = 0
+  const jumpLookup = newest()
   /** the list for the current filters is loaded and shown: a jump can take its next step */
   const idle = () => active && settled && !loading
   $effect(() => {
@@ -333,10 +334,10 @@
     const i = commits.findIndex((c) => c.hash === want.hash)
     const r = repo()
     if (i >= 0 || !r || error) return done(i)
-    const id = ++jumpReq
+    const isNewest = jumpLookup.begin()
     // a reload or another page that started meanwhile (filters, refs, scrolling) made the answer stale:
     // the effect runs the step again after it
-    const still = () => id === jumpReq && jump === want && idle()
+    const still = () => isNewest() && jump === want && idle()
     const q = query()
     try {
       const row = await api.logRow(r, q, want.hash)
@@ -411,10 +412,10 @@
   /** Another repository: drop the previous one's commits right away instead of showing them until the load. */
   function clear() {
     laidTip = undefined
-    reqId++
-    detailReq++
-    fileReq++
-    jumpReq++
+    pageLoad.cancel()
+    detailLoad.cancel()
+    fileLoad.cancel()
+    jumpLookup.cancel()
     jump = null
     commits = []
     graph = []
@@ -439,18 +440,18 @@
     }
     const r = repo()
     if (!r) return
-    const id = ++detailReq
     clearTimeout(detailTimer)
     if (wait) {
+      // the wait is part of the request: a newer selection meanwhile drops it
+      const isNewest = detailLoad.begin()
       await new Promise((res) => (detailTimer = setTimeout(res, wait)))
-      if (id !== detailReq) return
+      if (!isNewest()) return
     }
-    try {
-      const d = await api.commitDetail(r, hash)
-      if (id === detailReq) detail = d
-    } catch (e) {
-      if (id === detailReq) detail = null
-    }
+    await detailLoad.run(
+      api.commitDetail(r, hash),
+      (d) => (detail = d),
+      () => (detail = null),
+    )
   }
 
   /** A click on a row selects as clickSelection does, with two rules of the Log's own: the last marked
@@ -477,13 +478,11 @@
     if (!r || !detail) return
     diffFile = f
     fileDiff = null
-    const id = ++fileReq
-    try {
-      const d = await api.commitFileDiff(r, detail.hash, detail.parents, f.path, f.origPath)
-      if (id === fileReq) fileDiff = d
-    } catch (e) {
-      if (id === fileReq) fileDiff = noteDiff(String(e))
-    }
+    await fileLoad.run(
+      api.commitFileDiff(r, detail.hash, detail.parents, f.path, f.origPath),
+      (d) => (fileDiff = d),
+      (e) => (fileDiff = noteDiff(String(e))),
+    )
   }
   function stepFile(d: number) {
     if (detail && diffFile) commitDetails?.step(d)

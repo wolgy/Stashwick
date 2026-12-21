@@ -10,6 +10,7 @@
   import ChangedFiles from './ChangedFiles.svelte'
   import DiffView from './DiffView.svelte'
   import { t } from '../lib/i18n'
+  import { newest } from '../lib/newest'
 
   const filesPane = resizable('stash.files', 300, 180, 700)
 
@@ -84,7 +85,7 @@
   })
 
   // a stash is never changed, only removed: its content is read once
-  let contentReq = 0
+  const contentLoad = newest()
   $effect(() => {
     const o = opened
     content = null
@@ -92,30 +93,27 @@
     file = null
     diff = null
     if (!o) return
-    const id = ++contentReq
-    api
-      .stashContent(o.repo, o.hash)
-      .then((c) => {
-        if (id !== contentReq) return
+    contentLoad.run(
+      api.stashContent(o.repo, o.hash),
+      (c) => {
         content = c
         if (c.files.length) openFile(c.files[0])
-      })
-      .catch((e) => id === contentReq && (contentError = String(e)))
+      },
+      (e) => (contentError = String(e)),
+    )
   })
 
-  let diffReq = 0
+  const diffLoad = newest()
   async function openFile(f: ChangedFile) {
     const o = opened
     if (!o) return
     file = f
     diff = null
-    const id = ++diffReq
-    try {
-      const d = await api.stashFileDiff(o.repo, o.hash, f.path, f.origPath)
-      if (id === diffReq) diff = d
-    } catch (e) {
-      if (id === diffReq) diff = noteDiff(String(e))
-    }
+    await diffLoad.run(
+      api.stashFileDiff(o.repo, o.hash, f.path, f.origPath),
+      (d) => (diff = d),
+      (e) => (diff = noteDiff(String(e))),
+    )
   }
 </script>
 

@@ -12,6 +12,7 @@
  */
 import { invoke } from '@tauri-apps/api/core'
 import { createSubscriber } from 'svelte/reactivity'
+import { newest } from '../newest'
 import en from './en'
 import type { Msg, Params, Translation } from './types'
 
@@ -96,12 +97,12 @@ export function systemLocale(): Locale {
   return 'en'
 }
 
-let loading = 0
+const localeLoad = newest()
 /** Switch to the language of a Language setting, loading it first. English stays when loading fails. */
 export async function setLocale(setting: LocaleSetting) {
   await loadSystemPrefs()
   const next = setting === 'auto' ? systemLocale() : setting
-  const run = ++loading
+  const isNewest = localeLoad.begin()
   let d: Dict = en
   if (next !== 'en') {
     try {
@@ -111,7 +112,7 @@ export async function setLocale(setting: LocaleSetting) {
       return
     }
   }
-  if (run !== loading) return // a later call won
+  if (!isNewest()) return // a later call won
   current = next
   dict = d
   plurals = new Intl.PluralRules(next)

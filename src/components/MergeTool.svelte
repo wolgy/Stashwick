@@ -6,6 +6,7 @@
   import Rich from '../lib/i18n/Rich.svelte'
   import { merge3, buildResult, resolvedLines, type Chunk, type Resolution } from '../lib/diff3'
   import { acceptSide } from '../lib/actions'
+  import { newest } from '../lib/newest'
 
   let v = $state<ConflictVersions | null>(null)
   let chunks = $state<Chunk[]>([])
@@ -14,7 +15,7 @@
   let expanded = $state<Record<number, boolean>>({})
 
   /** only the latest file's versions are shown: Save would write them into the file open now */
-  let req = 0
+  const versionsLoad = newest()
   $effect(() => {
     const f = app.mergeFile
     const r = repo()
@@ -23,16 +24,18 @@
     error = null
     editing = null
     expanded = {}
-    const id = ++req
-    if (!f || !r) return
-    api
-      .conflictVersions(r, f)
-      .then((x) => {
-        if (id !== req) return
+    if (!f || !r) {
+      versionsLoad.cancel()
+      return
+    }
+    versionsLoad.run(
+      api.conflictVersions(r, f),
+      (x) => {
         v = x
         if (x.ours !== null && x.theirs !== null && !x.binary) chunks = merge3(x.base ?? '', x.ours, x.theirs)
-      })
-      .catch((e) => id === req && (error = String(e)))
+      },
+      (e) => (error = String(e)),
+    )
   })
 
   const conflicts = $derived(chunks.filter((c) => c.kind === 'conflict') as Extract<Chunk, { kind: 'conflict' }>[])

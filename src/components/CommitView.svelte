@@ -25,6 +25,7 @@
   import DiffView from './DiffView.svelte'
   import { commitBoxFocusWanted, commitBoxFocusTaken } from '../lib/focus.svelte'
   import { counted, t } from '../lib/i18n'
+  import { newest } from '../lib/newest'
 
   type Group = 'conflicts' | 'staged' | 'changes' | 'untracked'
   interface Entry {
@@ -118,7 +119,7 @@
 
   // (re)load diff for selection whenever status changes, unless the watcher saw only other files
   // change (an editor or agent saving files would otherwise reload a big diff on every save)
-  let diffReq = 0
+  const diffLoad = newest()
   let diffKey = ''
   $effect(() => {
     const e = selectedEntry
@@ -145,16 +146,15 @@
       diff = noteDiff(t('commit.conflictNote'))
       return
     }
-    const id = ++diffReq
-    api
-      .fileDiff(r, e.f.path, e.f.origPath, e.group === 'staged', e.group === 'untracked', untrack(() => diff?.fingerprint) || null)
-      .then((d) => {
-        if (id !== diffReq) return
+    diffLoad.run(
+      api.fileDiff(r, e.f.path, e.f.origPath, e.group === 'staged', e.group === 'untracked', untrack(() => diff?.fingerprint) || null),
+      (d) => {
         // skip identical reloads (background polling) so the view doesn't flicker
         if (diff && d.fingerprint && d.fingerprint === diff.fingerprint && d.hunks.length === diff.hunks.length) return
         diff = d
-      })
-      .catch((err) => id === diffReq && (diff = noteDiff(String(err))))
+      },
+      (err) => (diff = noteDiff(String(err))),
+    )
   })
 
   function click(e: Entry, ev: MouseEvent) {

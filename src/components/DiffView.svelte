@@ -9,6 +9,7 @@
   import { counted, t } from '../lib/i18n'
   import { blameDate, blameShades } from '../lib/blame'
   import { decorateHunk, type LineDeco } from '../lib/inlineDiff'
+  import { newest } from '../lib/newest'
 
   type Mode = 'unstaged' | 'staged' | 'readonly'
   type Action = 'stage' | 'unstage' | 'discard'
@@ -38,16 +39,16 @@
   // ───── Open in Editor ─────
   /** whether editFile is in the working tree (a file of a past commit may be gone) */
   let editable = $state(false)
-  let editReq = 0
+  const editCheck = newest()
   /** the file last checked, and with its content (diff fingerprint) */
   let checkedFile = ''
   let checkedKey = ''
   /** Check editFile; the newest check wins. */
   async function checkEditFile() {
     const f = editFile
-    const id = ++editReq
+    const isNewest = editCheck.begin()
     const there = f ? await api.pathExists(f.repo, f.path).catch(() => false) : false
-    if (id === editReq) editable = there
+    if (isNewest()) editable = there
     return there
   }
   $effect(() => {
@@ -81,7 +82,7 @@
   /** Blame one side whenever its file (or a live side's content) changes, in its own slot so the
    * two sides and the Annotate tab do not cancel each other. */
   function annotateSide(side: Side) {
-    let req = 0
+    const blameLoad = newest()
     let lastKey = ''
     $effect(() => {
       const s = annotating ? blameSides?.[side] : null
@@ -91,15 +92,18 @@
       // another file's annotations must not stand beside these lines
       const sameFile = !!file && lastKey.startsWith(file)
       lastKey = key
-      const id = ++req
       untrack(() => {
         if (!sameFile) ann = setSide(ann, side, null)
         annNotes = setSide(annNotes, side, s ? t('diff.annotating') : null)
       })
-      if (!s) return
-      api.blame(s.repo, s.path, s.rev, `diff-${side}`).then(
+      if (!s) {
+        // the side shows no file now: the blame of the one before must not land on it
+        blameLoad.cancel()
+        return
+      }
+      blameLoad.run(
+        api.blame(s.repo, s.path, s.rev, `diff-${side}`),
         (b) => {
-          if (id !== req) return
           ann = setSide(
             untrack(() => ann),
             side,
@@ -112,7 +116,6 @@
           )
         },
         (e) => {
-          if (id !== req) return
           ann = setSide(
             untrack(() => ann),
             side,

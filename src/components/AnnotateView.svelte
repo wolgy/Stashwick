@@ -10,6 +10,7 @@
   import { blameDate, blameShades } from '../lib/blame'
   import { singleFlight } from '../lib/singleFlight'
   import { counted, t } from '../lib/i18n'
+  import { newest } from '../lib/newest'
 
   const ROW = 18
   /** lines drawn above and below the view, so a quick scroll doesn't show blank rows before they render */
@@ -56,7 +57,7 @@
   let viewH = $state(600)
 
   // ───── loading ─────
-  let req = 0
+  const blameLoad = newest()
   let shown = ''
   /** the file and refs last loaded: a change elsewhere in the repository doesn't load it again */
   let lastTarget = ''
@@ -94,7 +95,7 @@
   async function load(r: string, tg: AnnotateTarget) {
     const key = targetKey(r, tg)
     const fresh = key !== shown
-    const id = ++req
+    const isNewest = blameLoad.begin()
     if (fresh) {
       shown = key
       data = null
@@ -106,7 +107,7 @@
     }
     try {
       const b = await api.blame(r, tg.path, tg.rev, 'annotate')
-      if (id !== req) return
+      if (!isNewest()) return
       data = b
       error = null
       if (selHash && !b.commits.some((c) => c.hash === selHash)) selHash = null
@@ -116,12 +117,12 @@
         scrollTop = scroller?.scrollTop ?? 0
       }
     } catch (e) {
-      if (id === req) {
+      if (isNewest()) {
         error = String(e)
         if (fresh) data = null
       }
     } finally {
-      if (id === req) loading = false
+      if (isNewest()) loading = false
     }
   }
 
@@ -168,7 +169,7 @@
   }
 
   // ───── actions ─────
-  let detailReq = 0
+  const detailLoad = newest()
   async function pick(ci: number) {
     const c = data?.commits[ci]
     if (!c) return
@@ -176,13 +177,13 @@
     detail = null
     const r = repo()
     if (!r || c.uncommitted) return
-    const id = ++detailReq
-    try {
-      const d = await api.commitDetail(r, c.hash)
-      if (id === detailReq) detail = d
-    } catch {
-      /* the gutter data is still shown */
-    }
+    await detailLoad.run(
+      api.commitDetail(r, c.hash),
+      (d) => (detail = d),
+      () => {
+        /* the gutter data is still shown */
+      },
+    )
   }
 
   function reveal(c: BlameCommit) {

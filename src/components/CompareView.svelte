@@ -20,6 +20,7 @@
   import { fileLabel } from '../lib/paths'
   import { resizable } from '../lib/resizable.svelte'
   import { counted, t } from '../lib/i18n'
+  import { newest } from '../lib/newest'
   import DiffView from './DiffView.svelte'
   import ChangedFiles from './ChangedFiles.svelte'
   import RefPicker from './RefPicker.svelte'
@@ -42,7 +43,7 @@
   const cmp = $derived(app.compare)
 
   // ───── loading ─────
-  let req = 0
+  const listLoad = newest()
   let shown = ''
   let loadedAt = 0
   const keyOf = (c: CompareTarget) => `${c.repo}\0${c.a}\0${c.b}\0${c.mode}`
@@ -70,13 +71,13 @@
   async function load(c: CompareTarget) {
     const key = keyOf(c)
     const fresh = key !== shown
-    const id = ++req
+    const isNewest = listLoad.begin()
     if (fresh) {
       shown = key
       loading = true
     }
     const [cr, fr] = await Promise.allSettled([api.compareCommits(c.repo, c.a, c.b), api.compareFiles(c.repo, c.a, c.b, c.mode)])
-    if (id !== req) return
+    if (!isNewest()) return
     loading = false
     commits = cr.status === 'fulfilled' ? cr.value : null
     commitsError = cr.status === 'rejected' ? String(cr.reason) : null
@@ -95,21 +96,19 @@
     }
   }
 
-  let diffReq = 0
+  const diffLoad = newest()
   async function openFile(f: ChangedFile, quiet = false) {
     const c = app.compare
     const fs = files
     if (!c || !fs) return
     if (!quiet || file?.path !== f.path) diff = null
     file = f
-    const id = ++diffReq
-    try {
+    await diffLoad.run(
       // the sides the list was made from, so the diff matches it even if refs moved
-      const d = await api.compareFileDiff(c.repo, fs.base, fs.b, f.path, f.origPath)
-      if (id === diffReq) diff = d
-    } catch (e) {
-      if (id === diffReq) diff = noteDiff(String(e))
-    }
+      api.compareFileDiff(c.repo, fs.base, fs.b, f.path, f.origPath),
+      (d) => (diff = d),
+      (e) => (diff = noteDiff(String(e))),
+    )
   }
 
   // ───── header ─────
