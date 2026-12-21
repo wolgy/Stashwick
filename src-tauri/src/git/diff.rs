@@ -6,6 +6,7 @@ use crate::patch::{Base64, ImageDiff, ImageSide};
 
 str_enum!(
     /// apply_lines: stage the selected lines, unstage them, or discard them from the working tree.
+    #[derive(Default)]
     LineMode { #[default] Stage = "stage", Unstage = "unstage", Discard = "discard" }
 );
 

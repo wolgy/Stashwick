@@ -8,6 +8,7 @@ use super::*;
 
 str_enum!(
     /// Finish Worktree: how the worktree's branch lands on the target.
+    #[derive(Default)]
     FinishMethod { #[default] Merge = "merge", Squash = "squash", Rebase = "rebase" }
 );
 

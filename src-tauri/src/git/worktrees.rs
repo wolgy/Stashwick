@@ -4,9 +4,11 @@ use super::*;
 
 str_enum!(
     /// worktree_add: a new branch, an existing local one, a remote one (a tracking branch), or detached.
+    #[derive(Default)]
     WorktreeMode { #[default] New = "new", Existing = "existing", Remote = "remote", Detached = "detached" }
 );
 str_enum!(
+    #[derive(Default)]
     WorktreeAction { #[default] Remove = "remove", ForceRemove = "force-remove", Lock = "lock", Unlock = "unlock", Move = "move", Prune = "prune" }
 );
 

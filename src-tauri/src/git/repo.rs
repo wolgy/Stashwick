@@ -6,6 +6,7 @@ use super::*;
 
 str_enum!(
     /// What is in progress in a checkout (repo_state); `None`: nothing.
+    #[derive(Default)]
     StateKind { #[default] None = "", Merging = "merging", Rebasing = "rebasing", CherryPicking = "cherry-picking", Reverting = "reverting" }
 );
 

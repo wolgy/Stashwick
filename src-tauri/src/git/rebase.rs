@@ -7,6 +7,7 @@ use super::*;
 
 str_enum!(
     /// A row of the interactive rebase's todo list.
+    #[derive(Default)]
     RebaseAction { #[default] Pick = "pick", Reword = "reword", Edit = "edit", Squash = "squash", Fixup = "fixup", Drop = "drop" }
 );
 

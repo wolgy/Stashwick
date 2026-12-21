@@ -8,11 +8,13 @@ use super::*;
 
 str_enum!(
     /// A ref label on a commit in the Log.
+    #[derive(Default)]
     RefKind { #[default] Head = "head", Local = "local", Remote = "remote", Tag = "tag" }
 );
 
 str_enum!(
     /// The order of the Log's commits. Both list every commit above its parents.
+    #[derive(Default)]
     LogOrder {
         /// newest commit date first across all branches, as IntelliJ IDEA and VS Code's Git Graph
         /// do by default (`git log --date-order`)

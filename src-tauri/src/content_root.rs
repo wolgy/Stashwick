@@ -26,7 +26,7 @@ const MODULE_FILES: &[&str] = &[
 ];
 
 /// Folders in `src/<set>/` that IDEA marks as source or resource roots (as `CODE_DIRS` and
-/// `RESOURCE_DIRS` in ui.ts).
+/// `RESOURCE_DIRS` in sourceRoots.ts).
 const SOURCE_DIRS: &[&str] = &["java", "kotlin", "scala", "groovy", "resources", "res", "assets", "proto", "antlr"];
 
 /// Whether folder `dir` has a module file or an IDEA / .NET project file (`*.iml`, `*.csproj`).

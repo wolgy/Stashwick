@@ -15,6 +15,7 @@ fn ignore_escape(s: &str) -> String {
 
 str_enum!(
     /// What an Ignore pattern for a path matches.
+    #[derive(Default)]
     IgnoreKind {
         /// that file only: `/dir/name` (anchored to the repository root)
         #[default]

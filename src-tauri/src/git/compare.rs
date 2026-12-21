@@ -6,6 +6,7 @@ use std::time::SystemTime;
 
 str_enum!(
     /// Compare A with B: "merge-base" diffs merge-base(A, B) → B, "direct" diffs A → B.
+    #[derive(Default)]
     CompareMode { #[default] MergeBase = "merge-base", Direct = "direct" }
 );
 

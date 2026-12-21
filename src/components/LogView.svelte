@@ -10,7 +10,7 @@
     type ChangedFile,
     type LogQuery,
   } from '../lib/api'
-  import { app, overlayOpen, repo, op, showMenu, setCopySource, saveConfig, toast, type MenuItem } from '../lib/store.svelte'
+  import { app, overlayOpen, repo, showMenu, setCopySource, saveConfig, toast, type MenuItem } from '../lib/store.svelte'
   import { layoutGraph, newGraphState, laneColor, mainColor, MAIN, LOCAL_MAIN, type GraphRow, type GraphState } from '../lib/graph'
   import {
     annotate,

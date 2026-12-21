@@ -10,23 +10,27 @@ use super::*;
 
 str_enum!(
     /// A branch list entry: `Stash` is refs/stash (the latest stash; the frontend only keeps its hash).
+    #[derive(Default)]
     BranchKind { #[default] Local = "local", Remote = "remote", Tag = "tag", Stash = "stash" }
 );
 
 str_enum!(
     /// What checkout is given: a local or remote branch, a tag or any commit (the last two detach).
+    #[derive(Default)]
     CheckoutKind { #[default] Local = "local", Remote = "remote", Tag = "tag", Commit = "commit" }
 );
 str_enum!(
     /// A local branch, or a remote-tracking one (delete it on the server, pull it into the current one).
+    #[derive(Default)]
     BranchScope { #[default] Local = "local", Remote = "remote" }
 );
-str_enum!(ResetMode { #[default] Mixed = "mixed", Soft = "soft", Keep = "keep", Hard = "hard" });
+str_enum!(#[derive(Default)] ResetMode { #[default] Mixed = "mixed", Soft = "soft", Keep = "keep", Hard = "hard" });
 str_enum!(
     /// What the banner continues, skips or aborts.
+    #[derive(Default)]
     SequencerOp { #[default] Merge = "merge", Rebase = "rebase", CherryPick = "cherry-pick", Revert = "revert" }
 );
-str_enum!(SequencerAction { #[default] Continue = "continue", Abort = "abort", Skip = "skip" });
+str_enum!(#[derive(Default)] SequencerAction { #[default] Continue = "continue", Abort = "abort", Skip = "skip" });
 
 #[derive(Serialize, Debug, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -360,6 +364,7 @@ pub fn rename_branch(repo: &Path, old: &str, new: &str) -> R<String> {
 
 str_enum!(
     /// How Merge brings a branch into the current one.
+    #[derive(Default)]
     MergeMethod {
         /// fast-forward when possible, else a merge commit (git's default)
         #[default]

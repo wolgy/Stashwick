@@ -20,6 +20,7 @@ Run these before opening a pull request:
 
 ```sh
 bun run check            # svelte-check + TypeScript
+bun run format           # prettier and rustfmt (format:check only checks)
 bun run test             # frontend tests (tests/*.test.ts) and backend tests
                          # (they create temporary git repos); or test:ui / test:rust alone
 ```
@@ -32,13 +33,20 @@ src-tauri/src/git/       every git operation, one module per area (status, diff,
 src-tauri/src/patch.rs   unified-diff parser and partial-patch builder for hunk/line staging
 src-tauri/src/watch.rs   file watching: which changes count, debouncing, repo-changed events
 src-tauri/src/cli.rs     `stashwick [path]` command line: arguments, detaching from the terminal, macOS install script
-src-tauri/src/lib.rs     Tauri commands, config persistence, editor launch
+src-tauri/src/lib.rs     Tauri commands (thin wrappers), the str_enum! macro, IPC errors
+src-tauri/src/config.rs  reading and saving the config file (an unreadable one is moved aside)
+src-tauri/src/launch.rs  opening editors, terminals and web pages: command words, detached spawning
 src/lib/bindings/        TypeScript types of the IPC structs and enums, written by `cargo test` (ts-rs): don't edit
-src/lib/store.svelte.ts  app state, refresh, op() wrapper (busy/console/toasts), workspaces
-src/lib/actions.ts       push/pull/branch/reset/… flows with their dialogs
+src/lib/store.svelte.ts  app state, refresh, op() / opOutcome() wrappers (busy/console/toasts), workspaces
+src/lib/actions.ts       branch/tag/commit/compare/… flows with their dialogs
+src/lib/syncActions.ts   fetch, pull, push (one repository or the whole workspace)
+src/lib/worktreeActions.ts  new / remove / move / finish worktrees
+src/lib/menus.ts         the branch, tag and worktree context menus
+src/lib/*.ts (others)    pure helpers with tests in tests/: paths, rebasePlan, logColumns, selection…
 src/lib/graph.ts         commit-graph lane layout
 src/lib/diff3.ts         Myers line diff + 3-way merge for the conflict resolver
-src/components/          Sidebar, CommitView, DiffView, LogView, BranchesPopup, MergeTool, Panels, Overlays
+src/components/          Sidebar, CommitView, DiffView, LogView (with LogBranchTree, CommitDetails), BranchesPopup,
+                         MergeTool, Panels, Overlays
 src/lib/i18n/            translations: t(), the English messages (en/) and one folder per language
 src-tauri/src/i18n.rs    msg!: backend messages for the user, sent as keys
 ```

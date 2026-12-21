@@ -1,11 +1,12 @@
 /// A fixed set of values that crosses the IPC boundary as strings: (de)serialized as the given
 /// names, so the frontend's unions and Rust's matches can't drift apart, and an unknown value is
 /// refused when a command's arguments are read. Compares equal to its name (`kind == "merging"`).
-/// Defined before the modules so they all can use it.
+/// Defined before the modules so they all can use it. A default value is opt-in: put
+/// `#[derive(Default)]` before the name and `#[default]` on the variant.
 macro_rules! str_enum {
     ($(#[$m:meta])* $name:ident { $($(#[$vm:meta])* $v:ident = $s:literal),+ $(,)? }) => {
         $(#[$m])*
-        #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
+        #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
         #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
         pub enum $name {
             $($(#[$vm])* #[serde(rename = $s)] $v),+
@@ -76,8 +77,6 @@ struct IpcError {
 str_enum!(
     /// The errors the UI offers something for (error_code).
     ErrorCode {
-        // only because str_enum! derives Default; nothing uses it
-        #[default]
         BranchNotMerged = "branch-not-merged",
         WorktreeDirty = "worktree-dirty",
         InsideRepository = "inside-repository",

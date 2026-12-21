@@ -2,7 +2,7 @@
 
 use super::*;
 
-str_enum!(ConflictSide { #[default] Ours = "ours", Theirs = "theirs" });
+str_enum!(#[derive(Default)] ConflictSide { #[default] Ours = "ours", Theirs = "theirs" });
 
 #[derive(Serialize, Debug, Clone, Default)]
 #[serde(rename_all = "camelCase")]

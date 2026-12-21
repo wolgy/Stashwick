@@ -2,7 +2,7 @@
 
 use super::*;
 
-str_enum!(StashAction { #[default] Pop = "pop", Apply = "apply", Drop = "drop" });
+str_enum!(#[derive(Default)] StashAction { #[default] Pop = "pop", Apply = "apply", Drop = "drop" });
 
 #[derive(Serialize, Debug, Clone)]
 #[serde(rename_all = "camelCase")]

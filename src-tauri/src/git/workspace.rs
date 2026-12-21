@@ -6,6 +6,7 @@ use super::*;
 
 str_enum!(
     /// What Fetch All / Pull All did in one checkout.
+    #[derive(Default)]
     BulkOutcome { #[default] Fetched = "fetched", Updated = "updated", UpToDate = "up-to-date", Skipped = "skipped", Error = "error" }
 );
 
