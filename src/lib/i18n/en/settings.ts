@@ -69,9 +69,9 @@ export default {
   sectionLog: 'Log',
   logLabelsFirst: 'Show branch labels before the commit message',
   logLabelsFirstHelp: 'Off: the labels follow the message, so the messages line up.',
-  logCompactLabels: 'Show only the first label of each kind',
+  logCompactLabels: 'Show only the first label',
   /** “main +2”: keep the example as it is */
-  logCompactLabelsHelp: 'Local branches, remote branches and tags get one label each, with a count of the others (main +2). Hover a label to see them all.',
+  logCompactLabelsHelp: 'Each commit gets one label: the first branch or tag, with the stacked tag icons in front of it showing how many it stands for (as IntelliJ IDEA). Hover the label to see them all.',
   logTagLabels: 'Show tag names in the Log rows',
   logTagLabelsHelp: 'Off: tags show in the commit details and the branch tree only.',
   theme: 'Theme',

@@ -15,6 +15,7 @@
   import { rowLabels, labelText, labelRefs, type RowLabel } from '../lib/refLabels'
   import type { RefKind } from '../lib/bindings/RefKind'
   import DiffView from './DiffView.svelte'
+  import RefIcons from './RefIcons.svelte'
   import ChangedFiles from './ChangedFiles.svelte'
 
   // false while another tab is shown: the Log stays mounted (hidden) so coming back doesn't load it again
@@ -690,11 +691,19 @@
     }
     return m
   })
-  const labelOpts = $derived({ upstream: upstreams, tags: app.config.settings.logTagLabels, compact: app.config.settings.logCompactLabels })
-  const groupTip = { local: 'log.refGroupLocal', remote: 'log.refGroupRemote', tag: 'log.refGroupTag' } as const
-  /** compact: every label of the row, one line per kind */
-  const groupsTip = (labels: RowLabel[]) =>
-    labels.map((g) => t(groupTip[g.group], { names: [g, ...g.more].map(labelText).join(', ') })).join('\n')
+  /** remote branch → its remote, for remotes with a `/` in their name */
+  const remoteOf = $derived(new Map(app.branches.flatMap((b) => (b.kind === 'remote' ? [[b.name, splitRemote(b).remote] as const] : []))))
+  const labelOpts = $derived({ upstream: upstreams, remoteOf, tags: app.config.settings.logTagLabels, compact: app.config.settings.logCompactLabels })
+  /** a label's tag icons, front first: the current branch (HEAD), then local branches, remote branches, tags (as IntelliJ IDEA) */
+  const stackOrder: Record<RefKind, number> = { head: 0, local: 1, remote: 2, tag: 3 }
+  const stackOf = (refs: Ref[], current: boolean) =>
+    refs.map((r, i) => ({ kind: r.kind, current: i === 0 && current })).sort((a, b) => +b.current - +a.current || stackOrder[a.kind] - stackOrder[b.kind])
+  /** every branch and tag of a row, one line per kind (the labels' tag icons tell the kinds apart) */
+  const labelsTip = (labels: RowLabel[]) => {
+    const lines = new Map<string, string[]>()
+    for (const l of labels) for (const x of [l, ...l.more]) (lines.get(x.group) ?? lines.set(x.group, []).get(x.group)!).push(labelText(x))
+    return [...lines.values()].map((names) => names.join(', ')).join('\n')
+  }
 
   // labels act like the branch tree: double-click checks out, right-click opens the branch's (tag's) menu
   type Ref = { name: string; kind: RefKind }
@@ -986,16 +995,16 @@
               {/if}
             </svg>
             <span class="subject ellipsis" class:dim={c.parents.length > 1}>{c.subject}</span>
-            <span class="refs" title={labelOpts.compact ? groupsTip(ls) : undefined}>
+            <span class="refs" title={labelsTip(ls)}>
               {#each ls as l}
+                {@const refs = labelRefs(l)}
                 <!-- svelte-ignore a11y_no_static_element_interactions -->
                 <span
-                  class="ref {l.kind}"
+                  class="rlabel"
                   class:current={l.current}
-                  title={labelOpts.compact ? undefined : l.remote ? t('log.refLocalRemote') : refKind(l.kind)}
                   ondblclick={() => labelCheckout(l, c.hash)}
-                  oncontextmenu={(e) => labelMenu(labelRefs(l), e, c)}
-                  >{l.kind === 'tag' ? '🏷 ' : ''}{labelText(l)}{#if l.more.length}<span class="more">+{l.more.length}</span>{/if}</span
+                  oncontextmenu={(e) => labelMenu(refs, e, c)}
+                  ><RefIcons refs={stackOf(refs, l.current)} />{labelText(l)}</span
                 >
               {/each}
             </span>
@@ -1036,7 +1045,7 @@
             <span class="detail-refs">
               {#each detailRefs as r}
                 <!-- svelte-ignore a11y_no_static_element_interactions -->
-                <span class="ref {r.kind}" class:current={r.current} title={refKind(r.kind)} ondblclick={() => labelCheckout(r, detail!.hash)} oncontextmenu={(e) => labelMenu([r], e)}>{r.kind === 'tag' ? '🏷 ' : ''}{r.name}</span>
+                <span class="rlabel" class:current={r.current} ondblclick={() => labelCheckout(r, detail!.hash)} oncontextmenu={(e) => labelMenu([r], e)}><RefIcons refs={[r]} />{r.name}</span>
               {/each}
             </span>
           {/if}
@@ -1301,7 +1310,7 @@
     overflow: hidden;
     mask-image: linear-gradient(to right, #000 85%, transparent);
   }
-  .refs .ref {
+  .refs .rlabel {
     flex: none;
   }
   /* labels before the message: only the graph stays in front of them */
@@ -1311,9 +1320,14 @@
   .labels-first .refs {
     order: -1;
   }
-  .ref .more {
-    margin-left: 4px;
-    opacity: 0.75;
+  /* a branch or tag: its tag icon(s) and name, as IntelliJ IDEA's (the colour is in the icons) */
+  .rlabel {
+    display: inline-flex;
+    align-items: center;
+    margin-right: 10px;
+    white-space: nowrap;
+    color: var(--fg2);
+    --ref-icon: 15px;
   }
   .c-author {
     width: var(--w-author, 130px);
@@ -1388,6 +1402,9 @@
     display: flex;
     flex-wrap: wrap;
     gap: 3px 0;
+  }
+  .detail-refs .rlabel {
+    color: var(--fg);
   }
   .tiny {
     padding: 0 4px;
