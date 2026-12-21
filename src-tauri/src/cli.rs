@@ -366,7 +366,8 @@ mod tests {
         // a linked worktree opens itself, listed under its main working tree
         let wt = base.join(format!("{name}-wt"));
         let _ = fs::remove_dir_all(&wt);
-        sh(&r, &["worktree", "add", "-q", "-b", "feat", &wt.to_string_lossy()]);
+        // relative: on Windows `wt` is a canonical `\\?\C:\…` path, which git can't use
+        sh(&r, &["worktree", "add", "-q", "-b", "feat", &format!("../{name}-wt")]);
         let t = resolve(&absolute(&format!("{name}-wt/sub"), &base)).unwrap();
         assert_eq!(canon(&t.path), wt);
         assert_eq!(canon(t.main.as_deref().unwrap()), r);

@@ -129,7 +129,10 @@ mod tests {
         let dir = "a-rather-long-folder-name/with a space";
         fs::create_dir_all(d.join(dir)).unwrap();
         // names git would take as patterns or options, were they not passed literally
-        let mut tracked: Vec<String> = ["*.txt", "a[1].txt", "-odd.txt", "名字.txt"].map(String::from).into();
+        let mut tracked: Vec<String> = ["a[1].txt", "-odd.txt", "名字.txt"].map(String::from).into();
+        if !cfg!(windows) {
+            tracked.push("*.txt".into()); // not a valid file name on Windows
+        }
         tracked.extend((0..3000).map(|i| format!("{dir}/tracked-file-{i:05}.txt")));
         let added: Vec<String> = (0..1000).map(|i| format!("{dir}/added-file-{i:05}.txt")).collect();
         for f in &tracked {
