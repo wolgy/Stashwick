@@ -487,7 +487,9 @@ fn parse_name_status(raw: &[u8]) -> Vec<ChangedFile> {
 }
 
 /// The files changed from commit `from` to commit `to` (None: `to` is a root commit), with their
-/// line counts (none past MAX_COUNTED_FILES). Both must be hashes or checked revisions.
+/// line counts (none past MAX_COUNTED_FILES). Both must be hashes or checked revisions. Two runs on
+/// purpose: listing the files is cheap, counting lines means diffing each one, so the count is only
+/// asked for once the list is known to be short enough.
 pub(super) fn diff_files(repo: &Path, from: Option<&str>, to: &str) -> R<Vec<ChangedFile>> {
     let diff = |what: &str| match from {
         Some(p) => run(repo, &["diff", "--no-ext-diff", "--no-textconv", "-z", what, "-M", p, to]),
