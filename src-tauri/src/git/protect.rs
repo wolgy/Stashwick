@@ -116,7 +116,7 @@ mod tests {
 
     #[test]
     fn protected_branches() {
-        let r = tmp_repo("protect");
+        let r = TempDir::repo("protect");
         let c1 = commit_with(&r, &[("a.txt", "1\n")], "c1");
         let c2 = commit_with(&r, &[("a.txt", "2\n")], "c2");
         sh(&r, &["remote", "add", "origin", "https://example.invalid/repo.git"]);
@@ -136,13 +136,12 @@ mod tests {
         assert_eq!(protected_branch_of(&r, &c2).unwrap().as_deref(), Some("origin/feature"));
         assert!(is_protected(&r, "refs/remotes/origin/master").unwrap());
         assert!(!is_protected(&r, "refs/heads/main").unwrap() && !is_protected(&r, "refs/remotes/origin/HEAD").unwrap());
-        fs::remove_dir_all(&r).ok();
     }
 
     /// Every way of changing history refuses commits on a protected branch, and allows the others.
     #[test]
     fn protected_commits_stay() {
-        let r = tmp_repo("protect-ops");
+        let r = TempDir::repo("protect-ops");
         let c1 = commit_with(&r, &[("a.txt", "1\n")], "c1");
         let c2 = commit_with(&r, &[("a.txt", "2\n")], "c2");
         sh(&r, &["remote", "add", "origin", "https://example.invalid/repo.git"]);
@@ -183,18 +182,17 @@ mod tests {
         // onto an older commit of the same straight line: git has nothing to do, so it is allowed
         checkout(&r, "main", CheckoutKind::Local).unwrap();
         rebase(&r, &c1).unwrap();
-        fs::remove_dir_all(&r).ok();
     }
 
     /// A pull fetches before it rebases: the upstream may move, so "nothing to do" as last fetched
     /// doesn't make it safe.
     #[test]
     fn pull_with_rebase_keeps_protected_when_the_upstream_moves() {
-        let up = tmp_repo("protect-pull-up");
+        let up = TempDir::repo("protect-pull-up");
         commit_with(&up, &[("a.txt", "1\n")], "c1");
         sh(&up, &["branch", "feat"]);
         let c2 = commit_with(&up, &[("a.txt", "2\n")], "c2");
-        let r = tmp_repo("protect-pull");
+        let r = TempDir::repo("protect-pull");
         sh(&r, &["remote", "add", "origin", &up.display().to_string()]);
         sh(&r, &["fetch", "-q", "origin"]);
         // feat follows origin/feat (c1) and was fast-forwarded to origin/main (c2)
@@ -203,7 +201,7 @@ mod tests {
         // meanwhile someone pushed to feat: the rebase would replay c2 onto it
         sh(&up, &["checkout", "-q", "feat"]);
         commit_with(&up, &[("f.txt", "f\n")], "f1");
-        let head = |r: &Path| run_s(r, &["rev-parse", "HEAD"]).unwrap().trim().to_string();
+        let head = |r: &Path| rev(r, "HEAD");
         for res in [pull(&r, true), pull_branch(&r, "origin/feat", BranchScope::Remote, true)] {
             assert!(has_msg(&res.expect_err("should be refused"), "protect.rebase"));
             assert_eq!(head(&r), c2);
@@ -211,7 +209,5 @@ mod tests {
         // merging it in rewrites nothing
         pull(&r, false).unwrap();
         assert!(is_ancestor(&r, &c2, "HEAD").unwrap());
-        fs::remove_dir_all(&r).ok();
-        fs::remove_dir_all(&up).ok();
     }
 }

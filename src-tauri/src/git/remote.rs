@@ -526,20 +526,50 @@ mod tests {
 
     #[test]
     fn pull_refuses_a_remote_branch_that_looks_like_an_option() {
-        let up = tmp_repo("pull-option-up");
+        let up = TempDir::repo("pull-option-up");
         sh(&up, &["commit", "-q", "--allow-empty", "-m", "init"]);
         // no spaces in ref names, nor a Windows path's `C:\`: the command runs in the pulling checkout
         let evil = "--upload-pack=touch${IFS}PWNED;false";
         sh(&up, &["update-ref", &format!("refs/heads/{evil}"), "HEAD"]);
-        let d = tmp_repo("pull-option");
+        let d = TempDir::repo("pull-option");
         sh(&d, &["remote", "add", "origin", &up.display().to_string()]);
         sh(&d, &["fetch", "-q", "origin"]);
         let name = format!("origin/{evil}");
         assert!(pull_branch(&d, &name, BranchScope::Remote, false).is_err());
         assert!(checkout(&d, &name, CheckoutKind::Remote).is_err());
         assert!(!d.join("PWNED").exists(), "git pull ran the command in the branch name");
-        let _ = fs::remove_dir_all(&d);
-        let _ = fs::remove_dir_all(&up);
+    }
+
+    /// Pull on a local branch that isn't checked out fast-forwards it to its upstream, without a
+    /// checkout; git refuses when it has diverged, and the branch stays where it was.
+    #[test]
+    fn pull_branch_fast_forwards_another_local_branch() {
+        let up = TempDir::repo("pull-local-up");
+        commit_with(&up, &[("a.txt", "1\n")], "one");
+        sh(&up, &["checkout", "-q", "-b", "feat"]);
+        let d = TempDir::repo("pull-local");
+        sh(&d, &["remote", "add", "origin", &up.text()]);
+        sh(&d, &["fetch", "-q", "origin"]);
+        sh(&d, &["checkout", "-q", "-b", "feat", "--track", "origin/feat"]);
+        sh(&d, &["checkout", "-q", "-b", "work"]);
+
+        let tip = commit_with(&up, &[("a.txt", "2\n")], "two");
+        pull_branch(&d, "feat", BranchScope::Local, false).unwrap();
+        assert_eq!(rev(&d, "feat"), tip);
+        assert_eq!(current_branch(&d).as_deref(), Some("work"));
+        assert_eq!(fs::read_to_string(d.join("a.txt")).unwrap(), "1\n", "nothing checked out");
+
+        // a commit of its own on each side: not a fast-forward
+        sh(&d, &["checkout", "-q", "feat"]);
+        let mine = commit_with(&d, &[("b.txt", "mine\n")], "mine");
+        sh(&d, &["checkout", "-q", "work"]);
+        commit_with(&up, &[("a.txt", "3\n")], "three");
+        let e = pull_branch(&d, "feat", BranchScope::Local, false).unwrap_err();
+        assert!(e.contains("non-fast-forward"), "{e}");
+        assert_eq!(rev(&d, "feat"), mine);
+
+        sh(&d, &["branch", "plain"]);
+        assert_eq!(pull_branch(&d, "plain", BranchScope::Local, false).unwrap_err(), msg!("remote.noUpstream", branch = "plain"));
     }
 
     /// A fetch that hangs stops on cancel: at once, with SIGTERM to git and its helpers (so git
@@ -547,10 +577,10 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn cancel_stops_a_hanging_fetch_and_its_helpers() {
-        let d = tmp_repo("cancel-fetch");
+        let d = TempDir::repo("cancel-fetch");
         let hang = hanging_remote(&d, false);
         let id = 4_000_001;
-        let repo = d.clone();
+        let repo = d.to_path_buf();
         let t = std::thread::spawn(move || Cancellable::new(id).run(|| fetch(&repo)));
         let group = hanging_group(&hang);
         // SAFETY: reads this process's group id
@@ -563,27 +593,21 @@ mod tests {
         assert!(!group_alive(group), "a process of the fetch survived");
         assert_eq!(lock_files(&d.join(".git")), Vec::<PathBuf>::new());
         assert!(!cancel_op(id), "an ended operation is forgotten");
-        let _ = fs::remove_dir_all(&hang);
-        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]
     fn rejected_push_is_diagnosed_and_force_push_is_pinned_to_what_was_seen() {
         use crate::i18n::has_msg;
-        let up = std::env::temp_dir().join(format!("stashwick-test-push-diag-up-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&up);
-        fs::create_dir_all(&up).unwrap();
-        sh(&up, &["init", "--bare", "-q"]);
+        let up = TempDir::bare("push-diag-up");
         let url = up.display().to_string();
-        let tip_of = |r: &Path, rev: &str| run_s(r, &["rev-parse", rev]).unwrap().trim().to_string();
 
-        let me = tmp_repo("push-diag");
+        let me = TempDir::repo("push-diag");
         commit_with(&me, &[("a.txt", "a\n")], "base");
         sh(&me, &["remote", "add", "origin", &url]);
         sh(&me, &["checkout", "-q", "-b", "feat"]);
         push(&me, None, false, false, None).unwrap();
         // the same user on another machine pushes to feat
-        let other = tmp_repo("push-diag-other");
+        let other = TempDir::repo("push-diag-other");
         sh(&other, &["remote", "add", "origin", &url]);
         sh(&other, &["fetch", "-q", "origin"]);
         sh(&other, &["checkout", "-q", "-b", "feat", "origin/feat"]);
@@ -594,7 +618,7 @@ mod tests {
         // the remote has a commit this clone hasn't even fetched (`fetch first`)
         assert!(has_msg(&push(&me, None, false, false, None).unwrap_err(), "remote.pushDiverged"));
         let d = push_diagnosis(&me, None).unwrap();
-        assert_eq!((d.target.as_str(), d.remote_tip.clone()), ("origin/feat", tip_of(&up, "feat")));
+        assert_eq!((d.target.as_str(), d.remote_tip.clone()), ("origin/feat", rev(&up, "feat")));
         assert_eq!((d.remote_only_count, d.all_mine, d.protected), (1, true, false));
         assert_eq!(d.remote_only[0].subject, "from my laptop");
         // fetched now: `non-fast-forward`
@@ -607,7 +631,7 @@ mod tests {
         sh(&other, &["push", "-q", "origin", "feat"]);
         let e = push(&me, None, true, false, Some(&d.remote_tip)).unwrap_err();
         assert!(has_msg(&e, "remote.pushStaleLease"), "{e}");
-        assert_eq!(tip_of(&up, "feat"), tip_of(&other, "HEAD"));
+        assert_eq!(rev(&up, "feat"), rev(&other, "HEAD"));
 
         let d = push_diagnosis(&me, None).unwrap();
         assert_eq!((d.remote_only_count, d.all_mine), (2, false));
@@ -615,7 +639,7 @@ mod tests {
         assert_eq!((c.subject.as_str(), c.author.as_str(), c.email.as_str()), ("theirs", "Olga", "o@example.com"));
         assert!(push(&me, None, true, false, Some("feat")).is_err(), "only an object id pins the lease");
         push(&me, None, true, false, Some(&d.remote_tip)).unwrap();
-        assert_eq!(tip_of(&up, "feat"), tip_of(&me, "HEAD"));
+        assert_eq!(rev(&up, "feat"), rev(&me, "HEAD"));
 
         // a server-side refusal keeps the server's reason
         #[cfg(unix)]
@@ -631,18 +655,15 @@ mod tests {
                 "{e}"
             );
         }
-        for d in [&me, &other, &up] {
-            let _ = fs::remove_dir_all(d);
-        }
     }
 
     #[test]
     fn manage_remotes() {
-        let up = tmp_repo("remotes-up");
+        let up = TempDir::repo("remotes-up");
         fs::write(up.join("a.txt"), "a\n").unwrap();
         stage(&up, &["a.txt".into()]).unwrap();
         commit(&up, "first", CommitOptions::default()).unwrap();
-        let r = tmp_repo("remotes");
+        let r = TempDir::repo("remotes");
         assert!(remote_list(&r).unwrap().is_empty());
         let url = up.to_string_lossy().into_owned();
         remote_add(&r, "origin", &url).unwrap();
@@ -684,8 +705,6 @@ mod tests {
         assert!(remote_remove(&r, "upstream").is_err());
         assert!(remote_remove(&r, "--all").is_err());
         assert_eq!(remote_list(&r).unwrap().len(), 1);
-        fs::remove_dir_all(&up).ok();
-        fs::remove_dir_all(&r).ok();
     }
 
     #[test]
@@ -722,7 +741,7 @@ mod tests {
 
     #[test]
     fn pull_request_link_targets_the_base_branch() {
-        let r = tmp_repo("pr-link");
+        let r = TempDir::repo("pr-link");
         let h = commit_with(&r, &[("a.txt", "a\n")], "c1");
         sh(&r, &["remote", "add", "origin", "git@github.com:acme/shop.git"]);
         sh(&r, &["update-ref", "refs/remotes/origin/main", &h]);
@@ -741,12 +760,11 @@ mod tests {
             "/acme/shop/-/merge_requests/new?merge_request%5Bsource_branch%5D=feature/log%2Bin&merge_request%5Btarget_branch%5D=main"
         ));
         assert!(pull_request_link(&r, "main").is_err(), "the base branch itself");
-        let _ = fs::remove_dir_all(&r);
     }
 
     #[test]
     fn issue_links_follow_the_hosting_site() {
-        let r = tmp_repo("issue-links");
+        let r = TempDir::repo("issue-links");
         commit_with(&r, &[("a.txt", "a\n")], "c1");
         assert_eq!(issue_links(&r).unwrap(), IssueLinks::default());
         sh(&r, &["remote", "add", "origin", "git@github.com:acme/shop.git"]);
@@ -756,12 +774,11 @@ mod tests {
         assert_eq!(l.merge_request.as_deref(), Some("https://gitlab.example.com/acme/shop/-/merge_requests/{n}"));
         sh(&r, &["remote", "set-url", "origin", "git@bitbucket.org:acme/shop.git"]);
         assert_eq!(issue_links(&r).unwrap(), IssueLinks::default());
-        let _ = fs::remove_dir_all(&r);
     }
 
     #[test]
     fn commit_web_url_picks_the_remote() {
-        let r = tmp_repo("web-url");
+        let r = TempDir::repo("web-url");
         let h = commit_with(&r, &[("a.txt", "a\n")], "c1");
         assert!(commit_web_url(&r, &h).unwrap_err() == msg!("remote.noRemote"));
         sh(&r, &["remote", "add", "fork", "git@bitbucket.org:me/repo.git"]);
@@ -772,6 +789,5 @@ mod tests {
         sh(&r, &["config", "branch.main.remote", "up"]);
         sh(&r, &["remote", "add", "up", "https://github.com/up/repo.git"]);
         assert_eq!(commit_web_url(&r, &h).unwrap(), format!("https://github.com/up/repo/commit/{h}"));
-        fs::remove_dir_all(&r).ok();
     }
 }

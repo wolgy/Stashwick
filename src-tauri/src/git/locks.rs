@@ -49,7 +49,6 @@ pub fn with_checkout_locks<S: AsRef<str>, T>(paths: &[S], f: impl FnOnce() -> T)
 mod tests {
     use super::*;
     use crate::git::test_util::*;
-    use std::fs;
 
     #[test]
     fn locks_are_shared_by_a_repository_and_its_worktrees() {
@@ -84,7 +83,5 @@ mod tests {
         with_repo_locks(&[&main], || tx.send("pull").unwrap());
         t.join().unwrap();
         assert_eq!(rx.try_iter().collect::<Vec<_>>(), ["stage", "worktree op done", "pull"]);
-        let _ = fs::remove_dir_all(&wt);
-        let _ = fs::remove_dir_all(&r);
     }
 }

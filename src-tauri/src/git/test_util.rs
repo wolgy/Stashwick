@@ -7,10 +7,10 @@ pub fn sh(repo: &Path, args: &[&str]) {
     run(repo, args).unwrap_or_else(|e| panic!("git {args:?}: {e}"));
 }
 
+/// A new repository in the temp folder, on `main`, with a committer and no signing or line ending
+/// conversion; the test removes it. TempDir::repo makes one that is removed by itself.
 pub fn tmp_repo(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("stashwick-test-{name}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&d);
-    fs::create_dir_all(&d).unwrap();
+    let d = empty_dir(&std::env::temp_dir().join(format!("stashwick-test-{name}-{}", std::process::id())));
     sh(&d, &["init", "-q", "-b", "main"]);
     sh(&d, &["config", "user.name", "T"]);
     sh(&d, &["config", "user.email", "t@example.com"]);
@@ -19,27 +19,100 @@ pub fn tmp_repo(name: &str) -> PathBuf {
     d
 }
 
+/// `d`, created empty (what an earlier run left there removed).
+fn empty_dir(d: &Path) -> PathBuf {
+    let _ = fs::remove_dir_all(d);
+    fs::create_dir_all(d).unwrap();
+    d.to_path_buf()
+}
+
+/// A folder of a test (a repository, a bare remote, a worktree), removed when dropped, also when
+/// the test fails on the way. Used as its path.
+pub struct TempDir(PathBuf);
+
+impl TempDir {
+    /// A new repository like tmp_repo's.
+    pub fn repo(name: &str) -> Self {
+        TempDir(tmp_repo(name))
+    }
+
+    /// A new empty folder.
+    pub fn empty(name: &str) -> Self {
+        TempDir(empty_dir(&std::env::temp_dir().join(format!("stashwick-test-{name}-{}", std::process::id()))))
+    }
+
+    /// A new bare repository (a remote to push to and fetch from), its HEAD on `main`.
+    pub fn bare(name: &str) -> Self {
+        let d = TempDir::empty(name);
+        sh(&d, &["init", "-q", "--bare", "-b", "main"]);
+        d
+    }
+
+    /// A path next to `dir`, named after it with `suffix` (a linked worktree's folder), with
+    /// nothing there yet.
+    pub fn beside(dir: &Path, suffix: &str) -> Self {
+        let p = dir.with_file_name(format!("{}-{suffix}", dir.file_name().unwrap().to_string_lossy()));
+        let _ = fs::remove_dir_all(&p);
+        TempDir(p)
+    }
+
+    /// The path as a string, as the worktree functions take it.
+    pub fn text(&self) -> String {
+        self.0.to_string_lossy().into_owned()
+    }
+}
+
+impl std::ops::Deref for TempDir {
+    type Target = Path;
+    fn deref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl AsRef<Path> for TempDir {
+    fn as_ref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// The full hash `x` (a revision) names in `r`.
+pub fn rev(r: &Path, x: &str) -> String {
+    run_s(r, &["rev-parse", x]).unwrap().trim().to_string()
+}
+
 /// Commits `files` (name, content) with `msg` and returns the new HEAD.
 pub fn commit_with(r: &Path, files: &[(&str, &str)], msg: &str) -> String {
+    let files: Vec<(&str, &[u8])> = files.iter().map(|(p, c)| (*p, c.as_bytes())).collect();
+    commit_bytes(r, &files, msg)
+}
+
+/// commit_with for content that need not be text.
+pub fn commit_bytes(r: &Path, files: &[(&str, &[u8])], msg: &str) -> String {
     for (p, c) in files {
         fs::write(r.join(p), c).unwrap();
     }
     stage(r, &files.iter().map(|(p, _)| p.to_string()).collect::<Vec<_>>()).unwrap();
     commit(r, msg, CommitOptions::default()).unwrap();
-    run_s(r, &["rev-parse", "HEAD"]).unwrap().trim().to_string()
+    rev(r, "HEAD")
 }
 
 pub fn subjects_of(r: &Path) -> Vec<String> {
     run_s(r, &["log", "--format=%s", "HEAD"]).unwrap().lines().map(String::from).collect()
 }
 
-/// A repository with a linked worktree on the new branch `agent`, two commits ahead of main.
-pub fn finish_setup(name: &str) -> (PathBuf, PathBuf, String) {
-    let r = tmp_repo(name);
+/// A repository with a linked worktree on the new branch `agent`, two commits ahead of main: the
+/// repository, the worktree, and the worktree's path as text.
+pub fn finish_setup(name: &str) -> (TempDir, TempDir, String) {
+    let r = TempDir::repo(name);
     commit_with(&r, &[("a.txt", "a\n"), ("b.txt", "b\n")], "base");
-    let wt = r.with_file_name(format!("{}-agent", r.file_name().unwrap().to_string_lossy()));
-    let _ = fs::remove_dir_all(&wt);
-    let wts = wt.to_string_lossy().into_owned();
+    let wt = TempDir::beside(&r, "agent");
+    let wts = wt.text();
     worktree_add(&r, &wts, WorktreeMode::New, "agent", "main").unwrap();
     commit_with(&wt, &[("a.txt", "a agent\n")], "a1");
     commit_with(&wt, &[("n.txt", "n\n")], "a2");
@@ -50,10 +123,9 @@ pub fn finish_setup(name: &str) -> (PathBuf, PathBuf, String) {
 /// that waits on `sleep`, writes its process group id to `<dir>/pgid` once running, and on SIGTERM
 /// touches `<dir>/term` and exits, or with `ignore_term` ignores SIGTERM. Returns <dir> (beside `d`).
 #[cfg(unix)]
-pub fn hanging_remote(d: &Path, ignore_term: bool) -> PathBuf {
+pub fn hanging_remote(d: &Path, ignore_term: bool) -> TempDir {
     use std::os::unix::fs::PermissionsExt;
-    let dir = d.with_file_name(format!("{}-hang", d.file_name().unwrap().to_string_lossy()));
-    let _ = fs::remove_dir_all(&dir);
+    let dir = TempDir::beside(d, "hang");
     fs::create_dir_all(&dir).unwrap();
     let on_term =
         if ignore_term { "trap '' TERM".to_string() } else { format!("trap 'touch \"{}\"; exit 1' TERM", dir.join("term").display()) };

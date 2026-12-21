@@ -373,7 +373,7 @@ mod tests {
 
     #[test]
     fn line_history_lists_the_commits_that_changed_those_lines() {
-        let d = tmp_repo("line-history");
+        let d = TempDir::repo("line-history");
         let ten: String = (1..=10).map(|i| format!("{i}\n")).collect();
         commit_with(&d, &[("f.txt", &ten)], "base");
         commit_with(&d, &[("f.txt", &ten.replace("5\n", "five\n"))], "line 5");
@@ -390,23 +390,22 @@ mod tests {
         // a file not committed yet has no history
         fs::write(d.join("new.txt"), "x\n").unwrap();
         assert!(line_history(&d, "new.txt", None, 1, 1).is_err());
-        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]
     fn a_newer_blame_stops_the_running_one() {
-        let r = tmp_repo("blame-cancel");
+        let r = TempDir::repo("blame-cancel");
         commit_with(&r, &[("f.txt", "a\n")], "one");
         // a git that never finishes: a newer request in its slot (bumping the generation) stops
         // it; one in another slot does not
-        let key = (r.clone(), String::new());
+        let key = (r.to_path_buf(), String::new());
         let me = {
             let mut g = lock(&BLAME_GEN);
             let n = g.entry(key.clone()).or_default();
             *n += 1;
             *n
         };
-        let (k2, other) = (key.clone(), (r.clone(), "other".to_string()));
+        let (k2, other) = (key.clone(), (r.to_path_buf(), "other".to_string()));
         let bump = std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_millis(100));
             *lock(&BLAME_GEN).entry(other).or_default() += 1;
@@ -421,13 +420,12 @@ mod tests {
         assert!(took >= std::time::Duration::from_millis(250) && took < std::time::Duration::from_secs(5), "{took:?}");
         // finished ones work as before
         assert_eq!(blame(&r, "f.txt", None, "").unwrap().lines.len(), 1);
-        let _ = fs::remove_dir_all(&r);
     }
 
     #[test]
     fn blame_files() {
-        let r = tmp_repo("blame");
-        let head = |r: &Path| run_s(r, &["rev-parse", "HEAD"]).unwrap().trim().to_string();
+        let r = TempDir::repo("blame");
+        let head = |r: &Path| rev(r, "HEAD");
         let texts = |b: &Blame| b.lines.iter().map(|l| l.text.clone()).collect::<Vec<_>>();
         let hashes = |b: &Blame| b.lines.iter().map(|l| b.commits[l.commit].hash.clone()).collect::<Vec<_>>();
 
@@ -541,7 +539,6 @@ mod tests {
         assert!(blame(&r, "../x", None, "").is_err());
         assert!(blame(&r, "missing.txt", None, "").is_err());
         assert!(blame(&r, "missing.txt", Some("HEAD"), "").is_err());
-        fs::remove_dir_all(&r).ok();
     }
 
     #[test]

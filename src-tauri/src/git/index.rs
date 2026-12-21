@@ -98,7 +98,7 @@ mod tests {
 
     #[test]
     fn paths_with_glob_characters_are_taken_literally() {
-        let d = tmp_repo("literal-paths");
+        let d = TempDir::repo("literal-paths");
         for f in ["a1.txt", "a2.txt", "a[12].txt"] {
             fs::write(d.join(f), "x\n").unwrap();
         }
@@ -119,14 +119,13 @@ mod tests {
         assert_eq!(fs::read_to_string(d.join("a[12].txt")).unwrap(), "x\n");
         assert_eq!(fs::read_to_string(d.join("a1.txt")).unwrap(), "y\n", "rollback discarded another file's change");
         assert_eq!(fs::read_to_string(d.join("a2.txt")).unwrap(), "y\n", "rollback discarded another file's change");
-        let _ = fs::remove_dir_all(&d);
     }
 
     /// As arguments, this many paths are more than Windows lets one process take (32,767
     /// characters), and a larger change set is more than macOS and Linux do.
     #[test]
     fn thousands_of_paths_are_staged_unstaged_and_rolled_back_in_one_go() {
-        let d = tmp_repo("many-paths");
+        let d = TempDir::repo("many-paths");
         let dir = "a-rather-long-folder-name/with a space";
         fs::create_dir_all(d.join(dir)).unwrap();
         // names git would take as patterns or options, were they not passed literally
@@ -162,12 +161,11 @@ mod tests {
         assert_eq!(fs::read_to_string(d.join("a1.txt")).unwrap(), "y\n");
         assert_eq!(fs::read_to_string(d.join("*.txt")).unwrap(), "x\n");
         assert!(!d.join(&added[0]).exists() && !d.join(&added[999]).exists());
-        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]
     fn many_paths_are_unstaged_before_the_first_commit() {
-        let d = tmp_repo("many-paths-no-head");
+        let d = TempDir::repo("many-paths-no-head");
         let all: Vec<String> = (0..1500).map(|i| format!("a-file-with-a-rather-long-name-{i:05}.txt")).chain(["a[1].txt".into()]).collect();
         for f in all.iter().chain(&["a1.txt".to_string()]) {
             fs::write(d.join(f), "x\n").unwrap();
@@ -175,6 +173,5 @@ mod tests {
         sh(&d, &["add", "."]);
         unstage(&d, &all).unwrap();
         assert_eq!(run_s(&d, &["ls-files"]).unwrap().trim(), "a1.txt");
-        let _ = fs::remove_dir_all(&d);
     }
 }

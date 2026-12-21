@@ -455,18 +455,9 @@ mod tests {
         [p.problems.as_slice(), &p.target_problems].concat()
     }
 
-    fn finish_cleanup(r: &Path, wt: &Path) {
-        let _ = worktree_action(r, WorktreeAction::ForceRemove, &wt.to_string_lossy(), "");
-        let _ = fs::remove_dir_all(wt);
-        fs::remove_dir_all(r).ok();
-    }
-
-    fn rev(r: &Path, rev: &str) -> String {
-        run_s(r, &["rev-parse", rev]).unwrap().trim().to_string()
-    }
-
-    fn parents(r: &Path, rev: &str) -> usize {
-        commit_parents(r, &self::tests::rev(r, rev)).unwrap().len()
+    /// The number of parents of the commit `x` names.
+    fn parents(r: &Path, x: &str) -> usize {
+        commit_parents(r, &rev(r, x)).unwrap().len()
     }
 
     #[test]
@@ -490,7 +481,6 @@ mod tests {
         finish_delete_branch(&r, "agent", "main", false).unwrap();
         assert!(run(&r, &["rev-parse", "--verify", "-q", "refs/heads/agent"]).is_err());
         assert!(!wt.exists());
-        fs::remove_dir_all(&r).ok();
 
         // without --no-ff main just moves when it can; with it there is a merge commit anyway
         let (r, wt, _) = finish_setup("finish-merge-ff");
@@ -505,7 +495,6 @@ mod tests {
         assert!(again.log.contains(&msg!("finish.nothingToMerge", target = "main", branch = "agent")), "{}", again.log);
         assert!(has_msg(&finish_worktree(&wt, "main", FinishMethod::Squash, false, "").unwrap().log, "finish.nothingToMerge"));
         assert!(is_ancestor(&r, "agent", "main").unwrap());
-        finish_cleanup(&r, &wt);
     }
 
     #[test]
@@ -529,7 +518,6 @@ mod tests {
         );
         finish_delete_branch(&r, "agent", "main", true).unwrap();
         assert!(run(&r, &["rev-parse", "--verify", "-q", "refs/heads/agent"]).is_err());
-        finish_cleanup(&r, &wt);
     }
 
     #[test]
@@ -551,7 +539,6 @@ mod tests {
         let out = finish_delete_branch(&r, "agent", "main", false).unwrap();
         assert!(out.contains(&msg!("finish.forceDeleted", branch = "agent", target = "main")), "{out}");
         assert!(run(&r, &["rev-parse", "--verify", "-q", "refs/heads/agent"]).is_err());
-        finish_cleanup(&r, &wt);
     }
 
     #[test]
@@ -580,7 +567,6 @@ mod tests {
         assert!(finish_plan(&wt, Some("agent")).unwrap().target_problems.contains(&msg!("finish.targetIsBranch", target = "agent")));
         sh(&wt, &["checkout", "-q", "--detach"]);
         assert!(all_problems(&finish_plan(&wt, None).unwrap()).contains(&msg!("finish.detached")));
-        finish_cleanup(&r, &wt);
     }
 
     #[test]
@@ -617,7 +603,6 @@ mod tests {
         assert_eq!(run_s(&r, &["log", "-1", "--format=%B"]).unwrap().trim_end(), msg);
         assert_eq!(parents(&r, "main"), 1);
         assert!(repo_state(&r).unwrap().kind == StateKind::None && !git_dir(&r).unwrap().join(SQUASH_MARKER).exists());
-        finish_cleanup(&r, &wt);
 
         // rebase: the worktree is left rebasing, main doesn't move
         let (r, wt, _) = finish_setup("finish-conflict-rebase");
@@ -627,7 +612,6 @@ mod tests {
         assert_eq!(repo_state(&wt).unwrap().kind, "rebasing");
         assert_eq!(rev(&r, "main"), m1);
         sequencer(&wt, SequencerOp::Rebase, SequencerAction::Abort).unwrap();
-        finish_cleanup(&r, &wt);
     }
 
     #[test]
@@ -660,6 +644,5 @@ mod tests {
         assert!(same_path(res.checkout.as_deref().unwrap(), &r.to_string_lossy()), "{}", res.log);
         assert_eq!(current_branch(&r).as_deref(), Some("main"));
         assert_eq!(parents(&r, "main"), 2);
-        finish_cleanup(&r, &wt);
     }
 }

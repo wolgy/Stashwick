@@ -235,8 +235,7 @@ mod tests {
 
     #[test]
     fn scan_skips_linked_worktrees() {
-        let root = std::env::temp_dir().join(format!("stashwick-test-scan-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&root);
+        let root = TempDir::empty("scan");
         let r = root.join("repo");
         fs::create_dir_all(&r).unwrap();
         sh(&r, &["init", "-q", "-b", "main"]);
@@ -271,7 +270,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn cancelled_pull_all_stops_the_fetch_and_skips_the_rest() {
-        let r = tmp_repo("cancel-pull-all");
+        let r = TempDir::repo("cancel-pull-all");
         let hang = hanging_remote(&r, true);
         let path = r.to_string_lossy().into_owned();
         let groups = vec![PullGroup { repo: path.clone(), worktrees: vec![format!("{path}-wt")] }];
@@ -287,19 +286,14 @@ mod tests {
         assert!(res.iter().all(|r| r.outcome == BulkOutcome::Skipped && r.message == cancelled_error()), "{res:?}");
         assert!(!group_alive(group), "a process of the fetch survived");
         assert_eq!(lock_files(&r.join(".git")), Vec::<PathBuf>::new());
-        let _ = fs::remove_dir_all(&hang);
-        let _ = fs::remove_dir_all(&r);
     }
 
     #[test]
     fn workspace_fetch_and_pull_all() {
-        let root = std::env::temp_dir().join(format!("stashwick-test-bulk-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&root);
-        fs::create_dir_all(&root).unwrap();
-        let bare = root.join("remote.git");
-        fs::create_dir_all(&bare).unwrap();
-        sh(&bare, &["init", "-q", "--bare", "-b", "main"]);
-        let url = bare.to_string_lossy().into_owned();
+        // the clones of `bare`, side by side
+        let root = TempDir::empty("bulk");
+        let bare = TempDir::bare("bulk-remote");
+        let url = bare.text();
         let clone = |name: &str| {
             // core.autocrlf set at clone time, before the checkout (Windows runners default to true)
             sh(&root, &["clone", "-q", "-c", "core.autocrlf=false", &url, name]);
@@ -314,10 +308,10 @@ mod tests {
             sh(d, &["add", "--", f]);
             sh(d, &["commit", "-q", "-m", text]);
         };
-        let head = |d: &Path| run_s(d, &["rev-parse", "HEAD"]).unwrap().trim().to_string();
+        let head = |d: &Path| rev(d, "HEAD");
 
         // the upstream history: main and a feature branch
-        let seed = tmp_repo("bulk-seed");
+        let seed = TempDir::repo("bulk-seed");
         commit_file(&seed, "a.txt", "one\n");
         sh(&seed, &["remote", "add", "origin", &url]);
         sh(&seed, &["push", "-q", "origin", "main", "main:feature"]);
@@ -339,7 +333,7 @@ mod tests {
         sh(&merging, &["checkout", "-q", "main"]);
         commit_file(&merging, "a.txt", "main\n");
         assert!(run(&merging, &["merge", "side"]).is_err());
-        let no_remote = tmp_repo("bulk-noremote");
+        let no_remote = TempDir::repo("bulk-noremote");
         commit_file(&no_remote, "x.txt", "x\n");
         let broken = clone("broken");
         sh(&broken, &["remote", "set-url", "origin", &root.join("missing.git").to_string_lossy()]);
@@ -350,7 +344,7 @@ mod tests {
         let tip = head(&seed);
 
         let s = |p: &Path| p.to_string_lossy().into_owned();
-        let paths: Vec<String> = [&ff, &diverged, &no_remote, &broken].iter().map(|p| s(p)).collect();
+        let paths = vec![s(&ff), s(&diverged), s(&no_remote), s(&broken)];
         let calls = Mutex::new(Vec::new());
         let res = fetch_all(&paths, |r| calls.lock().unwrap().push(r.path.clone()));
         let outcomes: Vec<&str> = res.iter().map(|r| r.outcome.as_str()).collect();
@@ -358,7 +352,7 @@ mod tests {
         assert_eq!(res[2].message, msg!("workspace.noRemotes"));
         assert_eq!(calls.lock().unwrap().len(), 4);
         // fetched, not merged
-        assert_eq!(run_s(&ff, &["rev-parse", "origin/main"]).unwrap().trim(), tip);
+        assert_eq!(rev(&ff, "origin/main"), tip);
         assert_ne!(head(&ff), tip);
 
         let group = |p: &Path, wts: &[&Path]| PullGroup { repo: s(p), worktrees: wts.iter().map(|w| s(w)).collect() };
@@ -424,10 +418,6 @@ mod tests {
         assert!(d.last_commit > 0);
         assert_eq!(repo_details(&no_remote).base.as_deref(), Some("main"));
         assert_eq!(summary(&wt).upstream.as_deref(), Some("origin/feature"));
-
-        for d in [&root, &seed, &no_remote] {
-            fs::remove_dir_all(d).ok();
-        }
     }
 
     #[derive(Default)]

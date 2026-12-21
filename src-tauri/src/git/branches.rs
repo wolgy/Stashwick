@@ -561,7 +561,7 @@ mod tests {
 
     #[test]
     fn checkout_carries_uncommitted_changes_to_the_other_branch() {
-        let d = tmp_repo("carry");
+        let d = TempDir::repo("carry");
         commit_with(&d, &[("a.txt", "1\n2\n3\n4\n5\n")], "base");
         sh(&d, &["checkout", "-q", "-b", "other"]);
         commit_with(&d, &[("a.txt", "ONE\n2\n3\n4\n5\n")], "other changes line 1");
@@ -578,12 +578,11 @@ mod tests {
         assert_eq!(fs::read_to_string(d.join("a.txt")).unwrap(), "ONE\n2\n3\n4\nFIVE\n", "both changes");
         assert!(d.join("new.txt").exists());
         assert!(run_s(&d, &["stash", "list"]).unwrap().is_empty(), "the stash is used up");
-        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]
     fn carried_changes_that_conflict_stay_in_the_stash_too() {
-        let d = tmp_repo("carry-conflict");
+        let d = TempDir::repo("carry-conflict");
         commit_with(&d, &[("a.txt", "1\n")], "base");
         sh(&d, &["checkout", "-q", "-b", "other"]);
         commit_with(&d, &[("a.txt", "theirs\n")], "other");
@@ -594,7 +593,7 @@ mod tests {
         assert!(fs::read_to_string(d.join("a.txt")).unwrap().contains("<<<<<<<"));
         assert_eq!(run_s(&d, &["stash", "list"]).unwrap().lines().count(), 1);
         // Stash and Check Out: the changes wait in the stash, the new branch is clean
-        let d2 = tmp_repo("carry-stash");
+        let d2 = TempDir::repo("carry-stash");
         commit_with(&d2, &[("a.txt", "1\n")], "base");
         sh(&d2, &["branch", "other"]);
         fs::write(d2.join("a.txt"), "mine\n").unwrap();
@@ -606,13 +605,11 @@ mod tests {
         assert!(checkout_carry(&d2, "nope", CheckoutKind::Local, true).is_err());
         assert_eq!(fs::read_to_string(d2.join("a.txt")).unwrap(), "again\n");
         assert_eq!(run_s(&d2, &["stash", "list"]).unwrap().lines().count(), 1, "only the earlier stash");
-        let _ = fs::remove_dir_all(&d);
-        let _ = fs::remove_dir_all(&d2);
     }
 
     #[test]
     fn carry_that_stops_at_an_untracked_file_reports_a_partial_restore() {
-        let d = tmp_repo("carry-partial");
+        let d = TempDir::repo("carry-partial");
         commit_with(&d, &[("a.txt", "1\n")], "base");
         sh(&d, &["checkout", "-q", "-b", "other"]);
         commit_with(&d, &[("new.txt", "branch\n")], "other tracks new.txt");
@@ -632,7 +629,6 @@ mod tests {
         // the user's new.txt is only in the stash
         assert_eq!(run_s(&d, &["stash", "list"]).unwrap().lines().count(), 1);
         assert_eq!(run_s(&d, &["show", "stash@{0}^3:new.txt"]).unwrap(), "mine\n");
-        let _ = fs::remove_dir_all(&d);
     }
 
     /// git switches, then a post-checkout hook fails it (a Git LFS hook without git-lfs): it counts
@@ -642,7 +638,7 @@ mod tests {
     #[test]
     fn a_failing_post_checkout_hook_still_checks_out() {
         use std::os::unix::fs::PermissionsExt;
-        let d = tmp_repo("carry-hook");
+        let d = TempDir::repo("carry-hook");
         commit_with(&d, &[("a.txt", "1\n")], "base");
         sh(&d, &["checkout", "-q", "-b", "other"]);
         commit_with(&d, &[("a.txt", "2\n")], "other");
@@ -661,12 +657,25 @@ mod tests {
         assert_eq!(current_branch(&d).as_deref(), Some("new"));
         // a checkout that didn't switch still fails
         assert!(checkout(&d, "no-such-branch", CheckoutKind::Local).is_err());
-        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// The frontend offers a force delete when git's (English) message says the branch isn't merged.
+    #[test]
+    fn deleting_an_unmerged_branch_needs_force() {
+        let r = TempDir::repo("delete-unmerged");
+        commit_with(&r, &[("a", "a\n")], "init");
+        create_branch(&r, "side", "", true).unwrap();
+        commit_with(&r, &[("a", "b\n")], "side");
+        checkout(&r, "main", CheckoutKind::Local).unwrap();
+        let e = delete_branch(&r, "side", BranchScope::Local, false).unwrap_err();
+        assert!(e.contains("not fully merged"), "{e}");
+        delete_branch(&r, "side", BranchScope::Local, true).unwrap();
+        assert!(!has_branch(&r, "side"));
     }
 
     #[test]
     fn branches_list_tags_read_once_per_tag_list() {
-        let d = tmp_repo("branch-tags");
+        let d = TempDir::repo("branch-tags");
         sh(&d, &["commit", "-q", "--allow-empty", "-m", "one"]);
         sh(&d, &["tag", "-a", "v1", "-m", "first release"]);
         let tags = |d: &Path| {
@@ -685,12 +694,11 @@ mod tests {
         let all = branches(&d).unwrap();
         assert!(all.iter().any(|b| b.kind == "local" && b.name == "main" && b.current));
         assert!(all.windows(2).all(|w| w[0].time >= w[1].time));
-        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]
     fn ahead_behind_and_gone_follow_the_tips() {
-        let d = tmp_repo("branch-track");
+        let d = TempDir::repo("branch-track");
         sh(&d, &["commit", "-q", "--allow-empty", "-m", "one"]);
         sh(&d, &["branch", "up"]);
         sh(&d, &["branch", "--track", "feat", "up"]);
@@ -711,12 +719,11 @@ mod tests {
         sh(&d, &["checkout", "-q", "main"]);
         sh(&d, &["branch", "-D", "up"]);
         assert_eq!(track(&d), ((0, 0, true), (0, 0, true)));
-        let _ = fs::remove_dir_all(&d);
     }
 
     /// main and `side` both change f.txt's middle line: merging or picking `side` conflicts.
-    fn conflicting_repo(name: &str) -> PathBuf {
-        let r = tmp_repo(name);
+    fn conflicting_repo(name: &str) -> TempDir {
+        let r = TempDir::repo(name);
         commit_with(&r, &[("f.txt", "a\nb\nc\n"), ("g.txt", "x\n")], "base");
         sh(&r, &["checkout", "-q", "-b", "side"]);
         fs::write(r.join("f.txt"), "a\nSIDE\nc\n").unwrap();
@@ -762,7 +769,6 @@ mod tests {
             );
             assert_eq!(run_s(&r, &["log", "-1", "--format=%P"]).unwrap().split_whitespace().count(), 2, "a merge commit");
             assert_eq!(status(&r).unwrap().state.kind, "");
-            let _ = fs::remove_dir_all(&r);
         }
     }
 
@@ -790,18 +796,17 @@ mod tests {
         sequencer(&r, SequencerOp::CherryPick, SequencerAction::Continue).unwrap();
         assert_eq!(status(&r).unwrap().state.kind, "");
         assert_eq!(run_s(&r, &["log", "-1", "--format=%an%n%B"]).unwrap().trim_end(), "Orig\npick one\n\n#123 keep this line\nbody");
-        let _ = fs::remove_dir_all(&r);
     }
 
     #[test]
     fn merge_methods() {
-        let r = tmp_repo("merge-methods");
+        let r = TempDir::repo("merge-methods");
         commit_with(&r, &[("a.txt", "a\n")], "base");
         sh(&r, &["checkout", "-q", "-b", "side"]);
         commit_with(&r, &[("s1.txt", "1\n")], "side one");
         let side = commit_with(&r, &[("s2.txt", "2\n")], "side two");
         sh(&r, &["checkout", "-q", "main"]);
-        let head = || run_s(&r, &["rev-parse", "HEAD"]).unwrap().trim().to_string();
+        let head = || rev(&r, "HEAD");
         let parents = || run_s(&r, &["log", "-1", "--format=%P"]).unwrap().split_whitespace().count();
         let start = head();
 
@@ -821,7 +826,6 @@ mod tests {
         assert_eq!((parents(), subjects_of(&r)[0].as_str()), (1, "Side work"));
         assert!(r.join("s1.txt").exists() && r.join("s2.txt").exists());
         assert!(!is_ancestor(&r, "side", "main").unwrap(), "the branch's commits are not in main");
-        let _ = fs::remove_dir_all(&r);
 
         // a squash with conflicts waits for the banner; Continue commits it with the message
         let r = conflicting_repo("merge-squash-conflict");
@@ -833,20 +837,19 @@ mod tests {
         sequencer(&r, SequencerOp::Merge, SequencerAction::Continue).unwrap();
         assert_eq!(status(&r).unwrap().state.kind, "");
         assert_eq!(subjects_of(&r)[0], "Squashed side");
-        let _ = fs::remove_dir_all(&r);
     }
 
     #[test]
     fn cherry_pick_and_revert_options() {
         // M merges side (adds s.txt) into main (which added m.txt)
-        let r = tmp_repo("pick-options");
+        let r = TempDir::repo("pick-options");
         let base = commit_with(&r, &[("a.txt", "a\n")], "base");
         sh(&r, &["checkout", "-q", "-b", "side"]);
         commit_with(&r, &[("s.txt", "side\n")], "side change");
         sh(&r, &["checkout", "-q", "main"]);
         commit_with(&r, &[("m.txt", "main\n")], "main change");
         sh(&r, &["merge", "-q", "--no-edit", "side"]);
-        let m = run_s(&r, &["rev-parse", "HEAD"]).unwrap().trim().to_string();
+        let m = rev(&r, "HEAD");
         let o = |record_origin, no_commit, mainline| PickOptions { record_origin, no_commit, mainline };
 
         // relative to parent 2 (side), the merge brought main's change
@@ -859,31 +862,30 @@ mod tests {
         // relative to parent 1, without committing: side's change staged, HEAD unchanged
         sh(&r, &["reset", "-q", "--hard", &base]);
         cherry_pick(&r, &m, &o(false, true, Some(1))).unwrap();
-        assert_eq!(run_s(&r, &["rev-parse", "HEAD"]).unwrap().trim(), base);
+        assert_eq!(rev(&r, "HEAD"), base);
         assert_eq!(run_s(&r, &["diff", "--cached", "--name-only"]).unwrap().trim(), "s.txt");
 
         // revert of the merge relative to main, without committing: side's change taken out
         sh(&r, &["reset", "-q", "--hard"]);
         sh(&r, &["checkout", "-q", "main"]);
         revert(&r, &m, &o(false, true, Some(1))).unwrap();
-        assert_eq!(run_s(&r, &["rev-parse", "HEAD"]).unwrap().trim(), m);
+        assert_eq!(rev(&r, "HEAD"), m);
         assert_eq!(run_s(&r, &["diff", "--cached", "--name-status"]).unwrap().trim(), "D\ts.txt");
-        let _ = fs::remove_dir_all(&r);
     }
 
     #[test]
     fn manage_tags() {
-        let r = tmp_repo("tags");
+        let r = TempDir::repo("tags");
         fs::write(r.join("a.txt"), "a\n").unwrap();
         stage(&r, &["a.txt".into()]).unwrap();
         commit(&r, "first", CommitOptions::default()).unwrap();
-        let c1 = run_s(&r, &["rev-parse", "HEAD"]).unwrap().trim().to_string();
+        let c1 = rev(&r, "HEAD");
         create_tag(&r, "light", "HEAD", "").unwrap();
         create_tag(&r, "v1", "HEAD", "Release one\n\nNotes").unwrap();
         fs::write(r.join("a.txt"), "b\n").unwrap();
         stage(&r, &["a.txt".into()]).unwrap();
         commit(&r, "second", CommitOptions::default()).unwrap();
-        let c2 = run_s(&r, &["rev-parse", "HEAD"]).unwrap().trim().to_string();
+        let c2 = rev(&r, "HEAD");
         create_tag(&r, "rel/v2", "HEAD", "Release two").unwrap();
 
         // lightweight vs annotated: the hash is the commit, the subject the tag message or commit subject
@@ -908,10 +910,7 @@ mod tests {
         assert!(!main.annotated && main.subject.is_empty());
 
         // push to a bare remote: annotated tags stay annotated
-        let bare = std::env::temp_dir().join(format!("stashwick-test-tags-bare-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&bare);
-        fs::create_dir_all(&bare).unwrap();
-        sh(&bare, &["init", "-q", "--bare"]);
+        let bare = TempDir::bare("tags-bare");
         remote_add(&r, "origin", &bare.to_string_lossy()).unwrap();
         push_tag(&r, "origin", "v1").unwrap();
         push_tag(&r, "origin", "light").unwrap();
@@ -938,7 +937,5 @@ mod tests {
         assert_eq!(names(&tag_list(&r)), ["rel/v2", "v1"]);
         assert!(get(&tag_list(&bare), "light").is_some());
         assert!(serde_json::from_str::<BranchScope>("\"tag\"").is_err(), "a tag isn't deleted as a branch");
-        fs::remove_dir_all(&r).ok();
-        fs::remove_dir_all(&bare).ok();
     }
 }

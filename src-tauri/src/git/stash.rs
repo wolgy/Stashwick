@@ -133,7 +133,7 @@ mod tests {
 
     #[test]
     fn stash_content_lists_tracked_and_untracked_files_with_their_diffs() {
-        let d = tmp_repo("stash-content");
+        let d = TempDir::repo("stash-content");
         commit_with(&d, &[("a.txt", "one\n")], "base");
         fs::write(d.join("a.txt"), "two\n").unwrap();
         fs::write(d.join("staged.txt"), "s\n").unwrap();
@@ -181,6 +181,5 @@ mod tests {
         assert_eq!(run_s(&d, &["rev-parse", "HEAD"]).unwrap(), base);
         assert_eq!(fs::read_to_string(d.join("a.txt")).unwrap(), "four\n");
         assert!(stash_list(&d).unwrap().is_empty(), "applied cleanly, so dropped");
-        let _ = fs::remove_dir_all(&d);
     }
 }

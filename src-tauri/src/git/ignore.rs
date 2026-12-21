@@ -141,7 +141,7 @@ mod tests {
 
     #[test]
     fn add_to_ignore_files() {
-        let r = tmp_repo("ignore");
+        let r = TempDir::repo("ignore");
         fs::create_dir_all(r.join("build/out")).unwrap();
         fs::write(r.join("build/out/a.o"), "x").unwrap();
         fs::write(r.join("notes.txt"), "x").unwrap();
@@ -182,6 +182,5 @@ mod tests {
         assert_eq!(fs::read_to_string(r.join(".git/info/exclude")).unwrap(), "/build/\n");
         assert!(!gi.exists());
         assert_eq!(untracked(&r), ["notes.txt"]);
-        fs::remove_dir_all(&r).ok();
     }
 }

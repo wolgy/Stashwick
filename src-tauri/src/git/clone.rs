@@ -101,13 +101,11 @@ mod tests {
 
     #[test]
     fn clone_and_init() {
-        let src = tmp_repo("clone-src");
+        let src = TempDir::repo("clone-src");
         fs::write(src.join("a.txt"), "a\n").unwrap();
         stage(&src, &["a.txt".into()]).unwrap();
         commit(&src, "first", CommitOptions::default()).unwrap();
-        let parent = std::env::temp_dir().join(format!("stashwick-test-clone-dst-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&parent);
-        fs::create_dir_all(&parent).unwrap();
+        let parent = TempDir::empty("clone-dst");
         let url = src.to_string_lossy().into_owned();
         // empty name: derived from the URL
         clone_repo(&parent, &url, "").unwrap();
@@ -137,7 +135,5 @@ mod tests {
         init_repo(&sub, true).unwrap();
         assert!(same_path(&toplevel(&sub).unwrap(), &sub.to_string_lossy()));
         assert!(init_repo(&parent.join("missing"), false).is_err());
-        fs::remove_dir_all(&src).ok();
-        fs::remove_dir_all(&parent).ok();
     }
 }

@@ -573,9 +573,29 @@ mod tests {
     use crate::git::test_util::*;
     use std::fs;
 
+    /// An empty repository has no log; then the first commit, with its branch and its details.
+    #[test]
+    fn log_and_details_of_a_first_commit() {
+        let r = TempDir::repo("first-commit");
+        assert!(log(&r, &LogQuery::default()).unwrap().is_empty());
+        fs::write(r.join("a.txt"), "a\n").unwrap();
+        fs::write(r.join("new file.txt"), "x\n").unwrap();
+        let st = status(&r).unwrap();
+        assert!(st.files.len() == 2 && st.files.iter().all(|f| f.untracked), "{:?}", st.files);
+        stage(&r, &["a.txt".into(), "new file.txt".into()]).unwrap();
+        commit(&r, "first\n\nbody", CommitOptions::default()).unwrap();
+        let commits = log(&r, &LogQuery::default()).unwrap();
+        assert_eq!(commits.len(), 1);
+        assert!(commits[0].parents.is_empty());
+        assert_eq!((commits[0].refs[0].name.as_str(), commits[0].refs[0].current), ("main", true));
+        let det = commit_detail(&r, &commits[0].hash).unwrap();
+        assert_eq!(det.files.len(), 2);
+        assert_eq!(det.message, "first\n\nbody");
+    }
+
     #[test]
     fn log_refuses_a_ref_name_that_looks_like_an_option() {
-        let d = tmp_repo("log-option-ref");
+        let d = TempDir::repo("log-option-ref");
         sh(&d, &["commit", "-q", "--allow-empty", "-m", "init"]);
         // relative (git log writes it in the checkout): a Windows path's `C:\` isn't valid in a ref name
         let target = d.join("clobbered");
@@ -589,12 +609,11 @@ mod tests {
         assert_eq!(log(&d, &LogQuery { branches: vec![format!("refs/tags/{tag}")], ..Default::default() }).unwrap().len(), 1);
         assert!(!target.exists(), "git log wrote the file named by the ref");
         assert!(commit_detail(&d, "--output=x").is_err());
-        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]
     fn log_author_filter_is_plain_text() {
-        let d = tmp_repo("log-author");
+        let d = TempDir::repo("log-author");
         sh(&d, &["-c", "user.name=dependabot[bot]", "commit", "-q", "--allow-empty", "-m", "bump"]);
         sh(&d, &["commit", "-q", "--allow-empty", "-m", "other"]);
         let by = |author: &str, text: Option<&str>| {
@@ -603,18 +622,17 @@ mod tests {
         assert_eq!(by("dependabot[bot]", None), Ok(1));
         assert_eq!(by("DEPENDABOT[bot]", Some("bump")), Ok(1));
         assert_eq!(by("foo[", None), Ok(0), "an unbalanced bracket is no regex error");
-        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]
     fn log_shows_and_filters_names_as_mailmap_maps_them() {
         // before: the Log showed the recorded name, but --author matched the mapped one (git's
         // log.mailmap default), so filtering by the name shown found nothing
-        let d = tmp_repo("log-mailmap");
+        let d = TempDir::repo("log-mailmap");
         fs::write(d.join(".mailmap"), "New Name <old@example.com>\n").unwrap();
         sh(&d, &["add", ".mailmap"]);
         sh(&d, &["-c", "user.name=old", "-c", "user.email=old@example.com", "commit", "-q", "-m", "mapped"]);
-        let h = run_s(&d, &["rev-parse", "HEAD"]).unwrap().trim().to_string();
+        let h = rev(&d, "HEAD");
         let shown = log(&d, &LogQuery::default()).unwrap()[0].author.clone();
         assert_eq!(shown, "New Name");
         let by = |au: &str| log(&d, &LogQuery { author: Some(au.into()), ..Default::default() }).map(|cs| cs.len());
@@ -623,12 +641,11 @@ mod tests {
         assert_eq!(by(&shown), Ok(1), "also when the user turned git's default off");
         let detail = commit_detail(&d, &h).unwrap();
         assert_eq!((detail.author.as_str(), detail.committer.as_str()), ("New Name", "New Name"));
-        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]
     fn commit_details_count_the_lines_of_each_file() {
-        let d = tmp_repo("numstat");
+        let d = TempDir::repo("numstat");
         commit_with(&d, &[("a.txt", "1\n2\n3\n"), ("old.txt", "x\ny\nz\nw\n")], "base");
         sh(&d, &["mv", "old.txt", "new name.txt"]);
         fs::write(d.join("new name.txt"), "x\ny\nz\nW\n").unwrap();
@@ -642,16 +659,15 @@ mod tests {
         // the root commit too
         let root = run_s(&d, &["rev-list", "--max-parents=0", "HEAD"]).unwrap().trim().to_string();
         assert_eq!(commit_detail(&d, &root).unwrap().files.iter().find(|f| f.path == "a.txt").unwrap().lines.map(|l| l.added), Some(3));
-        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]
     fn containing_branches_lists_where_a_commit_has_got_to() {
-        let d = tmp_repo("containing");
+        let d = TempDir::repo("containing");
         sh(&d, &["commit", "-q", "--allow-empty", "-m", "base"]);
         sh(&d, &["checkout", "-q", "-b", "fix"]);
         sh(&d, &["commit", "-q", "--allow-empty", "-m", "the fix"]);
-        let fix = run_s(&d, &["rev-parse", "HEAD"]).unwrap().trim().to_string();
+        let fix = rev(&d, "HEAD");
         sh(&d, &["branch", "test"]);
         sh(&d, &["branch", "pre", "main"]);
         // a remote branch that has it, and a remote HEAD, which is left out
@@ -661,12 +677,11 @@ mod tests {
         assert_eq!(c.local, ["fix", "test"]);
         assert_eq!(c.remote, ["origin/test"]);
         assert!(containing_branches(&d, "--all").is_err());
-        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]
     fn log_pages_continue_where_the_previous_one_stopped() {
-        let d = tmp_repo("log-pages");
+        let d = TempDir::repo("log-pages");
         for i in 0..25 {
             sh(&d, &["commit", "-q", "--allow-empty", "-m", &format!("c{i}")]);
         }
@@ -690,12 +705,11 @@ mod tests {
         assert_eq!(page(2, 2), ["c23", "c22"]);
         // a bad revision still reports git's error
         assert!(log(&d, &LogQuery { branches: vec!["nope".into()], limit: 5, ..Default::default() }).is_err());
-        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]
     fn log_row_finds_a_commit_where_the_pages_list_it() {
-        let d = tmp_repo("log-row");
+        let d = TempDir::repo("log-row");
         sh(&d, &["commit", "-q", "--allow-empty", "-m", "base"]);
         sh(&d, &["checkout", "-q", "-b", "side"]);
         sh(&d, &["commit", "-q", "--allow-empty", "-m", "side tip"]);
@@ -703,7 +717,7 @@ mod tests {
         for i in 0..5 {
             sh(&d, &["commit", "-q", "--allow-empty", "-m", &format!("main {i}")]);
         }
-        let tip = run_s(&d, &["rev-parse", "side"]).unwrap().trim().to_string();
+        let tip = rev(&d, "side");
         let all = LogQuery::default();
         let rows: Vec<String> = log(&d, &all).unwrap().into_iter().map(|c| c.hash).collect();
         let at = rows.iter().position(|h| *h == tip);
@@ -720,12 +734,11 @@ mod tests {
         let by_text = LogQuery { text: Some("main".into()), ..Default::default() };
         assert_eq!(log_row(&d, &by_text, &tip), Ok(None));
         assert_eq!(log_row(&d, &LogQuery { text: Some("side".into()), ..Default::default() }, &tip), Ok(Some(0)));
-        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]
     fn log_order_by_date_mixes_branches_topo_keeps_them_together() {
-        let d = tmp_repo("log-order");
+        let d = TempDir::repo("log-order");
         let at = |msg: &str, time: u32| {
             let date = format!("{time} +0000");
             let env = [("GIT_AUTHOR_DATE", date.as_str()), ("GIT_COMMITTER_DATE", date.as_str())];
@@ -748,12 +761,11 @@ mod tests {
         assert_eq!(pos("o1"), pos("o2") + 1, "{topo:?}");
         assert_eq!(pos("m1"), pos("m2") + 1, "{topo:?}");
         assert_eq!(topo.last().map(String::as_str), Some("base"));
-        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]
     fn log_marks_commits_in_main() {
-        let r = tmp_repo("inmain");
+        let r = TempDir::repo("inmain");
         let c = |r: &Path, msg: &str| {
             fs::write(r.join("f.txt"), msg).unwrap();
             stage(r, &["f.txt".into()]).unwrap();
@@ -800,7 +812,7 @@ mod tests {
         assert!(!is_main_ref("refs/heads/feat/main") && !is_main_ref("refs/remotes/origin/main") && !is_main_ref("refs/tags/main"));
 
         // no main/master branch at all: nothing is marked
-        let t = tmp_repo("inmain-trunk");
+        let t = TempDir::repo("inmain-trunk");
         sh(&t, &["checkout", "-q", "-b", "trunk"]);
         c(&t, "t1");
         assert_eq!(in_main(&t), pairs(&[("t1", false)]));
@@ -815,7 +827,7 @@ mod tests {
         assert_eq!(protected(&t), pairs(&[("t3", false), ("t2", false), ("t1", true)]));
         assert_eq!(unpushed(&t), pairs(&[("t3", false), ("t2", true), ("t1", false)]));
         // master counts as main, locally and on the remote: m2 is on the local master only
-        let m = tmp_repo("inmain-master");
+        let m = TempDir::repo("inmain-master");
         sh(&m, &["checkout", "-q", "-b", "master"]);
         c(&m, "m1");
         sh(&m, &["remote", "add", "origin", "https://example.invalid/repo.git"]);
@@ -824,14 +836,11 @@ mod tests {
         assert_eq!(in_main(&m), pairs(&[("m2", true), ("m1", true)]));
         assert_eq!(protected(&m), pairs(&[("m2", false), ("m1", true)]));
         assert_eq!(unpushed(&m), pairs(&[("m2", true), ("m1", false)]));
-        fs::remove_dir_all(&r).ok();
-        fs::remove_dir_all(&t).ok();
-        fs::remove_dir_all(&m).ok();
     }
 
     #[test]
     fn commit_patches() {
-        let r = tmp_repo("patch");
+        let r = TempDir::repo("patch");
         let c1 = commit_with(&r, &[("a.txt", "a\n")], "first");
         let p = commit_patch(&r, &c1).unwrap();
         assert!(p.contains("Subject: [PATCH] first") && p.contains("+a"), "{p}");
@@ -841,6 +850,5 @@ mod tests {
         commit_with(&r, &[("b.txt", "b\n")], "second");
         sh(&r, &["merge", "-q", "--no-edit", "side"]);
         assert!(commit_patch(&r, "HEAD").unwrap_err() == msg!("log.mergePatch"));
-        fs::remove_dir_all(&r).ok();
     }
 }

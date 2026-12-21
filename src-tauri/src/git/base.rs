@@ -130,7 +130,6 @@ fn remote_default_branches(repo: &Path) -> Vec<String> {
 mod tests {
     use super::*;
     use crate::git::test_util::*;
-    use std::fs;
 
     #[test]
     fn base_branch_choice() {
@@ -155,16 +154,15 @@ mod tests {
     /// worktree of the repository; while it is missing, and once reset, the automatic one is back.
     #[test]
     fn chosen_base_branch_first() {
-        let r = tmp_repo("base-choice");
+        let r = TempDir::repo("base-choice");
         let c1 = commit_with(&r, &[("a.txt", "1\n")], "c1");
         let c2 = commit_with(&r, &[("a.txt", "2\n")], "c2");
         sh(&r, &["remote", "add", "origin", "https://example.invalid/repo.git"]);
         sh(&r, &["update-ref", "refs/remotes/origin/main", &c1]);
         sh(&r, &["update-ref", "refs/remotes/origin/develop", &c2]);
         sh(&r, &["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main"]);
-        let wt = r.with_file_name(format!("{}-wt", r.file_name().unwrap().to_string_lossy()));
-        let _ = fs::remove_dir_all(&wt);
-        sh(&r, &["worktree", "add", "-q", "-b", "feature", &wt.to_string_lossy(), "HEAD"]);
+        let wt = TempDir::beside(&r, "wt");
+        sh(&r, &["worktree", "add", "-q", "-b", "feature", &wt.text(), "HEAD"]);
         let base = |p: &Path| repo_details(p).base;
         let protected = |b: &str| is_protected(&r, &format!("refs/remotes/{b}")).unwrap();
         let marked = || branches(&r).unwrap().into_iter().filter(|b| b.base).map(|b| b.full).collect::<Vec<_>>();
@@ -197,15 +195,12 @@ mod tests {
         assert_eq!(base(&r).as_deref(), Some("origin/main"));
 
         // another repository keeps its own
-        let other = tmp_repo("base-choice-other");
+        let other = TempDir::repo("base-choice-other");
         commit_with(&other, &[("a.txt", "1\n")], "c1");
         assert_eq!(base(&other).as_deref(), Some("main"));
 
         set_base_for_test(&r, None);
         assert_eq!(base(&wt).as_deref(), Some("origin/main"));
         assert!(!protected("origin/develop"));
-        fs::remove_dir_all(&wt).ok();
-        fs::remove_dir_all(&r).ok();
-        fs::remove_dir_all(&other).ok();
     }
 }

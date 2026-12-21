@@ -744,22 +744,21 @@ mod tests {
     /// line and one made here both read back as UTF-8.
     #[test]
     fn log_is_utf8_whatever_the_configured_encoding() {
-        let d = tmp_repo("encoding");
+        let d = TempDir::repo("encoding");
         sh(&d, &["config", "i18n.commitEncoding", "gbk"]);
         // the command line's commit: the message in GBK ("中文"), recorded as `encoding gbk`
         let mut c = Command::new("git");
-        c.arg("-C").arg(&d).args(["commit", "-q", "--allow-empty", "-F", "-"]).stdin(Stdio::piped());
+        c.arg("-C").arg(d.as_os_str()).args(["commit", "-q", "--allow-empty", "-F", "-"]).stdin(Stdio::piped());
         let mut child = c.spawn().unwrap();
         child.stdin.take().unwrap().write_all(&[0xD6, 0xD0, 0xCE, 0xC4, b'\n']).unwrap();
         assert!(child.wait().unwrap().success());
         commit_with(&d, &[("a.txt", "a\n")], "提交");
         assert_eq!(subjects_of(&d), ["提交", "中文"]);
-        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]
     fn repository_fsmonitor_command_never_runs() {
-        let d = tmp_repo("fsmonitor");
+        let d = TempDir::repo("fsmonitor");
         fs::write(d.join("a.txt"), "a\n").unwrap();
         sh(&d, &["add", "a.txt"]);
         sh(&d, &["commit", "-q", "-m", "init"]);
@@ -772,7 +771,6 @@ mod tests {
         blame(&d, "a.txt", None, "").unwrap();
         run(&d, &["check-ignore", "-q", "a.txt"]).ok();
         assert!(!marker.exists(), "the repository's core.fsmonitor command ran");
-        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]
@@ -784,14 +782,13 @@ mod tests {
         assert!(!fsmonitor_safe("local\t.git/hooks/query-watchman\n"));
         assert!(!fsmonitor_safe("global\ttrue\nworktree\ttouch x\n"));
 
-        let d = tmp_repo("fsmonitor-allowed");
+        let d = TempDir::repo("fsmonitor-allowed");
         assert!(fsmonitor_allowed(&d, &["status"]));
         sh(&d, &["config", "core.fsmonitor", "true"]);
         assert!(fsmonitor_allowed(&d, &["status"]));
         sh(&d, &["config", "core.fsmonitor", "touch x"]);
         assert!(!fsmonitor_allowed(&d, &["status"]), "the config change is noticed");
         assert!(!fsmonitor_allowed(&d, &["rev-parse", "HEAD"]));
-        let _ = fs::remove_dir_all(&d);
     }
 
     /// A hook can leave a process running that keeps git's output pipes open (a watcher, a dev
@@ -800,7 +797,7 @@ mod tests {
     #[test]
     fn commit_does_not_wait_for_what_a_hook_left_running() {
         use std::os::unix::fs::PermissionsExt;
-        let d = tmp_repo("hook-background");
+        let d = TempDir::repo("hook-background");
         let hooks = d.join(".git").join("hooks");
         fs::create_dir_all(&hooks).unwrap();
         // not the user's global core.hooksPath
@@ -833,27 +830,23 @@ mod tests {
         assert_eq!(subjects_of(&d), ["with a hook"]);
         // a git that fails is still seen to fail
         assert!(commit(&d, "nothing to commit", CommitOptions::default()).is_err());
-        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]
     fn capped_output_stops_past_the_cap() {
-        let d = tmp_repo("capped");
+        let d = TempDir::repo("capped");
         fs::write(d.join("f.txt"), "x".repeat(100_000)).unwrap();
         sh(&d, &["add", "f.txt"]);
         sh(&d, &["commit", "-q", "-m", "init"]);
         assert_eq!(run_capped(&d, &["show", "HEAD:f.txt"], 1000), Ok(None));
         assert_eq!(run_capped(&d, &["show", "HEAD:f.txt"], 100_000).unwrap().map(|v| v.len()), Some(100_000));
         assert!(run_capped(&d, &["show", "HEAD:nope.txt"], 1000).unwrap_err().contains("nope.txt"));
-        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]
     fn rejects_escaping_paths_and_option_names() {
-        let r = tmp_repo("guard");
-        fs::write(r.join("a"), "a\n").unwrap();
-        stage(&r, &["a".into()]).unwrap();
-        commit(&r, "init", CommitOptions::default()).unwrap();
+        let r = TempDir::repo("guard");
+        commit_with(&r, &[("a", "a\n")], "init");
         assert!(in_repo(&r, "/etc/passwd").is_err());
         assert!(in_repo(&r, "../x").is_err());
         assert!(in_repo(&r, "sub/../../x").is_err());
@@ -864,27 +857,12 @@ mod tests {
         assert!(create_branch(&r, "--force", "", false).is_err());
         assert!(serde_json::from_str::<SequencerOp>("\"gc\"").is_err());
         assert!(serde_json::from_str::<ResetMode>("\"bogus\"").is_err());
-        // untracked fingerprint is stable, so polling doesn't re-render
-        fs::write(r.join("u.txt"), "u\n").unwrap();
-        let a = file_diff(&r, "u.txt", None, LocalChange::Untracked, None).unwrap();
-        assert!(!a.fingerprint.is_empty());
-        assert_eq!(a.fingerprint, file_diff(&r, "u.txt", None, LocalChange::Untracked, None).unwrap().fingerprint);
-        // force-delete detection relies on this (English) message
-        create_branch(&r, "side", "", true).unwrap();
-        fs::write(r.join("a"), "b\n").unwrap();
-        stage(&r, &["a".into()]).unwrap();
-        commit(&r, "side", CommitOptions::default()).unwrap();
-        checkout(&r, "main", CheckoutKind::Local).unwrap();
-        let e = delete_branch(&r, "side", BranchScope::Local, false).unwrap_err();
-        assert!(e.contains("not fully merged"), "{e}");
-        delete_branch(&r, "side", BranchScope::Local, true).unwrap();
-        fs::remove_dir_all(&r).ok();
     }
 
     /// The file watcher refreshes on index writes, so refreshing must not write the index.
     #[test]
     fn reads_leave_the_index_alone() {
-        let r = tmp_repo("reads-no-write");
+        let r = TempDir::repo("reads-no-write");
         fs::write(r.join("a.txt"), "a\n").unwrap();
         fs::write(r.join("b.txt"), "b\n").unwrap();
         sh(&r, &["add", "."]);

@@ -410,7 +410,7 @@ mod tests {
 
     #[test]
     fn big_untracked_files_are_not_read() {
-        let d = tmp_repo("compare-big");
+        let d = TempDir::repo("compare-big");
         fs::write(d.join("big.bin"), vec![1u8; MAX_DIFF_BYTES + 1]).unwrap();
         let paths = ["big.bin".to_string()];
         let untracked: HashSet<&str> = ["big.bin"].into();
@@ -418,12 +418,11 @@ mod tests {
         assert!(id.starts_with(&format!("stat-{}-", MAX_DIFF_BYTES + 1)), "{id}");
         // a tracked file is hashed as before
         assert!(!hash_worktree_files(&d, &paths, &HashSet::new())["big.bin"].id.starts_with("stat-"));
-        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]
     fn worktree_hashes_are_kept_until_the_file_changes() {
-        let d = tmp_repo("wt-hashes");
+        let d = TempDir::repo("wt-hashes");
         let f = d.join("a.txt");
         let set_time = |t: std::time::SystemTime| fs::File::options().write(true).open(&f).unwrap().set_modified(t).unwrap();
         let hour_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
@@ -438,32 +437,23 @@ mod tests {
         // written again (a new time): hashed again
         set_time(hour_ago + std::time::Duration::from_secs(1));
         assert_ne!(hash(), first);
-        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]
     fn compare_refs() {
-        let r = tmp_repo("compare");
-        let commit_files = |r: &Path, files: &[(&str, &[u8])], msg: &str| {
-            for (p, c) in files {
-                fs::write(r.join(p), c).unwrap();
-            }
-            stage(r, &files.iter().map(|(p, _)| p.to_string()).collect::<Vec<_>>()).unwrap();
-            commit(r, msg, CommitOptions::default()).unwrap();
-            run_s(r, &["rev-parse", "HEAD"]).unwrap().trim().to_string()
-        };
+        let r = TempDir::repo("compare");
         let long = (1..=20).map(|i| format!("line {i}\n")).collect::<String>();
-        let base = commit_files(&r, &[("a.txt", b"a\n"), ("b.txt", b"b\n"), ("r.txt", long.as_bytes())], "base");
+        let base = commit_bytes(&r, &[("a.txt", b"a\n"), ("b.txt", b"b\n"), ("r.txt", long.as_bytes())], "base");
 
         // feat: changes a.txt, adds new.txt, renames r.txt → s.txt, adds a binary file
         create_branch(&r, "feat", "", true).unwrap();
-        commit_files(&r, &[("a.txt", b"a feat\n"), ("new.txt", b"new\n")], "f1");
+        commit_bytes(&r, &[("a.txt", b"a feat\n"), ("new.txt", b"new\n")], "f1");
         sh(&r, &["mv", "r.txt", "s.txt"]);
         fs::write(r.join("s.txt"), format!("{long}line 21\n")).unwrap();
-        commit_files(&r, &[("s.txt", format!("{long}line 21\n").as_bytes()), ("img.bin", b"\x00\x01\x02bin")], "f2");
+        commit_bytes(&r, &[("s.txt", format!("{long}line 21\n").as_bytes()), ("img.bin", b"\x00\x01\x02bin")], "f2");
         // main moves on after the fork: changes b.txt
         checkout(&r, "main", CheckoutKind::Local).unwrap();
-        commit_files(&r, &[("b.txt", b"b main\n")], "m1");
+        commit_bytes(&r, &[("b.txt", b"b main\n")], "m1");
 
         // commits ahead / behind
         let c = compare_commits(&r, "main", Some("feat")).unwrap();
@@ -536,7 +526,7 @@ mod tests {
         assert!(branches(&r).unwrap().iter().any(|b| b.kind == "stash" && !b.hash.is_empty()));
         sh(&r, &["checkout", "-q", "--orphan", "other"]);
         sh(&r, &["rm", "-rfq", "."]);
-        commit_files(&r, &[("o.txt", b"o\n")], "o1");
+        commit_bytes(&r, &[("o.txt", b"o\n")], "o1");
         let u = compare_files(&r, "main", Some("other"), CompareMode::MergeBase).unwrap();
         assert_eq!((u.mode.as_str(), u.merge_base.is_none(), u.note.is_some()), ("direct", true, true));
         assert!(list(&u).contains(&"A o.txt".to_string()) && list(&u).contains(&"D a.txt".to_string()));
@@ -552,21 +542,19 @@ mod tests {
         assert!(serde_json::from_str::<CompareMode>("\"sideways\"").is_err(), "refused when the command's arguments are read");
         let e = compare_files(&r, "no-such-branch", Some("main"), CompareMode::Direct).unwrap_err();
         assert_eq!(e, msg!("compare.unknownRevision", rev = "no-such-branch"));
-        fs::remove_dir_all(&r).ok();
     }
 
     #[test]
     fn compare_fingerprints_follow_file_changes() {
-        let r = tmp_repo("fingerprint");
+        let r = TempDir::repo("fingerprint");
         for (p, c) in [("a.txt", "a\n"), ("b.txt", "b\n"), ("gone.txt", "g\n")] {
             fs::write(r.join(p), c).unwrap();
         }
         sh(&r, &["add", "."]);
         commit(&r, "base", CommitOptions::default()).unwrap();
         // an agent's worktree: one commit, then uncommitted, deleted and untracked files
-        let wt = r.with_file_name(format!("{}-agent", r.file_name().unwrap().to_string_lossy()));
-        let _ = fs::remove_dir_all(&wt);
-        worktree_add(&r, &wt.to_string_lossy(), WorktreeMode::New, "agent", "main").unwrap();
+        let wt = TempDir::beside(&r, "agent");
+        worktree_add(&r, &wt.text(), WorktreeMode::New, "agent", "main").unwrap();
         fs::write(wt.join("a.txt"), "a agent\n").unwrap();
         sh(&wt, &["commit", "-qam", "agent a"]);
         fs::write(wt.join("b.txt"), "b local\n").unwrap();
@@ -623,7 +611,5 @@ mod tests {
         assert_ne!(committed(&r)["a.txt"], before);
         // name-status users don't get one
         assert!(commit_detail(&r, "main").unwrap().files.iter().all(|f| f.fingerprint.is_none()));
-        worktree_action(&r, WorktreeAction::ForceRemove, &wt.to_string_lossy(), "").unwrap();
-        fs::remove_dir_all(&r).ok();
     }
 }

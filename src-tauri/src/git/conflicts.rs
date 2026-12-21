@@ -78,7 +78,7 @@ mod tests {
 
     #[test]
     fn merge_conflict_flow() {
-        let r = tmp_repo("conflict");
+        let r = TempDir::repo("conflict");
         fs::write(r.join("f.txt"), "a\nb\nc\n").unwrap();
         stage(&r, &["f.txt".into()]).unwrap();
         commit(&r, "base", CommitOptions::default()).unwrap();
@@ -110,12 +110,11 @@ mod tests {
         assert!(b.iter().any(|x| x.name == "main" && x.current));
         let lg = log(&r, &LogQuery::default()).unwrap();
         assert_eq!(lg[0].parents.len(), 2);
-        fs::remove_dir_all(&r).ok();
     }
 
     #[test]
     fn non_utf8_conflict_is_binary() {
-        let r = tmp_repo("latin1");
+        let r = TempDir::repo("latin1");
         fs::write(r.join("f.txt"), b"a\nb\n").unwrap();
         stage(&r, &["f.txt".into()]).unwrap();
         commit(&r, "base", CommitOptions::default()).unwrap();
@@ -129,6 +128,29 @@ mod tests {
         commit(&r, "main", CommitOptions::default()).unwrap();
         assert!(merge(&r, "feature", MergeMethod::Merge, "").is_err());
         assert!(conflict_versions(&r, "f.txt").unwrap().binary);
-        fs::remove_dir_all(&r).ok();
+    }
+
+    /// Taking one side of a conflict stages that side's version; when that side deleted the file,
+    /// the file is removed (`git rm`).
+    #[test]
+    fn accept_side_takes_a_version_or_the_deletion() {
+        let r = TempDir::repo("accept-side");
+        commit_with(&r, &[("f.txt", "a\nb\nc\n"), ("gone.txt", "g\n")], "base");
+        create_branch(&r, "feature", "", true).unwrap();
+        commit_with(&r, &[("f.txt", "a\nFEATURE\nc\n")], "feature changes f");
+        sh(&r, &["rm", "-q", "gone.txt"]);
+        sh(&r, &["commit", "-q", "-m", "feature deletes gone"]);
+        checkout(&r, "main", CheckoutKind::Local).unwrap();
+        commit_with(&r, &[("f.txt", "a\nMAIN\nc\n"), ("gone.txt", "g changed\n")], "main changes both");
+        assert!(merge(&r, "feature", MergeMethod::Merge, "").is_err());
+        assert_eq!(status(&r).unwrap().files.iter().filter(|f| f.conflict).count(), 2);
+
+        accept_side(&r, "f.txt", ConflictSide::Theirs).unwrap();
+        assert_eq!(fs::read_to_string(r.join("f.txt")).unwrap(), "a\nFEATURE\nc\n");
+        accept_side(&r, "gone.txt", ConflictSide::Theirs).unwrap();
+        assert!(!r.join("gone.txt").exists());
+        assert!(status(&r).unwrap().files.iter().all(|f| !f.conflict));
+        sequencer(&r, SequencerOp::Merge, SequencerAction::Continue).unwrap();
+        assert_eq!(run_s(&r, &["ls-tree", "--name-only", "HEAD"]).unwrap(), "f.txt\n");
     }
 }

@@ -263,7 +263,7 @@ mod tests {
 
     #[test]
     fn a_new_worktree_gets_the_ignored_files_asked_for() {
-        let r = tmp_repo("wt-copy");
+        let r = TempDir::repo("wt-copy");
         fs::write(r.join(".gitignore"), ".env\n*.local.yml\nnode_modules/\nsecrets/\n").unwrap();
         fs::create_dir_all(r.join("conf")).unwrap();
         fs::create_dir_all(r.join("node_modules/x")).unwrap();
@@ -273,9 +273,8 @@ mod tests {
         fs::write(r.join("node_modules/x/i.js"), "x\n").unwrap();
         fs::write(r.join("secrets/deep/k.pem"), "k\n").unwrap();
         commit_with(&r, &[("a.txt", "a\n")], "base");
-        let wt = r.with_file_name(format!("{}-new", r.file_name().unwrap().to_string_lossy()));
-        let _ = fs::remove_dir_all(&wt);
-        let wts = wt.to_string_lossy().into_owned();
+        let wt = TempDir::beside(&r, "new");
+        let wts = wt.text();
         worktree_add(&r, &wts, WorktreeMode::New, "new", "main").unwrap();
         let n = copy_ignored(&r, &wts, &[".env".into(), "*.local.yml".into(), "secrets/".into()]).unwrap();
         assert_eq!(n, 3);
@@ -288,13 +287,11 @@ mod tests {
         assert_eq!(copy_ignored(&r, &wts, &[".env".into()]).unwrap(), 0);
         assert_eq!(fs::read_to_string(wt.join(".env")).unwrap(), "MINE\n", "not overwritten");
         assert!(copy_ignored(&r, &wts, &["../outside".into()]).is_err());
-        let _ = fs::remove_dir_all(&wt);
-        let _ = fs::remove_dir_all(&r);
     }
 
     #[test]
     fn an_ignored_folder_is_copied_only_when_a_pattern_names_it() {
-        let r = tmp_repo("wt-copy-dirs");
+        let r = TempDir::repo("wt-copy-dirs");
         fs::write(r.join(".gitignore"), ".env\nnode_modules/\n.idea/\nconfig/\n").unwrap();
         for d in ["node_modules/pkg/.idea", "sub/.idea", "config"] {
             fs::create_dir_all(r.join(d)).unwrap();
@@ -312,9 +309,8 @@ mod tests {
         }
         commit_with(&r, &[("a.txt", "a\n")], "base");
         // a relative folder starts at the repository, as it does for `git worktree add`
-        let rel = format!("../{}-new", r.file_name().unwrap().to_string_lossy());
-        let wt = r.join(&rel);
-        let _ = fs::remove_dir_all(&wt);
+        let wt = TempDir::beside(&r, "new");
+        let rel = format!("../{}", wt.file_name().unwrap().to_string_lossy());
         worktree_add(&r, &rel, WorktreeMode::New, "new", "main").unwrap();
 
         assert_eq!(copy_ignored(&r, &rel, &[".env".into()]).unwrap(), 2);
@@ -330,19 +326,16 @@ mod tests {
         // naming the folder copies all of it
         assert_eq!(copy_ignored(&r, &rel, &["node_modules/".into()]).unwrap(), 2);
         assert!(wt.join("node_modules/pkg/.idea/w.xml").exists());
-        let _ = fs::remove_dir_all(&wt);
-        let _ = fs::remove_dir_all(&r);
     }
 
     #[test]
     fn worktrees() {
-        let r = tmp_repo("wt");
+        let r = TempDir::repo("wt");
         fs::write(r.join("a.txt"), "a\n").unwrap();
         stage(&r, &["a.txt".into()]).unwrap();
         commit(&r, "first", CommitOptions::default()).unwrap();
-        let wt = r.with_file_name(format!("{}-feat", r.file_name().unwrap().to_string_lossy()));
-        let _ = fs::remove_dir_all(&wt);
-        let wts = wt.to_string_lossy().into_owned();
+        let wt = TempDir::beside(&r, "feat");
+        let wts = wt.text();
         worktree_add(&r, &wts, WorktreeMode::New, "feat", "main").unwrap();
         let l = worktree_list(&r).unwrap();
         assert_eq!(l.len(), 2);
@@ -355,7 +348,7 @@ mod tests {
         assert_eq!(summary(&r).worktrees.len(), 1);
         assert!(summary(&wt).worktrees.is_empty());
         // together, sharing one worktree list: the same answers
-        let both = summaries(&[r.to_string_lossy().into_owned(), wt.to_string_lossy().into_owned()]);
+        let both = summaries(&[r.text(), wts.clone()]);
         assert!(both[0].main.is_none() && both[0].worktrees.len() == 1);
         assert!(both[1].main.is_some() && both[1].worktrees.is_empty());
         assert!(!both[0].worktrees[0].current, "the shared list is parsed per checkout");
@@ -371,6 +364,9 @@ mod tests {
         let (dm, dw) = (dirs(&r).unwrap(), dirs(&wt).unwrap());
         assert!(!dm.linked && dw.linked && same_path(&dw.common_dir.to_string_lossy(), &dm.git_dir.to_string_lossy()));
         assert_eq!(dirs(&wt).unwrap(), dw);
+        assert!(worktree_action(&r, WorktreeAction::Remove, "--force", "").is_err(), "a path that looks like an option");
+        // locked and with changes: removed all the same
+        worktree_action(&r, WorktreeAction::Lock, &wts, "").unwrap();
         worktree_action(&r, WorktreeAction::ForceRemove, &wts, "").unwrap();
         assert_eq!(worktree_list(&r).unwrap().len(), 1);
         // a new repository in the removed worktree's folder: not the cached linked worktree
@@ -378,6 +374,5 @@ mod tests {
         sh(&wt, &["init", "-q"]);
         let d = dirs(&wt).unwrap();
         assert!(!d.linked && same_path(&d.git_dir.to_string_lossy(), &wt.join(".git").to_string_lossy()));
-        fs::remove_dir_all(&wt).ok();
     }
 }

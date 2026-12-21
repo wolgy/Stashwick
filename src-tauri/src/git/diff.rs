@@ -360,26 +360,19 @@ mod tests {
     use crate::git::test_util::*;
     use std::fs;
 
+    /// Selected lines of a modified file: staged, then unstaged again, or discarded.
     #[test]
-    fn status_log_and_line_staging() {
-        let r = tmp_repo("stage");
-        // empty repo log
-        assert!(log(&r, &LogQuery::default()).unwrap().is_empty());
-        fs::write(r.join("a.txt"), "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n").unwrap();
-        fs::write(r.join("new file.txt"), "x\n").unwrap();
-        let st = status(&r).unwrap();
-        assert_eq!(st.files.len(), 2);
-        assert!(st.files.iter().all(|f| f.untracked));
-        stage(&r, &["a.txt".into(), "new file.txt".into()]).unwrap();
-        commit(&r, "first\n\nbody", CommitOptions::default()).unwrap();
-
+    fn line_staging_stages_unstages_and_discards_single_changes() {
+        let r = TempDir::repo("stage");
+        commit_with(&r, &[("a.txt", "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n")], "first");
         fs::write(r.join("a.txt"), "1\nTWO\n3\n4\n5\n6\n7\n8\n9\n10\nELEVEN\n12\n").unwrap();
+        let changes = |d: &FileDiff, hunk: usize| -> Vec<LineSel> {
+            d.hunks[hunk].lines.iter().enumerate().filter(|(_, l)| l.kind != ' ').map(|(line, _)| LineSel { hunk, line }).collect()
+        };
         let d = file_diff(&r, "a.txt", None, LocalChange::Unstaged, None).unwrap();
         assert_eq!(d.hunks.len(), 2);
         // stage only the second hunk's changes
-        let sel: Vec<LineSel> =
-            d.hunks[1].lines.iter().enumerate().filter(|(_, l)| l.kind != ' ').map(|(i, _)| LineSel { hunk: 1, line: i }).collect();
-        apply_lines(&r, "a.txt", None, LineMode::Stage, &d.fingerprint, sel).unwrap();
+        apply_lines(&r, "a.txt", None, LineMode::Stage, &d.fingerprint, changes(&d, 1)).unwrap();
         let staged = file_diff(&r, "a.txt", None, LocalChange::Staged, None).unwrap();
         assert_eq!(staged.hunks.len(), 1);
         assert!(staged.hunks[0].lines.iter().any(|l| l.text == "ELEVEN"));
@@ -388,38 +381,40 @@ mod tests {
         assert!(unstaged.hunks[0].lines.iter().any(|l| l.text == "TWO"));
 
         // unstage single '+' line (and its '-') back
-        let sel: Vec<LineSel> =
-            staged.hunks[0].lines.iter().enumerate().filter(|(_, l)| l.kind != ' ').map(|(i, _)| LineSel { hunk: 0, line: i }).collect();
-        apply_lines(&r, "a.txt", None, LineMode::Unstage, &staged.fingerprint, sel).unwrap();
+        apply_lines(&r, "a.txt", None, LineMode::Unstage, &staged.fingerprint, changes(&staged, 0)).unwrap();
         assert!(file_diff(&r, "a.txt", None, LocalChange::Staged, None).unwrap().hunks.is_empty());
 
         // discard just the "TWO" change
         let d = file_diff(&r, "a.txt", None, LocalChange::Unstaged, None).unwrap();
-        let sel: Vec<LineSel> =
-            d.hunks[0].lines.iter().enumerate().filter(|(_, l)| l.kind != ' ').map(|(i, _)| LineSel { hunk: 0, line: i }).collect();
-        apply_lines(&r, "a.txt", None, LineMode::Discard, &d.fingerprint, sel).unwrap();
-        assert!(fs::read_to_string(r.join("a.txt")).unwrap().contains("\n2\n"));
-        assert!(fs::read_to_string(r.join("a.txt")).unwrap().contains("ELEVEN"));
+        apply_lines(&r, "a.txt", None, LineMode::Discard, &d.fingerprint, changes(&d, 0)).unwrap();
+        let now = fs::read_to_string(r.join("a.txt")).unwrap();
+        assert!(now.contains("\n2\n") && now.contains("ELEVEN"), "{now}");
+    }
 
-        let commits = log(&r, &LogQuery::default()).unwrap();
-        assert_eq!(commits.len(), 1);
-        assert_eq!(commits[0].refs[0].name, "main");
-        assert!(commits[0].refs[0].current);
-        let det = commit_detail(&r, &commits[0].hash).unwrap();
-        assert_eq!(det.files.len(), 2);
-        assert_eq!(det.message, "first\n\nbody");
-        let fd = commit_file_diff(&r, &commits[0].hash, None, "a.txt", None).unwrap();
-        assert_eq!(
-            commit_file_diff(&r, &commits[0].hash, Some(commits[0].parents.clone()), "a.txt", None).unwrap().hunks.len(),
-            fd.hunks.len()
-        );
+    /// The untracked file's view gets a fingerprint that stays the same, so polling doesn't re-render.
+    #[test]
+    fn untracked_fingerprint_is_stable() {
+        let r = TempDir::repo("untracked-fingerprint");
+        fs::write(r.join("u.txt"), "u\n").unwrap();
+        let a = file_diff(&r, "u.txt", None, LocalChange::Untracked, None).unwrap();
+        assert!(!a.fingerprint.is_empty());
+        assert_eq!(a.fingerprint, file_diff(&r, "u.txt", None, LocalChange::Untracked, None).unwrap().fingerprint);
+    }
+
+    /// A commit's file diff is the same whether its parents are passed or looked up; a root
+    /// commit's file is all added.
+    #[test]
+    fn commit_file_diff_of_a_root_commit() {
+        let r = TempDir::repo("commit-file-diff");
+        let h = commit_with(&r, &[("a.txt", "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n")], "first");
+        let fd = commit_file_diff(&r, &h, None, "a.txt", None).unwrap();
         assert_eq!(fd.hunks[0].lines.len(), 12);
-        fs::remove_dir_all(&r).ok();
+        assert_eq!(commit_file_diff(&r, &h, Some(vec![]), "a.txt", None).unwrap().hunks.len(), fd.hunks.len());
     }
 
     #[test]
     fn gaps_hold_the_unchanged_lines_around_hunks() {
-        let r = tmp_repo("gaps");
+        let r = TempDir::repo("gaps");
         let old: Vec<String> = (1..=30).map(|i| format!("l{i}")).collect();
         fs::write(r.join("a.txt"), old.join("\n") + "\n").unwrap();
         stage(&r, &["a.txt".into()]).unwrap();
@@ -448,12 +443,11 @@ mod tests {
         let root = log(&r, &LogQuery::default()).unwrap()[1].hash.clone();
         let d = commit_file_diff(&r, &root, None, "a.txt", None).unwrap();
         assert_eq!(d.gaps.unwrap().iter().map(|g| g.lines.len()).sum::<usize>(), 0);
-        fs::remove_dir_all(&r).ok();
     }
 
     #[test]
     fn edge_cases_crlf_no_eol_new_file() {
-        let r = tmp_repo("edge");
+        let r = TempDir::repo("edge");
         sh(&r, &["config", "core.autocrlf", "false"]);
         fs::write(r.join("w.txt"), "one\r\ntwo\r\nthree\r\n").unwrap();
         fs::write(r.join("n.txt"), "x\ny").unwrap(); // no trailing newline
@@ -494,7 +488,6 @@ mod tests {
         rollback(&r, &files).unwrap();
         assert!(!r.join("u.txt").exists());
         assert_eq!(fs::read_to_string(r.join("w.txt")).unwrap(), "one\r\ntwo\r\nthree\r\n");
-        fs::remove_dir_all(&r).ok();
     }
 
     fn sel_where(d: &FileDiff, pred: impl Fn(&patch::DiffLine) -> bool) -> Vec<LineSel> {
@@ -507,7 +500,7 @@ mod tests {
 
     #[test]
     fn untracked_file_line_staging() {
-        let r = tmp_repo("untracked");
+        let r = TempDir::repo("untracked");
         fs::write(r.join("base"), "b\n").unwrap();
         stage(&r, &["base".into()]).unwrap();
         commit(&r, "init", CommitOptions::default()).unwrap();
@@ -569,22 +562,20 @@ mod tests {
             assert_eq!(fs::read_to_string(&target).unwrap(), "u2\r\n");
             assert_eq!(state("link").map(|s| s.0), Some(true));
         }
-        fs::remove_dir_all(&r).ok();
     }
 
     #[test]
     fn commit_keeps_hash_lines() {
-        let r = tmp_repo("hash");
+        let r = TempDir::repo("hash");
         fs::write(r.join("a"), "a\n").unwrap();
         stage(&r, &["a".into()]).unwrap();
         commit(&r, "#123 Fix crash\n\nbody", CommitOptions::default()).unwrap();
         assert_eq!(last_message(&r).unwrap().trim(), "#123 Fix crash\n\nbody");
-        fs::remove_dir_all(&r).ok();
     }
 
     #[test]
     fn partial_next_to_missing_eol() {
-        let r = tmp_repo("noeol");
+        let r = TempDir::repo("noeol");
         fs::write(r.join("n.txt"), "x\ny").unwrap();
         stage(&r, &["n.txt".into()]).unwrap();
         commit(&r, "init", CommitOptions::default()).unwrap();
@@ -603,30 +594,21 @@ mod tests {
         let d = file_diff(&r, "n.txt", None, LocalChange::Unstaged, None).unwrap();
         apply_lines(&r, "n.txt", None, LineMode::Discard, &d.fingerprint, sel_where(&d, |l| l.kind == '-')).unwrap();
         assert_eq!(fs::read_to_string(r.join("n.txt")).unwrap(), "x\ny\nY");
-        fs::remove_dir_all(&r).ok();
     }
 
     #[test]
     fn images_of_both_sides() {
-        let r = tmp_repo("images");
+        let r = TempDir::repo("images");
         // what git takes as binary: a PNG signature and a NUL
         let png = |n: u8| [b"\x89PNG\r\n\x1a\n\0".as_slice(), &[n]].concat();
-        let commit_files = |files: &[(&str, &[u8])]| {
-            for (p, c) in files {
-                fs::write(r.join(p), c).unwrap();
-            }
-            stage(&r, &files.iter().map(|(p, _)| p.to_string()).collect::<Vec<_>>()).unwrap();
-            commit(&r, "c", CommitOptions::default()).unwrap();
-            run_s(&r, &["rev-parse", "HEAD"]).unwrap().trim().to_string()
-        };
         let sides = |d: FileDiff| {
             let i = d.image.expect("image");
             assert_eq!(i.mime, "image/png");
             let bytes = |s: Option<ImageSide>| s.and_then(|s| s.data).map(|b| b.0);
             (bytes(i.old), bytes(i.new))
         };
-        commit_files(&[("a.PNG", &png(1))]);
-        let head = commit_files(&[("a.PNG", &png(2)), ("b.png", &png(3))]);
+        commit_bytes(&r, &[("a.PNG", &png(1))], "c");
+        let head = commit_bytes(&r, &[("a.PNG", &png(2)), ("b.png", &png(3))], "c");
         // changed between two commits: both sides' bytes; added: no old side
         assert_eq!(sides(commit_file_diff(&r, &head, None, "a.PNG", None).unwrap()), (Some(png(1)), Some(png(2))));
         assert_eq!(sides(commit_file_diff(&r, &head, None, "b.png", None).unwrap()), (None, Some(png(3))));
@@ -645,7 +627,7 @@ mod tests {
 
         // over the cap: "too large" with the size, never cut-off bytes (the blob and the file)
         let big = [png(6), vec![0; MAX_DIFF_BYTES]].concat();
-        commit_files(&[("big.png", &big)]);
+        commit_bytes(&r, &[("big.png", &big)], "c");
         fs::write(r.join("big.png"), [big.as_slice(), b"x"].concat()).unwrap();
         let i = file_diff(&r, "big.png", None, LocalChange::Unstaged, None).unwrap().image.unwrap();
         assert_eq!(i.old, Some(ImageSide { data: None, size: big.len() as u64 }));
@@ -661,12 +643,11 @@ mod tests {
             assert!(d.note.is_none() && d.image.as_ref().is_none_or(|i| i.new.is_none()), "{d:?}");
             fs::remove_file(&outside).ok();
         }
-        fs::remove_dir_all(&r).ok();
     }
 
     #[test]
     fn partial_unstage_keeps_rename() {
-        let r = tmp_repo("rename");
+        let r = TempDir::repo("rename");
         let body: String = (1..=20).map(|i| format!("line {i}\n")).collect();
         fs::write(r.join("f.txt"), &body).unwrap();
         stage(&r, &["f.txt".into()]).unwrap();
@@ -686,6 +667,5 @@ mod tests {
         assert_eq!(g.index, 'R', "{:?}", st.files);
         assert!(run_s(&r, &["show", ":g.txt"]).unwrap().contains("line 2\n"));
         assert!(run_s(&r, &["show", ":g.txt"]).unwrap().contains("LINE 19\n"));
-        fs::remove_dir_all(&r).ok();
     }
 }

@@ -290,7 +290,7 @@ mod tests {
     #[test]
     fn summary_counts_like_the_status_and_stops_at_the_cap() {
         use crate::git::test_util::*;
-        let d = tmp_repo("summary-counts");
+        let d = TempDir::repo("summary-counts");
         commit_with(&d, &[("a.txt", "a\n"), ("b.txt", "b\n")], "init");
         std::fs::write(d.join("a.txt"), "x\n").unwrap();
         run(&d, &["mv", "b.txt", "c.txt"]).unwrap();
@@ -305,7 +305,6 @@ mod tests {
         assert_eq!(c.changes, 7);
         let c = status_counts(&d, 3).unwrap();
         assert_eq!((c.changes, c.capped), (3, true));
-        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

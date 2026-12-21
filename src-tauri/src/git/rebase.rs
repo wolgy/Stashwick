@@ -378,7 +378,7 @@ mod tests {
 
     #[test]
     fn reword_commits() {
-        let r = tmp_repo("reword");
+        let r = TempDir::repo("reword");
         for i in 1..=3 {
             fs::write(r.join(format!("f{i}.txt")), format!("{i}\n")).unwrap();
             stage(&r, &[format!("f{i}.txt")]).unwrap();
@@ -395,14 +395,14 @@ mod tests {
         // HEAD: amended in place, staged changes stay staged and out of the commit
         fs::write(r.join("f1.txt"), "staged\n").unwrap();
         stage(&r, &["f1.txt".into()]).unwrap();
-        let head = run_s(&r, &["rev-parse", "HEAD"]).unwrap().trim().to_string();
+        let head = rev(&r, "HEAD");
         reword(&r, &head, "c3 new\n\n#7 body").unwrap();
         assert_eq!(subjects(&r), ["c3 new", "c2", "c1"]);
         assert_eq!(run_s(&r, &["log", "-1", "--format=%B"]).unwrap().trim_end(), "c3 new\n\n#7 body");
         assert_eq!(run_s(&r, &["rev-parse", "HEAD^{tree}"]).unwrap(), tree);
         assert!(status(&r).unwrap().files.iter().any(|f| f.path == "f1.txt" && f.index == 'M'));
         // older commit: rewritten by rebase, working tree changes survive
-        let c1 = run_s(&r, &["rev-parse", "HEAD~2"]).unwrap().trim().to_string();
+        let c1 = rev(&r, "HEAD~2");
         reword(&r, &c1, "c1 new").unwrap();
         assert_eq!(subjects(&r), ["c3 new", "c2", "c1 new"]);
         assert_eq!(run_s(&r, &["rev-parse", "HEAD^{tree}"]).unwrap(), tree);
@@ -413,13 +413,13 @@ mod tests {
 
     #[test]
     fn squash_commits() {
-        let r = tmp_repo("squash");
+        let r = TempDir::repo("squash");
         let mut ids = Vec::new();
         for i in 1..=5 {
             fs::write(r.join(format!("f{i}.txt")), format!("{i}\n")).unwrap();
             stage(&r, &[format!("f{i}.txt")]).unwrap();
             commit(&r, &format!("c{i}"), CommitOptions::default()).unwrap();
-            ids.push(run_s(&r, &["rev-parse", "HEAD"]).unwrap().trim().to_string());
+            ids.push(rev(&r, "HEAD"));
         }
         let tree = |r: &Path| run_s(r, &["rev-parse", "HEAD^{tree}"]).unwrap();
         let subjects = |r: &Path| {
@@ -443,7 +443,7 @@ mod tests {
         assert!(!git_dir(&r).unwrap().join("stashwick-rebase").exists());
 
         // including the root commit
-        let h = |rev: &str| run_s(&r, &["rev-parse", rev]).unwrap().trim().to_string();
+        let h = |x: &str| rev(&r, x);
         squash(&r, &[h("HEAD~3"), h("HEAD~2")], "start").unwrap();
         assert_eq!(subjects(&r), ["c5", "c3", "start"]);
         assert_eq!(tree(&r), before);
@@ -461,18 +461,17 @@ mod tests {
         merge(&r, "side", MergeMethod::Merge, "").unwrap();
         let e = squash(&r, &[h("HEAD~1"), h("HEAD~2")], "x").unwrap_err();
         assert!(has_msg(&e, "rebase.mergeNoSquash") || has_msg(&e, "rebase.mergeBetweenSquash"), "{e}");
-        fs::remove_dir_all(&r).ok();
     }
 
     #[test]
     fn squash_conflict_then_continue() {
-        let r = tmp_repo("squash-conflict");
+        let r = TempDir::repo("squash-conflict");
         let mut ids = Vec::new();
         for (i, v) in ["a", "b", "c", "d"].iter().enumerate() {
             fs::write(r.join("f.txt"), format!("{v}\n")).unwrap();
             stage(&r, &["f.txt".into()]).unwrap();
             commit(&r, &format!("c{}", i + 1), CommitOptions::default()).unwrap();
-            ids.push(run_s(&r, &["rev-parse", "HEAD"]).unwrap().trim().to_string());
+            ids.push(rev(&r, "HEAD"));
         }
         // moving c4 (c->d) up to c2 (a->b) can't apply without c3
         assert!(squash(&r, &[ids[1].clone(), ids[3].clone()], "b and d").is_err());
@@ -488,7 +487,6 @@ mod tests {
         // the pending exec still applied the new message (c3 became empty with "d" kept, so git dropped it)
         assert_eq!(run_s(&r, &["log", "--format=%s", "HEAD"]).unwrap(), "b and d\nc1\n");
         assert!(!git_dir(&r).unwrap().join("stashwick-rebase").exists());
-        fs::remove_dir_all(&r).ok();
     }
 
     fn step(hash: &str, action: &str, message: Option<&str>) -> RebaseStep {
@@ -502,7 +500,7 @@ mod tests {
 
     #[test]
     fn interactive_rebase_reorder_drop_reword() {
-        let r = tmp_repo("irebase");
+        let r = TempDir::repo("irebase");
         commit_with(&r, &[("base.txt", "0\n")], "c0");
         let ids: Vec<String> = (1..=5).map(|i| commit_with(&r, &[(&format!("f{i}.txt"), &format!("{i}\n"))], &format!("c{i}"))).collect();
         // the plan: oldest first, with full messages
@@ -538,12 +536,11 @@ mod tests {
         interactive_rebase(&r, &all[0].hash, &steps).unwrap();
         assert_eq!(subjects_of(&r), ["c0", "c4", "c5", "c1 new", "c3"]);
         assert_eq!(fs::read_to_string(r.join("f1.txt")).unwrap(), "dirty\n");
-        fs::remove_dir_all(&r).ok();
     }
 
     #[test]
     fn interactive_rebase_squash_and_fixup() {
-        let r = tmp_repo("irebase-squash");
+        let r = TempDir::repo("irebase-squash");
         commit_with(&r, &[("base.txt", "0\n")], "c0");
         let ids: Vec<String> =
             (1..=5).map(|i| commit_with(&r, &[(&format!("f{i}.txt"), &format!("{i}\n"))], &format!("c{i}\n\nbody {i}"))).collect();
@@ -563,17 +560,16 @@ mod tests {
         assert!(!rebase_leftovers(&r));
 
         // fixup only: the first commit keeps its message
-        let h = |rev: &str| run_s(&r, &["rev-parse", rev]).unwrap().trim().to_string();
+        let h = |x: &str| rev(&r, x);
         let (a, b) = (h("HEAD~1"), h("HEAD"));
         interactive_rebase(&r, &a, &[step(&a, "pick", None), step(&b, "fixup", None)]).unwrap();
         assert_eq!(subjects_of(&r), ["c1 + c2", "c0"]);
         assert_eq!(run_s(&r, &["rev-parse", "HEAD^{tree}"]).unwrap(), tree);
-        fs::remove_dir_all(&r).ok();
     }
 
     #[test]
     fn interactive_rebase_edit_stops_then_continue() {
-        let r = tmp_repo("irebase-edit");
+        let r = TempDir::repo("irebase-edit");
         commit_with(&r, &[("base.txt", "0\n")], "c0");
         let ids: Vec<String> = (1..=3).map(|i| commit_with(&r, &[(&format!("f{i}.txt"), &format!("{i}\n"))], &format!("c{i}"))).collect();
         // a squash after the edited commit still gets its message once the rebase goes on
@@ -593,12 +589,11 @@ mod tests {
         assert_eq!(run_s(&r, &["show", "HEAD~1:f1.txt"]).unwrap(), "1 edited\n");
         assert_eq!(run_s(&r, &["show", "HEAD~1:f3.txt"]).unwrap(), "3\n");
         assert!(!rebase_leftovers(&r));
-        fs::remove_dir_all(&r).ok();
     }
 
     #[test]
     fn interactive_rebase_conflict_stops_then_abort() {
-        let r = tmp_repo("irebase-conflict");
+        let r = TempDir::repo("irebase-conflict");
         commit_with(&r, &[("f.txt", "a\n")], "c0");
         let ids: Vec<String> = ["b", "c", "d"]
             .iter()
@@ -618,15 +613,14 @@ mod tests {
         assert!(git_dir(&r).unwrap().join("rebase-merge/stashwick/msg-1").exists());
         sequencer(&r, SequencerOp::Rebase, SequencerAction::Abort).unwrap();
         assert_eq!(status(&r).unwrap().state.kind, "");
-        assert_eq!(run_s(&r, &["rev-parse", "HEAD"]).unwrap().trim(), head);
+        assert_eq!(rev(&r, "HEAD"), head);
         assert_eq!(fs::read_to_string(r.join("dirty.txt")).unwrap(), "x\n");
         assert!(!rebase_leftovers(&r));
-        fs::remove_dir_all(&r).ok();
     }
 
     #[test]
     fn interactive_rebase_rejects_bad_plans() {
-        let r = tmp_repo("irebase-bad");
+        let r = TempDir::repo("irebase-bad");
         commit_with(&r, &[("base.txt", "0\n")], "c0");
         let ids: Vec<String> = (1..=3).map(|i| commit_with(&r, &[(&format!("f{i}.txt"), &format!("{i}\n"))], &format!("c{i}"))).collect();
         let head = ids[2].clone();
@@ -661,15 +655,14 @@ mod tests {
         assert!(has_msg(&e, "rebase.mergeNoRebase") || has_msg(&e, "rebase.mergeBetweenRebase"), "{e}");
         assert!(has_msg(&rebase_plan(&r, "HEAD").unwrap_err(), "rebase.mergeNoRebase"));
         sh(&r, &["reset", "-q", "--hard", &head]);
-        assert_eq!(run_s(&r, &["rev-parse", "HEAD"]).unwrap().trim(), head);
+        assert_eq!(rev(&r, "HEAD"), head);
         assert_eq!(status(&r).unwrap().state.kind, "");
         assert!(!rebase_leftovers(&r));
-        fs::remove_dir_all(&r).ok();
     }
 
     #[test]
     fn undo_last_commit() {
-        let r = tmp_repo("undo");
+        let r = TempDir::repo("undo");
         let c1 = commit_with(&r, &[("a.txt", "a\n")], "c1");
         assert!(undo_commit(&r, &c1).unwrap_err() == msg!("rebase.undoRoot"));
         let c2 = commit_with(&r, &[("b.txt", "b\n")], "c2");
@@ -685,12 +678,11 @@ mod tests {
         checkout(&r, "main", CheckoutKind::Local).unwrap();
         sh(&r, &["merge", "-q", "--no-ff", "--no-edit", "side"]);
         assert!(has_msg(&undo_commit(&r, "HEAD").unwrap_err(), "rebase.undoMerge"));
-        fs::remove_dir_all(&r).ok();
     }
 
     #[test]
     fn fixup_commits() {
-        let r = tmp_repo("fixup");
+        let r = TempDir::repo("fixup");
         let ids: Vec<String> = (1..=3).map(|i| commit_with(&r, &[(&format!("f{i}.txt"), &format!("{i}\n"))], &format!("c{i}"))).collect();
         let show = |rev: &str, path: &str| run_s(&r, &["show", &format!("{rev}:{path}")]).unwrap();
         assert!(fixup_commit(&r, &ids[0]).unwrap_err() == msg!("rebase.nothingStaged"));
@@ -715,7 +707,7 @@ mod tests {
 
         // a commit not on the branch (made, then reset away) is refused and nothing is committed
         sh(&r, &["commit", "-q", "--allow-empty", "-m", "x"]);
-        let x = run_s(&r, &["rev-parse", "HEAD"]).unwrap().trim().to_string();
+        let x = rev(&r, "HEAD");
         sh(&r, &["reset", "-q", "--soft", "HEAD~1"]);
         stage(&r, &["f2.txt".into()]).unwrap();
         assert!(has_msg(&fixup_commit(&r, &x).unwrap_err(), "rebase.notOnBranch"));
@@ -730,6 +722,5 @@ mod tests {
         assert_eq!(run_s(&r, &["rev-parse", "HEAD"]).unwrap(), head);
         assert_eq!(fs::read_to_string(r.join("f2.txt")).unwrap(), "dirty\n");
         assert!(!rebase_leftovers(&r));
-        fs::remove_dir_all(&r).ok();
     }
 }
