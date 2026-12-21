@@ -72,7 +72,10 @@ pub struct BranchInfo {
     pub base_local: bool,
 }
 
+/// for-each-ref's format for the branch list: full name, commit, upstream (short, full), `*` on the
+/// current branch, creator date, worktree, object type, and a tag's subject.
 const BRANCH_FORMAT: &str = "--format=%(refname)%1f%(if)%(*objectname)%(then)%(*objectname)%(else)%(objectname)%(end)%1f%(upstream:short)%1f%(upstream)%1f%(HEAD)%1f%(creatordate:unix)%1f%(worktreepath)%1f%(objecttype)%1f%(if:equals=refs/tags)%(refname:rstrip=-2)%(then)%(contents:subject)%(end)";
+const BRANCH_FIELDS: usize = 9;
 
 /// The tags' entries by repository, with the tag list (names and ids) they were read for: the
 /// branches are read again on every ref move, and each tag's date and subject mean reading its
@@ -105,15 +108,14 @@ static TRACK: LazyLock<Mutex<HashMap<TrackKey, (i64, i64)>>> = LazyLock::new(Def
 const TRACK_KEPT: usize = 4096;
 
 /// Fill in the local branches' ahead/behind and gone. `raw`: their for-each-ref lines in
-/// BRANCH_FORMAT, whose fourth field is the upstream's full name. Only pairs not seen before are
-/// asked of git, in one call.
+/// BRANCH_FORMAT, which has the upstream's full name. Only pairs not seen before are asked of git,
+/// in one call.
 fn fill_tracking(repo: &Path, raw: &str, out: &mut [BranchInfo]) -> R<()> {
     let tips: HashMap<&str, &str> = out.iter().map(|b| (b.full.as_str(), b.hash.as_str())).collect();
     let mut found: HashMap<String, (i64, i64, bool)> = HashMap::new();
     let mut ask: Vec<(String, Option<TrackKey>)> = Vec::new();
     for l in raw.lines() {
-        let f: Vec<&str> = l.splitn(5, '\x1f').collect();
-        let (Some(full), Some(hash), Some(up)) = (f.first(), f.get(1), f.get(3)) else { continue };
+        let Some([full, hash, _, up, ..]) = fields::<BRANCH_FIELDS>(l) else { continue };
         if up.is_empty() || !full.starts_with("refs/heads/") {
             continue;
         }
@@ -140,7 +142,7 @@ fn fill_tracking(repo: &Path, raw: &str, out: &mut [BranchInfo]) -> R<()> {
             kept.clear();
         }
         for l in answer.lines() {
-            let Some((full, track)) = l.split_once('\x1f') else { continue };
+            let Some([full, track]) = fields(l) else { continue };
             let (ahead, behind) = parse_track(track);
             if let Some(Some(k)) = keys.get(full) {
                 kept.insert(k.clone(), (ahead, behind));
@@ -200,11 +202,9 @@ pub fn branches(repo: &Path) -> R<Vec<BranchInfo>> {
 fn parse_branches(raw: &str, remotes: &[String]) -> Vec<BranchInfo> {
     let mut out = Vec::new();
     for line in raw.lines() {
-        let f: Vec<&str> = line.splitn(9, '\x1f').collect();
-        if f.len() < 9 {
+        let Some([full, hash, upstream, _, head, time, worktree, object_type, subject]) = fields::<BRANCH_FIELDS>(line) else {
             continue;
-        }
-        let full = f[0];
+        };
         let (kind, name) = if let Some(n) = full.strip_prefix("refs/heads/") {
             (BranchKind::Local, n)
         } else if let Some(n) = full.strip_prefix("refs/remotes/") {
@@ -224,17 +224,17 @@ fn parse_branches(raw: &str, remotes: &[String]) -> Vec<BranchInfo> {
             name: name.into(),
             full: full.into(),
             kind,
-            hash: f[1].into(),
-            upstream: if f[2].is_empty() { None } else { Some(f[2].into()) },
+            hash: hash.into(),
+            upstream: (!upstream.is_empty()).then(|| upstream.into()),
             remote: if kind == BranchKind::Remote { split_remote(remotes, name).map(|(r, _)| r.to_string()) } else { None },
             ahead: 0,
             behind: 0,
             gone: false,
-            current: f[4] == "*",
-            time: f[5].parse().unwrap_or(0),
-            worktree: if f[6].is_empty() { None } else { Some(f[6].into()) },
-            annotated: kind == BranchKind::Tag && f[7] == "tag",
-            subject: f[8].into(),
+            current: head == "*",
+            time: time.parse().unwrap_or(0),
+            worktree: (!worktree.is_empty()).then(|| worktree.into()),
+            annotated: kind == BranchKind::Tag && object_type == "tag",
+            subject: subject.into(),
             protected: false,  // branches()
             base: false,       // branches()
             base_local: false, // branches()

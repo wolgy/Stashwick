@@ -33,14 +33,22 @@ pub struct RepoStatus {
     pub state: RepoState,
 }
 
-fn xy(c: char) -> char {
-    if c == '.' { ' ' } else { c }
-}
+/// `git status` as the commit panel and the sidebar summaries read it.
+const STATUS_ARGS: [&str; 6] = ["--no-optional-locks", "status", "--porcelain=v2", "-z", "--branch", "--untracked-files=all"];
 
 /// The two status letters of a record's `XY` field; blanks if git ever sent fewer.
-fn xy_code(f: &str) -> [char; 2] {
-    let mut c = f.chars();
+fn status_letters(xy: &str) -> [char; 2] {
+    let mut c = xy.chars();
     [c.next().unwrap_or(' '), c.next().unwrap_or(' ')]
+}
+
+/// The entry of a tracked file from its record's `XY` field. Outside a conflict git writes `.` for
+/// "unchanged" on that side, shown as a blank; a conflict's letters say which side did what (`UU`,
+/// `AA`, `DU`) and are kept as they are.
+fn tracked_entry(xy: &str, path: &str, orig_path: Option<String>, conflict: bool, bad_name: bool) -> FileStatus {
+    let [x, y] = status_letters(xy);
+    let shown = |c: char| if c == '.' && !conflict { ' ' } else { c };
+    FileStatus { path: path.into(), orig_path, index: shown(x), worktree: shown(y), conflict, untracked: false, bad_name }
 }
 
 /// Let git save what it learned about the working tree: refreshed stat data, the fsmonitor token
@@ -82,14 +90,23 @@ fn branch_header(st: &mut RepoStatus, r: &str) -> bool {
 /// "N+" (a folder of 100k untracked files would otherwise cost that much on every refresh).
 pub const SUMMARY_CAP: usize = 10_000;
 
-/// What a sidebar summary needs from `git status`: the branch headers (in `files`: nothing) and the
-/// number of changed files and conflicts, read as git writes them without keeping the records, up
-/// to `cap` files (then git is stopped; the third value is true).
-fn status_counts(repo: &Path, cap: usize) -> R<(RepoStatus, usize, usize, bool)> {
+/// What a sidebar summary needs from `git status` (status_counts).
+struct StatusCounts {
+    /// the branch headers (`files`: empty)
+    headers: RepoStatus,
+    /// changed files, each untracked file counted
+    changes: usize,
+    conflicts: usize,
+    /// git was stopped at the cap: there are more changes
+    capped: bool,
+}
+
+/// The branch headers and the number of changed files and conflicts, read as git writes them
+/// without keeping the records, up to `cap` files (then git is stopped).
+fn status_counts(repo: &Path, cap: usize) -> R<StatusCounts> {
     use std::io::BufRead;
-    let args = ["--no-optional-locks", "status", "--porcelain=v2", "-z", "--branch", "--untracked-files=all"];
-    let mut out = start(git_command(repo, &args, false, &[]), None)?;
-    let (mut st, mut changes, mut conflicts, mut capped) = (RepoStatus::default(), 0, 0, false);
+    let mut out = start(git_command(repo, &STATUS_ARGS, false, &[]), None)?;
+    let mut c = StatusCounts { headers: RepoStatus::default(), changes: 0, conflicts: 0, capped: false };
     let mut rec = Vec::new();
     let mut skip_next = false;
     loop {
@@ -102,35 +119,33 @@ fn status_counts(repo: &Path, cap: usize) -> R<(RepoStatus, usize, usize, bool)>
         }
         match rec.get(..2) {
             Some(b"# ") => {
-                branch_header(&mut st, &lossy(rec.strip_suffix(b"\0").unwrap_or(&rec)));
+                branch_header(&mut c.headers, &lossy(rec.strip_suffix(b"\0").unwrap_or(&rec)));
             }
-            Some(b"1 " | b"? ") => changes += 1,
+            Some(b"1 " | b"? ") => c.changes += 1,
             Some(b"2 ") => {
-                changes += 1;
+                c.changes += 1;
                 skip_next = true;
             }
             Some(b"u ") => {
-                changes += 1;
-                conflicts += 1;
+                c.changes += 1;
+                c.conflicts += 1;
             }
             _ => {}
         }
-        if changes >= cap {
-            capped = true;
-            break;
+        if c.changes >= cap {
+            c.capped = true;
+            return Ok(c); // dropping `out` stops git
         }
-    }
-    if capped {
-        return Ok((st, changes, conflicts, true)); // dropping `out` stops git
     }
     let (ok, stderr) = out.end(None)?;
     if !ok {
         let e = stderr.trim();
         return Err(if e.is_empty() { msg!("status.failed") } else { e.to_string() });
     }
-    Ok((st, changes, conflicts, false))
+    Ok(c)
 }
 
+/// `git status` output in STATUS_ARGS' format.
 fn parse_status(raw: &[u8]) -> RepoStatus {
     let mut st = RepoStatus::default();
     let raws: Vec<&[u8]> = raw.split(|b| *b == 0).collect();
@@ -141,72 +156,40 @@ fn parse_status(raw: &[u8]) -> RepoStatus {
         let r = &recs[i];
         let bad_name = bad(i);
         i += 1;
-        if r.is_empty() {
+        if r.is_empty() || branch_header(&mut st, r) {
             continue;
         }
-        if branch_header(&mut st, r) {
-        } else if r.starts_with("1 ") {
-            let f: Vec<&str> = r.splitn(9, ' ').collect();
-            if f.len() == 9 {
-                let c = xy_code(f[1]);
-                st.files.push(FileStatus {
-                    path: f[8].into(),
-                    orig_path: None,
-                    index: xy(c[0]),
-                    worktree: xy(c[1]),
-                    conflict: false,
-                    untracked: false,
-                    bad_name,
-                });
+        let Some((kind, rest)) = r.split_once(' ') else { continue };
+        let entry = match kind {
+            // `1 XY sub mH mI mW hH hI path`
+            "1" => fields_by(rest, ' ').map(|[xy, _, _, _, _, _, _, path]| tracked_entry(xy, path, None, false, bad_name)),
+            // `2 XY sub mH mI mW hH hI Xscore path`, then the original path as a record of its own
+            "2" => {
+                let orig = recs.get(i).cloned();
+                let bad_name = bad_name || bad(i);
+                i += 1;
+                fields_by(rest, ' ').map(|[xy, _, _, _, _, _, _, _, path]| tracked_entry(xy, path, orig, false, bad_name))
             }
-        } else if r.starts_with("2 ") {
-            let f: Vec<&str> = r.splitn(10, ' ').collect();
-            let orig = recs.get(i).cloned();
-            let bad_name = bad_name || bad(i);
-            i += 1;
-            if f.len() == 10 {
-                let c = xy_code(f[1]);
-                st.files.push(FileStatus {
-                    path: f[9].into(),
-                    orig_path: orig,
-                    index: xy(c[0]),
-                    worktree: xy(c[1]),
-                    conflict: false,
-                    untracked: false,
-                    bad_name,
-                });
-            }
-        } else if r.starts_with("u ") {
-            let f: Vec<&str> = r.splitn(11, ' ').collect();
-            if f.len() == 11 {
-                let c = xy_code(f[1]);
-                st.files.push(FileStatus {
-                    path: f[10].into(),
-                    orig_path: None,
-                    index: c[0],
-                    worktree: c[1],
-                    conflict: true,
-                    untracked: false,
-                    bad_name,
-                });
-            }
-        } else if let Some(p) = r.strip_prefix("? ") {
-            st.files.push(FileStatus {
-                path: p.into(),
+            // `u XY sub m1 m2 m3 mW h1 h2 h3 path`
+            "u" => fields_by(rest, ' ').map(|[xy, _, _, _, _, _, _, _, _, path]| tracked_entry(xy, path, None, true, bad_name)),
+            "?" => Some(FileStatus {
+                path: rest.into(),
                 orig_path: None,
                 index: '?',
                 worktree: '?',
                 conflict: false,
                 untracked: true,
                 bad_name,
-            });
-        }
+            }),
+            _ => None,
+        };
+        st.files.extend(entry);
     }
     st
 }
 
 pub fn status(repo: &Path) -> R<RepoStatus> {
-    let raw = run(repo, &["--no-optional-locks", "status", "--porcelain=v2", "-z", "--branch", "--untracked-files=all"])?;
+    let raw = run(repo, &STATUS_ARGS)?;
     let mut st = parse_status(&raw);
     st.state = repo_state(repo)?;
     Ok(st)
@@ -265,7 +248,7 @@ pub fn summaries(paths: &[String]) -> Vec<RepoSummary> {
 fn summary_with(repo: &Path, worktree_list: impl Fn(&Path, Option<&Path>) -> Option<Vec<u8>>) -> RepoSummary {
     let mut s = RepoSummary { path: repo.to_string_lossy().into_owned(), ..Default::default() };
     match status_counts(repo, SUMMARY_CAP) {
-        Ok((st, changes, conflicts, capped)) => {
+        Ok(StatusCounts { headers: st, changes, conflicts, capped }) => {
             s.branch = st.branch.or(st.head.map(|h| format!("({})", short(&h))));
             s.upstream = st.upstream;
             s.ahead = st.ahead;
@@ -314,11 +297,14 @@ mod tests {
         for i in 0..5 {
             std::fs::write(d.join(format!("new{i}.txt")), "n\n").unwrap();
         }
-        let (st, changes, conflicts, capped) = status_counts(&d, SUMMARY_CAP).unwrap();
-        assert_eq!((st.branch.as_deref(), changes, conflicts, capped), (Some("main"), status(&d).unwrap().files.len(), 0, false));
-        assert_eq!(changes, 7);
-        let (_, changes, _, capped) = status_counts(&d, 3).unwrap();
-        assert_eq!((changes, capped), (3, true));
+        let c = status_counts(&d, SUMMARY_CAP).unwrap();
+        assert_eq!(
+            (c.headers.branch.as_deref(), c.changes, c.conflicts, c.capped),
+            (Some("main"), status(&d).unwrap().files.len(), 0, false)
+        );
+        assert_eq!(c.changes, 7);
+        let c = status_counts(&d, 3).unwrap();
+        assert_eq!((c.changes, c.capped), (3, true));
         let _ = std::fs::remove_dir_all(&d);
     }
 

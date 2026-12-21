@@ -230,15 +230,15 @@ pub fn rebase_plan(repo: &Path, from: &str) -> R<Vec<RebaseCommit>> {
     let spec = base.map(|p| format!("{p}..HEAD")).unwrap_or_else(|| "HEAD".into());
     let raw = run_s(repo, &["log", "--reverse", "--format=%H%x1f%aN%x1f%at%x1f%s%x1f%B%x1e", &spec, "--"])?;
     let list: Vec<RebaseCommit> = raw
-        .split('\x1e')
+        .split(RECORD_SEP)
         .filter_map(|rec| {
-            let f: Vec<&str> = rec.trim_start_matches('\n').splitn(5, '\x1f').collect();
-            (f.len() == 5).then(|| RebaseCommit {
-                hash: f[0].into(),
-                author: f[1].into(),
-                time: f[2].parse().unwrap_or(0),
-                subject: f[3].into(),
-                message: f[4].trim_end().into(),
+            let [hash, author, time, subject, message] = fields(rec.trim_start_matches('\n'))?;
+            Some(RebaseCommit {
+                hash: hash.into(),
+                author: author.into(),
+                time: time.parse().unwrap_or(0),
+                subject: subject.into(),
+                message: message.trim_end().into(),
             })
         })
         .collect();

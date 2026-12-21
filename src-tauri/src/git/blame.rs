@@ -346,20 +346,17 @@ pub fn line_history(repo: &Path, path: &str, rev: Option<&str>, start: u32, end:
     let args = ["log", "--no-color", "--no-ext-diff", "--no-textconv", &max, "--format=%x1e%H%x1f%aN%x1f%at%x1f%s", &range, &from, "--"];
     let raw = run_capped(repo, &args, MAX_DIFF_BYTES)?.ok_or_else(|| msg!("annotate.historyTooLarge"))?;
     let mut changes = Vec::new();
-    for chunk in raw.split(|b| *b == 0x1e).filter(|c| !c.is_empty()) {
+    for chunk in raw.split(|b| *b == RECORD_SEP as u8).filter(|c| !c.is_empty()) {
         let nl = chunk.iter().position(|b| *b == b'\n').unwrap_or(chunk.len());
         let head = lossy(&chunk[..nl]);
-        let f: Vec<&str> = head.splitn(4, '\x1f').collect();
-        if f.len() < 4 {
-            continue;
-        }
+        let Some([hash, author, time, subject]) = fields(&head) else { continue };
         let patch = chunk.get(nl..).unwrap_or_default();
         let patch = &patch[patch.iter().position(|b| !b.is_ascii_whitespace()).unwrap_or(patch.len())..];
         changes.push(LineChange {
-            hash: f[0].into(),
-            author: f[1].into(),
-            time: f[2].parse().unwrap_or(0),
-            subject: f[3].into(),
+            hash: hash.into(),
+            author: author.into(),
+            time: time.parse().unwrap_or(0),
+            subject: subject.into(),
             diff: crate::patch::parse(patch).to_view(),
         });
     }

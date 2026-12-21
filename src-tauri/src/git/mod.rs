@@ -596,6 +596,28 @@ fn lossy(b: &[u8]) -> String {
     String::from_utf8_lossy(b).into_owned()
 }
 
+/// Between the fields of a record in the formats Stashwick asks git for (`%x1f`, `%1f`): a
+/// character that no name, subject or path contains.
+const FIELD_SEP: char = '\x1f';
+/// After each record whose last field can span lines, such as a commit message (`%x1e`).
+const RECORD_SEP: char = '\x1e';
+
+/// The `N` fields of `rec`, split at FIELD_SEP; None when it has fewer. The last field keeps any
+/// separators after it, so a format can end with free text (`%s`, `%B`).
+fn fields<const N: usize>(rec: &str) -> Option<[&str; N]> {
+    fields_by(rec, FIELD_SEP)
+}
+
+/// `fields` split at `sep`, for git's own fixed formats (`status --porcelain=v2`, `diff --raw`).
+fn fields_by<const N: usize>(rec: &str, sep: char) -> Option<[&str; N]> {
+    let mut parts = rec.splitn(N, sep);
+    let mut out = [""; N];
+    for f in &mut out {
+        *f = parts.next()?;
+    }
+    Some(out)
+}
+
 /// Resolve a repo-relative path, refusing anything that would escape the
 /// working tree (absolute paths, `..`, drive prefixes). `Path::join` silently
 /// discards the base for absolute input, so every filesystem access to a

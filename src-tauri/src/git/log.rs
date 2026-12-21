@@ -191,25 +191,18 @@ pub fn log(repo: &Path, q: &LogQuery) -> R<Vec<Commit>> {
         Ok((raw, marks))
     })?;
     let mut out = Vec::new();
-    for rec in raw.split('\x1e') {
-        let rec = rec.trim_start_matches('\n');
-        if rec.is_empty() {
-            continue;
-        }
-        let f: Vec<&str> = rec.splitn(6, '\x1f').collect();
-        if f.len() < 6 {
-            continue;
-        }
+    for rec in raw.split(RECORD_SEP) {
+        let Some([hash, parents, author, time, refs, subject]) = fields(rec.trim_start_matches('\n')) else { continue };
         out.push(Commit {
-            hash: f[0].into(),
-            parents: f[1].split(' ').filter(|s| !s.is_empty()).map(String::from).collect(),
-            author: f[2].into(),
-            time: f[3].parse().unwrap_or(0),
-            refs: parse_refs(f[4]),
-            subject: f[5].into(),
-            in_main: marks.in_main(f[0]),
-            protected: marks.protected(f[0]),
-            main_unpushed: marks.main_unpushed(f[0]),
+            hash: hash.into(),
+            parents: parents.split(' ').filter(|s| !s.is_empty()).map(String::from).collect(),
+            author: author.into(),
+            time: time.parse().unwrap_or(0),
+            refs: parse_refs(refs),
+            subject: subject.into(),
+            in_main: marks.in_main(hash),
+            protected: marks.protected(hash),
+            main_unpushed: marks.main_unpushed(hash),
         });
     }
     Ok(out)
@@ -299,11 +292,11 @@ fn log_page(repo: &Path, args: &[String], refs: &str, skip: usize, limit: usize)
     let mut ended = false;
     while limit == 0 || n < limit {
         let before = raw.len();
-        if c.git.read_until(0x1e, &mut raw).map_err(|e| e.to_string())? == 0 {
+        if c.git.read_until(RECORD_SEP as u8, &mut raw).map_err(|e| e.to_string())? == 0 {
             ended = true;
             break;
         }
-        if raw[before..].iter().any(|b| !b.is_ascii_whitespace() && *b != 0x1e) {
+        if raw[before..].iter().any(|b| !b.is_ascii_whitespace() && *b != RECORD_SEP as u8) {
             n += 1;
         }
     }
@@ -567,22 +560,20 @@ pub(super) fn diff_files(repo: &Path, from: Option<&str>, to: &str) -> R<Vec<Cha
 pub fn commit_detail(repo: &Path, hash: &str) -> R<CommitDetail> {
     not_option("commit", hash)?;
     let raw = run_s(repo, &["show", "-s", "--format=%H%x1f%P%x1f%aN%x1f%aE%x1f%at%x1f%cN%x1f%cE%x1f%ct%x1f%B", hash])?;
-    let f: Vec<&str> = raw.splitn(9, '\x1f').collect();
-    if f.len() < 9 {
-        return Err(msg!("log.readFailed"));
-    }
-    let parents: Vec<String> = f[1].split(' ').filter(|s| !s.is_empty()).map(String::from).collect();
+    let [full_hash, parents, author, email, author_time, committer, committer_email, commit_time, message] =
+        fields(&raw).ok_or_else(|| msg!("log.readFailed"))?;
+    let parents: Vec<String> = parents.split(' ').filter(|s| !s.is_empty()).map(String::from).collect();
     let files = diff_files(repo, parents.first().map(String::as_str), hash)?;
     Ok(CommitDetail {
-        hash: f[0].into(),
+        hash: full_hash.into(),
         parents,
-        author: f[2].into(),
-        email: f[3].into(),
-        author_time: f[4].parse().unwrap_or(0),
-        committer: f[5].into(),
-        committer_email: f[6].into(),
-        commit_time: f[7].parse().unwrap_or(0),
-        message: f[8].trim_end().into(),
+        author: author.into(),
+        email: email.into(),
+        author_time: author_time.parse().unwrap_or(0),
+        committer: committer.into(),
+        committer_email: committer_email.into(),
+        commit_time: commit_time.parse().unwrap_or(0),
+        message: message.trim_end().into(),
         files,
     })
 }

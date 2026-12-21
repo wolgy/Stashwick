@@ -203,11 +203,8 @@ fn parse_raw(raw: &[u8]) -> Vec<RawChange> {
         let rec = &recs[i];
         i += 1;
         let Some(meta) = rec.strip_prefix(':') else { continue };
-        let f: Vec<&str> = meta.split(' ').collect();
-        if f.len() < 5 {
-            continue;
-        }
-        let code = f[4].chars().next().unwrap_or('M');
+        let Some([src_mode, dst_mode, src_blob, dst_blob, status]) = fields_by(meta, ' ') else { continue };
+        let code = status.chars().next().unwrap_or('M');
         let (orig, path) = if code == 'R' || code == 'C' {
             i += 2;
             (recs.get(i - 2).cloned(), recs.get(i - 1).cloned().unwrap_or_default())
@@ -216,12 +213,12 @@ fn parse_raw(raw: &[u8]) -> Vec<RawChange> {
             (None, recs.get(i - 1).cloned().unwrap_or_default())
         };
         // all zeros on the new side: a deleted file, or a working tree file that differs from the index
-        let dst = (!f[3].bytes().all(|c| c == b'0')).then(|| side(f[1], f[3]));
+        let dst = (!dst_blob.bytes().all(|c| c == b'0')).then(|| side(dst_mode, dst_blob));
         out.push(RawChange {
             file: ChangedFile { status: code.to_string(), path, orig_path: orig, ..Default::default() },
-            src: side(f[0], f[2]),
+            src: side(src_mode, src_blob),
             dst,
-            dst_mode: f[1].to_string(),
+            dst_mode: dst_mode.to_string(),
         });
     }
     out

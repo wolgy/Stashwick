@@ -246,14 +246,8 @@ pub fn push_diagnosis(repo: &Path, branch: Option<&str>) -> R<PushDiagnosis> {
     let mut remote_only: Vec<RemoteCommit> = raw
         .lines()
         .filter_map(|l| {
-            let f: Vec<&str> = l.split('\x1f').collect();
-            let [hash, subject, author, email] = f.as_slice() else { return None };
-            Some(RemoteCommit {
-                hash: hash.to_string(),
-                subject: subject.to_string(),
-                author: author.to_string(),
-                email: email.to_string(),
-            })
+            let [hash, subject, author, email] = fields(l)?;
+            Some(RemoteCommit { hash: hash.into(), subject: subject.into(), author: author.into(), email: email.into() })
         })
         .collect();
     let me = run_s(repo, &["config", "user.email"]).map(|s| s.trim().to_string()).unwrap_or_default();

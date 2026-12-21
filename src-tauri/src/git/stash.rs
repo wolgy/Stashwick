@@ -20,13 +20,8 @@ pub fn stash_list(repo: &Path) -> R<Vec<StashEntry>> {
     Ok(raw
         .lines()
         .filter_map(|l| {
-            let f: Vec<&str> = l.splitn(4, '\x1f').collect();
-            (f.len() == 4).then(|| StashEntry {
-                r#ref: f[0].into(),
-                hash: f[1].into(),
-                time: f[2].parse().unwrap_or(0),
-                message: f[3].into(),
-            })
+            let [r#ref, hash, time, message] = fields(l)?;
+            Some(StashEntry { r#ref: r#ref.into(), hash: hash.into(), time: time.parse().unwrap_or(0), message: message.into() })
         })
         .collect())
 }
