@@ -18,6 +18,7 @@
   import Panel from './Panel.svelte'
   import { LOCALES, setLocale, t } from '../lib/i18n'
   import Rich from '../lib/i18n/Rich.svelte'
+  import { onDestroy } from 'svelte'
 
   // ───── the edits: a copy of the settings, written back on Save only ─────
   /** the settings this panel edits; the others (logOrder, groupByDir) are changed elsewhere */
@@ -55,7 +56,7 @@
     // the loaded repository data holds translated texts too: read it again once, in the language kept
     if (saved !== openedLanguage) refreshAll(true)
   }
-  $effect(() => () => {
+  onDestroy(() => {
     previewTheme(null)
     restoreLanguage()
   })
@@ -101,7 +102,10 @@
     api
       .gitVersion()
       .then((v) => (gitVersion = v))
-      .catch((e) => ((gitVersion = String(e)), (gitError = true)))
+      .catch((e) => {
+        gitVersion = String(e)
+        gitError = true
+      })
   })
 
   // ───── the editors installed: quick picks for the editor command (see editors.rs) ─────

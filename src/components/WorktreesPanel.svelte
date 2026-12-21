@@ -23,8 +23,14 @@
       wtKey
       api
         .worktreeList(repo()!)
-        .then((w) => ((worktrees = w), (wtError = '')))
-        .catch((e) => ((worktrees = []), (wtError = String(e))))
+        .then((w) => {
+          worktrees = w
+          wtError = ''
+        })
+        .catch((e) => {
+          worktrees = []
+          wtError = String(e)
+        })
     }
   })
   const close = () => (app.worktreesOpen = false)

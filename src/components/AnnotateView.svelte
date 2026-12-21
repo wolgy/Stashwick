@@ -8,9 +8,12 @@
   import { copyText, short, fmtDate, maybeChanged } from '../lib/ui'
   import { splitPath } from '../lib/paths'
   import { blameDate, blameShades } from '../lib/blame'
+  import { singleFlight } from '../lib/singleFlight'
   import { counted, t } from '../lib/i18n'
 
   const ROW = 18
+  /** lines drawn above and below the view, so a quick scroll doesn't show blank rows before they render */
+  const OVERSCAN_ROWS = 20
 
   // raw: thousands of lines, only ever replaced
   let data = $state.raw<Blame | null>(null)
@@ -55,9 +58,20 @@
   // ───── loading ─────
   let req = 0
   let shown = ''
-  /** the blame running: a reload of the same file waits for it and runs once after (`again`) */
-  let running: string | null = null
-  let again: (() => void) | null = null
+  /** the file and refs last loaded: a change elsewhere in the repository doesn't load it again */
+  let lastTarget = ''
+  let lastRefs = -1
+  const targetKey = (r: string, at: AnnotateTarget) => `${r}\0${at.path}\0${at.rev}`
+  // every change in the repository bumps treeToken: slow blames (big files, long history) would pile
+  // up while an editor or agent saves other files, so a reload of the file being blamed waits for
+  // that run and runs once after it, for the target as it is then
+  const blameOnce = singleFlight(async (key: string) => {
+    const r = repo()
+    const at = app.annotate
+    // another file came meanwhile: its own run loads it
+    if (r && at && targetKey(r, at) === key) await load(r, at)
+  })
+
   $effect(() => {
     const at = app.annotate
     const r = repo()
@@ -68,27 +82,17 @@
     // not when the watcher saw only other files change
     const refs = app.refsToken
     if (at.rev === null) app.treeToken
-    const targetKey = `${r}\0${at.path}\0${at.rev}`
+    const key = targetKey(r, at)
     untrack(() => {
-      if (targetKey === lastTarget && refs === lastRefs && !maybeChanged(app.statusFiles, at.path)) return
-      lastTarget = targetKey
+      if (key === lastTarget && refs === lastRefs && !maybeChanged(app.statusFiles, at.path)) return
+      lastTarget = key
       lastRefs = refs
-      load(r, at)
+      blameOnce(key)
     })
   })
-  let lastTarget = ''
-  let lastRefs = -1
 
   async function load(r: string, tg: AnnotateTarget) {
-    const key = `${r}\0${tg.path}\0${tg.rev}`
-    // every change in the repository bumps treeToken: slow blames (big files, long history) would
-    // pile up while an editor or agent saves other files
-    if (running === key) {
-      again = () => load(r, tg)
-      return
-    }
-    running = key
-    again = null
+    const key = targetKey(r, tg)
     const fresh = key !== shown
     const id = ++req
     if (fresh) {
@@ -118,10 +122,6 @@
       }
     } finally {
       if (id === req) loading = false
-      if (running === key) running = null
-      const next = again as (() => void) | null // set by a call made meanwhile
-      again = null
-      next?.()
     }
   }
 
@@ -158,8 +158,8 @@
   // ───── virtual list ─────
   const n = $derived(data?.lines.length ?? 0)
   const top = $derived(Math.floor(scrollTop / ROW))
-  const start = $derived(Math.max(0, top - 20))
-  const end = $derived(Math.min(n, Math.ceil((scrollTop + viewH) / ROW) + 20))
+  const start = $derived(Math.max(0, top - OVERSCAN_ROWS))
+  const end = $derived(Math.min(n, Math.ceil((scrollTop + viewH) / ROW) + OVERSCAN_ROWS))
 
   function onScroll() {
     scrollTop = scroller!.scrollTop

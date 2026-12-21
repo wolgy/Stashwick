@@ -23,8 +23,14 @@
       stashesEdited
       api
         .stashList(repo()!)
-        .then((s) => ((stashes = s), (stashError = '')))
-        .catch((e) => ((stashes = []), (stashError = String(e))))
+        .then((s) => {
+          stashes = s
+          stashError = ''
+        })
+        .catch((e) => {
+          stashes = []
+          stashError = String(e)
+        })
     }
   })
   async function stashAct(action: StashAction, s: StashEntry) {

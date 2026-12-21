@@ -216,25 +216,40 @@
   const stats = $derived.by(() => {
     let a = 0
     let d = 0
-    for (const h of diff?.hunks ?? []) for (const l of h.lines) l.kind === '+' ? a++ : l.kind === '-' ? d++ : 0
+    for (const h of diff?.hunks ?? [])
+      for (const l of h.lines) {
+        if (l.kind === '+') a++
+        else if (l.kind === '-') d++
+      }
     return { a, d }
   })
+
+  /** `base` with every changed line from key `from` to key `to` (either way round) selected, or deselected
+   * when `on` is false; null when either is not a changed line */
+  function setRange(base: Set<string>, from: string, to: string, on: boolean): Set<string> | null {
+    const a = changeKeys.indexOf(from)
+    const b = changeKeys.indexOf(to)
+    if (a < 0 || b < 0) return null
+    const next = new Set(base)
+    for (const k of changeKeys.slice(Math.min(a, b), Math.max(a, b) + 1)) {
+      if (on) next.add(k)
+      else next.delete(k)
+    }
+    return next
+  }
 
   function toggle(h: number, l: number, e: MouseEvent) {
     if (!selectable) return
     const k = key(h, l)
-    const next = new Set(selected)
     if (e.shiftKey && lastClicked) {
-      const a = changeKeys.indexOf(lastClicked)
-      const b = changeKeys.indexOf(k)
-      const [from, to] = a < b ? [a, b] : [b, a]
-      const on = !selected.has(k)
-      for (const kk of changeKeys.slice(from, to + 1)) on ? next.add(kk) : next.delete(kk)
+      selected = setRange(selected, lastClicked, k, !selected.has(k)) ?? selected
     } else {
-      next.has(k) ? next.delete(k) : next.add(k)
+      const next = new Set(selected)
+      if (next.has(k)) next.delete(k)
+      else next.add(k)
+      selected = next
     }
     lastClicked = k
-    selected = next
   }
 
   /** a drag over line numbers: the line it started on, whether it selects or deselects, and the
@@ -252,13 +267,8 @@
   function dragTo(h: number, l: number, e: MouseEvent) {
     if (!drag) return
     if (!(e.buttons & 1)) return void (drag = null) // released outside the window
-    const a = changeKeys.indexOf(drag.anchor)
-    const b = changeKeys.indexOf(key(h, l))
-    if (a < 0 || b < 0) return
-    const [from, to] = a < b ? [a, b] : [b, a]
-    const next = new Set(drag.base)
-    for (const kk of changeKeys.slice(from, to + 1)) drag.on ? next.add(kk) : next.delete(kk)
-    selected = next
+    const next = setRange(drag.base, drag.anchor, key(h, l), drag.on)
+    if (next) selected = next
   }
 
   /** The handlers of a line-number cell; none when its line can't be selected. */
