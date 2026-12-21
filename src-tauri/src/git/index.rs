@@ -42,14 +42,14 @@ pub fn rollback(repo: &Path, files: &[FileStatus]) -> R<String> {
     for p in &delete {
         std::fs::remove_file(p).map_err(|e| format!("{}: {e}", p.display()))?;
     }
-    let mut out = String::new();
+    let mut out = Vec::new();
     if !remove_idx.is_empty() {
-        out.push_str(&run_op_paths(repo, &["rm", "-f", "-q"], remove_idx)?);
+        out.push(run_op_paths(repo, &["rm", "-f", "-q"], remove_idx)?);
     }
     if !restore.is_empty() {
-        out.push_str(&run_op_paths(repo, &["restore", "--source=HEAD", "--staged", "--worktree"], restore)?);
+        out.push(run_op_paths(repo, &["restore", "--source=HEAD", "--staged", "--worktree"], restore)?);
     }
-    Ok(out)
+    Ok(join_output(&out))
 }
 
 /// How commit makes the commit.

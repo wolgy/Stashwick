@@ -1,6 +1,7 @@
 //! The Log: commits, their refs and details.
 
 use super::base::{MAIN_BRANCH_NAMES, base_override, default_branches};
+use super::cache::{Recent, hash_key};
 use super::protect::protected_names;
 use super::repo::commit_parents;
 use super::*;
@@ -248,7 +249,8 @@ struct LogCursor {
     git: Running,
 }
 
-static LOG_CURSORS: LazyLock<Mutex<Vec<LogCursor>>> = LazyLock::new(|| {
+/// The kept cursors by their key and `next`: a page that starts there continues one.
+static LOG_CURSORS: LazyLock<Mutex<Recent<(u64, usize), LogCursor>>> = LazyLock::new(|| {
     // an idle `git log` holds pack files open (Windows can't delete them in a gc meanwhile)
     std::thread::Builder::new()
         .name("log-cursors".into())
@@ -259,7 +261,7 @@ static LOG_CURSORS: LazyLock<Mutex<Vec<LogCursor>>> = LazyLock::new(|| {
             }
         })
         .ok();
-    Mutex::default()
+    Mutex::new(Recent::new(LOG_CURSORS_KEPT))
 });
 const LOG_CURSORS_KEPT: usize = 2;
 const LOG_CURSOR_IDLE: std::time::Duration = std::time::Duration::from_secs(30);
@@ -267,15 +269,9 @@ const LOG_CURSOR_IDLE: std::time::Duration = std::time::Duration::from_secs(30);
 /// Up to `limit` records (0 = all) of `git <args>` after the first `skip`, raw. Continues a kept
 /// `git log` when the previous page of the same query and refs ended at `skip`.
 fn log_page(repo: &Path, args: &[String], refs: &str, skip: usize, limit: usize) -> R<String> {
-    use std::hash::{Hash, Hasher};
     use std::io::BufRead;
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    (repo, args, refs).hash(&mut h);
-    let key = h.finish();
-    let found = {
-        let mut kept = lock(&LOG_CURSORS);
-        kept.iter().position(|c| c.key == key && c.next == skip).map(|i| kept.remove(i))
-    };
+    let key = hash_key((repo, args, refs));
+    let found = lock(&LOG_CURSORS).take(&(key, skip));
     let mut c = match found {
         Some(c) => c,
         None => {
@@ -305,11 +301,7 @@ fn log_page(repo: &Path, args: &[String], refs: &str, skip: usize, limit: usize)
     if ended {
         log_ended(&mut c.git)?;
     } else {
-        let mut kept = lock(&LOG_CURSORS);
-        if kept.len() >= LOG_CURSORS_KEPT {
-            kept.remove(0);
-        }
-        kept.push(c);
+        lock(&LOG_CURSORS).put((c.key, c.next), c);
     }
     Ok(lossy(&raw))
 }
@@ -346,21 +338,16 @@ impl MainMarks {
 
 /// Recent main_marks results by repository, revisions and ref tips (most recent last): the Log asks
 /// for every page and after every filter change, and the rev-list walks all the branches.
-type MarksCache = Vec<(u64, Arc<MainMarks>)>;
-static MAIN_MARKS: LazyLock<Mutex<MarksCache>> = LazyLock::new(Default::default);
-const MAIN_MARKS_KEPT: usize = 4;
+static MAIN_MARKS: Mutex<Recent<u64, Arc<MainMarks>>> = Mutex::new(Recent::new(4));
 
 /// Which commits of `revs` are not on a main branch (a protected one, see protect.rs, or a local
 /// main, master or branch of a remote's default branch's or the base branch's name) and which are
 /// not on a protected one. Reused until HEAD or a ref moves or the base branch changes.
 /// `refs`: `git show-ref --head`, the cache key and where the main branches are found.
 fn main_marks(repo: &Path, revs: &[String], refs: &str) -> R<Arc<MainMarks>> {
-    use std::hash::{Hash, Hasher};
-    let mut h = std::collections::hash_map::DefaultHasher::new();
     // a new base branch changes the main branches without moving a ref
-    (repo, revs, refs, base_override(repo)).hash(&mut h);
-    let key = h.finish();
-    if let Some((_, hit)) = lock(&MAIN_MARKS).iter().find(|(k, _)| *k == key) {
+    let key = hash_key((repo, revs, refs, base_override(repo)));
+    if let Some(hit) = lock(&MAIN_MARKS).get(&key) {
         return Ok(hit.clone());
     }
     let defaults = default_branches(repo);
@@ -395,11 +382,7 @@ fn main_marks(repo: &Path, revs: &[String], refs: &str) -> R<Arc<MainMarks>> {
         MainMarks::default()
     };
     let marks = Arc::new(marks);
-    let mut kept = lock(&MAIN_MARKS);
-    if kept.len() >= MAIN_MARKS_KEPT {
-        kept.remove(0);
-    }
-    kept.push((key, marks.clone()));
+    lock(&MAIN_MARKS).put(key, marks.clone());
     Ok(marks)
 }
 

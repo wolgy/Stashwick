@@ -129,7 +129,7 @@ pub fn pull_ff(repo: &Path) -> BulkResult {
         Ok(out) => bulk(
             path,
             BulkOutcome::Updated,
-            format!("{}\n{out}", msg!("workspace.fastForwarded", branch = branch, upstream = upstream, count = behind)),
+            join_output(&[msg!("workspace.fastForwarded", branch = branch, upstream = upstream, count = behind), out]),
         ),
         Err(e) => bulk(path, BulkOutcome::Error, e),
     }

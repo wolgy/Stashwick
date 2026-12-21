@@ -440,7 +440,7 @@ pub fn finish_delete_branch(repo: &Path, branch: &str, target: &str, squashed: b
     match run_op(repo, &["branch", "-d", "--", branch]) {
         Ok(o) => Ok(o),
         Err(e) => run_op(repo, &["branch", "-D", "--", branch])
-            .map(|o| format!("{e}\n{}\n{o}", msg!("finish.forceDeleted", branch = branch, target = target))),
+            .map(|o| join_output(&[e, msg!("finish.forceDeleted", branch = branch, target = target), o])),
     }
 }
 

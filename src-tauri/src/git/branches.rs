@@ -1,6 +1,7 @@
 //! Branches and tags: list, check out, create, delete, merge, rebase, reset.
 
 use super::base::{base_ref, default_branches};
+use super::cache::Recent;
 use super::finish::{Squashed, end_pending_squash, squash_merge};
 use super::protect::{ensure_rebase_keeps_protected, protected_names};
 use super::remote::{split_remote, split_remote_ref};
@@ -79,23 +80,16 @@ const BRANCH_FIELDS: usize = 9;
 /// The tags' entries by repository, with the tag list (names and ids) they were read for: the
 /// branches are read again on every ref move, and each tag's date and subject mean reading its
 /// tag object, thousands of them in some repositories, while the tags themselves rarely change.
-type KeptTags = (PathBuf, String, Vec<BranchInfo>);
-static TAGS: LazyLock<Mutex<Vec<KeptTags>>> = LazyLock::new(Default::default);
-const TAGS_KEPT: usize = 8;
+static TAGS: Mutex<Recent<PathBuf, (String, Vec<BranchInfo>)>> = Mutex::new(Recent::new(8));
 
 fn tags(repo: &Path) -> R<Vec<BranchInfo>> {
     // only the refs themselves, no objects read
     let list = run_s(repo, &["for-each-ref", "--format=%(refname) %(objectname)", "refs/tags"])?;
-    if let Some((_, _, t)) = lock(&TAGS).iter().find(|(r, l, _)| r == repo && *l == list) {
+    if let Some((_, t)) = lock(&TAGS).get(&repo.to_path_buf()).filter(|(l, _)| *l == list) {
         return Ok(t.clone());
     }
     let t = parse_branches(&run_s(repo, &["for-each-ref", BRANCH_FORMAT, "refs/tags"])?, &[]);
-    let mut kept = lock(&TAGS);
-    kept.retain(|(r, _, _)| r != repo);
-    if kept.len() >= TAGS_KEPT {
-        kept.remove(0);
-    }
-    kept.push((repo.to_path_buf(), list, t.clone()));
+    lock(&TAGS).put(repo.to_path_buf(), (list, t.clone()));
     Ok(t)
 }
 
@@ -304,13 +298,13 @@ pub fn checkout_carry(repo: &Path, name: &str, kind: CheckoutKind, carry: bool) 
             if stashed {
                 // back as they were: the checkout changed nothing
                 if let Err(p) = run_op(repo, &["stash", "pop", "--index"]) {
-                    return Err([e, p].join("\n"));
+                    return Err(join_output(&[e, p]));
                 }
             }
             return Err(e);
         }
     };
-    output = [output, out].join("\n");
+    output = join_output(&[output, out]);
     if !stashed || !carry {
         return Ok(CarryOutcome { output, conflicts: false, partial: false, stashed, error: None });
     }
@@ -327,11 +321,11 @@ pub fn checkout_carry(repo: &Path, name: &str, kind: CheckoutKind, carry: bool) 
         if clean.is_some() && state() == clean && top() != before { run_op(repo, &["stash", "pop"]) } else { Err(e) }
     });
     match popped {
-        Ok(o) => Ok(CarryOutcome { output: [output, o].join("\n"), conflicts: false, partial: false, stashed: false, error: None }),
+        Ok(o) => Ok(CarryOutcome { output: join_output(&[output, o]), conflicts: false, partial: false, stashed: false, error: None }),
         Err(e) => {
             let conflicts = has_conflicts(repo).unwrap_or(false);
             let partial = !conflicts && clean.as_ref().zip(state()).is_some_and(|(c, now)| *c != now);
-            Ok(CarryOutcome { output: [output, e.clone()].join("\n"), conflicts, partial, stashed: top() != before, error: Some(e) })
+            Ok(CarryOutcome { output: join_output(&[&output, &e]), conflicts, partial, stashed: top() != before, error: Some(e) })
         }
     }
 }
@@ -471,7 +465,7 @@ pub fn sequencer(repo: &Path, op: SequencerOp, action: SequencerAction) -> R<Str
                 return Ok(out);
             }
             let rest = run_op(repo, &["cherry-pick", "--continue"]);
-            return rest.map(|r| [out.as_str(), r.as_str()].iter().filter(|s| !s.is_empty()).copied().collect::<Vec<_>>().join("\n"));
+            return rest.map(|r| join_output(&[out, r]));
         }
     }
     run_op(repo, &[op.as_str(), &format!("--{action}")])

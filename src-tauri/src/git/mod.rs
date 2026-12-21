@@ -16,6 +16,7 @@ pub type R<T> = Result<T, String>;
 mod base;
 mod blame;
 mod branches;
+mod cache;
 mod clone;
 mod compare;
 mod conflicts;
@@ -85,6 +86,7 @@ fn same_path(a: &str, b: &str) -> bool {
     canonical(Path::new(a)) == canonical(Path::new(b))
 }
 
+/// What a git that ran did (`run_full`; see `run` for the other ways to run git).
 pub struct Out {
     pub ok: bool,
     pub stdout: Vec<u8>,
@@ -564,6 +566,18 @@ fn err_of(o: &Out) -> String {
     if s.is_empty() { msg!("git.commandFailed") } else { s }
 }
 
+/// Run `git <args>` in `repo`: its stdout, or its stderr as the error when it fails.
+///
+/// The other ways to run git are named by what they return and what they add:
+/// - `run_s`: `run` with stdout as text
+/// - `run_full`: the whole `Out` (success, stdout, stderr); git failing is no error, only not
+///   starting it is
+/// - `run_op`: for operations whose output the user sees: stdout and stderr as one text, as the
+///   result or as the error (op_output)
+///
+/// and suffixed with what they add to those: `_in` input on stdin, `_env` environment variables,
+/// `_paths` paths given on stdin however many, `_capped` a limit on the output read,
+/// `_cancellable` stopping git when asked to (a stop condition, or the running Cancellable).
 pub fn run(repo: &Path, args: &[&str]) -> R<Vec<u8>> {
     let o = run_full(repo, args, None)?;
     if o.ok { Ok(o.stdout) } else { Err(err_of(&o)) }
@@ -588,15 +602,13 @@ fn run_op_env(repo: &Path, args: &[&str], input: Option<Vec<u8>>, envs: &[(&str,
 
 /// What run_op returns for a git that ran: its stdout and stderr together, or them as the error.
 fn op_output(o: Out) -> R<String> {
-    let mut s = String::from_utf8_lossy(&o.stdout).trim().to_string();
-    let e = o.stderr.trim();
-    if !e.is_empty() {
-        if !s.is_empty() {
-            s.push('\n');
-        }
-        s.push_str(e);
-    }
+    let s = join_output(&[String::from_utf8_lossy(&o.stdout).trim(), o.stderr.trim()]);
     if o.ok { Ok(s) } else { Err(if s.is_empty() { msg!("git.commandFailed") } else { s }) }
+}
+
+/// The output of several steps as one text for the user: a line break between them, empty ones left out.
+fn join_output<S: AsRef<str>>(parts: &[S]) -> String {
+    parts.iter().map(AsRef::as_ref).filter(|p| !p.is_empty()).collect::<Vec<_>>().join("\n")
 }
 
 fn lossy(b: &[u8]) -> String {
