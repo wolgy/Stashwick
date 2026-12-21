@@ -2,6 +2,7 @@
  * The Log's branch tree groups branches into folders by the `/` in their names, as IntelliJ IDEA does:
  * `fix/login` and `fix/logout` go under a folder `fix`, `feature/ui/menu` under `feature` › `ui`.
  */
+import { nest, type Nest } from './nest'
 
 export type FolderRow<T> =
   | {
@@ -25,12 +26,6 @@ export type FolderRow<T> =
       depth: number
     }
 
-interface Folder<T> {
-  dirs: Map<string, Folder<T>>
-  leaves: { item: T; name: string }[]
-  count: number
-}
-
 /**
  * `items` as tree rows: at each level the folders first (by name), then the branches in the order
  * given. The rows inside a closed folder are left out.
@@ -38,22 +33,14 @@ interface Folder<T> {
  * `isOpen(path)`: whether the folder at `path` (e.g. `feature/ui`) is open.
  */
 export function folderRows<T>(items: T[], name: (item: T) => string, isOpen: (path: string) => boolean): FolderRow<T>[] {
-  const root: Folder<T> = { dirs: new Map(), leaves: [], count: 0 }
-  for (const item of items) {
-    const parts = name(item).split('/')
-    let f = root
-    f.count++
+  const root = nest(items, (item) => {
+    const full = name(item)
+    const parts = full.split('/')
     // `a//b` or a trailing `/` (not valid branch names, but the name comes from git): no empty folders
-    for (const p of parts.slice(0, -1).filter(Boolean)) {
-      let d = f.dirs.get(p)
-      if (!d) f.dirs.set(p, (d = { dirs: new Map(), leaves: [], count: 0 }))
-      d.count++
-      f = d
-    }
-    f.leaves.push({ item, name: parts[parts.length - 1] || name(item) })
-  }
+    return { dirs: parts.slice(0, -1).filter(Boolean), name: parts[parts.length - 1] || full }
+  })
   const rows: FolderRow<T>[] = []
-  const walk = (f: Folder<T>, path: string, depth: number) => {
+  const walk = (f: Nest<T>, path: string, depth: number) => {
     for (const [n, d] of [...f.dirs].sort(([a], [b]) => a.localeCompare(b))) {
       const key = path ? `${path}/${n}` : n
       const open = isOpen(key)
