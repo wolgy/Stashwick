@@ -64,7 +64,7 @@ const FULL_CONTEXT: &str = "-U100000000";
 
 /// The view of the diff `bytes` that the diff command `args` (with its `--` and paths) printed,
 /// with the unchanged lines around its hunks read from the same diff over the whole file.
-fn view_with_gaps(repo: &Path, args: &[&str], bytes: &[u8]) -> FileDiff {
+fn view_with_gaps(repo: &Path, args: &[&str], bytes: &[u8], ignore_space: bool) -> FileDiff {
     let raw = patch::parse(bytes);
     let mut view = raw.to_view();
     if raw.hunks.is_empty() || raw.binary || raw.combined {
@@ -72,6 +72,10 @@ fn view_with_gaps(repo: &Path, args: &[&str], bytes: &[u8]) -> FileDiff {
     }
     if let Ok(Some(b)) = run_capped(repo, &with_option(args, FULL_CONTEXT), MAX_DIFF_BYTES) {
         view.gaps = raw.gaps(&patch::parse(&b));
+        if ignore_space {
+            // an unchanged line's whitespace may change: the hunks alone don't tell
+            view.fingerprint = patch::fingerprint(&b);
+        }
     }
     view
 }
@@ -123,7 +127,7 @@ fn with_option<'a>(args: &[&'a str], option: &'a str) -> Vec<&'a str> {
 fn run_view(repo: &Path, args: &[&str], ignore_space: bool) -> R<FileDiff> {
     let args = &if ignore_space { with_option(args, "-w") } else { args.to_vec() };
     match run_capped(repo, args, MAX_DIFF_BYTES)? {
-        Some(bytes) => Ok(view_with_gaps(repo, args, &bytes)),
+        Some(bytes) => Ok(view_with_gaps(repo, args, &bytes, ignore_space)),
         None => Ok(FileDiff { too_large: true, ..Default::default() }),
     }
 }
@@ -423,6 +427,18 @@ mod tests {
         assert_eq!(changed(&all).len(), 4);
         let d = file_diff(&r, "a.txt", None, LocalChange::Unstaged, None, true).unwrap();
         assert_eq!(changed(&d), ["-end", "+END"]);
+        // an unchanged line far from the hunk is indented differently: another view
+        let lines = |indent: &str| format!("END\n{}{indent}far\n", "l\n".repeat(9));
+        commit_with(&r, &[("b.txt", &lines("").replace("END", "end"))], "b");
+        let shown = |indent: &str| {
+            fs::write(r.join("b.txt"), lines(indent)).unwrap();
+            file_diff(&r, "b.txt", None, LocalChange::Unstaged, None, true).unwrap()
+        };
+        let (a, b) = (shown(" "), shown("  "));
+        assert_eq!(changed(&a), changed(&b));
+        assert_ne!(a.fingerprint, b.fingerprint);
+        fs::write(r.join("b.txt"), lines("").replace("END", "end")).unwrap();
+
         let sel = vec![LineSel { hunk: 0, line: d.hunks[0].lines.iter().position(|l| l.kind == '+').unwrap() }];
         assert!(apply_lines(&r, "a.txt", None, LineMode::Stage, &d.fingerprint, sel).is_err());
 

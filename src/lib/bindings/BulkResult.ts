@@ -8,4 +8,8 @@ export type BulkResult = { path: string, outcome: BulkOutcome,
 /**
  * git's output, or why it was skipped or failed
  */
-message: string, };
+message: string, 
+/**
+ * its remotes were fetched, also when a checkout was then skipped or failed to fast-forward
+ */
+fetched: boolean, };

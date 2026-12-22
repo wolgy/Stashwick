@@ -21,7 +21,7 @@ const summary = (s: Partial<RepoSummary>): RepoSummary => ({
   ...s,
 })
 const level = (s: Partial<RepoSummary>, failed = false) =>
-  attentionOf(summary(s), failed ? { path: '/r', outcome: 'error', message: 'no network\nmore' } : undefined).level
+  attentionOf(summary(s), failed ? { path: '/r', outcome: 'error', message: 'no network\nmore', fetched: false } : undefined).level
 
 test('the level is that of the most urgent reason', () => {
   assert.equal(level({}), 0)
@@ -52,6 +52,7 @@ test('every reason is listed, the failed fetch by its first line', () => {
     path: '/r',
     outcome: 'error',
     message: 'no network\nmore',
+    fetched: false,
   })
   assert.equal(a.reasons.length, 4)
   assert.ok(a.reasons.some((r) => r.includes('no network') && !r.includes('more')))

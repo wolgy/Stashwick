@@ -187,7 +187,9 @@ fn commit_by_hash(repo: &Path, q: &LogQuery) -> Option<String> {
     if !(7..=64).contains(&t.len()) || !t.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
     }
-    let hash = run_s(repo, &["rev-parse", "--verify", "--quiet", &format!("{t}^{{commit}}")]).ok()?.trim().to_string();
+    // in a partial clone git would ask the remote for a commit it doesn't have
+    let args = ["rev-parse", "--verify", "--quiet", &format!("{t}^{{commit}}")];
+    let hash = run_op_env(repo, &args, None, &[("GIT_NO_LAZY_FETCH", "1")]).ok()?.lines().next()?.to_string();
     // a branch of that name, or a tag object's hash, leads to a commit with another one
     hash.starts_with(&t.to_ascii_lowercase()).then_some(hash)
 }

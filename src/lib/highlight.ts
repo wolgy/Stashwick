@@ -68,8 +68,20 @@ const GRAMMARS: Record<string, Loader> = {
   xml: () => import('highlight.js/lib/languages/xml'),
   yaml: () => import('highlight.js/lib/languages/yaml'),
 }
-/** The grammars a grammar hands parts of a file to (a page's scripts and styles). */
-const EMBEDS: Record<string, string[]> = { xml: ['javascript', 'css'], markdown: ['xml'], php: ['xml'], dockerfile: ['bash'] }
+/** The grammars a grammar hands parts of a file to (a page's scripts and styles, JSX's tags). */
+const EMBEDS: Record<string, string[]> = {
+  xml: ['javascript', 'css'],
+  // JSX, html`` and css``
+  javascript: ['xml', 'css'],
+  typescript: ['xml', 'css'],
+  markdown: ['xml'],
+  php: ['xml'],
+  dockerfile: ['bash'],
+}
+
+/** Coloured a line at a time: a pattern of this grammar runs across lines, and took 5 s for 2000 lines
+ * of `.example.com`. A TOML string over several lines is then coloured by each line. */
+const BY_LINE = new Set(['ini'])
 
 /** Extensions other than the grammar's own name. */
 const EXTENSIONS: Record<string, string> = {
@@ -134,11 +146,12 @@ export function grammarOf(path: string): string | null {
 }
 
 let hljs: HLJSApi | null = null
-export const grammarReady = (g: string) => !!hljs?.getLanguage(g)
+const withEmbeds = (g: string) => [g, ...(EMBEDS[g] ?? [])]
+/** Whether `g` is loaded with the ones it hands parts to (another grammar may have loaded only `g`). */
+export const grammarReady = (g: string) => withEmbeds(g).every((n) => !!hljs?.getLanguage(n))
 /** Load grammar `g` and the ones it hands parts to. */
 export async function loadGrammar(g: string): Promise<void> {
-  const names = [g, ...(EMBEDS[g] ?? [])]
-  // markdown's HTML has scripts and styles of its own: rare enough to leave plain
+  const names = withEmbeds(g)
   const [core, ...langs] = await Promise.all([import('highlight.js/lib/core'), ...names.map((n) => GRAMMARS[n]())])
   hljs = core.default
   names.forEach((n, i) => hljs!.getLanguage(n) || hljs!.registerLanguage(n, langs[i].default))
@@ -187,6 +200,11 @@ function linesOf(html: string): Run[][] {
           if (i) lines.push([])
           const line = lines[lines.length - 1]
           const last = line[line.length - 1]
+          // a grammar without the `u` flag can end a span inside an emoji
+          if (last && /[\uD800-\uDBFF]$/.test(last.t) && /^[\uDC00-\uDFFF]/.test(t)) {
+            last.t += t[0]
+            t = t.slice(1)
+          }
           if (last?.c === c) last.t += t
           else if (t) line.push({ t, c })
         })
@@ -217,8 +235,11 @@ export function colorDiff(d: FileDiff, g: string): Colors | null {
     let chars = 0
     for (const x of texts) for (const l of x.lines) if (l.length > MAX_LINE || (chars += l.length + 1) > MAX_CHARS) return null
     for (const x of texts) {
-      const runs = linesOf(hljs.highlight(x.lines.join('\n'), { language: g, ignoreIllegals: true }).value)
-      x.nos.forEach((no, i) => (colors[side][no] = runs[i]))
+      // a CRLF file's \r is left out meanwhile: the css grammars turn some into another line break
+      const lines = x.lines.map((l) => (l.endsWith('\r') ? l.slice(0, -1) : l))
+      const color = (code: string) => linesOf(hljs!.highlight(code, { language: g, ignoreIllegals: true }).value)
+      const runs = BY_LINE.has(g) ? lines.map((l) => color(l)[0]) : color(lines.join('\n'))
+      x.nos.forEach((no, i) => (colors[side][no] = lines[i] === x.lines[i] ? runs[i] : [...(runs[i] ?? []), { t: '\r', c: null }]))
     }
   }
   return colors
@@ -229,8 +250,8 @@ export function colorDiff(d: FileDiff, g: string): Colors | null {
  * they stand out and stay readable on their stronger background, and the rest in `runs`' colours.
  */
 export function paint(text: string, segs: Seg[] | null | undefined, runs: Run[] | undefined): { k: Seg['k']; runs: Run[] }[] {
-  // colours of another text (it can't be: both come from the same diff) are not used
-  if (!runs || runs.reduce((n, r) => n + r.t.length, 0) !== text.length) runs = [{ t: text, c: null }]
+  // the file's own text is drawn whatever a grammar made of it: runs that say otherwise are not used
+  if (runs?.map((r) => r.t).join('') !== text) runs = [{ t: text, c: null }]
   if (!segs) return [{ k: null, runs }]
   let i = 0 // the run being taken from, and how much of it is used
   let used = 0

@@ -316,6 +316,7 @@ export default {
   updateMethodsHelp:
     'La fusion laisse les commits de {branch} tels quels et ajoute un commit de fusion si nécessaire. Le rebase les replace au-dessus sous forme de nouveaux commits : s’ils ont déjà été poussés, le prochain push devra être forcé.',
   update: 'Mettre à jour',
+  updateBranchChanged: '{worktree} n’est plus sur {branch} : rien n’a été mis à jour.',
   updateNoBase:
     'Aucune branche de base trouvée (ni origin/HEAD, ni main, ni master). Choisissez-en une avec « Utiliser comme branche de base… » sur une branche distante.',
   finishWorktreeEllipsis: 'Terminer l’arbre de travail…',

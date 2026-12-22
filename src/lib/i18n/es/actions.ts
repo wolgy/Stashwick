@@ -314,6 +314,7 @@ export default {
   updateMethodsHelp:
     'Merge deja los commits de {branch} como están y añade un commit de merge si hace falta. Rebase los pone encima como commits nuevos: si ya se habían enviado, el próximo push tendrá que ser forzado.',
   update: 'Actualizar',
+  updateBranchChanged: '{worktree} ya no está en {branch}: no se actualizó nada.',
   updateNoBase:
     'No se encontró la rama base (no hay origin/HEAD, main ni master). Elige una con «Usar como rama base…» en una rama remota.',
   finishWorktreeEllipsis: 'Finalizar árbol de trabajo…',

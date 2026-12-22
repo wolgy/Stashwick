@@ -375,6 +375,8 @@ export default {
     'Merge keeps the commits of {branch} as they are and adds a merge commit when needed. Rebase puts them on top as new commits: if they were already pushed, the next push has to be a force push.',
   /** button */
   update: 'Update',
+  /** Update from Base…: another branch was checked out there while its dialog was open */
+  updateBranchChanged: '{worktree} is no longer on {branch}: nothing was updated.',
   updateNoBase: 'No base branch found (no origin/HEAD, main or master). Choose one with Use as Base Branch… on a remote branch.',
   finishWorktreeEllipsis: 'Finish Worktree…',
   /** {worktree}: the worktree's folder name */

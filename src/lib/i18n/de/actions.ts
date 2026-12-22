@@ -303,6 +303,7 @@ export default {
   updateMethodsHelp:
     'Merge lässt die Commits von {branch}, wie sie sind, und fügt bei Bedarf einen Merge-Commit hinzu. Rebase setzt sie als neue Commits obenauf: Wurden sie schon gepusht, muss der nächste Push ein Force-Push sein.',
   update: 'Aktualisieren',
+  updateBranchChanged: '{worktree} ist nicht mehr auf {branch}: Es wurde nichts aktualisiert.',
   updateNoBase:
     'Kein Basis-Branch gefunden (kein origin/HEAD, main oder master). Wähle einen mit „Als Basis-Branch verwenden…“ auf einem Remote-Branch.',
   finishWorktreeEllipsis: 'Worktree abschließen…',

@@ -112,7 +112,7 @@ async function runBulk(title: string, paths: string[], call: (run: number) => Pr
   })
   try {
     const res = await call(run)
-    for (const r of res) if (r.outcome !== 'error' && r.outcome !== 'skipped') noteFetched(r.path)
+    for (const r of res) if (r.fetched) noteFetched(r.path)
     report(title, res, app.cancelling.includes(run))
     return res
   } catch (e) {
@@ -249,7 +249,7 @@ export async function pushDialog(branch: string | null = null, presetForce = fal
     ok: t('actions.push'),
   })
   if (!res) return false
-  return res.force ? forcePush(branch, br, !!res.tags) : pushOp(branch, br, !!res.tags)
+  return res.force ? forcePush(r, br, !!res.tags) : pushOp(r, br, !!res.tags)
 }
 
 /**
@@ -258,20 +258,20 @@ export async function pushDialog(branch: string | null = null, presetForce = fal
  * push is pinned to that fetched tip, not to the remote-tracking branch, which an auto fetch or
  * another program may have moved to commits the user never saw.
  */
-async function forcePush(branch: string | null, br: string, tags: boolean): Promise<boolean> {
-  const d = await diagnosePush(branch, br)
+async function forcePush(r: string, br: string, tags: boolean): Promise<boolean> {
+  const d = await diagnosePush(r, br)
   if (!d) return false
   if (d.remoteOnlyCount) {
     const p = { target: d.target, branch: br, count: d.remoteOnlyCount }
     const message = t('actions.hasCommits', p) + '\n\n' + forceHint(d, br)
     if (!(await confirm(t('actions.forcePush'), message, t('actions.forcePush'), true, remoteOnlyText(d)))) return false
   }
-  return pushOp(branch, br, tags, d.remoteTip)
+  return pushOp(r, br, tags, d.remoteTip)
 }
 
 /** Fetch the remote branch a push of `br` goes to and compare (api.pushDiagnosis). */
-const diagnosePush = (branch: string | null, br: string) =>
-  op(t('actions.opPushDiagnose', { branch: br }), (x, cancel) => api.pushDiagnosis(x, branch, cancel), { cancellable: true })
+const diagnosePush = (r: string, br: string) =>
+  op(t('actions.opPushDiagnose', { branch: br }), (_, cancel) => api.pushDiagnosis(r, br, cancel), { cancellable: true, affects: [r] })
 
 /** The commits only the remote branch has, one per line with their authors. */
 function remoteOnlyText(d: PushDiagnosis) {
@@ -289,16 +289,18 @@ const forceHint = (d: PushDiagnosis, br: string) =>
 /** The push rejections the push flow explains in a dialog instead of an error toast (pushRejected). */
 const PUSH_REJECTED: ErrorCode[] = ['push-diverged', 'push-stale-lease', 'push-remote-rejected']
 
-/** Push `branch` (null = current; `br` its name); `expected`: a force push, pinned to that commit (api.push).
+/** Push branch `br` of repository `r` (not the active one: another may be selected while the push
+ *  flow runs); `expected`: a force push, pinned to that commit (api.push).
  *  Whether it was pushed, here or by a Force Push from the rejection dialog. */
-async function pushOp(branch: string | null, br: string, tags: boolean, expected: string | null = null): Promise<boolean> {
-  const out = await opOutcome(t('actions.pushTitle', { branch: br }), (x, cancel) => api.push(x, branch, tags, expected, cancel), {
+async function pushOp(r: string, br: string, tags: boolean, expected: string | null = null): Promise<boolean> {
+  const out = await opOutcome(t('actions.pushTitle', { branch: br }), (_, cancel) => api.push(r, br, tags, expected, cancel), {
     success: t('actions.pushed', { branch: br }),
     cancellable: true,
+    affects: [r],
     expect: PUSH_REJECTED,
   })
   if (out?.ok) return true
-  if (out?.code && PUSH_REJECTED.includes(out.code)) return pushRejected(branch, br, tags, out.err, out.code)
+  if (out?.code && PUSH_REJECTED.includes(out.code)) return pushRejected(r, br, tags, out.err, out.code)
   return false
 }
 
@@ -308,22 +310,22 @@ async function pushOp(branch: string | null, br: string, tags: boolean, expected
  * and Force Push (not on a protected branch), which is pinned to the fetched tip: a commit pushed
  * after this dialog showed makes it fail (and come back here) rather than be deleted unseen.
  */
-async function pushRejected(branch: string | null, br: string, tags: boolean, err: string, code: ErrorCode): Promise<boolean> {
+async function pushRejected(r: string, br: string, tags: boolean, err: string, code: ErrorCode): Promise<boolean> {
   const title = t('actions.pushRejectedTitle', { branch: br })
   if (code === 'push-remote-rejected') {
     await dialog({ title, message: t('actions.pushServerRefused'), detail: err, ok: t('common.close'), cancel: null })
     return false
   }
-  const d = await diagnosePush(branch, br)
+  const d = await diagnosePush(r, br)
   if (!d) return false
   const rebase = app.config.settings.pullRebase
   // no tip: the branch was deleted from the remote meanwhile
-  const canPull = br === app.status?.branch && !!d.remoteTip
+  const canPull = r === repo() && br === app.status?.branch && !!d.remoteTip
   const canForce = !d.protected
   const pullLabel = t(rebase ? 'actions.opPullRebase' : 'actions.opPullMerge')
   const force = { label: t('actions.forcePush'), danger: true }
   const main = canPull ? { label: pullLabel } : canForce ? force : null
-  const r = await dialog({
+  const res = await dialog({
     title,
     message: rejectionText(d, code, br, canPull, rebase),
     detail: remoteOnlyText(d) || undefined,
@@ -332,8 +334,8 @@ async function pushRejected(branch: string | null, br: string, tags: boolean, er
     cancel: main ? undefined : null,
     alt: canPull && canForce ? force : undefined,
   })
-  if (!r || !main) return false
-  if (r.alt || main === force) return pushOp(branch, br, tags, d.remoteTip)
+  if (!res || !main) return false
+  if (res.alt || main === force) return pushOp(r, br, tags, d.remoteTip)
   // the branch pushed to, which may not be the upstream (a new branch whose name was taken)
   const target = app.branches.find((b) => b.kind === 'remote' && b.name === d.target)
   await (target ? pullBranch(target) : pull())
@@ -344,12 +346,13 @@ async function pushRejected(branch: string | null, br: string, tags: boolean, er
 function rejectionText(d: PushDiagnosis, code: ErrorCode, br: string, canPull: boolean, rebase: boolean) {
   const p = { target: d.target, branch: br, count: d.remoteOnlyCount }
   let why: string
-  if (!d.remoteOnlyCount) why = t('actions.pushRemoteMoved', p)
+  if (!d.remoteTip) why = t('be.workspace.upstreamGone', { branch: br })
+  else if (!d.remoteOnlyCount) why = t('actions.pushRemoteMoved', p)
   else if (code === 'push-stale-lease') why = t('actions.pushStaleLease', p)
   else why = t('actions.pushDiverged', p)
-  let pullHint: string
-  if (!canPull) pullHint = t('actions.pushHintCheckout', p)
-  else pullHint = t(rebase ? 'actions.pushHintPullRebase' : 'actions.pushHintPullMerge', p)
+  let pullHint = ''
+  if (d.remoteTip && !canPull) pullHint = t('actions.pushHintCheckout', p)
+  else if (d.remoteTip) pullHint = t(rebase ? 'actions.pushHintPullRebase' : 'actions.pushHintPullMerge', p)
   let force = ''
   if (d.protected) force = t('be.protect.forcePush', { branch: d.target })
   else if (d.remoteOnlyCount) force = forceHint(d, br)

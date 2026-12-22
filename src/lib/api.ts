@@ -328,8 +328,8 @@ export const api = {
   watchRepos: (paths: string[]) => call<WatchFailure[]>('watch_repos', { paths }),
   /** Fetch All: `git fetch --all --prune` in each repo, 4 at a time; emits `bulk-progress` with `run` */
   fetchRepos: (run: number, paths: string[]) => call<BulkResult[]>('fetch_repos', { run, paths }),
-  /** auto fetch: like fetchRepos, but asks for no sign-in and gives way to other operations (`skipped`) */
-  autoFetch: (paths: string[]) => call<BulkResult[]>('auto_fetch', { paths }),
+  /** auto fetch: like fetchRepos for one repository, but asks for no sign-in and gives way to other operations (`skipped`) */
+  autoFetch: (repo: string) => call<BulkResult>('auto_fetch', { repo }),
   /** Pull All: per group fetch once, then fast-forward only where safe; emits `bulk-progress` with `run` */
   pullRepos: (run: number, groups: PullGroup[]) => call<BulkResult[]>('pull_repos', { run, groups }),
   /** stop the running fetch, push, Fetch All or Pull All `id` (its `cancel` or `run`): a fetch or push

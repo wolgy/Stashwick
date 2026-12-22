@@ -93,6 +93,18 @@
   // ───── ignore whitespace ─────
   /** lines that differ only in whitespace are left out (not for an untracked file, which is all new) */
   const ignoring = $derived(canIgnoreSpace && app.config.settings.ignoreWhitespace && !diff?.untracked)
+  /** why a diff has no hunks, from git's header lines */
+  function noHunksText(header: string[]) {
+    const has = (start: string) => header.some((h) => h.startsWith(start))
+    const whole = has('new file') || has('deleted file') // an empty file
+    // git names the two contents (`index a..b`) when they differ, or prints nothing at all
+    const spaces = ignoring && !whole && (!header.length || has('index '))
+    const parts = [
+      has('old mode') && t('diff.modeChanged'),
+      spaces ? t('diff.onlyWhitespace') : has('rename from') && t('diff.renamedNoChanges'),
+    ]
+    return parts.filter(Boolean).join(' · ') || t('diff.noContentChanges')
+  }
   function toggleIgnoring() {
     app.config.settings.ignoreWhitespace = !app.config.settings.ignoreWhitespace
     saveConfig()
@@ -550,13 +562,7 @@
       <div class="empty">{t('diff.tooLarge')}</div>
     {:else if !diff.hunks.length}
       <div class="empty">
-        {diff.header.some((h) => h.startsWith('old mode'))
-          ? t('diff.modeChanged')
-          : diff.header.some((h) => h.startsWith('rename from'))
-            ? t('diff.renamedNoChanges')
-            : ignoring
-              ? t('diff.onlyWhitespace')
-              : t('diff.noContentChanges')}
+        {noHunksText(diff.header)}
       </div>
     {:else}
       <!-- at the top, where it is seen before scrolling. Once lines are selected it is hidden (the

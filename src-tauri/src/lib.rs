@@ -269,6 +269,8 @@ cmd_mut!(create_tag(name: String, rev: String, message: String) -> String => |r|
 cmd_cancellable!(push_tag(remote: String, name: String) -> String => |r| git::push_tag(r, &remote, &name));
 cmd_mut!(delete_remote_tag(remote: String, name: String) -> String => |r| git::delete_remote_tag(r, &remote, &name));
 cmd_cancellable!(fetch() -> String => |r| git::fetch(r));
+// without the repository's lock, which it takes itself when it is free
+cmd!(auto_fetch() -> git::BulkResult => |r| Ok(git::auto_fetch(r)));
 cmd_mut!(pull(rebase: bool) -> String => |r| git::pull(r, rebase));
 cmd_mut!(pull_branch(name: String, kind: git::BranchScope, rebase: bool) -> String => |r| git::pull_branch(r, &name, kind, rebase));
 cmd_cancellable!(push(branch: Option<String>, tags: bool, expected: Option<String>) -> String
@@ -365,12 +367,6 @@ async fn fetch_repos(app: tauri::AppHandle, run: u32, paths: Vec<String>) -> Ipc
         Ok(op.run(|| git::fetch_all(&paths, bulk_progress(&app, run, &done, paths.len()))))
     })
     .await
-}
-
-/// Fetch the repositories `paths` without the user having asked for it; see git::auto_fetch.
-#[tauri::command]
-async fn auto_fetch(paths: Vec<String>) -> Ipc<Vec<git::BulkResult>> {
-    bg(move || Ok(git::auto_fetch(&paths))).await
 }
 
 /// Pull All (fast-forward only) for a workspace; see git::pull_all. `run` is also its id for cancel_op.

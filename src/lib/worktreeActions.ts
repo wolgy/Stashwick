@@ -135,10 +135,9 @@ export async function reviewWorktree(path: string) {
  * has Continue and Abort.
  */
 export async function updateFromBase(path: string) {
-  const load = () => Promise.all([baseBranch(path), api.status(path)])
   let base: string | null, st: Awaited<ReturnType<typeof api.status>>
   try {
-    ;[base, st] = await load()
+    ;[base, st] = await Promise.all([baseBranch(path), api.status(path)])
   } catch (e) {
     return toast('error', String(e))
   }
@@ -176,6 +175,9 @@ export async function updateFromBase(path: string) {
     ok: t('actions.update'),
   })
   if (!res) return
+  // a terminal or an agent may have checked out another branch there since
+  const now = await api.status(path).catch(() => null)
+  if (now?.branch !== branch) return toast('error', t('actions.updateBranchChanged', { worktree: repoName(path), branch }))
   const rebase = res.method === 'rebase'
   const done = await op(
     t(rebase ? 'actions.opRebaseOnto' : 'actions.opMerge', { rev: base }),

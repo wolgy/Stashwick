@@ -717,6 +717,15 @@ async function refreshAffected(affects: string[] = []) {
   await Promise.all([a && refreshActive(true, true), ...[...rows].map(refreshSummary)])
 }
 
+/** After a fetch in the background brought something to `path`: every checkout sharing its refs, the active one's views too. */
+export function refreshSharing(path: string) {
+  const a = repo()
+  for (const p of sharingRefs(path)) {
+    if (a && samePath(p, a)) refreshActive(true)
+    else refreshSummary(p)
+  }
+}
+
 // ───────── file watching ─────────
 // The backend watches only the active repository (watch.rs) and sends `repo-changed` for each
 // change, debounced. Watching every checkout of a workspace cost CPU on every build or install in

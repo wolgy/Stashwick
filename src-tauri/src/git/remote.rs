@@ -65,8 +65,9 @@ pub fn pull_branch(repo: &Path, name: &str, kind: BranchScope, rebase: bool) -> 
             let (Some(remote), Some(merge)) = (branch_config(repo, name, "remote"), branch_config(repo, name, "merge")) else {
                 return Err(msg!("remote.noUpstream", branch = name));
             };
-            // No leading '+': git refuses anything but a fast-forward.
-            run_op(repo, &["fetch", not_option("remote", &remote)?, &format!("{merge}:refs/heads/{name}")])
+            // No leading '+': git refuses anything but a fast-forward (with fetch.showForcedUpdates=false
+            // only when told to check)
+            run_op(repo, &["fetch", "--show-forced-updates", not_option("remote", &remote)?, &format!("{merge}:refs/heads/{name}")])
         }
     }
 }
@@ -227,6 +228,18 @@ pub struct PushDiagnosis {
 /// How many remote-only commits push_diagnosis lists.
 const DIAGNOSIS_SHOWN: usize = 50;
 
+/// Where `remote`'s branches are read from to compare with a push: the remote itself, or its push URL
+/// when that is another one (a fork, `remote.<name>.pushurl`): the lease is checked there. Of
+/// several push URLs, the first.
+fn push_source(repo: &Path, remote: &str) -> R<String> {
+    let url = |push: &[&str]| -> R<String> {
+        let args = [&["remote", "get-url"], push, &[not_option("remote", remote)?]].concat();
+        Ok(run_s(repo, &args)?.lines().next().unwrap_or_default().to_string())
+    };
+    let push = url(&["--push"])?;
+    if push == url(&[])? { Ok(remote.to_string()) } else { Ok(not_option("URL", &push)?.to_string()) }
+}
+
 /// Fetches only the branch a push of `branch` (None = current) goes to and compares it with the
 /// local one: for explaining a rejected push, and for a force push pinned to what was seen.
 pub fn push_diagnosis(repo: &Path, branch: Option<&str>) -> R<PushDiagnosis> {
@@ -234,7 +247,7 @@ pub fn push_diagnosis(repo: &Path, branch: Option<&str>) -> R<PushDiagnosis> {
     let PushTarget { remote, dest, .. } = push_target(repo, &br)?;
     let (target, protected) = (push_dest_name(&remote, &dest), push_dest_protected(repo, &remote, &dest)?);
     // a configured remote's tracking branch is updated too; FETCH_HEAD has the tip in any case
-    match run_op_cancellable(repo, &["fetch", "--no-tags", &remote, not_option("branch", &dest)?]) {
+    match run_op_cancellable(repo, &["fetch", "--no-tags", &push_source(repo, &remote)?, not_option("branch", &dest)?]) {
         Err(e) if e.contains("couldn't find remote ref") => {
             return Ok(PushDiagnosis { target, protected, ..Default::default() });
         }
@@ -570,6 +583,7 @@ mod tests {
         let mine = commit_with(&d, &[("b.txt", "mine\n")], "mine");
         sh(&d, &["checkout", "-q", "work"]);
         commit_with(&up, &[("a.txt", "3\n")], "three");
+        sh(&d, &["config", "fetch.showForcedUpdates", "false"]);
         let e = pull_branch(&d, "feat", BranchScope::Local, false).unwrap_err();
         assert!(e.contains("non-fast-forward"), "{e}");
         assert_eq!(rev(&d, "feat"), mine);
@@ -659,6 +673,19 @@ mod tests {
         push(&me, None, false, Some("")).unwrap();
         assert_eq!(rev(&up, "fresh"), rev(&me, "HEAD"));
         sh(&me, &["checkout", "-q", "feat"]);
+
+        // pushes go to a fork, fetches come from elsewhere: the fork's branch is what counts
+        let fork = TempDir::bare("push-diag-fork");
+        sh(&me, &["remote", "set-url", "--push", "origin", &fork.text()]);
+        push(&me, None, false, None).unwrap();
+        sh(&me, &["commit", "-q", "--amend", "-m", "amended"]);
+        let d = push_diagnosis(&me, None).unwrap();
+        assert_eq!((d.remote_tip.clone(), d.remote_only_count), (rev(&fork, "feat"), 1));
+        push(&me, None, false, Some(&d.remote_tip)).unwrap();
+        assert_eq!(rev(&fork, "feat"), rev(&me, "HEAD"));
+        sh(&me, &["config", "--unset", "remote.origin.pushurl"]);
+        let d = push_diagnosis(&me, None).unwrap();
+        push(&me, None, false, Some(&d.remote_tip)).unwrap();
 
         // a server-side refusal keeps the server's reason
         #[cfg(unix)]

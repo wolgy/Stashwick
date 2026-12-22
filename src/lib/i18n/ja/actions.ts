@@ -293,6 +293,7 @@ export default {
   updateMethodsHelp:
     'マージは {branch} のコミットをそのまま残し、必要ならマージコミットを追加します。リベースはそれらを新しいコミットとして上に積み直します。すでにプッシュ済みの場合、次のプッシュは強制プッシュになります。',
   update: '更新',
+  updateBranchChanged: '{worktree} はもう {branch} をチェックアウトしていません。何も更新していません。',
   updateNoBase:
     'ベースブランチが見つかりません (origin/HEAD、main、master がありません)。リモートブランチの「ベースブランチとして使用…」で選択してください。',
   finishWorktreeEllipsis: 'ワークツリーを完了…',
