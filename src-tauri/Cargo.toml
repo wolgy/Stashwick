@@ -7,6 +7,8 @@ license = "GPL-3.0-only"
 repository = "https://github.com/wolgy/Stashwick"
 edition = "2024"
 rust-version = "1.90"
+# the app, not the screenshot bridge below, is what `cargo run` and the bundler build
+default-run = "stashwick"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
@@ -41,6 +43,15 @@ libc = "0.2"
 core-foundation = "0.10"
 [target.'cfg(windows)'.dependencies]
 winreg = "0.56"
+
+[features]
+# the IPC bridge for rendering the real UI in a browser (scripts/media); never in the app
+screenshots = ["tauri/test"]
+
+[[bin]]
+name = "ipc-bridge"
+path = "src/bin/ipc-bridge.rs"
+required-features = ["screenshots"]
 
 [dev-dependencies]
 # TypeScript types for the IPC structs and enums (src/lib/bindings), written by `cargo test`

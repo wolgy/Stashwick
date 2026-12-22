@@ -44,6 +44,8 @@ macro_rules! str_enum {
 #[macro_use]
 mod i18n;
 mod askpass;
+#[cfg(feature = "screenshots")]
+mod bridge;
 mod cli;
 mod config;
 mod content_root;
@@ -619,42 +621,12 @@ async fn install_cli(app: tauri::AppHandle) -> Ipc<cli::Installed> {
     bg(move || cli::install_tool(&fallback)).await
 }
 
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
-pub fn run() {
-    // started by git or ssh for a sign-in prompt: answer it through the running app and exit
-    if let Some(code) = askpass::helper() {
-        std::process::exit(code);
-    }
-    // SAFETY: before anything else starts (the askpass helper above exits); no other thread
-    // exists yet.
-    unsafe { env::clear_inherited_git_vars() };
-    env::extend_path();
-    // `stashwick .` from a terminal: check the path, start the app detached, return at once
-    if let Some(code) = cli::detach() {
-        std::process::exit(code);
-    }
-    // after `detach`: only the process that becomes the app needs it
-    env::load_shell_env();
-    tauri::Builder::default()
-        // first, so a second launch hands over its arguments and exits before anything else starts
-        .plugin(tauri_plugin_single_instance::init(|app, args, cwd| on_launch(app, &args, &cwd, true)))
-        .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_clipboard_manager::init())
-        .setup(|app| {
-            let (shows_prompt, withdraws_prompt) = (app.handle().clone(), app.handle().clone());
-            askpass::start(
-                move |p| {
-                    let _ = shows_prompt.emit("askpass", p);
-                },
-                move |id| {
-                    let _ = withdraws_prompt.emit("askpass-withdrawn", id);
-                },
-            );
-            let cwd = std::env::current_dir().unwrap_or_default();
-            on_launch(app.handle(), &cli::args(), &cwd.to_string_lossy(), false);
-            Ok(())
-        })
-        .invoke_handler(tauri::generate_handler![
+/// The command handler: every command that needs no AppHandle, then `$app`, those that do. The
+/// screenshot bridge (`ipc_bridge`) runs on Tauri's mock runtime, which an AppHandle of the app's
+/// runtime can't come from, so it passes none.
+macro_rules! commands {
+    ($($app:ident),*) => {
+        tauri::generate_handler![
             // status, diff and commit
             status,
             file_diff,
@@ -743,10 +715,7 @@ pub fn run() {
             save_index,
             summaries,
             repo_details,
-            fetch_repos,
-            pull_repos,
             cancel_op,
-            watch_repos,
             scan_repos,
             existing_dirs,
             path_exists,
@@ -765,12 +734,56 @@ pub fn run() {
             open_in_editor,
             terminal_choices,
             open_in_terminal,
-            load_config,
-            save_config,
             take_launches,
             cli_info,
-            install_cli
-        ])
+            $($app),*
+        ]
+    };
+}
+
+/// The app's commands, without a window, over HTTP on `addr`: the scripts in scripts/media run the
+/// real UI in a browser against it. See bridge.rs.
+#[cfg(feature = "screenshots")]
+pub fn ipc_bridge(addr: &str) {
+    bridge::serve(addr, commands!());
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    // started by git or ssh for a sign-in prompt: answer it through the running app and exit
+    if let Some(code) = askpass::helper() {
+        std::process::exit(code);
+    }
+    // SAFETY: before anything else starts (the askpass helper above exits); no other thread
+    // exists yet.
+    unsafe { env::clear_inherited_git_vars() };
+    env::extend_path();
+    // `stashwick .` from a terminal: check the path, start the app detached, return at once
+    if let Some(code) = cli::detach() {
+        std::process::exit(code);
+    }
+    // after `detach`: only the process that becomes the app needs it
+    env::load_shell_env();
+    tauri::Builder::default()
+        // first, so a second launch hands over its arguments and exits before anything else starts
+        .plugin(tauri_plugin_single_instance::init(|app, args, cwd| on_launch(app, &args, &cwd, true)))
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
+        .setup(|app| {
+            let (shows_prompt, withdraws_prompt) = (app.handle().clone(), app.handle().clone());
+            askpass::start(
+                move |p| {
+                    let _ = shows_prompt.emit("askpass", p);
+                },
+                move |id| {
+                    let _ = withdraws_prompt.emit("askpass-withdrawn", id);
+                },
+            );
+            let cwd = std::env::current_dir().unwrap_or_default();
+            on_launch(app.handle(), &cli::args(), &cwd.to_string_lossy(), false);
+            Ok(())
+        })
+        .invoke_handler(commands!(fetch_repos, pull_repos, watch_repos, load_config, save_config, install_cli))
         .run(tauri::generate_context!())
         .expect("error while running Stashwick");
 }

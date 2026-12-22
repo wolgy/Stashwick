@@ -49,12 +49,22 @@ src/components/          Sidebar, CommitView, DiffView, LogView (with LogBranchT
                          MergeTool, Panels, Overlays
 src/lib/i18n/            translations: t(), the English messages (en/) and one folder per language
 src-tauri/src/i18n.rs    msg!: backend messages for the user, sent as keys
+src-tauri/src/bridge.rs  the commands over HTTP for scripts/media (the README's pictures); only with --features screenshots
 ```
 
 ## Documentation
 
 - **`guide/README.md`** (English): what each feature does and how to use it, the keyboard shortcuts and notes. A new or changed feature is described here.
 - **`README.md` and its translations**: what Stashwick is, a short list of highlights, and how to install it. Change them only when a highlight changes, in every language.
+- **`media/`**: the READMEs' pictures, made by scripts from the real app on git/git, never by hand. After a change that shows in them, make them again (macOS or Linux, with `cargo` and `bun`):
+
+  ```sh
+  scripts/media/setup.sh           # once: git/git with two worktrees (one mid-merge) and two more repositories, in /tmp/stashwick-media
+  bun scripts/media/shoot.ts       # media/*.png, one per README highlight: the real UI in headless Chromium, clicked through like a user would
+  bun scripts/media/clip.ts        # media/worktree.svg: a worktree from start to finish, drawn in code from the demo repository
+  ```
+
+  Both run the app's own commands without a window through an IPC bridge (`src-tauri/src/bridge.rs`, the `screenshots` feature); `scripts/media/tauri-mock.js` stands in for the Tauri window in the browser. A failed scene leaves the page as it was in `/tmp/stashwick-media/failed.png`.
 
 ## Translations
 

@@ -65,6 +65,13 @@ jobs:
           git config --global user.email ci@example.com
           cargo test --lib
 
+      # the IPC bridge the README's pictures are made with (scripts/media) is not in the app: build it
+      # here, so a change to the commands can't break it unseen
+      - name: Screenshot bridge builds
+        if: startsWith(matrix.platform, 'ubuntu')
+        working-directory: src-tauri
+        run: cargo check --features screenshots --bin ipc-bridge
+
       # cargo test also writes the TypeScript types of the IPC structs (ts-rs): the committed ones
       # must be what the Rust code gives
       - name: Generated TypeScript types are up to date
