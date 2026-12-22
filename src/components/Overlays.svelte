@@ -200,40 +200,45 @@
       <div class="title">{d.title}</div>
       {#if d.message}<div class="msg">{d.message}</div>{/if}
       {#if d.detail}<pre class="detail mono selectable">{d.detail}</pre>{/if}
-      {#each d.fields ?? [] as f (f.key)}
-        <label class="field" class:check={f.type === 'checkbox'}>
-          {#if f.type === 'checkbox'}
-            <input type="checkbox" bind:checked={values[f.key]} />
-            <span>{f.label}</span>
-          {:else}
-            <span class="lbl">{f.label}</span>
-            {#if f.type === 'textarea'}
-              <textarea rows="5" bind:value={values[f.key]} placeholder={f.placeholder}></textarea>
-            {:else if f.type === 'folder'}
-              <span class="row folder">
-                <input class="grow" type="text" bind:value={values[f.key]} placeholder={f.placeholder} spellcheck="false" />
-                <button
-                  type="button"
-                  onclick={(e) => {
-                    e.preventDefault()
-                    browse(f.key, f.label)
-                  }}
-                >
-                  {t('common.browse')}
-                </button>
-              </span>
-            {:else if f.type === 'select'}
-              <select bind:value={values[f.key]}>
-                {#each f.options as o}<option value={o.value}>{o.label}</option>{/each}
-              </select>
-            {:else if f.type === 'password'}
-              <input type="password" bind:value={values[f.key]} placeholder={f.placeholder} autocomplete="off" />
-            {:else}
-              <input type="text" bind:value={values[f.key]} placeholder={f.placeholder} spellcheck="false" />
-            {/if}
-          {/if}
-        </label>
-      {/each}
+      {#if d.fields?.length}
+        <!-- scrolls on its own so the buttons stay on screen with many fields -->
+        <div class="fields">
+          {#each d.fields ?? [] as f (f.key)}
+            <label class="field" class:check={f.type === 'checkbox'}>
+              {#if f.type === 'checkbox'}
+                <input type="checkbox" bind:checked={values[f.key]} />
+                <span>{f.label}</span>
+              {:else}
+                <span class="lbl">{f.label}</span>
+                {#if f.type === 'textarea'}
+                  <textarea rows="5" bind:value={values[f.key]} placeholder={f.placeholder}></textarea>
+                {:else if f.type === 'folder'}
+                  <span class="row folder">
+                    <input class="grow" type="text" bind:value={values[f.key]} placeholder={f.placeholder} spellcheck="false" />
+                    <button
+                      type="button"
+                      onclick={(e) => {
+                        e.preventDefault()
+                        browse(f.key, f.label)
+                      }}
+                    >
+                      {t('common.browse')}
+                    </button>
+                  </span>
+                {:else if f.type === 'select'}
+                  <select bind:value={values[f.key]}>
+                    {#each f.options as o}<option value={o.value}>{o.label}</option>{/each}
+                  </select>
+                {:else if f.type === 'password'}
+                  <input type="password" bind:value={values[f.key]} placeholder={f.placeholder} autocomplete="off" />
+                {:else}
+                  <input type="text" bind:value={values[f.key]} placeholder={f.placeholder} spellcheck="false" />
+                {/if}
+              {/if}
+            </label>
+          {/each}
+        </div>
+      {/if}
       <div class="buttons">
         {#if d.cancel !== null}<button onclick={() => close(false)}>{d.cancel ?? t('common.cancel')}</button>{/if}
         {#if d.alt}<button class={d.alt.danger ? 'danger' : ''} onclick={() => close(true, true)}>{d.alt.label}</button>{/if}
@@ -337,6 +342,7 @@
   .dialog {
     width: 460px;
     max-width: 92vw;
+    max-height: 82vh;
     background: var(--panel);
     border: 1px solid var(--border2);
     border-radius: 8px;
@@ -363,6 +369,16 @@
     padding: 6px 8px;
     margin: 0;
     white-space: pre-wrap;
+  }
+  .fields {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-height: 0;
+    overflow-y: auto;
+    /* room for the focus ring, which the scroll container would clip */
+    margin: -2px;
+    padding: 2px;
   }
   .field {
     display: flex;
