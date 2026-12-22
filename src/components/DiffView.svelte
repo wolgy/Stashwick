@@ -510,7 +510,7 @@
            bar then holds the buttons it speaks of) but keeps its place: if the lines moved up under
            the mouse on the press that selects the first one, a drag would start on the next line -->
       {#if selectable}
-        <div class="tip dim" class:off={selected.size > 0}>{t('diff.selectTip')}</div>
+        <div class="select-tip dim" class:off={selected.size > 0}>{t('diff.selectTip')}</div>
       {/if}
       {#each diff.hunks as h, hi}
         {@const gap = drawn.gaps[hi]}
@@ -835,7 +835,7 @@
   .empty-cell {
     background: repeating-linear-gradient(135deg, transparent 0 4px, var(--border) 4px 5px);
   }
-  .tip {
+  .select-tip {
     font-family: var(--ui);
     font-size: 11.5px;
     padding: 4px 10px;
@@ -843,7 +843,7 @@
     left: 0;
     user-select: none;
   }
-  .tip.off {
+  .select-tip.off {
     visibility: hidden;
   }
   /* changed images: the versions side by side, each scaled down to fit its half, never up */
