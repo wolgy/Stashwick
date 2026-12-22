@@ -105,11 +105,17 @@
     file = f
     await diffLoad.run(
       // the sides the list was made from, so the diff matches it even if refs moved
-      api.compareFileDiff(c.repo, fs.base, fs.b, f.path, f.origPath),
+      api.compareFileDiff(c.repo, fs.base, fs.b, f.path, f.origPath, app.config.settings.ignoreWhitespace),
       (d) => (diff = d),
       (e) => (diff = noteDiff(String(e))),
     )
   }
+
+  // Ignore Whitespace was switched: the file shown is read again
+  $effect(() => {
+    app.config.settings.ignoreWhitespace
+    untrack(() => file && openFile(file, true))
+  })
 
   // ───── header ─────
   function setMode(m: CompareMode) {
@@ -350,6 +356,7 @@
           {diff}
           mode="readonly"
           title={file ? fileLabel(file) : ''}
+          canIgnoreSpace
           blameSides={file && files && cmp
             ? {
                 old:

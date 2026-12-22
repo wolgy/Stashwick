@@ -1,5 +1,6 @@
 <script lang="ts">
   import Icon from './Icon.svelte'
+  import { untrack } from 'svelte'
   import { api, noteDiff, type ChangedFile, type FileDiff, type StashAction, type StashContent, type StashEntry } from '../lib/api'
   import { app, repo, op, confirm, dialog } from '../lib/store.svelte'
   import { stashChanges } from '../lib/actions'
@@ -110,11 +111,16 @@
     file = f
     diff = null
     await diffLoad.run(
-      api.stashFileDiff(o.repo, o.hash, f.path, f.origPath),
+      api.stashFileDiff(o.repo, o.hash, f.path, f.origPath, app.config.settings.ignoreWhitespace),
       (d) => (diff = d),
       (e) => (diff = noteDiff(String(e))),
     )
   }
+  // Ignore Whitespace was switched: the file shown is read again
+  $effect(() => {
+    app.config.settings.ignoreWhitespace
+    untrack(() => file && openFile(file))
+  })
 </script>
 
 {#snippet stashButtons(s: StashEntry)}
@@ -162,7 +168,7 @@
       <div class="splitter" use:splitter={filesPane.drag}></div>
       <div class="diff">
         {#if file}
-          <DiffView {diff} mode="readonly" title={fileLabel(file)} />
+          <DiffView {diff} mode="readonly" title={fileLabel(file)} canIgnoreSpace />
         {/if}
       </div>
     </div>

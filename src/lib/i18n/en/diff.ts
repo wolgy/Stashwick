@@ -25,6 +25,15 @@ export default {
   openInEditorTip: 'Open the working-tree file in your editor',
   /** Tooltip of the greyed-out Open in Editor button: the file was deleted or renamed since */
   notInWorkingTree: 'The working tree has no such file',
+  /** Button, on or off: the diff leaves out lines that differ only in spaces and tabs */
+  ignoreWhitespace: 'Ignore Whitespace',
+  ignoreWhitespaceTip: 'Leave out lines that differ only in spaces and tabs',
+  /** the same tooltip where lines can be staged */
+  ignoreWhitespaceStagingTip: "Leave out lines that differ only in spaces and tabs; lines and hunks can't be staged meanwhile",
+  /** above the diff, instead of selectTip, while whitespace is ignored */
+  ignoringTip: 'Whitespace is ignored: to stage or roll back lines, turn Ignore Whitespace off.',
+  /** instead of a diff: ignoring whitespace leaves no changed line */
+  onlyWhitespace: 'Only whitespace changed',
   showWholeFileTip: 'Show the whole file',
   foldUnchangedTip: 'Fold the unchanged lines',
   showWholeFile: 'Show Whole File',

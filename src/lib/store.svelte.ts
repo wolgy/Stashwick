@@ -60,6 +60,8 @@ export interface Settings {
    * filter the Log on it, or nothing (double-click checks out either way) */
   treeClick: 'jump' | 'filter' | 'none'
   theme: 'auto' | 'dark' | 'light'
+  /** diffs leave out lines that differ only in whitespace (switched in the diff viewer) */
+  ignoreWhitespace: boolean
   /** show changed files as a directory tree instead of a flat list */
   groupByDir: boolean
   /**
@@ -124,6 +126,7 @@ const defaultConfig = (): Config => ({
     logTagLabels: false,
     treeClick: 'jump',
     theme: 'auto',
+    ignoreWhitespace: false,
     groupByDir: false,
     hiddenWorktreeDirs: '',
     watchFiles: true,

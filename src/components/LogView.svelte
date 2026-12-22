@@ -479,11 +479,16 @@
     diffFile = f
     fileDiff = null
     await fileLoad.run(
-      api.commitFileDiff(r, detail.hash, detail.parents, f.path, f.origPath),
+      api.commitFileDiff(r, detail.hash, detail.parents, f.path, f.origPath, app.config.settings.ignoreWhitespace),
       (d) => (fileDiff = d),
       (e) => (fileDiff = noteDiff(String(e))),
     )
   }
+  // Ignore Whitespace was switched: the file shown is read again
+  $effect(() => {
+    app.config.settings.ignoreWhitespace
+    untrack(() => diffFile && openFile(diffFile))
+  })
   function stepFile(d: number) {
     if (detail && diffFile) commitDetails?.step(d)
   }
@@ -897,6 +902,7 @@
           diff={fileDiff}
           mode="readonly"
           title={fileLabel(diffFile)}
+          canIgnoreSpace
           blameSides={detail && repo() ? commitFileSides(repo()!, diffFile, detail.hash, detail.parents) : undefined}
           editFile={repo() ? { repo: repo()!, path: diffFile.path } : null}
         />

@@ -4,7 +4,7 @@
   import type { Gap } from '../lib/bindings/Gap'
   import type { ImageSide } from '../lib/bindings/ImageSide'
   import { showInLog } from '../lib/actions'
-  import { openInEditor } from '../lib/store.svelte'
+  import { app, openInEditor, saveConfig } from '../lib/store.svelte'
   import { flagStore, short, fmtDate, fmtSize } from '../lib/ui'
   import { counted, t } from '../lib/i18n'
   import { blameDate, blameShades } from '../lib/blame'
@@ -18,6 +18,7 @@
     diff,
     mode = 'readonly',
     title = '',
+    canIgnoreSpace = false,
     onApply,
     blameSides,
     editFile,
@@ -25,6 +26,8 @@
     diff: FileDiff | null
     mode?: Mode
     title?: string
+    /** the diff is loaded with the `ignoreWhitespace` setting, which this view then switches */
+    canIgnoreSpace?: boolean
     onApply?: (action: Action, sel: { hunk: number; line: number }[]) => void
     /**
      * the files on the two sides of the diff, for its Annotate button (git blame of each side, shown
@@ -66,6 +69,14 @@
   async function openEditFile() {
     const f = editFile
     if (f && (await checkEditFile())) openInEditor([f.path], f.repo)
+  }
+
+  // ───── ignore whitespace ─────
+  /** lines that differ only in whitespace are left out (not for an untracked file, which is all new) */
+  const ignoring = $derived(canIgnoreSpace && app.config.settings.ignoreWhitespace && !diff?.untracked)
+  function toggleIgnoring() {
+    app.config.settings.ignoreWhitespace = !app.config.settings.ignoreWhitespace
+    saveConfig()
   }
 
   // ───── annotations (git blame of each side) ─────
@@ -215,7 +226,9 @@
   const isChange = (l: DiffLine) => l.kind === '+' || l.kind === '-'
   const changeKeys = $derived((diff?.hunks ?? []).flatMap((h, hi) => h.lines.flatMap((l, li) => (isChange(l) ? [key(hi, li)] : []))))
   // an untracked file's lines too: staging them marks the file intent-to-add first (backend)
-  const selectable = $derived(mode !== 'readonly' && !!onApply)
+  const stageable = $derived(mode !== 'readonly' && !!onApply)
+  // not while whitespace is ignored: these lines aren't those of the diff that would be staged
+  const selectable = $derived(stageable && !ignoring)
   const stats = $derived.by(() => {
     let a = 0
     let d = 0
@@ -361,7 +374,9 @@
     {@const ch = !!c.at && selectable && isChange(c.line)}
     <td class="gut" class:r={side === 1} class:sel class:clickable={ch} class:mark={ch} {...gutHandlers(c.at, ch)}>{no ?? ''}</td>
     {@render annCell(side === 0 ? 'old' : 'new', no)}
-    <td class="code {lineClass(c.d)}" class:selrow={sel}>{@render code(c.line.text, c.d)}</td>
+    <td class="code {lineClass(c.d)}" class:selrow={sel}>
+      {@render code(c.line.text, c.d)}
+    </td>
   {:else}
     <td class="gut empty-cell" class:r={side === 1}></td>{#if annotating}<td class="ann-c empty-cell"></td>{/if}<td class="code empty-cell"
     ></td>
@@ -465,6 +480,17 @@
         {t('diff.openInEditor')}
       </button>
     {/if}
+    {#if canIgnoreSpace && diff && !diff.untracked && !diff.binary && !diff.image && !diff.tooLarge && !diff.note}
+      <button
+        class="flat fold-toggle"
+        class:on={ignoring}
+        aria-pressed={ignoring}
+        onclick={toggleIgnoring}
+        title={stageable ? t('diff.ignoreWhitespaceStagingTip') : t('diff.ignoreWhitespaceTip')}
+      >
+        {t('diff.ignoreWhitespace')}
+      </button>
+    {/if}
     {#if diff?.gaps && diff.hunks.length}
       <button
         class="flat fold-toggle"
@@ -503,7 +529,9 @@
           ? t('diff.modeChanged')
           : diff.header.some((h) => h.startsWith('rename from'))
             ? t('diff.renamedNoChanges')
-            : t('diff.noContentChanges')}
+            : ignoring
+              ? t('diff.onlyWhitespace')
+              : t('diff.noContentChanges')}
       </div>
     {:else}
       <!-- at the top, where it is seen before scrolling. Once lines are selected it is hidden (the
@@ -511,6 +539,8 @@
            the mouse on the press that selects the first one, a drag would start on the next line -->
       {#if selectable}
         <div class="tip dim" class:off={selected.size > 0}>{t('diff.selectTip')}</div>
+      {:else if stageable}
+        <div class="tip dim">{t('diff.ignoringTip')}</div>
       {/if}
       {#each diff.hunks as h, hi}
         {@const gap = drawn.gaps[hi]}
@@ -652,6 +682,9 @@
   .fold-toggle {
     font-size: 12px;
     padding: 2px 8px;
+  }
+  .fold-toggle.on {
+    background: var(--sel);
   }
   .hunk-head.thin {
     height: 6px;

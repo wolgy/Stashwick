@@ -130,7 +130,8 @@
       diffKey = ''
       return
     }
-    const key = `${r}\0${entryKey(e)}\0${e.f.index}${e.f.worktree}\0${e.f.origPath ?? ''}`
+    const ignoreSpace = app.config.settings.ignoreWhitespace
+    const key = `${r}\0${entryKey(e)}\0${e.f.index}${e.f.worktree}\0${e.f.origPath ?? ''}\0${ignoreSpace}`
     if (
       key === diffKey &&
       diff &&
@@ -147,7 +148,15 @@
       return
     }
     diffLoad.run(
-      api.fileDiff(r, e.f.path, e.f.origPath, e.group === 'staged', e.group === 'untracked', untrack(() => diff?.fingerprint) || null),
+      api.fileDiff(
+        r,
+        e.f.path,
+        e.f.origPath,
+        e.group === 'staged',
+        e.group === 'untracked',
+        untrack(() => diff?.fingerprint) || null,
+        ignoreSpace,
+      ),
       (d) => {
         // skip identical reloads (background polling) so the view doesn't flicker
         if (diff && d.fingerprint && d.fingerprint === diff.fingerprint && d.hunks.length === diff.hunks.length) return
@@ -606,6 +615,7 @@
         : selectedEntry?.group === 'changes' || selectedEntry?.group === 'untracked'
           ? 'unstaged'
           : 'readonly'}
+      canIgnoreSpace
       title={selectedEntry
         ? `${selectedEntry.f.path}  ·  ${selectedEntry.group === 'staged' ? t('commit.diffStaged') : selectedEntry.group === 'untracked' ? t('commit.diffUntracked') : selectedEntry.group === 'conflicts' ? t('commit.diffConflict') : t('commit.diffUnstaged')}`
         : ''}

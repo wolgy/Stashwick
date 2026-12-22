@@ -21,7 +21,7 @@
   import { onDestroy } from 'svelte'
 
   // ───── the edits: a copy of the settings, written back on Save only ─────
-  /** the settings this panel edits; the others (logOrder, groupByDir) are changed elsewhere */
+  /** the settings this panel edits; the others (logOrder, groupByDir, ignoreWhitespace) are changed elsewhere */
   const FIELDS = [
     'gitPath',
     'editor',

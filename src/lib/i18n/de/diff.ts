@@ -20,6 +20,12 @@ export default {
   openInEditor: 'Im Editor öffnen',
   openInEditorTip: 'Die Datei im Arbeitsverzeichnis in deinem Editor öffnen',
   notInWorkingTree: 'Das Arbeitsverzeichnis hat keine solche Datei',
+  ignoreWhitespace: 'Leerraum ignorieren',
+  ignoreWhitespaceTip: 'Zeilen weglassen, die sich nur in Leerzeichen und Tabs unterscheiden',
+  ignoreWhitespaceStagingTip:
+    'Zeilen weglassen, die sich nur in Leerzeichen und Tabs unterscheiden; so lange lassen sich keine Zeilen oder Hunks stagen',
+  ignoringTip: 'Leerraum wird ignoriert: Um Zeilen zu stagen oder zu verwerfen, schalte „Leerraum ignorieren“ aus.',
+  onlyWhitespace: 'Nur Leerraum geändert',
   showWholeFileTip: 'Die ganze Datei anzeigen',
   foldUnchangedTip: 'Unveränderte Zeilen einklappen',
   showWholeFile: 'Ganze Datei anzeigen',
