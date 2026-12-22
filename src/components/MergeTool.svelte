@@ -46,6 +46,14 @@
   function close() {
     app.mergeFile = null
   }
+  /** Escape closes it like the other full-window views; while a chunk's text is being edited, it
+   * ends the editing first. Nothing is written until Save. */
+  function onWindowKey(e: KeyboardEvent) {
+    if (!app.mergeFile || app.dialog || app.menu || e.key !== 'Escape') return
+    e.preventDefault()
+    if (editing !== null) editing = null
+    else close()
+  }
 
   function resolve(i: number, r: Resolution) {
     const c = chunks[i]
@@ -89,6 +97,8 @@
   const lines = (arr: string[]) => arr.map((l) => l.replace(/\r?\n$/, ''))
   const COLLAPSE = 8
 </script>
+
+<svelte:window onkeydown={onWindowKey} />
 
 {#if app.mergeFile}
   <div class="back">
