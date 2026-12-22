@@ -271,8 +271,8 @@ cmd_mut!(delete_remote_tag(remote: String, name: String) -> String => |r| git::d
 cmd_cancellable!(fetch() -> String => |r| git::fetch(r));
 cmd_mut!(pull(rebase: bool) -> String => |r| git::pull(r, rebase));
 cmd_mut!(pull_branch(name: String, kind: git::BranchScope, rebase: bool) -> String => |r| git::pull_branch(r, &name, kind, rebase));
-cmd_cancellable!(push(branch: Option<String>, force: bool, tags: bool, expected: Option<String>) -> String
-    => |r| git::push(r, branch.as_deref(), force, tags, expected.as_deref()));
+cmd_cancellable!(push(branch: Option<String>, tags: bool, expected: Option<String>) -> String
+    => |r| git::push(r, branch.as_deref(), tags, expected.as_deref()));
 // fetches the branch a push goes to: changes its remote-tracking branch
 cmd_cancellable!(push_diagnosis(branch: Option<String>) -> git::PushDiagnosis => |r| git::push_diagnosis(r, branch.as_deref()));
 cmd!(stash_list() -> Vec<git::StashEntry> => |r| git::stash_list(r));

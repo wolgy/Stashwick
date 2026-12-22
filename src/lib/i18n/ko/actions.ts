@@ -59,7 +59,7 @@ export default {
   pushForce: '강제 푸시(--force-with-lease)',
   pushTags: '주석 태그 푸시(--follow-tags)',
   forcePush: '강제 푸시',
-  forcePushConfirm: '{branch}을(를) 강제 푸시할까요? 로컬 브랜치에 없는 원격 커밋은 사라집니다(--force-with-lease로 보호됨).',
+  forcePushConfirm: { other: '{target}에 {branch}에 없는 커밋이 {count}개 있습니다(아래).' },
   pushed: '{branch}을(를) 푸시했습니다',
   pushRejectedTitle: '{branch} 푸시가 거부됨',
   pushServerRefused: '서버가 푸시를 거부했습니다. 무엇을 받아들일지는 서버가 정하므로 강제 푸시로도 해결되지 않습니다. 서버의 응답:',

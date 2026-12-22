@@ -65,8 +65,11 @@ export default {
   pushForce: 'Forcer le push (--force-with-lease)',
   pushTags: 'Pousser les tags annotés (--follow-tags)',
   forcePush: 'Forcer le push',
-  forcePushConfirm:
-    'Forcer le push de {branch} ? Les commits distants absents de votre branche seront perdus (protégé par --force-with-lease).',
+  forcePushConfirm: {
+    one: '{target} contient {count} commit que {branch} n’a pas (ci-dessous).',
+    many: '{target} contient {count} commits que {branch} n’a pas (ci-dessous).',
+    other: '{target} contient {count} commits que {branch} n’a pas (ci-dessous).',
+  },
   pushed: '{branch} poussée',
   pushRejectedTitle: 'Push de {branch} rejeté',
   pushServerRefused:

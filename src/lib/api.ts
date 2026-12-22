@@ -277,10 +277,11 @@ export const api = {
   fetch: (repo: string, cancel?: number) => call<string>('fetch', { repo, cancel }),
   pull: (repo: string, rebase: boolean) => call<string>('pull', { repo, rebase }),
   pullBranch: (repo: string, name: string, kind: BranchScope, rebase: boolean) => call<string>('pull_branch', { repo, name, kind, rebase }),
-  /** `expected`: force push only if the remote branch is still at this commit (PushDiagnosis.remoteTip) */
-  push: (repo: string, branch: string | null, force: boolean, tags: boolean, expected: string | null = null, cancel?: number) =>
-    call<string>('push', { repo, branch, force, tags, expected, cancel }),
-  /** fetches the branch a push of `branch` (null = current) goes to and compares: why a push was rejected */
+  /** `expected`: a force push, done only if the remote branch is still at this commit (PushDiagnosis.remoteTip) */
+  push: (repo: string, branch: string | null, tags: boolean, expected: string | null = null, cancel?: number) =>
+    call<string>('push', { repo, branch, tags, expected, cancel }),
+  /** fetches the branch a push of `branch` (null = current) goes to and compares: why a push was
+   * rejected, or what a force push would delete */
   pushDiagnosis: (repo: string, branch: string | null, cancel?: number) => call<PushDiagnosis>('push_diagnosis', { repo, branch, cancel }),
   stashList: (repo: string) => call<StashEntry[]>('stash_list', { repo }),
   /** hash: StashEntry.hash */

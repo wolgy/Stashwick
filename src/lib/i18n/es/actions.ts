@@ -65,8 +65,11 @@ export default {
   pushForce: 'Push forzado (--force-with-lease)',
   pushTags: 'Enviar etiquetas anotadas (--follow-tags)',
   forcePush: 'Push forzado',
-  forcePushConfirm:
-    '¿Hacer push forzado de {branch}? Se perderán los commits remotos que no estén en tu rama (protegido por --force-with-lease).',
+  forcePushConfirm: {
+    one: '{target} tiene {count} commit que {branch} no tiene (abajo).',
+    many: '{target} tiene {count} commits que {branch} no tiene (abajo).',
+    other: '{target} tiene {count} commits que {branch} no tiene (abajo).',
+  },
   pushed: 'Push de {branch} completado',
   pushRejectedTitle: 'Push de {branch} rechazado',
   pushServerRefused: 'El servidor rechazó el push. Un push forzado no ayudaría: el servidor decide qué acepta. Su respuesta:',

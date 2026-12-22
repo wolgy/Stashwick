@@ -84,7 +84,11 @@ export default {
   pushTags: 'Push annotated tags (--follow-tags)',
   /** dialog title and button */
   forcePush: 'Force Push',
-  forcePushConfirm: 'Force push {branch}? Remote commits not in your branch will be lost (protected by --force-with-lease).',
+  /** confirms a force push; {target}: the remote branch, e.g. origin/main; its commits are listed below */
+  forcePushConfirm: {
+    one: "{target} has {count} commit that {branch} doesn't have (below).",
+    other: "{target} has {count} commits that {branch} doesn't have (below).",
+  },
   pushed: 'Pushed {branch}',
   /** dialog when the remote refused a push */
   pushRejectedTitle: 'Push of {branch} Rejected',
@@ -97,7 +101,7 @@ export default {
     one: "{target} has {count} commit that {branch} doesn't have (below), so the push was rejected.",
     other: "{target} has {count} commits that {branch} doesn't have (below), so the push was rejected.",
   },
-  /** a force push (--force-with-lease) was refused because the remote branch moved since the last fetch */
+  /** a force push was refused because the remote branch moved since it was last looked at */
   pushStaleLease: {
     one: "{target} changed after it was last fetched: it has {count} commit that {branch} doesn't have (below). The force push was stopped so that it doesn't delete it unseen.",
     other:

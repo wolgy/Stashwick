@@ -59,7 +59,7 @@ export default {
   pushForce: '強制プッシュ (--force-with-lease)',
   pushTags: '注釈付きタグをプッシュ (--follow-tags)',
   forcePush: '強制プッシュ',
-  forcePushConfirm: '{branch} を強制プッシュしますか? ブランチにないリモートのコミットは失われます (--force-with-lease で保護されます)。',
+  forcePushConfirm: { other: '{target} には {branch} にないコミットが {count} 件あります (下記)。' },
   pushed: '{branch} をプッシュしました',
   pushRejectedTitle: '{branch} のプッシュが拒否されました',
   pushServerRefused:

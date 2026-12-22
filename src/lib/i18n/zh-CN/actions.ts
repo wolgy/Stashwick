@@ -57,7 +57,7 @@ export default {
   pushForce: '强制推送 (--force-with-lease)',
   pushTags: '推送附注标签 (--follow-tags)',
   forcePush: '强制推送',
-  forcePushConfirm: '强制推送 {branch}？远程中不在你分支上的提交将会丢失（受 --force-with-lease 保护）。',
+  forcePushConfirm: { other: '{target} 上有 {count} 个 {branch} 没有的提交（见下方）。' },
   pushed: '已推送 {branch}',
   pushRejectedTitle: '{branch} 的推送被拒绝',
   pushServerRefused: '服务器拒绝了这次推送。强制推送也无济于事：接受什么由服务器决定。服务器的答复：',

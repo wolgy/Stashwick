@@ -60,8 +60,10 @@ export default {
   pushForce: 'Force-Push (--force-with-lease)',
   pushTags: 'Annotierte Tags pushen (--follow-tags)',
   forcePush: 'Force-Push',
-  forcePushConfirm:
-    'Force-Push für {branch}? Commits auf dem Remote, die nicht in deinem Branch sind, gehen verloren (geschützt durch --force-with-lease).',
+  forcePushConfirm: {
+    one: '{target} hat {count} Commit, der {branch} fehlt (unten).',
+    other: '{target} hat {count} Commits, die {branch} fehlen (unten).',
+  },
   pushed: '{branch} gepusht',
   pushRejectedTitle: 'Push von {branch} abgelehnt',
   pushServerRefused:

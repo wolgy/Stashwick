@@ -242,18 +242,50 @@ export async function pushDialog(branch: string | null = null, presetForce = fal
     ok: t('actions.push'),
   })
   if (!res) return false
-  if (res.force && !(await confirm(t('actions.forcePush'), t('actions.forcePushConfirm', { branch: br }), t('actions.forcePush'), true)))
-    return false
-  return pushOp(branch, br, !!res.force, !!res.tags)
+  return res.force ? forcePush(branch, br, !!res.tags) : pushOp(branch, br, !!res.tags)
 }
+
+/**
+ * Force push `br` from the Push dialog: the remote branch is fetched, and the commits a force push
+ * deletes from it are listed for the user to confirm (nothing to confirm when there are none). The
+ * push is pinned to that fetched tip, not to the remote-tracking branch, which Fetch All or
+ * another program may have moved to commits the user never saw.
+ */
+async function forcePush(branch: string | null, br: string, tags: boolean): Promise<boolean> {
+  const d = await diagnosePush(branch, br)
+  if (!d) return false
+  if (d.remoteOnlyCount) {
+    const p = { target: d.target, branch: br, count: d.remoteOnlyCount }
+    const message = t('actions.forcePushConfirm', p) + '\n\n' + forceHint(d, br)
+    if (!(await confirm(t('actions.forcePush'), message, t('actions.forcePush'), true, remoteOnlyText(d)))) return false
+  }
+  return pushOp(branch, br, tags, d.remoteTip)
+}
+
+/** Fetch the remote branch a push of `br` goes to and compare (api.pushDiagnosis). */
+const diagnosePush = (branch: string | null, br: string) =>
+  op(t('actions.opPushDiagnose', { branch: br }), (x, cancel) => api.pushDiagnosis(x, branch, cancel), { cancellable: true })
+
+/** The commits only the remote branch has, one per line with their authors. */
+function remoteOnlyText(d: PushDiagnosis) {
+  const more = d.remoteOnlyCount - d.remoteOnly.length
+  return (
+    d.remoteOnly.map((c) => `${short(c.hash)}  ${c.author}  ${c.subject}`).join('\n') +
+    (more > 0 ? '\n' + t('actions.pushMoreCommits', { count: more }) : '')
+  )
+}
+
+/** What a force push of `br` does to the commits only the remote branch has: all the user's own, or others' too. */
+const forceHint = (d: PushDiagnosis, br: string) =>
+  t(d.allMine ? 'actions.pushHintForceMine' : 'actions.pushHintForceTheirs', { target: d.target, branch: br })
 
 /** The push rejections the push flow explains in a dialog instead of an error toast (pushRejected). */
 const PUSH_REJECTED: ErrorCode[] = ['push-diverged', 'push-stale-lease', 'push-remote-rejected']
 
-/** Push `branch` (null = current; `br` its name); `expected`: the lease of a force push (api.push).
+/** Push `branch` (null = current; `br` its name); `expected`: a force push, pinned to that commit (api.push).
  *  Whether it was pushed, here or by a Force Push from the rejection dialog. */
-async function pushOp(branch: string | null, br: string, force: boolean, tags: boolean, expected: string | null = null): Promise<boolean> {
-  const out = await opOutcome(t('actions.pushTitle', { branch: br }), (x, cancel) => api.push(x, branch, force, tags, expected, cancel), {
+async function pushOp(branch: string | null, br: string, tags: boolean, expected: string | null = null): Promise<boolean> {
+  const out = await opOutcome(t('actions.pushTitle', { branch: br }), (x, cancel) => api.push(x, branch, tags, expected, cancel), {
     success: t('actions.pushed', { branch: br }),
     cancellable: true,
     expect: PUSH_REJECTED,
@@ -275,31 +307,26 @@ async function pushRejected(branch: string | null, br: string, tags: boolean, er
     await dialog({ title, message: t('actions.pushServerRefused'), detail: err, ok: t('common.close'), cancel: null })
     return false
   }
-  const d = await op(t('actions.opPushDiagnose', { branch: br }), (x, cancel) => api.pushDiagnosis(x, branch, cancel), {
-    cancellable: true,
-  })
+  const d = await diagnosePush(branch, br)
   if (!d) return false
   const rebase = app.config.settings.pullRebase
-  const canPull = br === app.status?.branch
+  // no tip: the branch was deleted from the remote meanwhile
+  const canPull = br === app.status?.branch && !!d.remoteTip
   const canForce = !d.protected
-  const more = d.remoteOnlyCount - d.remoteOnly.length
-  const detail =
-    d.remoteOnly.map((c) => `${short(c.hash)}  ${c.author}  ${c.subject}`).join('\n') +
-    (more > 0 ? '\n' + t('actions.pushMoreCommits', { count: more }) : '')
   const pullLabel = t(rebase ? 'actions.opPullRebase' : 'actions.opPullMerge')
   const force = { label: t('actions.forcePush'), danger: true }
   const main = canPull ? { label: pullLabel } : canForce ? force : null
   const r = await dialog({
     title,
     message: rejectionText(d, code, br, canPull, rebase),
-    detail: detail || undefined,
+    detail: remoteOnlyText(d) || undefined,
     ok: main?.label ?? t('common.close'),
     danger: main === force,
     cancel: main ? undefined : null,
     alt: canPull && canForce ? force : undefined,
   })
   if (!r || !main) return false
-  if (r.alt || main === force) return pushOp(branch, br, true, tags, d.remoteTip)
+  if (r.alt || main === force) return pushOp(branch, br, tags, d.remoteTip)
   // the branch pushed to, which may not be the upstream (a new branch whose name was taken)
   const target = app.branches.find((b) => b.kind === 'remote' && b.name === d.target)
   await (target ? pullBranch(target) : pull())
@@ -316,10 +343,10 @@ function rejectionText(d: PushDiagnosis, code: ErrorCode, br: string, canPull: b
   let pullHint: string
   if (!canPull) pullHint = t('actions.pushHintCheckout', p)
   else pullHint = t(rebase ? 'actions.pushHintPullRebase' : 'actions.pushHintPullMerge', p)
-  let forceHint = ''
-  if (d.protected) forceHint = t('be.protect.forcePush', { branch: d.target })
-  else if (d.remoteOnlyCount) forceHint = t(d.allMine ? 'actions.pushHintForceMine' : 'actions.pushHintForceTheirs', p)
-  return [why, pullHint, forceHint].filter(Boolean).join('\n\n')
+  let force = ''
+  if (d.protected) force = t('be.protect.forcePush', { branch: d.target })
+  else if (d.remoteOnlyCount) force = forceHint(d, br)
+  return [why, pullHint, force].filter(Boolean).join('\n\n')
 }
 
 /** Whether `name` is a protected remote branch (a remote's main, master or default branch, e.g. origin/main). */

@@ -384,11 +384,10 @@ async function cleanUpAfterFinish(path: string, c: FinishChoice, result: FinishR
     if (ok !== undefined) done.push(t('actions.doneDeleted', { branch }))
   }
   if (c.push) {
-    const ok = await op(
-      t('actions.pushTitle', { branch: target }),
-      (_, cancel) => api.push(at ?? path, target, false, false, null, cancel),
-      { affects, cancellable: true },
-    )
+    const ok = await op(t('actions.pushTitle', { branch: target }), (_, cancel) => api.push(at ?? path, target, false, null, cancel), {
+      affects,
+      cancellable: true,
+    })
     if (ok !== undefined) done.push(t('actions.donePushed', { branch: target }))
   }
   toast('success', done.join(', '))
