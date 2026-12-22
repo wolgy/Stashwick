@@ -72,7 +72,7 @@ try {
     await page.addInitScript(pickFolder, many)
     await page.goto(devUrl)
     await page.evaluate(loadModules)
-    if (selfTest) await page.addStyleTag({ content: '.dialog { max-height: none !important } .fields { overflow: visible !important }' })
+    if (selfTest) await page.addStyleTag({ content: '.dialog { max-height: none !important } .content { overflow: visible !important }' })
     for (const scene of scenes) {
       if (selfTest ? scene.name !== 'dialog: scan folder' : only && !scene.name.includes(only)) continue
       try {

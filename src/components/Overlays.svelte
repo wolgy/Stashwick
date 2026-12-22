@@ -31,7 +31,8 @@
       const el =
         dlgEl?.querySelector<HTMLElement>('input[type=text],input[type=password],input:not([type]),textarea,select') ??
         dlgEl?.querySelector<HTMLElement>('button.ok')
-      el?.focus()
+      // a dialog too long for the window starts at its message, not scrolled down to the field
+      el?.focus({ preventScroll: true })
       if (el instanceof HTMLInputElement) el.select()
     })
   })
@@ -197,11 +198,11 @@
   <div class="backdrop">
     <div class="dialog" bind:this={dlgEl} role="dialog" aria-modal="true">
       <div class="title">{d.title}</div>
-      {#if d.message}<div class="msg">{d.message}</div>{/if}
-      {#if d.detail}<pre class="detail mono selectable">{d.detail}</pre>{/if}
-      {#if d.fields?.length}
-        <!-- scrolls on its own so the buttons stay on screen with many fields -->
-        <div class="fields">
+      {#if d.message || d.detail || d.fields?.length}
+        <!-- scrolls between the title and the buttons, which stay on screen however much there is -->
+        <div class="content">
+          {#if d.message}<div class="msg">{d.message}</div>{/if}
+          {#if d.detail}<pre class="detail mono selectable">{d.detail}</pre>{/if}
           {#each d.fields ?? [] as f (f.key)}
             <label class="field" class:check={f.type === 'checkbox'}>
               {#if f.type === 'checkbox'}
@@ -364,7 +365,7 @@
     margin: 0;
     white-space: pre-wrap;
   }
-  .fields {
+  .content {
     display: flex;
     flex-direction: column;
     gap: 10px;
@@ -373,6 +374,10 @@
     /* room for the focus ring, which the scroll container would clip */
     margin: -2px;
     padding: 2px;
+  }
+  /* it scrolls rather than squeeze what is in it */
+  .content > * {
+    flex: none;
   }
   .field {
     display: flex;
