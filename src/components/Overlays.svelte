@@ -60,7 +60,7 @@
       if (!menuEl) return
       const r = menuEl.getBoundingClientRect()
       menuPos = {
-        x: Math.min(m.x, window.innerWidth - r.width - 4),
+        x: Math.max(4, Math.min(m.x, window.innerWidth - r.width - 4)),
         y: m.y + r.height > window.innerHeight ? Math.max(4, m.y - r.height) : m.y,
       }
     })
@@ -68,20 +68,19 @@
 
   /**
    * Place a submenu when it appears: at its item's right, or its left when it goes past the right edge
-   * and less so there; moved up when it goes past the bottom, but not past the top (a submenu taller
-   * than the window scrolls). Focuses its first item when it was opened from the keyboard.
+   * and less so there; then moved as far as needed to be inside the window. It is placed in the window,
+   * not in the menu it belongs to, which cuts off what is outside it when it scrolls. Focuses its first
+   * item when it was opened from the keyboard.
    */
   function placeSub(sub: HTMLElement) {
     const W = window.innerWidth
     const H = window.innerHeight
-    if (sub.offsetHeight > H - 8) {
-      sub.style.maxHeight = `${H - 8}px`
-      sub.style.overflowY = 'auto'
-    }
     const r = sub.getBoundingClientRect()
     const item = sub.parentElement!.getBoundingClientRect()
-    if (r.right > W - 4 && 4 - (item.left - r.width) < r.right - (W - 4)) sub.classList.add('left')
-    if (r.bottom > H - 4) sub.style.top = `${Math.max(H - 4 - r.bottom, 4 - r.top) - 5}px`
+    const left = item.left - r.width
+    const x = item.right + r.width > W - 4 && 4 - left < item.right + r.width - (W - 4) ? left : item.right
+    sub.style.left = `${Math.max(4, Math.min(x, W - 4 - r.width))}px`
+    sub.style.top = `${Math.max(4, Math.min(item.top - 5, H - 4 - r.height))}px`
     if (sub.parentElement!.contains(document.activeElement)) focusFirst(sub)
   }
   const focusFirst = (sub: Element | null) => sub?.querySelector<HTMLElement>('.item:not(:disabled)')?.focus()
@@ -276,7 +275,12 @@
   .menu {
     position: fixed;
     z-index: 91;
+    /* as wide as its longest item, up to a limit: longer ones (branch names) wrap */
+    width: max-content;
     min-width: 200px;
+    max-width: min(560px, calc(100vw - 8px));
+    max-height: calc(100vh - 8px);
+    overflow-y: auto;
     background: var(--raised);
     border: 1px solid var(--border2);
     border-radius: 6px;
@@ -287,6 +291,8 @@
     display: flex;
     width: 100%;
     text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
     background: none;
     border: none;
     border-radius: 4px;
@@ -303,18 +309,6 @@
   .item.danger:hover {
     background: var(--danger);
     color: #fff;
-  }
-  .has-sub {
-    position: relative;
-  }
-  .sub {
-    position: absolute;
-    left: 100%;
-    top: -5px;
-  }
-  .sub.left {
-    left: auto;
-    right: 100%;
   }
   .item.open {
     background: var(--accent);
