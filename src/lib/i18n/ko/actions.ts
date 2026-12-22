@@ -178,11 +178,15 @@ export default {
     '{target}은(는) 어디에도 체크아웃되어 있지 않습니다. 리베이스와 fast-forward가 가능한 병합은 체크아웃을 건드리지 않고 브랜치를 직접 이동합니다. 병합 커밋이나 스쿼시는 먼저 메인 워크트리(현재 detached HEAD)에서 체크아웃합니다.',
   finishWhereMainProblem:
     '{target}은(는) 어디에도 체크아웃되어 있지 않습니다. 리베이스와 fast-forward가 가능한 병합은 체크아웃을 건드리지 않고 브랜치를 직접 이동합니다. 병합 커밋이나 스쿼시는 메인 워크트리에서 체크아웃해야 하지만 지금은 할 수 없습니다: {problem}.',
+  finishBranchWhere:
+    '그런 다음 {checkout}은(는) 대상 브랜치로 전환됩니다. 다른 워크트리에 대상 브랜치가 체크아웃되어 있으면 그곳에서 업데이트되며, {checkout}은(는) {branch}에 그대로 있고 {branch}은(는) 유지됩니다.',
   cantFinish: '지금은 {worktree}을(를) 마무리할 수 없습니다:\n\n{reasons}',
   finishWorktree: '워크트리 마무리',
+  finishBranch: '브랜치 마무리',
   openToCommit: '워크트리를 열어 커밋',
   noOtherBranch: '{branch}을(를) 병합할 다른 로컬 브랜치가 없습니다.',
   finishWorktreeTitle: '워크트리 {worktree} 마무리',
+  finishBranchTitle: '브랜치 {branch} 마무리',
   finishLand: {
     other: '{branch}({target}에 없는 커밋 {count}개)을(를) 대상 브랜치에 반영합니다:',
   },
@@ -192,7 +196,9 @@ export default {
   finishMethodsHelp:
     '• 병합: 대상이 체크아웃된 곳에서 git merge {branch}를 실행합니다.\n• 스쿼시: {branch}의 모든 변경 사항을 대상에 새 커밋 하나로 만들며, 이어서 메시지를 편집합니다. 이 경우 {branch}의 커밋 자체는 대상에 들어가지 않으므로 {branch}를 삭제하려면 -D(강제)가 필요합니다.\n• 리베이스 후 fast-forward: 이 워크트리에서 {branch}를 대상 위로 리베이스한 뒤 대상을 그 위치로 이동합니다.',
   finishConflictNote: '충돌이 나면 해결할 수 있도록 그 자리에서 멈춥니다(배너). 워크트리와 브랜치는 유지됩니다.',
+  finishBranchConflictNote: '충돌이 나면 해결할 수 있도록 그 자리에서 멈춥니다(배너). 브랜치는 유지됩니다.',
   targetBranch: '대상 브랜치',
+  chooseTarget: '대상 브랜치를 선택하세요.',
   baseBranchOption: '{branch}(기준 브랜치)',
   method: '방식',
   finishNoFf: '병합: 항상 병합 커밋 만들기(--no-ff)',
@@ -219,6 +225,7 @@ export default {
   opFinishSquash: '{worktree} 마무리: {branch}을(를) {target}에 스쿼시',
   opFinishRebase: '{worktree} 마무리: {branch}을(를) 리베이스 후 {target}에 fast-forward',
   finishStopped: '워크트리 마무리가 중단됨',
+  finishBranchStopped: '브랜치 마무리가 중단됨',
   stoppedRebase: '{worktree}에서 리베이스가 멈췄습니다(충돌: 자세한 내용은 콘솔 참고). 배너에서 해결하거나(충돌 해결… 후 계속) 중단하세요.',
   stoppedSquash:
     '{worktree}에서 스쿼시 병합이 멈췄습니다(충돌 또는 커밋 실패: 자세한 내용은 콘솔 참고). 배너에서 해결하거나(충돌 해결… 후 계속) 중단하세요.',
@@ -226,6 +233,8 @@ export default {
   stoppedAgain: '워크트리와 {branch}은(는) 유지됩니다. 해결한 뒤 워크트리 마무리를 다시 실행해 마무리하세요.',
   stoppedAgainRebase:
     '워크트리와 {branch}은(는) 유지됩니다. 해결한 뒤 워크트리 마무리를 다시 실행하면 {target}을(를) fast-forward하고 마무리합니다.',
+  stoppedOnTarget: '{branch}은(는) 유지되고 {target}은(는) 푸시되지 않습니다. 해결한 뒤 필요하면 직접 브랜치를 삭제하거나 푸시하세요.',
+  stoppedAgainBranch: '{branch}은(는) 유지됩니다. 해결한 뒤 브랜치 마무리를 다시 실행해 마무리하세요.',
   doneMerged: '{branch}을(를) {target}에 병합했습니다',
   doneSquashed: '{branch}을(를) {target}에 스쿼시했습니다',
   doneRebased: '{branch}을(를) 리베이스하고 {target}을(를) fast-forward했습니다',
@@ -281,6 +290,7 @@ export default {
   openInTerminal: '터미널에서 열기',
   reviewChanges: '변경 사항 리뷰',
   finishWorktreeEllipsis: '워크트리 마무리…',
+  finishBranchEllipsis: '브랜치 마무리…',
   openWorktreeNamed: "워크트리 '{worktree}' 열기",
   checkoutInNewWorktree: '새 워크트리에서 체크아웃…',
   deleteBranchAndWorktree: '브랜치와 워크트리 삭제…',

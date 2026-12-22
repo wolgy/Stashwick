@@ -1,4 +1,4 @@
-//! Finish Worktree: land a worktree's branch on its target branch.
+//! Finish Worktree / Finish Branch: land a checkout's branch on its target branch.
 
 use super::base::local_base;
 use super::compare::resolve_commit;
@@ -25,6 +25,10 @@ str_enum!(
 // checkout; a merge or squash commit needs a checkout, so T is checked out in the main worktree,
 // which must be clean (the dialog says so first). A conflict stops there: that checkout is left in
 // its merge / rebase state for the banner and the resolver, and nothing else is done.
+//
+// The main worktree can be finished too ("Finish Branch" in the UI, `FinishPlan::is_main`). It is
+// not removed: it is switched to T instead, so that B can be deleted. When another worktree has T,
+// git can't check it out twice: T is updated there and the main worktree stays on B, which is kept.
 
 /// Written next to SQUASH_MSG (`<branch>\n<target>`) when a squash merge started by Finish
 /// Worktree stops (conflicts or a failing commit hook): repo_state shows it as a merge and the
@@ -126,6 +130,8 @@ pub struct FinishPlan {
     pub worktree: String,
     /// the main working tree (None for a bare repository)
     pub main: Option<String>,
+    /// `worktree` is the main working tree: it is switched to the target instead of removed
+    pub is_main: bool,
     /// the worktree's branch (None when detached)
     pub branch: Option<String>,
     /// the default target: the local branch of the base branch
@@ -143,7 +149,8 @@ pub struct FinishPlan {
     pub behind: usize,
     /// subjects of the `ahead` commits, oldest first
     pub subjects: Vec<String>,
-    /// the worktree has uncommitted or untracked files
+    /// the worktree has uncommitted files; untracked ones count only in a linked worktree, whose
+    /// folder is removed
     pub dirty: bool,
     pub locked: bool,
     /// why the worktree can't be finished now (uncommitted changes, detached…)
@@ -151,7 +158,7 @@ pub struct FinishPlan {
     /// why it can't go into this target now (unknown, the branch itself, its checkout is busy…)
     pub target_problems: Vec<String>,
     /// when the target isn't checked out anywhere: why the main worktree can't check it out
-    /// (matters only for a merge commit or a squash)
+    /// (matters only for a merge commit or a squash; with `is_main`, `problems` has it)
     pub main_problem: Option<String>,
     /// per method: the target isn't checked out anywhere and the method makes a new commit, so
     /// finish_worktree checks it out in the main worktree first (the dialog says so)
@@ -200,20 +207,20 @@ fn checkout_problem(repo: &Path) -> R<Option<Busy>> {
 /// Everything Finish Worktree needs to know about worktree `wt` and target `target` (None = the base).
 pub fn finish_plan(wt: &Path, target: Option<&str>) -> R<FinishPlan> {
     let wts = worktree_list(wt)?;
-    let me = wts.iter().find(|w| w.current);
+    let is_main = !dirs(wt)?.linked;
+    let worktree = wt.to_string_lossy().into_owned();
     let mut p = FinishPlan {
-        worktree: wt.to_string_lossy().into_owned(),
-        main: wts.iter().find(|w| w.main && !w.bare).map(|w| w.path.clone()),
+        // not from the list when it is `wt` itself: in a submodule git lists its git dir there
+        main: if is_main { Some(worktree.clone()) } else { wts.iter().find(|w| w.main && !w.bare).map(|w| w.path.clone()) },
+        is_main,
+        worktree,
         branch: current_branch(wt),
         base: local_base(wt),
         branches: run_s(wt, &["for-each-ref", "--format=%(refname:short)", "refs/heads"])?.lines().map(String::from).collect(),
-        locked: me.is_some_and(|w| w.locked.is_some()),
+        locked: wts.iter().any(|w| w.current && w.locked.is_some()),
         ..Default::default()
     };
     p.target = target.map(str::trim).filter(|t| !t.is_empty()).map(String::from).or_else(|| p.base.clone());
-    if me.is_none_or(|w| w.main) {
-        p.problems.push(msg!("finish.isMain"));
-    }
     if p.branch.is_none() {
         p.problems.push(msg!("finish.detached"));
     }
@@ -221,7 +228,7 @@ pub fn finish_plan(wt: &Path, target: Option<&str>) -> R<FinishPlan> {
     if st.kind.in_progress() {
         p.problems.push(msg!("finish.inProgress", op = st.kind.op()));
     }
-    let n = changed_count(wt, true)?;
+    let n = changed_count(wt, !is_main)?;
     if n > 0 {
         p.dirty = true;
         p.problems.push(msg!("finish.dirty", count = n));
@@ -253,6 +260,8 @@ pub fn finish_plan(wt: &Path, target: Option<&str>) -> R<FinishPlan> {
                 Busy::Dirty(n) => msg!("finish.targetDirty", target = t, path = w.path, count = n),
             }));
         }
+        // `branch` and `problems` already tell about this checkout
+        None if is_main => p.main_branch = p.branch.clone(),
         None => {
             p.main_branch = p.main.as_deref().and_then(|m| current_branch(Path::new(m)));
             p.main_problem = match &p.main {
@@ -332,8 +341,19 @@ impl Steps {
 pub fn finish_worktree(wt: &Path, target: &str, method: FinishMethod, no_ff: bool, message: &str) -> R<FinishResult> {
     let mut s = Steps::default();
     let mut res = finish_steps(&mut s, wt, target, method, no_ff, message)?;
+    // the main worktree ends up on the target, unless another worktree has it; after a fast-forward
+    // both branches are at the same commit, so no file changes
+    if res.checkout.is_none() && res.stopped.is_none() && !dirs(wt)?.linked {
+        res.checkout = Some(switch_to(&mut s, wt, target.trim())?);
+    }
     res.log = s.log;
     Ok(res)
+}
+
+/// Check out `branch` in `repo`; returns `repo` as text.
+fn switch_to(s: &mut Steps, repo: &Path, branch: &str) -> R<String> {
+    run_checkout(repo, || s.run(repo, &["checkout", branch, "--"], None)).map_err(|_| s.fail())?;
+    Ok(repo.to_string_lossy().into_owned())
 }
 
 /// `finish_worktree` without the log, which `s` keeps.
@@ -368,23 +388,15 @@ fn finish_steps(s: &mut Steps, wt: &Path, target: &str, method: FinishMethod, no
             }
         }
     }
-    let fast_forward = finish_fast_forward(&plan, method, no_ff);
-    let checkout = match &plan.target_checkout {
-        Some(c) => Some(PathBuf::from(c)),
-        None if fast_forward => None,
-        None => {
-            let Some(main) = plan.main.clone().filter(|_| plan.main_problem.is_none()) else {
-                let why = plan.main_problem.unwrap_or_default();
-                return Err(msg!("finish.cantCheckOut", target = t, reason = why));
-            };
-            s.note(&msg!("finish.checkingOutInMain", target = t));
-            let main_path = Path::new(&main);
-            run_checkout(main_path, || s.run(main_path, &["checkout", &t, "--"], None)).map_err(|_| s.fail())?;
-            Some(PathBuf::from(main))
-        }
-    };
-    res.checkout = checkout.as_ref().map(|c| c.to_string_lossy().into_owned());
-    let Some(c) = checkout else {
+    if res.checkout.is_none() && !finish_fast_forward(&plan, method, no_ff) {
+        let Some(main) = plan.main.clone().filter(|_| plan.main_problem.is_none()) else {
+            let why = plan.main_problem.unwrap_or_default();
+            return Err(msg!("finish.cantCheckOut", target = t, reason = why));
+        };
+        s.note(&msg!("finish.checkingOutInMain", target = t));
+        res.checkout = Some(switch_to(s, Path::new(&main), &t)?);
+    }
+    let Some(c) = res.checkout.clone() else {
         // nobody has the target checked out: move the ref, if it is still where it was
         let new = resolve_commit(wt, &format!("refs/heads/{b}"))?;
         let old = resolve_commit(wt, &format!("refs/heads/{t}"))?;
@@ -397,37 +409,51 @@ fn finish_steps(s: &mut Steps, wt: &Path, target: &str, method: FinishMethod, no
         s.note(&msg!("finish.nowAt", target = t, commit = short(&new)));
         return Ok(res);
     };
-    match method {
-        FinishMethod::Rebase => {
-            s.must(&c, &["merge", "--ff-only", &b], None)?;
+    let c = Path::new(&c);
+    match land(s, c, &b, &t, method, no_ff, message) {
+        Ok(stopped) => res.stopped = res.checkout.clone().filter(|_| stopped),
+        Err(e) => {
+            // nothing landed: a main worktree switched to the target goes back to its branch
+            if let (None, Some(before)) = (&plan.target_checkout, &plan.main_branch) {
+                let _ = switch_to(s, c, before);
+            }
+            return Err(e);
         }
+    }
+    Ok(res)
+}
+
+/// Merge `b` into `t`, which is checked out in `c`. Ok(true): it stopped there, for the banner.
+fn land(s: &mut Steps, c: &Path, b: &str, t: &str, method: FinishMethod, no_ff: bool, message: &str) -> R<bool> {
+    match method {
+        FinishMethod::Rebase => s.must(c, &["merge", "--ff-only", b], None).map(|_| false),
         FinishMethod::Merge => {
             let mut args = vec!["merge", "--no-edit"];
             if no_ff {
                 args.push("--no-ff");
             }
-            args.push(&b);
-            if s.run(&c, &args, None).is_err() {
-                if repo_state(&c)?.kind != StateKind::Merging {
-                    return Err(s.fail());
-                }
-                res.stopped = res.checkout.clone();
+            args.push(b);
+            if s.run(c, &args, None).is_ok() {
+                return Ok(false);
             }
+            if repo_state(c)?.kind != StateKind::Merging { Err(s.fail()) } else { Ok(true) }
         }
-        FinishMethod::Squash => match squash_merge(&c, &b, &t, message, |args, input| s.run(&c, args, input))? {
-            Squashed::Committed(_) => {}
-            Squashed::Empty(_) => s.note(&msg!("finish.nothingToCommit", target = t, branch = b)),
-            Squashed::Stopped(_) => res.stopped = res.checkout.clone(),
-            Squashed::Failed(_) => return Err(s.fail()),
+        FinishMethod::Squash => match squash_merge(c, b, t, message, |args, input| s.run(c, args, input))? {
+            Squashed::Committed(_) => Ok(false),
+            Squashed::Empty(_) => {
+                s.note(&msg!("finish.nothingToCommit", target = t, branch = b));
+                Ok(false)
+            }
+            Squashed::Stopped(_) => Ok(true),
+            Squashed::Failed(_) => Err(s.fail()),
         },
     }
-    Ok(res)
 }
 
-/// Delete the finished branch (after its worktree was removed). After a merge or fast-forward
-/// it must be merged into `target`; git's own `-d` check uses the branch's upstream when it has
-/// one (e.g. pushed before a rebase), so `-D` is used when `-d` refuses a branch that `target`
-/// contains. After a squash the branch's commits are not in `target`, so it needs `-D`.
+/// Delete the finished branch (after its worktree was removed or switched to `target`). After a
+/// merge or fast-forward it must be merged into `target`; git's own `-d` check uses the branch's
+/// upstream when it has one (e.g. pushed before a rebase), so `-D` is used when `-d` refuses a
+/// branch that `target` contains. After a squash the branch's commits are not in `target`, so it needs `-D`.
 pub fn finish_delete_branch(repo: &Path, branch: &str, target: &str, squashed: bool) -> R<String> {
     not_option("branch", branch)?;
     not_option("target", target)?;
@@ -561,8 +587,7 @@ mod tests {
         fs::write(r.join("scratch.txt"), "x").unwrap();
         assert!(all_problems(&finish_plan(&wt, None).unwrap()).is_empty());
         assert_eq!(rev(&r, "main"), main_before);
-        // other refusals: detached HEAD, the target itself, the main worktree, an unknown target, an operation in progress
-        assert!(all_problems(&finish_plan(&r, None).unwrap()).contains(&msg!("finish.isMain")));
+        // other refusals: detached HEAD, the target itself, an unknown target, an operation in progress
         assert!(finish_plan(&wt, Some("nope")).unwrap().target_problems.contains(&msg!("finish.noSuchTarget", target = "nope")));
         assert!(finish_plan(&wt, Some("agent")).unwrap().target_problems.contains(&msg!("finish.targetIsBranch", target = "agent")));
         sh(&wt, &["checkout", "-q", "--detach"]);
@@ -644,5 +669,90 @@ mod tests {
         assert!(same_path(res.checkout.as_deref().unwrap(), &r.to_string_lossy()), "{}", res.log);
         assert_eq!(current_branch(&r).as_deref(), Some("main"));
         assert_eq!(parents(&r, "main"), 2);
+    }
+
+    /// The main worktree on the new branch `fix`, two commits ahead of main, with an untracked file.
+    fn main_setup(name: &str) -> TempDir {
+        let r = TempDir::repo(name);
+        commit_with(&r, &[("a.txt", "a\n"), ("b.txt", "b\n")], "base");
+        sh(&r, &["checkout", "-q", "-b", "fix"]);
+        commit_with(&r, &[("a.txt", "a fix\n")], "f1");
+        commit_with(&r, &[("n.txt", "n\n")], "f2");
+        fs::write(r.join("scratch.txt"), "x").unwrap();
+        r
+    }
+
+    /// A commit on main; `r` stays on `fix`.
+    fn commit_on_main(r: &TempDir, files: &[(&str, &str)]) {
+        sh(r, &["checkout", "-q", "main"]);
+        commit_with(r, files, "m1");
+        sh(r, &["checkout", "-q", "fix"]);
+    }
+
+    #[test]
+    fn finish_main_worktree_switches_to_the_target() {
+        for (name, method, no_ff, behind) in [
+            ("merge", FinishMethod::Merge, true, true),
+            ("ff", FinishMethod::Merge, false, false),
+            ("squash", FinishMethod::Squash, false, true),
+            ("rebase", FinishMethod::Rebase, false, true),
+        ] {
+            let r = main_setup(&format!("finish-main-{name}"));
+            if behind {
+                commit_on_main(&r, &[("b.txt", "b main\n")]);
+            }
+            let p = finish_plan(&r, None).unwrap();
+            assert!(p.is_main && p.target_checkout.is_none() && all_problems(&p).is_empty(), "{name}: {:?}", all_problems(&p));
+            let res = finish_worktree(&r, "main", method, no_ff, "Fix").unwrap();
+            assert!(res.stopped.is_none(), "{name}: {}", res.log);
+            assert!(same_path(res.checkout.as_deref().unwrap(), &r.to_string_lossy()), "{name}: {}", res.log);
+            assert_eq!(current_branch(&r).as_deref(), Some("main"), "{name}");
+            // the files are the target's, with the branch's changes; the untracked file is still there
+            assert_eq!(fs::read_to_string(r.join("a.txt")).unwrap(), "a fix\n", "{name}");
+            assert_eq!(fs::read_to_string(r.join("b.txt")).unwrap(), if behind { "b main\n" } else { "b\n" }, "{name}");
+            assert!(r.join("scratch.txt").exists() && changed_count(&r, false).unwrap() == 0, "{name}");
+            finish_delete_branch(&r, "fix", "main", method == FinishMethod::Squash).unwrap();
+        }
+        // already merged: only switched, so that the branch can be deleted
+        let r = main_setup("finish-main-merged");
+        sh(&r, &["update-ref", "refs/heads/main", "refs/heads/fix"]);
+        finish_worktree(&r, "main", FinishMethod::Merge, true, "").unwrap();
+        assert_eq!(current_branch(&r).as_deref(), Some("main"));
+        finish_delete_branch(&r, "fix", "main", false).unwrap();
+        // changes to tracked files would be mixed into the target: refused
+        let r = main_setup("finish-main-dirty");
+        fs::write(r.join("b.txt"), "local edit\n").unwrap();
+        assert!(has_msg(&finish_worktree(&r, "main", FinishMethod::Rebase, false, "").unwrap_err(), "finish.dirty"));
+        assert_eq!(current_branch(&r).as_deref(), Some("fix"));
+    }
+
+    #[test]
+    fn finish_main_worktree_target_in_another_worktree() {
+        let r = main_setup("finish-main-elsewhere");
+        let other = TempDir::beside(&r, "other");
+        worktree_add(&r, &other.text(), WorktreeMode::Existing, "main", "").unwrap();
+        let res = finish_worktree(&r, "main", FinishMethod::Merge, true, "").unwrap();
+        assert!(same_path(res.checkout.as_deref().unwrap(), &other.text()), "{}", res.log);
+        assert_eq!(fs::read_to_string(other.join("n.txt")).unwrap(), "n\n");
+        // git can't check main out twice: the main worktree stays on the branch
+        assert_eq!(current_branch(&r).as_deref(), Some("fix"));
+        assert!(finish_delete_branch(&r, "fix", "main", false).is_err());
+    }
+
+    #[test]
+    fn finish_main_worktree_conflict_keeps_the_branch() {
+        let r = main_setup("finish-main-conflict");
+        commit_on_main(&r, &[("a.txt", "a main\n")]);
+        let fix = rev(&r, "fix");
+        let res = finish_worktree(&r, "main", FinishMethod::Merge, true, "").unwrap();
+        assert!(same_path(res.stopped.as_deref().unwrap(), &r.to_string_lossy()), "{}", res.log);
+        assert_eq!((repo_state(&r).unwrap().kind, current_branch(&r)), (StateKind::Merging, Some("main".to_string())));
+        assert_eq!(rev(&r, "fix"), fix);
+        sequencer(&r, SequencerOp::Merge, SequencerAction::Abort).unwrap();
+        // a merge git refuses outright changes nothing: back on the branch
+        sh(&r, &["checkout", "-q", "--orphan", "unrelated"]);
+        commit(&r, "u1", CommitOptions::default()).unwrap();
+        assert!(finish_worktree(&r, "main", FinishMethod::Merge, true, "").is_err());
+        assert_eq!(current_branch(&r).as_deref(), Some("unrelated"));
     }
 }

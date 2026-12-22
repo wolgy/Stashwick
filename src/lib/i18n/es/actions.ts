@@ -194,11 +194,15 @@ export default {
     '{target} no tiene checkout en ningún sitio. Rebase, y un Merge que pueda hacer fast-forward, la mueven directamente sin tocar ningún checkout; un commit de merge o un Squash hacen antes su checkout en el árbol de trabajo principal (ahora en un HEAD desacoplado).',
   finishWhereMainProblem:
     '{target} no tiene checkout en ningún sitio. Rebase, y un Merge que pueda hacer fast-forward, la mueven directamente sin tocar ningún checkout; un commit de merge o un Squash necesitarían hacer su checkout en el árbol de trabajo principal, lo que ahora no es posible: {problem}.',
+  finishBranchWhere:
+    'Después, {checkout} cambia a la rama destino. Si otro árbol de trabajo tiene la rama destino en checkout, se actualiza ahí: {checkout} sigue entonces en {branch}, que se conserva.',
   cantFinish: '{worktree} no se puede finalizar ahora:\n\n{reasons}',
   finishWorktree: 'Finalizar árbol de trabajo',
+  finishBranch: 'Finalizar rama',
   openToCommit: 'Abrir el árbol de trabajo para hacer commit',
   noOtherBranch: 'No hay ninguna otra rama local en la que hacer merge de {branch}.',
   finishWorktreeTitle: 'Finalizar el árbol de trabajo {worktree}',
+  finishBranchTitle: 'Finalizar la rama {branch}',
   finishLand: {
     one: 'Integrar {branch} ({count} commit que no está en {target}) en la rama destino:',
     many: 'Integrar {branch} ({count} commits que no están en {target}) en la rama destino:',
@@ -212,7 +216,9 @@ export default {
   finishMethodsHelp:
     '• Merge: git merge {branch} donde el destino tiene el checkout.\n• Squash: un único commit nuevo en el destino con todos los cambios de {branch}; a continuación editas su mensaje. Los commits propios de {branch} no quedan entonces en el destino, así que eliminar {branch} necesita -D (forzado).\n• Rebase y luego fast-forward: rebase de {branch} sobre el destino en este árbol de trabajo y luego mover el destino hasta ella.',
   finishConflictNote: 'Si hay un conflicto, se detiene ahí para que lo resuelvas (banner); el árbol de trabajo y la rama se conservan.',
+  finishBranchConflictNote: 'Si hay un conflicto, se detiene ahí para que lo resuelvas (banner); la rama se conserva.',
   targetBranch: 'Rama destino',
+  chooseTarget: 'Elige una rama destino.',
   baseBranchOption: '{branch} (rama base)',
   method: 'Método',
   finishNoFf: 'Merge: crear siempre un commit de merge (--no-ff)',
@@ -241,6 +247,7 @@ export default {
   opFinishSquash: 'Finalizar {worktree}: squash de {branch} en {target}',
   opFinishRebase: 'Finalizar {worktree}: rebase y luego fast-forward de {branch} en {target}',
   finishStopped: 'Finalizar árbol de trabajo se detuvo',
+  finishBranchStopped: 'Finalizar rama se detuvo',
   stoppedRebase:
     'El rebase se detuvo en {worktree} (conflictos: detalles en la Consola). Resuélvelos con el banner (Resolver conflictos… y luego Continuar) o Abortar.',
   stoppedSquash:
@@ -250,6 +257,9 @@ export default {
   stoppedAgain: 'El árbol de trabajo y {branch} se conservan. Después, vuelve a ejecutar Finalizar árbol de trabajo para terminar.',
   stoppedAgainRebase:
     'El árbol de trabajo y {branch} se conservan. Después, vuelve a ejecutar Finalizar árbol de trabajo para hacer fast-forward de {target} y terminar.',
+  stoppedOnTarget:
+    '{branch} se conserva y no se hace push de {target}. Cuando esté resuelto, borra la rama o haz push por tu cuenta si quieres.',
+  stoppedAgainBranch: '{branch} se conserva. Después, vuelve a ejecutar Finalizar rama para terminar.',
   doneMerged: 'Merge de {branch} en {target} completado',
   doneSquashed: 'Squash de {branch} en {target} completado',
   doneRebased: 'Rebase y fast-forward de {branch} en {target} completados',
@@ -306,6 +316,7 @@ export default {
   openInTerminal: 'Abrir en la terminal',
   reviewChanges: 'Revisar cambios',
   finishWorktreeEllipsis: 'Finalizar árbol de trabajo…',
+  finishBranchEllipsis: 'Finalizar rama…',
   openWorktreeNamed: "Abrir el árbol de trabajo '{worktree}'",
   checkoutInNewWorktree: 'Checkout en nuevo árbol de trabajo…',
   deleteBranchAndWorktree: 'Eliminar rama y árbol de trabajo…',

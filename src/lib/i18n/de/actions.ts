@@ -187,11 +187,15 @@ export default {
     '{target} ist nirgends ausgecheckt. Rebase und ein Merge, der per Fast-Forward möglich ist, setzen ihn direkt weiter, ohne einen Checkout zu berühren; ein Merge-Commit oder Squash checkt ihn zuvor im Haupt-Worktree aus (derzeit auf einem detached HEAD).',
   finishWhereMainProblem:
     '{target} ist nirgends ausgecheckt. Rebase und ein Merge, der per Fast-Forward möglich ist, setzen ihn direkt weiter, ohne einen Checkout zu berühren; ein Merge-Commit oder Squash müsste ihn im Haupt-Worktree auschecken, was gerade nicht möglich ist: {problem}.',
+  finishBranchWhere:
+    'Danach wechselt {checkout} zum Ziel-Branch. Hat ein anderer Worktree den Ziel-Branch ausgecheckt, wird er stattdessen dort aktualisiert: {checkout} bleibt dann auf {branch}, der erhalten bleibt.',
   cantFinish: '{worktree} kann gerade nicht abgeschlossen werden:\n\n{reasons}',
   finishWorktree: 'Worktree abschließen',
+  finishBranch: 'Branch abschließen',
   openToCommit: 'Worktree zum Committen öffnen',
   noOtherBranch: 'Es gibt keinen anderen lokalen Branch, in den {branch} gemergt werden kann.',
   finishWorktreeTitle: 'Worktree {worktree} abschließen',
+  finishBranchTitle: 'Branch {branch} abschließen',
   finishLand: {
     one: '{branch} ({count} Commit, der nicht in {target} ist) auf den Ziel-Branch bringen:',
     other: '{branch} ({count} Commits, die nicht in {target} sind) auf den Ziel-Branch bringen:',
@@ -203,7 +207,9 @@ export default {
   finishMethodsHelp:
     '• Merge: git merge {branch} dort, wo das Ziel ausgecheckt ist.\n• Squash: ein neuer Commit auf dem Ziel mit allen Änderungen von {branch}; danach bearbeitest du seine Nachricht. Die eigenen Commits von {branch} liegen dann nicht im Ziel, daher braucht das Löschen von {branch} -D (erzwungen).\n• Rebase, dann Fast-Forward: {branch} in diesem Worktree auf das Ziel rebasen, dann das Ziel dorthin weitersetzen.',
   finishConflictNote: 'Bei einem Konflikt hält der Vorgang dort an, damit du ihn auflöst (Banner); Worktree und Branch bleiben erhalten.',
+  finishBranchConflictNote: 'Bei einem Konflikt hält der Vorgang dort an, damit du ihn auflöst (Banner); der Branch bleibt erhalten.',
   targetBranch: 'Ziel-Branch',
+  chooseTarget: 'Wähle einen Ziel-Branch.',
   baseBranchOption: '{branch} (Basis-Branch)',
   method: 'Methode',
   finishNoFf: 'Merge: immer einen Merge-Commit erstellen (--no-ff)',
@@ -231,6 +237,7 @@ export default {
   opFinishSquash: '{worktree} abschließen: {branch} in {target} squashen',
   opFinishRebase: '{worktree} abschließen: {branch} rebasen und per Fast-Forward in {target} bringen',
   finishStopped: 'Worktree abschließen angehalten',
+  finishBranchStopped: 'Branch abschließen angehalten',
   stoppedRebase:
     'Der Rebase ist in {worktree} angehalten (Konflikte: Details in der Konsole). Löse sie über das Banner (Konflikte auflösen…, dann Fortsetzen) oder brich ab.',
   stoppedSquash:
@@ -240,6 +247,9 @@ export default {
   stoppedAgain: 'Der Worktree und {branch} bleiben erhalten. Führe danach Worktree abschließen erneut aus, um fertig zu werden.',
   stoppedAgainRebase:
     'Der Worktree und {branch} bleiben erhalten. Führe danach Worktree abschließen erneut aus, um {target} per Fast-Forward zu aktualisieren und fertig zu werden.',
+  stoppedOnTarget:
+    '{branch} bleibt erhalten, und {target} wird nicht gepusht. Wenn das aufgelöst ist, lösche den Branch oder pushe bei Bedarf selbst.',
+  stoppedAgainBranch: '{branch} bleibt erhalten. Führe danach Branch abschließen erneut aus, um fertig zu werden.',
   doneMerged: '{branch} in {target} gemergt',
   doneSquashed: '{branch} in {target} gesquasht',
   doneRebased: '{branch} rebased und per Fast-Forward in {target} gebracht',
@@ -296,6 +306,7 @@ export default {
   openInTerminal: 'Im Terminal öffnen',
   reviewChanges: 'Änderungen prüfen',
   finishWorktreeEllipsis: 'Worktree abschließen…',
+  finishBranchEllipsis: 'Branch abschließen…',
   openWorktreeNamed: 'Worktree „{worktree}“ öffnen',
   checkoutInNewWorktree: 'In neuem Worktree auschecken…',
   deleteBranchAndWorktree: 'Branch und Worktree löschen…',

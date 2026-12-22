@@ -2,7 +2,7 @@
   import Icon from './Icon.svelte'
   import { api, type Worktree } from '../lib/api'
   import { app, repo, showMenu, openWorktree, openInEditor } from '../lib/store.svelte'
-  import { newWorktree, removeWorktree, lockWorktree, moveWorktree, pruneWorktrees } from '../lib/worktreeActions'
+  import { newWorktree, removeWorktree, lockWorktree, moveWorktree, pruneWorktrees, canFinish } from '../lib/worktreeActions'
   import { worktreeMenuItems } from '../lib/menus'
   import { short } from '../lib/ui'
   import { repoName } from '../lib/paths'
@@ -47,7 +47,14 @@
         branch: w.branch,
         noFolder: gone,
         noReview: gone,
-        noFinish: w.main || gone,
+        main: w.main,
+        noFinish:
+          gone ||
+          !canFinish(
+            !w.main,
+            w.branch,
+            app.branches.find((b) => b.base),
+          ),
         beforeFinish: close,
         tail: [
           '-',

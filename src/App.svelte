@@ -26,7 +26,7 @@
   import { numberedRepos } from './lib/sections'
   import { sequencer, stashChanges } from './lib/actions'
   import { fetchAll, pull, pullDialog, pushDialog, fetchWorkspace, pullWorkspace } from './lib/syncActions'
-  import { reviewWorktree, finishWorktree } from './lib/worktreeActions'
+  import { reviewWorktree, finishWorktree, canFinish } from './lib/worktreeActions'
   import { splitter, mod, isCopyKey, modLabel, revLabel, headLabel } from './lib/ui'
   import { repoName, splitPath } from './lib/paths'
   import { stateText } from './lib/stateLabels'
@@ -51,6 +51,14 @@
   const conflictCount = $derived(st?.files.filter((f) => f.conflict).length ?? 0)
   const changeCount = $derived(st?.files.length ?? 0)
   const current = $derived(app.branches.find((b) => b.kind === 'local' && b.current))
+  const linked = $derived(!!app.config.activeRepo && !!app.summaries[app.config.activeRepo]?.linked)
+  const showFinish = $derived(
+    canFinish(
+      linked,
+      current?.name,
+      app.branches.find((b) => b.base),
+    ),
+  )
   // the tab shown: a closed Annotate, Compare or Overview tab shows the Log
   const shown = $derived(
     (app.view === 'annotate' && !app.annotate) || (app.view === 'compare' && !app.compare) || (app.view === 'overview' && !app.overview)
@@ -234,12 +242,12 @@
         <button class="flat" onclick={() => app.config.activeRepo && reviewWorktree(app.config.activeRepo)} title={t('app.reviewTitle')}>
           {t('app.review')}
         </button>
-        {#if app.config.activeRepo && app.summaries[app.config.activeRepo]?.linked}
+        {#if showFinish}
           <button
             class="flat"
             disabled={!!app.busy}
             onclick={() => app.config.activeRepo && finishWorktree(app.config.activeRepo)}
-            title={t('app.finishTitle')}
+            title={t(linked ? 'app.finishTitle' : 'app.finishBranchTitle')}
           >
             {t('app.finish')}
           </button>

@@ -296,7 +296,7 @@ cmd_mut!(worktree_action(action: git::WorktreeAction, path: String, arg: String)
     git::worktree_action(r, action, &path, &arg)
 });
 cmd_index!(accept_side(path: String, side: git::ConflictSide) -> String => |r| git::accept_side(r, &path, side));
-// Finish Worktree (see git/finish.rs); `repo` is the linked worktree.
+// Finish Worktree / Finish Branch (see git/finish.rs); `repo` is the checkout whose branch lands.
 cmd!(finish_plan(target: Option<String>) -> git::FinishPlan => |r| git::finish_plan(r, target.as_deref()));
 cmd_mut!(finish_delete_branch(branch: String, target: String, squashed: bool) -> String
     => |r| git::finish_delete_branch(r, &branch, &target, squashed));

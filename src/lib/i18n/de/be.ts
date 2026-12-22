@@ -58,10 +58,9 @@ export default {
   'repo.reverting': 'Revert von {commit}',
   'repo.theirsRevert': 'Revertierter Commit (invertiert)',
   // Phrased with an arrow: {branch}/{target} may be the fallback words "Branch"/"Ziel", which would need articles in a sentence.
-  'repo.squashPending': 'Squash-Merge {branch} → {target} (Worktree abschließen): Löse die Konflikte, dann Fortsetzen zum Committen',
+  'repo.squashPending': 'Squash-Merge {branch} → {target}: Löse die Konflikte, dann Fortsetzen zum Committen',
   'finish.theBranch': 'Branch',
   'finish.theTarget': 'Ziel',
-  'finish.isMain': 'Das ist der Haupt-Worktree: Worktree abschließen bringt den Branch eines verknüpften Worktrees ins Ziel.',
   'finish.detached': 'Der Worktree ist auf einem detached HEAD: Erstelle zuerst einen Branch für seine Commits.',
   // Kept capitalized: German nouns, and all four are masculine (der Merge/Rebase/Cherry-Pick/Revert).
   'op.merge': 'Merge',

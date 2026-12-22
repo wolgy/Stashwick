@@ -57,11 +57,10 @@ export default {
   'repo.theirsCherryPick': 'Cherry-picked commit',
   'repo.reverting': 'Reverting {commit}',
   'repo.theirsRevert': 'Reverted commit (inverse)',
-  'repo.squashPending': 'Squash merge of {branch} into {target} (Finish Worktree): resolve the conflicts, then Continue to commit',
+  'repo.squashPending': 'Squash merge of {branch} into {target}: resolve the conflicts, then Continue to commit',
   // finish (git/finish.rs): Finish Worktree's checks, log notes and errors
   'finish.theBranch': 'the branch',
   'finish.theTarget': 'the target',
-  'finish.isMain': "This is the main worktree: Finish Worktree lands a linked worktree's branch.",
   'finish.detached': 'The worktree is on a detached HEAD: create a branch for its commits first.',
   /** {op} in other messages: the name of the operation in progress (lowercase, as used inside a sentence) */
   'op.merge': 'merge',

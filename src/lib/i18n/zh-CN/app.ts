@@ -22,6 +22,7 @@ export default {
   reviewTitle: '审查更改：自合并基点以来，此检出相对于其基准分支的更改，包括未提交和未跟踪的文件',
   finish: '完成…',
   finishTitle: '完成工作树：将此工作树的分支合并、压缩或变基到基准分支，然后移除工作树并删除分支',
+  finishBranchTitle: '完成分支：将此分支合并、压缩或变基到基准分支，然后切换到基准分支并删除此分支',
   fetch: '获取',
   fetchTitle: '获取所有远程',
   pull: '拉取',

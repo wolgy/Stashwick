@@ -7,6 +7,10 @@ export type FinishPlan = { worktree: string,
  */
 main: string | null, 
 /**
+ * `worktree` is the main working tree: it is switched to the target instead of removed
+ */
+isMain: boolean, 
+/**
  * the worktree's branch (None when detached)
  */
 branch: string | null, 
@@ -39,7 +43,8 @@ ahead: number, behind: number,
  */
 subjects: Array<string>, 
 /**
- * the worktree has uncommitted or untracked files
+ * the worktree has uncommitted files; untracked ones count only in a linked worktree, whose
+ * folder is removed
  */
 dirty: boolean, locked: boolean, 
 /**
@@ -52,7 +57,7 @@ problems: Array<string>,
 targetProblems: Array<string>, 
 /**
  * when the target isn't checked out anywhere: why the main worktree can't check it out
- * (matters only for a merge commit or a squash)
+ * (matters only for a merge commit or a squash; with `is_main`, `problems` has it)
  */
 mainProblem: string | null, 
 /**

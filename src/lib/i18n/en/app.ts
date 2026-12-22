@@ -31,6 +31,9 @@ export default {
   finish: 'Finish…',
   finishTitle:
     "Finish Worktree: merge, squash or rebase this worktree's branch into the base branch, then remove the worktree and delete the branch",
+  /** the same button in the main worktree, on another branch than the base branch */
+  finishBranchTitle:
+    'Finish Branch: merge, squash or rebase this branch into the base branch, then switch to the base branch and delete this one',
   fetch: 'Fetch',
   fetchTitle: 'Fetch all remotes',
   pull: 'Pull',

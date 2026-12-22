@@ -113,7 +113,9 @@ interface WorktreeMenuOptions {
   noFolder?: boolean
   noReview?: boolean
   noFinish?: boolean
-  /** runs before Finish Worktree */
+  /** the main worktree: Finish Branch… instead of Finish Worktree… */
+  main?: boolean
+  /** runs before Finish */
   beforeFinish?: () => void
   /** items before Review Changes */
   extra?: (MenuItem | '-')[]
@@ -124,7 +126,7 @@ interface WorktreeMenuOptions {
 /**
  * Context-menu items for a worktree or checkout at `path` (Worktrees panel, sidebar, Overview):
  * `open`, Open in Editor, Open in Terminal, Copy Name / Branch Name / Path, then `extra`, Review
- * Changes, Finish Worktree… and `tail`.
+ * Changes, Finish Worktree… (Finish Branch… for the main worktree) and `tail`.
  */
 export function worktreeMenuItems(path: string, o: WorktreeMenuOptions): (MenuItem | '-')[] {
   return [
@@ -136,7 +138,7 @@ export function worktreeMenuItems(path: string, o: WorktreeMenuOptions): (MenuIt
     ...(o.extra ?? []),
     { label: t('actions.reviewChanges'), disabled: o.noReview, action: () => reviewWorktree(path) },
     {
-      label: t('actions.finishWorktreeEllipsis'),
+      label: t(o.main ? 'actions.finishBranchEllipsis' : 'actions.finishWorktreeEllipsis'),
       disabled: o.noFinish,
       action: () => {
         o.beforeFinish?.()
