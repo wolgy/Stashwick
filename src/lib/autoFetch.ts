@@ -2,8 +2,8 @@
 // while the window has focus, so that ahead / behind counts and remote branches are current. It asks
 // nothing and shows no progress; the backend makes it give way to the user's own operations
 // (git::auto_fetch).
-import { api } from './api'
-import { app, logConsole, refreshSharing, workspace } from './store.svelte'
+import { api, type BulkResult } from './api'
+import { app, logConsole, refreshFetched, workspace } from './store.svelte'
 import { fetchDue, type LastFetch } from './fetchDue'
 import { t } from './i18n'
 import { repoName } from './paths'
@@ -26,13 +26,14 @@ export function noteFetched(path: string) {
   fetches.set(main, { at: Date.now(), failures: 0 })
 }
 
-/** An auto fetch of `path` failed: from SHOWN_FAILURE on its row gets the ⚠ of a failed fetch, and the Console the reason once. */
-function noteFailed(path: string, message: string) {
+/** Auto fetch `r` failed: from SHOWN_FAILURE on its row gets the ⚠ of a failed fetch, and the Console the reason once. */
+function noteFailed(r: BulkResult) {
+  const path = r.path
   const failures = (fetches.get(path)?.failures ?? 0) + 1
   fetches.set(path, { at: Date.now(), failures })
   if (failures < SHOWN_FAILURE) return
-  app.bulkNotes[path] = { path, outcome: 'error', message, fetched: false }
-  if (failures === SHOWN_FAILURE) logConsole(t('actions.autoFetchFailed', { repo: repoName(path) }), message, false, path)
+  app.bulkNotes[path] = r
+  if (failures === SHOWN_FAILURE) logConsole(t('actions.autoFetchFailed', { repo: repoName(path) }), r.message, false, path)
 }
 
 /** the repositories being fetched: a remote that hangs keeps only its own from being fetched again */
@@ -47,22 +48,19 @@ function autoFetch() {
 
 async function fetchOne(path: string) {
   running.add(path)
-  let next = true
   try {
     const r = await api.autoFetch(path)
-    if (r.outcome === 'error') noteFailed(path, r.message)
-    else if (r.outcome === 'skipped')
-      next = false // it gave way to an operation: due again at the next check
+    if (r.outcome === 'skipped') return // it gave way to an operation: due again at the next check
+    if (r.outcome === 'error') noteFailed(r)
     else noteFetched(path)
     // git says nothing about a repository without news
-    if (r.fetched && r.message) refreshSharing(path)
+    if (r.fetched && r.message) refreshFetched(path)
   } catch (e) {
-    next = false
-    console.error('auto fetch:', e)
+    return console.error('auto fetch:', e)
   } finally {
     running.delete(path)
   }
-  if (next) autoFetch()
+  autoFetch()
 }
 
 /** Auto fetch while the window has focus, and right when it gets it back. Returns the function that stops it. */

@@ -11,7 +11,7 @@
     type FileDiff,
     noteDiff,
   } from '../lib/api'
-  import { app, overlayOpen, showMenu, closeTab, toast, type CompareTarget } from '../lib/store.svelte'
+  import { app, overlayOpen, showMenu, closeTab, toast, onIgnoreWhitespace, type CompareTarget } from '../lib/store.svelte'
   import { viewedKey, loadViewed, saveViewed } from '../lib/viewed'
   import { showInLog, showHistory, annotate } from '../lib/actions'
   import { reviewWorktree } from '../lib/worktreeActions'
@@ -111,11 +111,7 @@
     )
   }
 
-  // Ignore Whitespace was switched: the file shown is read again
-  $effect(() => {
-    app.config.settings.ignoreWhitespace
-    untrack(() => file && openFile(file, true))
-  })
+  onIgnoreWhitespace(() => file && openFile(file, true))
 
   // ───── header ─────
   function setMode(m: CompareMode) {

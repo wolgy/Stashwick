@@ -26,8 +26,13 @@ impl RepoLock {
     }
 }
 
-fn locks_for(keys: Vec<String>) -> Vec<Arc<RepoLock>> {
-    keys.into_iter().map(|k| lock(&REPO_LOCKS).entry(k).or_default().clone()).collect()
+fn lock_for(key: String) -> Arc<RepoLock> {
+    lock(&REPO_LOCKS).entry(key).or_default().clone()
+}
+
+/// The lock key of what the repository of checkout `path` shares; None when `path` is not in a repository.
+fn repo_key(path: &Path) -> Option<String> {
+    dirs(path).ok().map(|d| format!("repo:{}", canonical(&d.common_dir).display()))
 }
 
 /// The lock keys for changing the checkouts `paths`; `shared`: also their repositories' refs,
@@ -37,8 +42,8 @@ fn lock_keys(paths: &[&str], shared: bool) -> Vec<String> {
     for p in paths {
         let path = Path::new(p);
         keys.push(format!("checkout:{}", canonical(path).display()));
-        if shared && let Ok(d) = dirs(path) {
-            keys.push(format!("repo:{}", canonical(&d.common_dir).display()));
+        if shared {
+            keys.extend(repo_key(path));
         }
     }
     keys.sort_unstable();
@@ -48,7 +53,7 @@ fn lock_keys(paths: &[&str], shared: bool) -> Vec<String> {
 
 fn with_locks<S: AsRef<str>, T>(paths: &[S], shared: bool, f: impl FnOnce() -> T) -> T {
     let paths: Vec<&str> = paths.iter().map(|p| p.as_ref()).collect();
-    let locks = locks_for(lock_keys(&paths, shared));
+    let locks: Vec<_> = lock_keys(&paths, shared).into_iter().map(lock_for).collect();
     let _guards: Vec<_> = locks.iter().map(|l| l.lock()).collect();
     let _own: Vec<_> = paths.iter().map(|p| crate::watch::own_op(p)).collect();
     f()
@@ -71,16 +76,14 @@ pub fn with_checkout_locks<S: AsRef<str>, T>(paths: &[S], f: impl FnOnce() -> T)
 /// function that says whether an operation waits for the lock now: `f` should stop then. Staging
 /// doesn't need this lock. Not marked as Stashwick's own operation: the file watcher reports it.
 pub fn try_repo_lock<T>(path: &str, f: impl FnOnce(&dyn Fn() -> bool) -> T) -> Option<T> {
-    let locks = locks_for(lock_keys(&[path], true).into_iter().filter(|k| k.starts_with("repo:")).collect());
-    let mut guards = Vec::new();
-    for l in &locks {
-        match l.held.try_lock() {
-            Ok(g) => guards.push(g),
-            Err(TryLockError::Poisoned(e)) => guards.push(e.into_inner()),
-            Err(TryLockError::WouldBlock) => return None,
-        }
-    }
-    Some(f(&|| locks.iter().any(|l| l.waiting.load(Ordering::Relaxed) > 0)))
+    // not a repository: nothing to lock, and git says so to `f`
+    let l = repo_key(Path::new(path)).map_or_else(Arc::default, lock_for);
+    let _guard = match l.held.try_lock() {
+        Ok(g) => g,
+        Err(TryLockError::Poisoned(e)) => e.into_inner(),
+        Err(TryLockError::WouldBlock) => return None,
+    };
+    Some(f(&|| l.waiting.load(Ordering::Relaxed) > 0))
 }
 
 #[cfg(test)]

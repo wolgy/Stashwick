@@ -5,6 +5,7 @@
 import type { HLJSApi, LanguageFn } from 'highlight.js'
 import type { FileDiff } from './bindings/FileDiff'
 import type { Seg } from './inlineDiff'
+import { splitPath } from './paths'
 
 /** A colour group: the `--s-…` variables in app.css. */
 export type Group = 'kw' | 'str' | 'num' | 'com' | 'fn' | 'ty' | 'at' | 'me'
@@ -83,66 +84,66 @@ const EMBEDS: Record<string, string[]> = {
  * of `.example.com`. A TOML string over several lines is then coloured by each line. */
 const BY_LINE = new Set(['ini'])
 
-/** Extensions other than the grammar's own name. */
-const EXTENSIONS: Record<string, string> = {
-  ...Object.fromEntries(Object.keys(GRAMMARS).map((g) => [g, g])),
-  ...spread('bash', 'sh zsh ksh bats'),
-  ...spread('c', 'h'),
-  ...spread('clojure', 'clj cljs cljc edn'),
-  ...spread('cpp', 'cc cxx hpp hh hxx ino'),
-  ...spread('csharp', 'cs csx'),
-  ...spread('dos', 'bat cmd'),
-  ...spread('elixir', 'ex exs'),
-  ...spread('erlang', 'erl hrl'),
-  ...spread('fsharp', 'fs fsi fsx'),
-  ...spread('graphql', 'gql'),
-  ...spread('groovy', 'gradle'),
-  ...spread('haskell', 'hs'),
-  ...spread('ini', 'toml cfg conf editorconfig'),
-  ...spread('javascript', 'js jsx mjs cjs'),
-  ...spread('json', 'json5 jsonc webmanifest'),
-  ...spread('julia', 'jl'),
-  ...spread('kotlin', 'kt kts'),
-  ...spread('makefile', 'mk mak'),
-  ...spread('markdown', 'md mdx'),
-  ...spread('objectivec', 'm mm'),
-  ...spread('ocaml', 'ml mli'),
-  ...spread('perl', 'pl pm'),
-  ...spread('powershell', 'ps1 psm1 psd1'),
-  ...spread('protobuf', 'proto'),
-  ...spread('python', 'py pyi pyw'),
-  ...spread('ruby', 'rb rake gemspec'),
-  ...spread('rust', 'rs'),
-  ...spread('scala', 'sbt sc'),
-  ...spread('typescript', 'ts tsx mts cts'),
-  ...spread('xml', 'html htm xhtml svg vue svelte plist xsd xsl xslt csproj props targets jsp'),
-  ...spread('yaml', 'yml'),
-}
+/** File extensions by grammar: its own name (`.css`) and these. */
+const EXTENSIONS = new Map<string, string>([
+  ...Object.keys(GRAMMARS).flatMap((g) => each(g, g)),
+  ...each('bash', 'sh zsh ksh bats'),
+  ...each('c', 'h'),
+  ...each('clojure', 'clj cljs cljc edn'),
+  ...each('cpp', 'cc cxx hpp hh hxx ino'),
+  ...each('csharp', 'cs csx'),
+  ...each('dos', 'bat cmd'),
+  ...each('elixir', 'ex exs'),
+  ...each('erlang', 'erl hrl'),
+  ...each('fsharp', 'fs fsi fsx'),
+  ...each('graphql', 'gql'),
+  ...each('groovy', 'gradle'),
+  ...each('haskell', 'hs'),
+  ...each('ini', 'toml cfg conf editorconfig'),
+  ...each('javascript', 'js jsx mjs cjs'),
+  ...each('json', 'json5 jsonc webmanifest'),
+  ...each('julia', 'jl'),
+  ...each('kotlin', 'kt kts'),
+  ...each('makefile', 'mk mak'),
+  ...each('markdown', 'md mdx'),
+  ...each('objectivec', 'm mm'),
+  ...each('ocaml', 'ml mli'),
+  ...each('perl', 'pl pm'),
+  ...each('powershell', 'ps1 psm1 psd1'),
+  ...each('protobuf', 'proto'),
+  ...each('python', 'py pyi pyw'),
+  ...each('ruby', 'rb rake gemspec'),
+  ...each('rust', 'rs'),
+  ...each('scala', 'sbt sc'),
+  ...each('typescript', 'ts tsx mts cts'),
+  ...each('xml', 'html htm xhtml svg vue svelte plist xsd xsl xslt csproj props targets jsp'),
+  ...each('yaml', 'yml'),
+])
 /** Files known by their whole name. */
-const NAMES: Record<string, string> = {
-  ...spread('bash', '.bashrc .bash_profile .zshrc .zprofile .profile .envrc'),
-  ...spread('cmake', 'cmakelists.txt'),
-  ...spread('dockerfile', 'containerfile'),
-  ...spread('ini', '.gitconfig .gitmodules .npmrc cargo.lock poetry.lock'),
-  ...spread('json', '.prettierrc .babelrc'),
-  ...spread('makefile', 'gnumakefile justfile'),
-  ...spread('ruby', 'gemfile rakefile podfile vagrantfile'),
-  ...spread('groovy', 'jenkinsfile'),
-}
-function spread(grammar: string, keys: string) {
-  return Object.fromEntries(keys.split(' ').map((k) => [k, grammar]))
+const NAMES = new Map<string, string>([
+  ...each('bash', '.bashrc .bash_profile .zshrc .zprofile .profile .envrc'),
+  ...each('cmake', 'cmakelists.txt'),
+  ...each('dockerfile', 'containerfile'),
+  ...each('ini', '.gitconfig .gitmodules .npmrc cargo.lock poetry.lock'),
+  ...each('json', '.prettierrc .babelrc'),
+  ...each('makefile', 'gnumakefile justfile'),
+  ...each('ruby', 'gemfile rakefile podfile vagrantfile'),
+  ...each('groovy', 'jenkinsfile'),
+])
+/** Map entries: each of `keys` (separated by spaces) with `value`. */
+function each<T>(value: T, keys: string): [string, T][] {
+  return keys.split(' ').map((k) => [k, value])
 }
 
 /** The grammar for a file, by its name; null: shown without colours. */
 export function grammarOf(path: string): string | null {
-  const name = (path.split('/').pop() ?? '').toLowerCase()
-  // own: a file may be called `constructor`
-  const own = (o: Record<string, string>, k: string) => (Object.hasOwn(o, k) ? o[k] : null)
-  if (own(NAMES, name)) return NAMES[name]
+  const name = splitPath(path).name.toLowerCase()
+  const known = NAMES.get(name)
+  if (known) return known
   // Dockerfile, Makefile and their variants (Dockerfile.dev)
   const stem = name.split('.')[0]
   if (stem === 'dockerfile' || stem === 'makefile') return stem
-  return name.includes('.') ? own(EXTENSIONS, name.slice(name.lastIndexOf('.') + 1)) : null
+  return (name.includes('.') && EXTENSIONS.get(name.slice(name.lastIndexOf('.') + 1))) || null
 }
 
 let hljs: HLJSApi | null = null
@@ -157,28 +158,24 @@ export async function loadGrammar(g: string): Promise<void> {
   names.forEach((n, i) => hljs!.getLanguage(n) || hljs!.registerLanguage(n, langs[i].default))
 }
 
-/** highlight.js's scopes by colour group; `''`: back to the normal colour (code inside a string). */
-const SCOPES: Record<string, Group | ''> = {
-  ...groups('kw', 'keyword literal selector-tag name doctag section operator-keyword'),
-  ...groups('str', 'string regexp link code char'),
-  ...groups('num', 'number symbol bullet'),
-  ...groups('com', 'comment quote'),
-  ...groups('fn', 'title'),
-  ...groups('ty', 'type built_in'),
-  ...groups('at', 'attr attribute property variable template-variable selector-class selector-id selector-attr selector-pseudo'),
-  ...groups('me', 'meta'),
-  subst: '',
-}
-function groups(c: Group, scopes: string) {
-  return Object.fromEntries(scopes.split(' ').map((s) => [s, c]))
-}
+/** highlight.js's scopes by colour group; null: back to the normal colour (code inside a string). */
+const SCOPES = new Map<string, Group | null>([
+  ...each<Group>('kw', 'keyword literal selector-tag name doctag section operator-keyword'),
+  ...each<Group>('str', 'string regexp link code char'),
+  ...each<Group>('num', 'number symbol bullet'),
+  ...each<Group>('com', 'comment quote'),
+  ...each<Group>('fn', 'title'),
+  ...each<Group>('ty', 'type built_in'),
+  ...each<Group>('at', 'attr attribute property variable template-variable selector-class selector-id selector-attr selector-pseudo'),
+  ...each<Group>('me', 'meta'),
+  ['subst', null],
+])
 /** The group of a span's classes (`hljs-title class_`); undefined: the one around it. */
 function groupOf(cls: string): Group | null | undefined {
   const [scope, sub] = cls.split(' ')
   if (scope === 'hljs-title' && sub === 'class_') return 'ty'
   if (scope === 'hljs-variable' && sub === 'language_') return 'kw' // this, self
-  const g = SCOPES[scope.replace('hljs-', '')]
-  return g === '' ? null : g
+  return SCOPES.get(scope.replace('hljs-', ''))
 }
 
 const ENTITIES: Record<string, string> = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#x27;': "'" }
@@ -221,10 +218,13 @@ export function colorDiff(d: FileDiff, g: string): Colors | null {
   const colors: Colors = { old: [], new: [] }
   for (const side of ['old', 'new'] as const) {
     const texts: Text[] = []
-    let text: Text = { nos: [], lines: [] }
-    const add = (no: number, line: string) => (text.nos.push(no), text.lines.push(line))
     for (let k = 0; k <= d.hunks.length; k++) {
-      if (!d.gaps || k === 0) texts.push((text = { nos: [], lines: [] }))
+      if (!d.gaps || k === 0) texts.push({ nos: [], lines: [] })
+      const text = texts[texts.length - 1]
+      const add = (no: number, line: string) => {
+        text.nos.push(no)
+        text.lines.push(line)
+      }
       const gap = d.gaps?.[k]
       gap?.lines.forEach((l, i) => add((side === 'old' ? gap.oldStart : gap.newStart) + i, l))
       for (const l of d.hunks[k]?.lines ?? []) {
@@ -234,37 +234,38 @@ export function colorDiff(d: FileDiff, g: string): Colors | null {
     }
     let chars = 0
     for (const x of texts) for (const l of x.lines) if (l.length > MAX_LINE || (chars += l.length + 1) > MAX_CHARS) return null
-    for (const x of texts) {
-      // a CRLF file's \r is left out meanwhile: the css grammars turn some into another line break
-      const lines = x.lines.map((l) => (l.endsWith('\r') ? l.slice(0, -1) : l))
-      const color = (code: string) => linesOf(hljs!.highlight(code, { language: g, ignoreIllegals: true }).value)
+    const color = (code: string) => linesOf(hljs!.highlight(code, { language: g, ignoreIllegals: true }).value)
+    for (const { nos, lines } of texts) {
       const runs = BY_LINE.has(g) ? lines.map((l) => color(l)[0]) : color(lines.join('\n'))
-      x.nos.forEach((no, i) => (colors[side][no] = lines[i] === x.lines[i] ? runs[i] : [...(runs[i] ?? []), { t: '\r', c: null }]))
+      nos.forEach((no, i) => (colors[side][no] = runs[i]))
     }
   }
   return colors
 }
 
+/** A piece of a line as drawn, with its CSS class (DiffView): `s-kw` a syntax colour, `w-add` a changed word, '' neither. */
+export type Piece = { t: string; cls: string }
+
 /**
  * A line as drawn: its changed words (`segs`, see inlineDiff.ts) in the normal text colour, so that
  * they stand out and stay readable on their stronger background, and the rest in `runs`' colours.
  */
-export function paint(text: string, segs: Seg[] | null | undefined, runs: Run[] | undefined): { k: Seg['k']; runs: Run[] }[] {
+export function paint(text: string, segs: Seg[] | null | undefined, runs: Run[] | undefined): Piece[] {
   // the file's own text is drawn whatever a grammar made of it: runs that say otherwise are not used
   if (runs?.map((r) => r.t).join('') !== text) runs = [{ t: text, c: null }]
-  if (!segs) return [{ k: null, runs }]
+  const pieces: Piece[] = []
   let i = 0 // the run being taken from, and how much of it is used
   let used = 0
-  return segs.map((s) => {
-    const out: Run[] = []
-    for (let left = s.t.length; left > 0 && i < runs!.length;) {
-      const r = runs![i]
+  for (const s of segs ?? [{ t: text, k: null }]) {
+    if (s.k) pieces.push({ t: s.t, cls: `w-${s.k}` })
+    for (let left = s.t.length; left > 0 && i < runs.length;) {
+      const r = runs[i]
       const t = r.t.slice(used, used + left)
       left -= t.length
       used += t.length
       if (used === r.t.length) [i, used] = [i + 1, 0]
-      out.push({ t, c: r.c })
+      if (!s.k) pieces.push({ t, cls: r.c ? `s-${r.c}` : '' })
     }
-    return { k: s.k, runs: s.k ? [{ t: s.t, c: null }] : out }
-  })
+  }
+  return pieces
 }

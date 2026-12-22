@@ -162,7 +162,7 @@ mod tests {
         stage(&r, &["b.txt".into()]).unwrap();
         refused(fixup_commit(&r, &c2), "protect.commit");
         refused(commit(&r, "amended", CommitOptions { amend: true, signoff: false }), "protect.amend");
-        refused(push(&r, Some("main"), false, Some("")), "protect.forcePush");
+        refused(push(&r, "main", false, Some("")), "protect.forcePush");
         refused(delete_branch(&r, "origin/main", BranchScope::Remote, false), "protect.delete");
         // a commit not pushed yet can still be changed
         let c3 = commit_with(&r, &[("c.txt", "3\n")], "c3");

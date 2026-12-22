@@ -273,10 +273,10 @@ cmd_cancellable!(fetch() -> String => |r| git::fetch(r));
 cmd!(auto_fetch() -> git::BulkResult => |r| Ok(git::auto_fetch(r)));
 cmd_mut!(pull(rebase: bool) -> String => |r| git::pull(r, rebase));
 cmd_mut!(pull_branch(name: String, kind: git::BranchScope, rebase: bool) -> String => |r| git::pull_branch(r, &name, kind, rebase));
-cmd_cancellable!(push(branch: Option<String>, tags: bool, expected: Option<String>) -> String
-    => |r| git::push(r, branch.as_deref(), tags, expected.as_deref()));
+cmd_cancellable!(push(branch: String, tags: bool, expected: Option<String>) -> String
+    => |r| git::push(r, &branch, tags, expected.as_deref()));
 // fetches the branch a push goes to: changes its remote-tracking branch
-cmd_cancellable!(push_diagnosis(branch: Option<String>) -> git::PushDiagnosis => |r| git::push_diagnosis(r, branch.as_deref()));
+cmd_cancellable!(push_diagnosis(branch: String) -> git::PushDiagnosis => |r| git::push_diagnosis(r, &branch));
 cmd!(stash_list() -> Vec<git::StashEntry> => |r| git::stash_list(r));
 cmd!(stash_content(hash: String) -> git::StashContent => |r| git::stash_content(r, &hash));
 cmd!(stash_file_diff(hash: String, path: String, orig_path: Option<String>, ignore_space: bool) -> patch::FileDiff

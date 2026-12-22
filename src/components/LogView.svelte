@@ -10,7 +10,17 @@
     type ChangedFile,
     type LogQuery,
   } from '../lib/api'
-  import { app, overlayOpen, repo, showMenu, setCopySource, saveConfig, toast, type MenuItem } from '../lib/store.svelte'
+  import {
+    app,
+    overlayOpen,
+    repo,
+    showMenu,
+    setCopySource,
+    saveConfig,
+    toast,
+    onIgnoreWhitespace,
+    type MenuItem,
+  } from '../lib/store.svelte'
   import { layoutGraph, newGraphState, laneColor, mainColor, MAIN, LOCAL_MAIN, type GraphRow, type GraphState } from '../lib/graph'
   import {
     annotate,
@@ -484,11 +494,7 @@
       (e) => (fileDiff = noteDiff(String(e))),
     )
   }
-  // Ignore Whitespace was switched: the file shown is read again
-  $effect(() => {
-    app.config.settings.ignoreWhitespace
-    untrack(() => diffFile && openFile(diffFile))
-  })
+  onIgnoreWhitespace(() => diffFile && openFile(diffFile))
   function stepFile(d: number) {
     if (detail && diffFile) commitDetails?.step(d)
   }

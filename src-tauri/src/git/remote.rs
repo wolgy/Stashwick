@@ -72,14 +72,6 @@ pub fn pull_branch(repo: &Path, name: &str, kind: BranchScope, rebase: bool) -> 
     }
 }
 
-/// `branch`, else the current one (an error when HEAD is detached).
-fn push_branch(repo: &Path, branch: Option<&str>) -> R<String> {
-    match branch.map(String::from).or_else(|| current_branch(repo)) {
-        Some(b) if !b.is_empty() => Ok(b),
-        _ => Err(msg!("remote.detached")),
-    }
-}
-
 /// Where a push of a local branch goes (push_target).
 struct PushTarget {
     remote: String,
@@ -118,14 +110,13 @@ fn push_dest_protected(repo: &Path, remote: &str, dest: &str) -> R<bool> {
     }
 }
 
-/// Push `branch` (None = current). Sets upstream when missing. `expected`: a force push that git
+/// Push local branch `br`. Sets upstream when missing. `expected`: a force push that git
 /// refuses unless the remote branch is still at this commit (push_diagnosis's `remote_tip`; empty:
 /// still doesn't exist), so it only drops the commits the user was shown, not one pushed meanwhile.
 /// There is no force push without it: a plain `--force-with-lease` expects the remote-tracking
 /// branch, which any fetch moves (an auto fetch, another program's) without the user seeing it.
-pub fn push(repo: &Path, branch: Option<&str>, tags: bool, expected: Option<&str>) -> R<String> {
-    let br = push_branch(repo, branch)?;
-    let PushTarget { remote, dest, set_upstream } = push_target(repo, &br)?;
+pub fn push(repo: &Path, br: &str, tags: bool, expected: Option<&str>) -> R<String> {
+    let PushTarget { remote, dest, set_upstream } = push_target(repo, br)?;
     let mut a: Vec<String> = vec!["push".into(), "--porcelain".into()];
     if let Some(sha) = expected {
         // a hex object id, not a revision: `main@{1}` would be resolved locally, not pinned
@@ -232,19 +223,21 @@ const DIAGNOSIS_SHOWN: usize = 50;
 /// when that is another one (a fork, `remote.<name>.pushurl`): the lease is checked there. Of
 /// several push URLs, the first.
 fn push_source(repo: &Path, remote: &str) -> R<String> {
-    let url = |push: &[&str]| -> R<String> {
-        let args = [&["remote", "get-url"], push, &[not_option("remote", remote)?]].concat();
-        Ok(run_s(repo, &args)?.lines().next().unwrap_or_default().to_string())
-    };
-    let push = url(&["--push"])?;
-    if push == url(&[])? { Ok(remote.to_string()) } else { Ok(not_option("URL", &push)?.to_string()) }
+    let push = remote_url(repo, remote, true)?;
+    let same = push == remote_url(repo, remote, false)?;
+    Ok(if same { not_option("remote", remote)? } else { not_option("URL", &push)? }.to_string())
 }
 
-/// Fetches only the branch a push of `branch` (None = current) goes to and compares it with the
-/// local one: for explaining a rejected push, and for a force push pinned to what was seen.
-pub fn push_diagnosis(repo: &Path, branch: Option<&str>) -> R<PushDiagnosis> {
-    let br = push_branch(repo, branch)?;
-    let PushTarget { remote, dest, .. } = push_target(repo, &br)?;
+/// The URL `remote` is fetched from, or with `push` pushed to (the first one), as `insteadOf` rewrites it.
+fn remote_url(repo: &Path, remote: &str, push: bool) -> R<String> {
+    let kind: &[&str] = if push { &["--push"] } else { &[] };
+    let out = run_s(repo, &[&["remote", "get-url"], kind, &["--", remote]].concat())?;
+    Ok(out.lines().next().unwrap_or_default().trim().to_string())
+}
+
+/// Fetches only the branch a push of `br` goes to and compares it with the local one: for explaining a rejected push, and for a force push pinned to what was seen.
+pub fn push_diagnosis(repo: &Path, br: &str) -> R<PushDiagnosis> {
+    let PushTarget { remote, dest, .. } = push_target(repo, br)?;
     let (target, protected) = (push_dest_name(&remote, &dest), push_dest_protected(repo, &remote, &dest)?);
     // a configured remote's tracking branch is updated too; FETCH_HEAD has the tip in any case
     match run_op_cancellable(repo, &["fetch", "--no-tags", &push_source(repo, &remote)?, not_option("branch", &dest)?]) {
@@ -369,8 +362,7 @@ fn web_remote(repo: &Path) -> R<(String, String)> {
 
 /// The web host and `https://host/owner/repo` of `remote`.
 fn web_of(repo: &Path, remote: &str) -> R<(String, String)> {
-    // get-url applies `insteadOf` rewriting
-    let url = run_s(repo, &["remote", "get-url", "--", remote])?.trim().to_string();
+    let url = remote_url(repo, remote, false)?;
     web_base(&url).ok_or_else(|| msg!("remote.unknownWebPage", remote = remote, url = url))
 }
 
@@ -625,7 +617,7 @@ mod tests {
         commit_with(&me, &[("a.txt", "a\n")], "base");
         sh(&me, &["remote", "add", "origin", &url]);
         sh(&me, &["checkout", "-q", "-b", "feat"]);
-        push(&me, None, false, None).unwrap();
+        push(&me, "feat", false, None).unwrap();
         // the same user on another machine pushes to feat
         let other = TempDir::repo("push-diag-other");
         sh(&other, &["remote", "add", "origin", &url]);
@@ -636,13 +628,13 @@ mod tests {
         commit_with(&me, &[("c.txt", "c\n")], "mine");
 
         // the remote has a commit this clone hasn't even fetched (`fetch first`)
-        assert!(has_msg(&push(&me, None, false, None).unwrap_err(), "remote.pushDiverged"));
-        let d = push_diagnosis(&me, None).unwrap();
+        assert!(has_msg(&push(&me, "feat", false, None).unwrap_err(), "remote.pushDiverged"));
+        let d = push_diagnosis(&me, "feat").unwrap();
         assert_eq!((d.target.as_str(), d.remote_tip.clone()), ("origin/feat", rev(&up, "feat")));
         assert_eq!((d.remote_only_count, d.all_mine, d.protected), (1, true, false));
         assert_eq!(d.remote_only[0].subject, "from my laptop");
         // fetched now: `non-fast-forward`
-        assert!(has_msg(&push(&me, None, false, None).unwrap_err(), "remote.pushDiverged"));
+        assert!(has_msg(&push(&me, "feat", false, None).unwrap_err(), "remote.pushDiverged"));
 
         // someone else pushes after the diagnosis: the force push pinned to it deletes nothing
         sh(&other, &["config", "user.email", "o@example.com"]);
@@ -651,41 +643,41 @@ mod tests {
         sh(&other, &["push", "-q", "origin", "feat"]);
         // (also after a fetch, which would satisfy a plain --force-with-lease)
         sh(&me, &["fetch", "-q", "origin"]);
-        let e = push(&me, None, false, Some(&d.remote_tip)).unwrap_err();
+        let e = push(&me, "feat", false, Some(&d.remote_tip)).unwrap_err();
         assert!(has_msg(&e, "remote.pushStaleLease"), "{e}");
         assert_eq!(rev(&up, "feat"), rev(&other, "HEAD"));
 
-        let d = push_diagnosis(&me, None).unwrap();
+        let d = push_diagnosis(&me, "feat").unwrap();
         assert_eq!((d.remote_only_count, d.all_mine), (2, false));
         let c = &d.remote_only[0];
         assert_eq!((c.subject.as_str(), c.author.as_str(), c.email.as_str()), ("theirs", "Olga", "o@example.com"));
-        assert!(push(&me, None, false, Some("feat")).is_err(), "only an object id pins the lease");
-        push(&me, None, false, Some(&d.remote_tip)).unwrap();
+        assert!(push(&me, "feat", false, Some("feat")).is_err(), "only an object id pins the lease");
+        push(&me, "feat", false, Some(&d.remote_tip)).unwrap();
         assert_eq!(rev(&up, "feat"), rev(&me, "HEAD"));
 
         // a branch the remote doesn't have: nothing to delete, and it must still not be there
         sh(&me, &["checkout", "-q", "-b", "fresh"]);
-        let d = push_diagnosis(&me, None).unwrap();
+        let d = push_diagnosis(&me, "fresh").unwrap();
         assert_eq!((d.target.as_str(), d.remote_tip.as_str(), d.remote_only_count), ("origin/fresh", "", 0));
         sh(&other, &["push", "-q", "origin", "HEAD:refs/heads/fresh"]);
-        assert!(has_msg(&push(&me, None, false, Some("")).unwrap_err(), "remote.pushStaleLease"));
+        assert!(has_msg(&push(&me, "fresh", false, Some("")).unwrap_err(), "remote.pushStaleLease"));
         sh(&other, &["push", "-q", "origin", ":refs/heads/fresh"]);
-        push(&me, None, false, Some("")).unwrap();
+        push(&me, "fresh", false, Some("")).unwrap();
         assert_eq!(rev(&up, "fresh"), rev(&me, "HEAD"));
         sh(&me, &["checkout", "-q", "feat"]);
 
         // pushes go to a fork, fetches come from elsewhere: the fork's branch is what counts
         let fork = TempDir::bare("push-diag-fork");
         sh(&me, &["remote", "set-url", "--push", "origin", &fork.text()]);
-        push(&me, None, false, None).unwrap();
+        push(&me, "feat", false, None).unwrap();
         sh(&me, &["commit", "-q", "--amend", "-m", "amended"]);
-        let d = push_diagnosis(&me, None).unwrap();
+        let d = push_diagnosis(&me, "feat").unwrap();
         assert_eq!((d.remote_tip.clone(), d.remote_only_count), (rev(&fork, "feat"), 1));
-        push(&me, None, false, Some(&d.remote_tip)).unwrap();
+        push(&me, "feat", false, Some(&d.remote_tip)).unwrap();
         assert_eq!(rev(&fork, "feat"), rev(&me, "HEAD"));
         sh(&me, &["config", "--unset", "remote.origin.pushurl"]);
-        let d = push_diagnosis(&me, None).unwrap();
-        push(&me, None, false, Some(&d.remote_tip)).unwrap();
+        let d = push_diagnosis(&me, "feat").unwrap();
+        push(&me, "feat", false, Some(&d.remote_tip)).unwrap();
 
         // a server-side refusal keeps the server's reason
         #[cfg(unix)]
@@ -695,7 +687,7 @@ mod tests {
             fs::write(&hook, "#!/bin/sh\necho 'feat is frozen'\nexit 1\n").unwrap();
             fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
             commit_with(&me, &[("e.txt", "e\n")], "more");
-            let e = push(&me, None, false, None).unwrap_err();
+            let e = push(&me, "feat", false, None).unwrap_err();
             assert!(
                 has_msg(&e, "remote.pushRemoteRejected") && e.contains("pre-receive hook declined") && e.contains("feat is frozen"),
                 "{e}"

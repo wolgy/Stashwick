@@ -14,4 +14,9 @@ gaps: Array<Gap> | null,
  * Both sides of a binary diff of a raster image (git::image_kind), to show instead of
  * "binary file"; None for any other diff.
  */
-image: ImageDiff | null, };
+image: ImageDiff | null, 
+/**
+ * Lines that differ only in spaces and tabs are shown as unchanged (`git diff -w`). Never for a
+ * binary diff, which has no lines.
+ */
+ignoresSpace: boolean, };

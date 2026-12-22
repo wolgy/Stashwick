@@ -27,6 +27,7 @@ function lastLineChanged(above: string[], old: string, now: string, gaps = true)
     fingerprint: 'x',
     note: null,
     image: null,
+    ignoresSpace: false,
     hunks: [
       {
         ...line,
@@ -68,7 +69,7 @@ test('whatever a grammar does to line breaks and emoji, each line keeps its own 
     colorDiff(lastLineChanged(lines.slice(0, -1), 'x', lines.at(-1)!), g)!
       .new.slice(1)
       .map((runs) => runs!.map((r) => r.t))
-  const css = ['b[data-kind="x"\r', '  i] { top: 0; }\r', '.a { top: 1px; }\r', '.b { top: 2px; }']
+  const css = ['b[data-kind="x"', '  i] { top: 0; }', '.a { top: 1px; }', '.b { top: 2px; }']
   assert.deepEqual(
     text('css', css).map((l) => l.join('')),
     css,
@@ -98,10 +99,10 @@ test('changed words keep the text colour, the words around them their own', () =
     { t: 'a', k: null },
   ]
   assert.deepEqual(paint('return a', segs, runs), [
-    { k: null, runs: [{ t: 'ret', c: 'kw' }] },
-    { k: 'mod', runs: [{ t: 'urn ', c: null }] },
-    { k: null, runs: [{ t: 'a', c: null }] },
+    { t: 'ret', cls: 's-kw' },
+    { t: 'urn ', cls: 'w-mod' },
+    { t: 'a', cls: '' },
   ])
-  assert.deepEqual(paint('return b', null, runs), [{ k: null, runs: [{ t: 'return b', c: null }] }], 'the same length')
-  assert.deepEqual(paint('other text', null, runs), [{ k: null, runs: [{ t: 'other text', c: null }] }])
+  assert.deepEqual(paint('return b', null, runs), [{ t: 'return b', cls: '' }], 'the same length')
+  assert.deepEqual(paint('other text', null, runs), [{ t: 'other text', cls: '' }])
 })

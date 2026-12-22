@@ -156,7 +156,7 @@ fn fill_tracking(repo: &Path, raw: &str, out: &mut [BranchInfo]) -> R<()> {
 }
 
 /// `ahead 2, behind 1` (from `%(upstream:track,nobracket)`) as (2, 1).
-fn parse_track(t: &str) -> (i64, i64) {
+pub(super) fn parse_track(t: &str) -> (i64, i64) {
     let (mut ahead, mut behind) = (0, 0);
     for p in t.split(", ") {
         if let Some(a) = p.strip_prefix("ahead ") {

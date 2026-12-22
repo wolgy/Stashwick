@@ -155,6 +155,7 @@ export const noteDiff = (note: string): FileDiff => ({
   note,
   gaps: null,
   image: null,
+  ignoresSpace: false,
 })
 
 /** A failed command: git's (or Stashwick's, in the current language) message, shown as is (`String(e)`), and its code. */
@@ -286,11 +287,11 @@ export const api = {
   pull: (repo: string, rebase: boolean) => call<string>('pull', { repo, rebase }),
   pullBranch: (repo: string, name: string, kind: BranchScope, rebase: boolean) => call<string>('pull_branch', { repo, name, kind, rebase }),
   /** `expected`: a force push, done only if the remote branch is still at this commit (PushDiagnosis.remoteTip) */
-  push: (repo: string, branch: string | null, tags: boolean, expected: string | null = null, cancel?: number) =>
+  push: (repo: string, branch: string, tags: boolean, expected: string | null, cancel?: number) =>
     call<string>('push', { repo, branch, tags, expected, cancel }),
-  /** fetches the branch a push of `branch` (null = current) goes to and compares: why a push was
+  /** fetches the branch a push of `branch` goes to and compares: why a push was
    * rejected, or what a force push would delete */
-  pushDiagnosis: (repo: string, branch: string | null, cancel?: number) => call<PushDiagnosis>('push_diagnosis', { repo, branch, cancel }),
+  pushDiagnosis: (repo: string, branch: string, cancel?: number) => call<PushDiagnosis>('push_diagnosis', { repo, branch, cancel }),
   stashList: (repo: string) => call<StashEntry[]>('stash_list', { repo }),
   /** hash: StashEntry.hash */
   stashContent: (repo: string, hash: string) => call<StashContent>('stash_content', { repo, hash }),

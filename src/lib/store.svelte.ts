@@ -1,3 +1,4 @@
+import { untrack } from 'svelte'
 import { isTauri } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import {
@@ -533,6 +534,16 @@ export function showMenu(e: MouseEvent, items: (MenuItem | '-')[]) {
   }
 }
 
+// ───────── diffs ─────────
+/** For a component that shows a diff loaded with the `ignoreWhitespace` setting (called while it is
+ *  set up): `reload` the diff when the setting is switched. */
+export function onIgnoreWhitespace(reload: () => unknown) {
+  $effect(() => {
+    app.config.settings.ignoreWhitespace
+    untrack(reload)
+  })
+}
+
 // ───────── refresh ─────────
 // Each runs one at a time (per repository: switching repos mid-refresh doesn't skip the new one);
 // asked again meanwhile, it runs once more afterwards (see singleFlight).
@@ -706,25 +717,27 @@ function sharingRefs(path: string) {
 }
 
 /**
- * After an operation or a repository switch: the active repository, and the sidebar rows of every
- * checkout sharing refs with it or with `affects` (the watcher doesn't report those during our own
- * operations, see watch.rs).
+ * Every checkout sharing refs with one of `paths`, once each: its sidebar row, and the views of the
+ * active one. `forceReload`: see bumpTokens.
  */
-async function refreshAffected(affects: string[] = []) {
+async function refreshSharing(paths: string[], forceReload: boolean) {
   const a = repo()
-  const rows = new Set([...(a ? [a] : []), ...affects].flatMap(sharingRefs))
-  if (a) rows.delete(a)
-  await Promise.all([a && refreshActive(true, true), ...[...rows].map(refreshSummary)])
+  const isActive = (p: string) => !!a && samePath(p, a)
+  const all = [...new Set(paths.flatMap(sharingRefs))]
+  await Promise.all([all.some(isActive) && refreshActive(true, forceReload), ...all.filter((p) => !isActive(p)).map(refreshSummary)])
 }
 
-/** After a fetch in the background brought something to `path`: every checkout sharing its refs, the active one's views too. */
-export function refreshSharing(path: string) {
+/**
+ * After an operation or a repository switch: the active repository, `affects`, and every checkout
+ * sharing refs with them (the watcher doesn't report those during our own operations, see watch.rs).
+ */
+function refreshAffected(affects: string[] = []) {
   const a = repo()
-  for (const p of sharingRefs(path)) {
-    if (a && samePath(p, a)) refreshActive(true)
-    else refreshSummary(p)
-  }
+  return refreshSharing([...(a ? [a] : []), ...affects], true)
 }
+
+/** After a fetch in the background brought something to `path`: only refs moved, no files. */
+export const refreshFetched = (path: string) => refreshSharing([path], false)
 
 // ───────── file watching ─────────
 // The backend watches only the active repository (watch.rs) and sends `repo-changed` for each
@@ -895,11 +908,13 @@ export function cancelDone(id: number) {
 }
 
 interface OpOptions {
+  /** the repository it runs in; default: the active one */
+  repo?: string
   /** the toast after it succeeded */
   success?: string
   /** it doesn't need an active repository (clone, init); `fn` gets '' */
   global?: boolean
-  /** checkouts it changes besides the active repository's (see refreshAffected) */
+  /** checkouts it changes besides that repository (see refreshAffected) */
   affects?: string[]
   /** the status bar offers Cancel while it runs; `fn` gets the id to pass to the command (fetch, push) */
   cancellable?: boolean
@@ -911,7 +926,7 @@ export type OpOutcome<T> = { ok: true; value: T } | { ok: false; err: string; co
 /**
  * Run a git operation with busy indicator, Console entry, toast on error and refresh, and say how it
  * ended. A failure shows an error toast unless its code is in `expect`: the caller deals with those
- * itself, e.g. by offering a force variant. null: it didn't run (no active repository and not
+ * itself, e.g. by offering a force variant. null: it didn't run (no repository and not
  * `global`), or it was cancelled (a Console entry, no toast).
  * The Console entry and the refresh go to the repository it started in, also when another one was
  * selected meanwhile.
@@ -921,7 +936,7 @@ export async function opOutcome<T>(
   fn: (repo: string, cancel?: number) => Promise<T>,
   opts: OpOptions & { expect?: ErrorCode[] } = {},
 ): Promise<OpOutcome<T> | null> {
-  const r = repo()
+  const r = opts.repo ?? repo()
   if (!r && !opts.global) return null
   // a global operation (clone, init) has no repository of its own: the one it selected, if any
   const log = (output: string, ok: boolean) => logConsole(title, output, ok, r ?? repo() ?? '')

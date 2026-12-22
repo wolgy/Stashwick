@@ -1,5 +1,14 @@
 // Linked worktrees: create, review, finish, remove, lock, move and prune them.
-import { api, type BranchInfo, type FinishMethod, type FinishPlan, type FinishResult, type Worktree, type WorktreeMode } from './api'
+import {
+  api,
+  type BranchInfo,
+  type FinishMethod,
+  type FinishPlan,
+  type FinishResult,
+  type RepoStatus,
+  type Worktree,
+  type WorktreeMode,
+} from './api'
 import {
   app,
   op,
@@ -22,7 +31,7 @@ import { short, splitRemote, deletableUpstream } from './ui'
 import { repoConfigKey, withRepoEntry } from './repoConfig'
 import { squashMessage } from './squashMessage'
 import { baseBranch, deleteBranchNamed } from './actions'
-import { noteFetched } from './autoFetch'
+import { fetchRemotes } from './syncActions'
 
 // ───────── create and review ─────────
 
@@ -135,7 +144,7 @@ export async function reviewWorktree(path: string) {
  * has Continue and Abort.
  */
 export async function updateFromBase(path: string) {
-  let base: string | null, st: Awaited<ReturnType<typeof api.status>>
+  let base: string | null, st: RepoStatus
   try {
     ;[base, st] = await Promise.all([baseBranch(path), api.status(path)])
   } catch (e) {
@@ -145,9 +154,7 @@ export async function updateFromBase(path: string) {
   if (st.state.kind) return toast('error', t('actions.finishCurrentFirst'))
   if (!st.branch) return toast('error', t('be.remote.detached'))
   const branch = st.branch
-  const fetched = await op(t('actions.opFetch'), (_, cancel) => api.fetch(path, cancel), { affects: [path], cancellable: true })
-  if (fetched === undefined) return
-  noteFetched(path)
+  if (!(await fetchRemotes(path))) return
   let incoming: string[]
   try {
     incoming = await api.incomingSubjects(path, 'HEAD', base)
@@ -181,15 +188,18 @@ export async function updateFromBase(path: string) {
   const rebase = res.method === 'rebase'
   const done = await op(
     t(rebase ? 'actions.opRebaseOnto' : 'actions.opMerge', { rev: base }),
-    () => (rebase ? api.rebase(path, base) : api.merge(path, base)),
-    { affects: [path], success: t('actions.updatedFrom', { branch, upstream: base }) },
+    (x) => (rebase ? api.rebase(x, base) : api.merge(x, base)),
+    { repo: path, success: t('actions.updatedFrom', { branch, upstream: base }) },
   )
   if (done !== undefined || samePath(path, repo() ?? '')) return
   const stopped = await api.status(path).catch(() => null)
-  if (stopped?.state.kind) {
-    await openWorktree(path)
-    app.view = 'commit'
-  }
+  if (stopped?.state.kind) await showCheckout(path)
+}
+
+/** Show the checkout at `path` in the Commit tab: its changes, and the banner of a merge or rebase it is in. */
+async function showCheckout(path: string) {
+  if (!samePath(repo() ?? '', path)) await openWorktree(path)
+  app.view = 'commit'
 }
 
 // ───────── finish a worktree ─────────
@@ -248,10 +258,7 @@ function finishWhere(p: FinishPlan) {
 async function finishRefused(path: string, p: FinishPlan, reasons: string[]) {
   const message = t('actions.cantFinish', { worktree: repoName(path), reasons: reasons.map((r) => `• ${r}`).join('\n') })
   if (p.dirty && p.problems.length === 1) {
-    if (await confirm(t('actions.finishWorktree'), message, t('actions.openToCommit'))) {
-      await openWorktree(path)
-      app.view = 'commit'
-    }
+    if (await confirm(t('actions.finishWorktree'), message, t('actions.openToCommit'))) await showCheckout(path)
   } else await dialog({ title: t('actions.finishWorktree'), message, ok: t('common.ok'), cancel: null })
 }
 
@@ -416,8 +423,7 @@ async function runFinish(path: string, c: FinishChoice) {
 
 /** A conflict stopped it in checkout `where`: show that checkout, and how to go on. */
 async function explainFinishStopped(where: string, c: FinishChoice) {
-  if (!samePath(repo() ?? '', where)) await openWorktree(where)
-  app.view = 'commit'
+  await showCheckout(where)
   const texts = FINISH_TEXTS[c.method]
   const stopped = t(texts.stopped, { worktree: repoName(where) })
   const again = t(texts.stoppedAgain, { branch: c.branch, target: c.target })
@@ -451,8 +457,8 @@ async function cleanUpAfterFinish(path: string, c: FinishChoice, result: FinishR
     if (ok !== undefined) done.push(t('actions.doneDeleted', { branch }))
   }
   if (c.push) {
-    const ok = await op(t('actions.pushTitle', { branch: target }), (_, cancel) => api.push(at ?? path, target, false, null, cancel), {
-      affects,
+    const ok = await op(t('actions.pushTitle', { branch: target }), (x, cancel) => api.push(x, target, false, null, cancel), {
+      repo: at ?? path,
       cancellable: true,
     })
     if (ok !== undefined) done.push(t('actions.donePushed', { branch: target }))

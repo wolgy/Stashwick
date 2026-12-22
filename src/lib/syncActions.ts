@@ -37,8 +37,15 @@ import { addRemote, currentLabel, otherWorktree } from './actions'
 
 export async function fetchAll() {
   const r = repo()
-  const out = await op(t('actions.opFetch'), (x, cancel) => api.fetch(x, cancel), { success: t('actions.fetchedAll'), cancellable: true })
-  if (r && out !== undefined) noteFetched(r)
+  if (r) await fetchRemotes(r, t('actions.fetchedAll'))
+}
+
+/** Fetch every remote of repository (or worktree) `r`; whether it did. `success`: the toast then. */
+export async function fetchRemotes(r: string, success?: string) {
+  const out = await op(t('actions.opFetch'), (x, cancel) => api.fetch(x, cancel), { repo: r, success, cancellable: true })
+  if (out === undefined) return false
+  noteFetched(r)
+  return true
 }
 
 export async function pull() {
@@ -271,7 +278,7 @@ async function forcePush(r: string, br: string, tags: boolean): Promise<boolean>
 
 /** Fetch the remote branch a push of `br` goes to and compare (api.pushDiagnosis). */
 const diagnosePush = (r: string, br: string) =>
-  op(t('actions.opPushDiagnose', { branch: br }), (_, cancel) => api.pushDiagnosis(r, br, cancel), { cancellable: true, affects: [r] })
+  op(t('actions.opPushDiagnose', { branch: br }), (x, cancel) => api.pushDiagnosis(x, br, cancel), { repo: r, cancellable: true })
 
 /** The commits only the remote branch has, one per line with their authors. */
 function remoteOnlyText(d: PushDiagnosis) {
@@ -293,10 +300,10 @@ const PUSH_REJECTED: ErrorCode[] = ['push-diverged', 'push-stale-lease', 'push-r
  *  flow runs); `expected`: a force push, pinned to that commit (api.push).
  *  Whether it was pushed, here or by a Force Push from the rejection dialog. */
 async function pushOp(r: string, br: string, tags: boolean, expected: string | null = null): Promise<boolean> {
-  const out = await opOutcome(t('actions.pushTitle', { branch: br }), (_, cancel) => api.push(r, br, tags, expected, cancel), {
+  const out = await opOutcome(t('actions.pushTitle', { branch: br }), (x, cancel) => api.push(x, br, tags, expected, cancel), {
+    repo: r,
     success: t('actions.pushed', { branch: br }),
     cancellable: true,
-    affects: [r],
     expect: PUSH_REJECTED,
   })
   if (out?.ok) return true
@@ -351,8 +358,8 @@ function rejectionText(d: PushDiagnosis, code: ErrorCode, br: string, canPull: b
   else if (code === 'push-stale-lease') why = t('actions.pushStaleLease', p)
   else why = t('actions.pushDiverged', p)
   let pullHint = ''
-  if (d.remoteTip && !canPull) pullHint = t('actions.pushHintCheckout', p)
-  else if (d.remoteTip) pullHint = t(rebase ? 'actions.pushHintPullRebase' : 'actions.pushHintPullMerge', p)
+  if (canPull) pullHint = t(rebase ? 'actions.pushHintPullRebase' : 'actions.pushHintPullMerge', p)
+  else if (d.remoteTip) pullHint = t('actions.pushHintCheckout', p)
   let force = ''
   if (d.protected) force = t('be.protect.forcePush', { branch: d.target })
   else if (d.remoteOnlyCount) force = forceHint(d, br)

@@ -159,7 +159,8 @@
       ),
       (d) => {
         // skip identical reloads (background polling) so the view doesn't flicker
-        if (diff && d.fingerprint && d.fingerprint === diff.fingerprint && d.hunks.length === diff.hunks.length) return
+        const same = diff && d.fingerprint === diff.fingerprint && d.hunks.length === diff.hunks.length
+        if (same && d.fingerprint && d.ignoresSpace === diff!.ignoresSpace) return
         diff = d
       },
       (err) => (diff = noteDiff(String(err))),

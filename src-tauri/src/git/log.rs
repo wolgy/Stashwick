@@ -57,7 +57,7 @@ pub struct Commit {
     pub main_unpushed: bool,
 }
 
-#[derive(Deserialize, Debug, Default)]
+#[derive(Deserialize, Debug, Clone, Default)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct LogQuery {
@@ -199,19 +199,13 @@ pub fn log(repo: &Path, q: &LogQuery) -> R<Vec<Commit>> {
     // it takes the first row: the others' rows are one further down
     let mut out = Vec::new();
     if q.skip == 0 {
-        let only = LogQuery { branches: vec![hash.clone()], limit: 1, in_main: q.in_main, ..Default::default() };
+        // `^!`: without its parents, else git walks all the history before it first (see LogCursor)
+        let only = LogQuery { branches: vec![format!("{hash}^!")], in_main: q.in_main, ..Default::default() };
         out = log_matching(repo, &only)?;
     }
     if q.skip > 0 || q.limit != 1 {
-        let rest = LogQuery {
-            branches: q.branches.clone(),
-            author: q.author.clone(),
-            text: q.text.clone(),
-            path: q.path.clone(),
-            skip: q.skip.saturating_sub(1),
-            limit: if q.skip == 0 { q.limit.saturating_sub(1) } else { q.limit },
-            ..*q
-        };
+        let rest =
+            LogQuery { skip: q.skip.saturating_sub(1), limit: if q.skip == 0 { q.limit.saturating_sub(1) } else { q.limit }, ..q.clone() };
         out.extend(log_matching(repo, &rest)?);
     }
     Ok(out)

@@ -1,6 +1,7 @@
 //! The workspace: Fetch All / Pull All, repository details, finding repositories.
 
 use super::base::base_branch;
+use super::branches::parse_track;
 use super::repo::{branch_config, current_branch, has_head, left_right};
 use super::*;
 use std::time::{Duration, Instant};
@@ -200,8 +201,8 @@ fn ff_branches(repo: &Path) -> Vec<String> {
     let mut moved = Vec::new();
     for line in raw.lines() {
         let Some([branch, upstream, track, worktree, alias]) = fields_by(line, '\0') else { continue };
-        // "behind 3"; with own commits "ahead 1, behind 3", up to date "", deleted "gone"
-        let Some(behind) = track.strip_prefix("behind ") else { continue };
+        // only behind: no commits of its own, and something to move to
+        let (0, behind @ 1..) = parse_track(track) else { continue };
         if !worktree.is_empty() || !alias.is_empty() || !upstream.starts_with("refs/remotes/") {
             continue;
         }
@@ -367,11 +368,11 @@ mod tests {
         let up = TempDir::bare("auto-fetch-up");
         let r = TempDir::repo("auto-fetch");
         commit_with(&r, &[("a.txt", "a\n")], "base");
-        let path = r.to_string_lossy().into_owned();
+        let path = r.text();
         assert_eq!(auto_fetch(&r).outcome, BulkOutcome::UpToDate, "no remote");
         // two remotes: git then fetches each with a git of its own, which must get the options too
-        sh(&r, &["remote", "add", "origin", &up.display().to_string()]);
-        sh(&r, &["remote", "add", "second", &up.display().to_string()]);
+        sh(&r, &["remote", "add", "origin", &up.text()]);
+        sh(&r, &["remote", "add", "second", &up.text()]);
         sh(&r, &["push", "-q", "origin", "HEAD:refs/heads/new"]);
         sh(&r, &["update-ref", "-d", "refs/remotes/origin/new"]);
         let done = auto_fetch(&r);
@@ -389,7 +390,7 @@ mod tests {
 
         let r = TempDir::repo("auto-fetch-hang");
         let hang = hanging_remote(&r, false);
-        let path = r.to_string_lossy().into_owned();
+        let path = r.text();
         let late = auto_fetch_within(&r, Duration::from_millis(1500));
         assert!(late.outcome == BulkOutcome::Error && has_msg(&late.message, "workspace.autoFetchTimeout"), "{late:?}");
         let _ = fs::remove_file(hang.join("pgid"));
