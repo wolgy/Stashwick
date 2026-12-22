@@ -57,7 +57,7 @@ export default {
   showDiff: '差分を表示',
   annotateAt: '{hash} 時点でアノテーション',
   showHistory: '履歴を表示',
-  filterText: 'メッセージ内のテキストまたはハッシュ',
+  filterText: 'メッセージまたはハッシュ',
   filterUser: 'ユーザー',
   filterPath: 'パス',
   clear: 'クリア',

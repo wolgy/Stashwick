@@ -57,7 +57,7 @@ export default {
   showDiff: '显示差异',
   annotateAt: '注解 {hash} 时的版本',
   showHistory: '显示历史',
-  filterText: '消息中的文本或哈希',
+  filterText: '消息或哈希',
   filterUser: '用户',
   filterPath: '路径',
   clear: '清除',

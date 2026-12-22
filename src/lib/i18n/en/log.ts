@@ -82,7 +82,8 @@ export default {
   annotateAt: 'Annotate at {hash}',
   showHistory: 'Show History',
   // filters
-  filterText: 'Text or hash in message',
+  /** the text filter: finds commits by their message, or one by its hash */
+  filterText: 'Message or hash',
   filterUser: 'User',
   filterPath: 'Path',
   /** Button: clears the filters */
