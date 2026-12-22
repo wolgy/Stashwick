@@ -263,7 +263,7 @@ async function forcePush(branch: string | null, br: string, tags: boolean): Prom
   if (!d) return false
   if (d.remoteOnlyCount) {
     const p = { target: d.target, branch: br, count: d.remoteOnlyCount }
-    const message = t('actions.forcePushConfirm', p) + '\n\n' + forceHint(d, br)
+    const message = t('actions.hasCommits', p) + '\n\n' + forceHint(d, br)
     if (!(await confirm(t('actions.forcePush'), message, t('actions.forcePush'), true, remoteOnlyText(d)))) return false
   }
   return pushOp(branch, br, tags, d.remoteTip)

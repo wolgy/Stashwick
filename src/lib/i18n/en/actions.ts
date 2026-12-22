@@ -86,8 +86,8 @@ export default {
   pushTags: 'Push annotated tags (--follow-tags)',
   /** dialog title and button */
   forcePush: 'Force Push',
-  /** confirms a force push; {target}: the remote branch, e.g. origin/main; its commits are listed below */
-  forcePushConfirm: {
+  /** what a force push would delete, or Update from Base… bring in; {target}: e.g. origin/main; the commits are listed below */
+  hasCommits: {
     one: "{target} has {count} commit that {branch} doesn't have (below).",
     other: "{target} has {count} commits that {branch} doesn't have (below).",
   },
@@ -368,6 +368,14 @@ export default {
   openInEditor: 'Open in Editor',
   openInTerminal: 'Open in Terminal',
   reviewChanges: 'Review Changes',
+  /** menu item of a worktree: merge or rebase its branch with the newest base branch */
+  updateFromBaseEllipsis: 'Update from Base…',
+  updateFromBaseTitle: 'Update {branch} from {base}',
+  updateMethodsHelp:
+    'Merge keeps the commits of {branch} as they are and adds a merge commit when needed. Rebase puts them on top as new commits: if they were already pushed, the next push has to be a force push.',
+  /** button */
+  update: 'Update',
+  updateNoBase: 'No base branch found (no origin/HEAD, main or master). Choose one with Use as Base Branch… on a remote branch.',
   finishWorktreeEllipsis: 'Finish Worktree…',
   /** {worktree}: the worktree's folder name */
   openWorktreeNamed: "Open Worktree '{worktree}'",

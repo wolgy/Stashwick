@@ -60,7 +60,7 @@ export default {
   pushForce: '強制プッシュ (--force-with-lease)',
   pushTags: '注釈付きタグをプッシュ (--follow-tags)',
   forcePush: '強制プッシュ',
-  forcePushConfirm: { other: '{target} には {branch} にないコミットが {count} 件あります (下記)。' },
+  hasCommits: { other: '{target} には {branch} にないコミットが {count} 件あります (下記)。' },
   pushed: '{branch} をプッシュしました',
   pushRejectedTitle: '{branch} のプッシュが拒否されました',
   pushServerRefused:
@@ -288,6 +288,13 @@ export default {
   openInEditor: 'エディターで開く',
   openInTerminal: 'ターミナルで開く',
   reviewChanges: '変更をレビュー',
+  updateFromBaseEllipsis: 'ベースから更新…',
+  updateFromBaseTitle: '{branch} を {base} から更新',
+  updateMethodsHelp:
+    'マージは {branch} のコミットをそのまま残し、必要ならマージコミットを追加します。リベースはそれらを新しいコミットとして上に積み直します。すでにプッシュ済みの場合、次のプッシュは強制プッシュになります。',
+  update: '更新',
+  updateNoBase:
+    'ベースブランチが見つかりません (origin/HEAD、main、master がありません)。リモートブランチの「ベースブランチとして使用…」で選択してください。',
   finishWorktreeEllipsis: 'ワークツリーを完了…',
   openWorktreeNamed: "ワークツリー '{worktree}' を開く",
   checkoutInNewWorktree: '新しいワークツリーにチェックアウト…',

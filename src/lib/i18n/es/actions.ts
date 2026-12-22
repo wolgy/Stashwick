@@ -66,7 +66,7 @@ export default {
   pushForce: 'Push forzado (--force-with-lease)',
   pushTags: 'Enviar etiquetas anotadas (--follow-tags)',
   forcePush: 'Push forzado',
-  forcePushConfirm: {
+  hasCommits: {
     one: '{target} tiene {count} commit que {branch} no tiene (abajo).',
     many: '{target} tiene {count} commits que {branch} no tiene (abajo).',
     other: '{target} tiene {count} commits que {branch} no tiene (abajo).',
@@ -309,6 +309,13 @@ export default {
   openInEditor: 'Abrir en el editor',
   openInTerminal: 'Abrir en la terminal',
   reviewChanges: 'Revisar cambios',
+  updateFromBaseEllipsis: 'Actualizar desde la base…',
+  updateFromBaseTitle: 'Actualizar {branch} desde {base}',
+  updateMethodsHelp:
+    'Merge deja los commits de {branch} como están y añade un commit de merge si hace falta. Rebase los pone encima como commits nuevos: si ya se habían enviado, el próximo push tendrá que ser forzado.',
+  update: 'Actualizar',
+  updateNoBase:
+    'No se encontró la rama base (no hay origin/HEAD, main ni master). Elige una con «Usar como rama base…» en una rama remota.',
   finishWorktreeEllipsis: 'Finalizar árbol de trabajo…',
   openWorktreeNamed: "Abrir el árbol de trabajo '{worktree}'",
   checkoutInNewWorktree: 'Checkout en nuevo árbol de trabajo…',

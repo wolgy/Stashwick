@@ -22,6 +22,7 @@ import { short, splitRemote, deletableUpstream } from './ui'
 import { repoConfigKey, withRepoEntry } from './repoConfig'
 import { squashMessage } from './squashMessage'
 import { baseBranch, deleteBranchNamed } from './actions'
+import { noteFetched } from './autoFetch'
 
 // ───────── create and review ─────────
 
@@ -123,6 +124,70 @@ export async function reviewWorktree(path: string) {
   if (!base) toast('info', t('actions.noBaseBranch'), 7000)
   app.worktreesOpen = false
   await openCompare(path, base ?? 'HEAD', null, 'merge-base')
+}
+
+// ───────── update from the base branch ─────────
+
+/**
+ * Update from Base…: bring the base branch's new commits (the base as Review Changes uses it) into
+ * the branch checked out at `path`, by rebase or merge. The remotes are fetched first, so that it is
+ * the base branch as it is now. When it stops at a conflict, the checkout is opened: its banner
+ * has Continue and Abort.
+ */
+export async function updateFromBase(path: string) {
+  const load = () => Promise.all([baseBranch(path), api.status(path)])
+  let base: string | null, st: Awaited<ReturnType<typeof api.status>>
+  try {
+    ;[base, st] = await load()
+  } catch (e) {
+    return toast('error', String(e))
+  }
+  if (!base) return toast('error', t('actions.updateNoBase'))
+  if (st.state.kind) return toast('error', t('actions.finishCurrentFirst'))
+  if (!st.branch) return toast('error', t('be.remote.detached'))
+  const branch = st.branch
+  const fetched = await op(t('actions.opFetch'), (_, cancel) => api.fetch(path, cancel), { affects: [path], cancellable: true })
+  if (fetched === undefined) return
+  noteFetched(path)
+  let incoming: string[]
+  try {
+    incoming = await api.incomingSubjects(path, 'HEAD', base)
+  } catch (e) {
+    return toast('error', String(e))
+  }
+  if (!incoming.length) return toast('success', t('be.workspace.upToDate', { branch, upstream: base }))
+  const res = await dialog({
+    title: t('actions.updateFromBaseTitle', { branch, base }),
+    message:
+      t('actions.hasCommits', { target: base, branch, count: incoming.length }) + '\n\n' + t('actions.updateMethodsHelp', { branch }),
+    detail: incoming.toReversed().join('\n'),
+    fields: [
+      {
+        key: 'method',
+        label: t('actions.method'),
+        type: 'select',
+        value: app.config.settings.pullRebase ? 'rebase' : 'merge',
+        options: [
+          { value: 'merge', label: t('actions.opMerge', { rev: base }) },
+          { value: 'rebase', label: t('actions.opRebaseOnto', { rev: base }) },
+        ],
+      },
+    ],
+    ok: t('actions.update'),
+  })
+  if (!res) return
+  const rebase = res.method === 'rebase'
+  const done = await op(
+    t(rebase ? 'actions.opRebaseOnto' : 'actions.opMerge', { rev: base }),
+    () => (rebase ? api.rebase(path, base) : api.merge(path, base)),
+    { affects: [path], success: t('actions.updatedFrom', { branch, upstream: base }) },
+  )
+  if (done !== undefined || samePath(path, repo() ?? '')) return
+  const stopped = await api.status(path).catch(() => null)
+  if (stopped?.state.kind) {
+    await openWorktree(path)
+    app.view = 'commit'
+  }
 }
 
 // ───────── finish a worktree ─────────

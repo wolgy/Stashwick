@@ -66,7 +66,7 @@ export default {
   pushForce: 'Forcer le push (--force-with-lease)',
   pushTags: 'Pousser les tags annotés (--follow-tags)',
   forcePush: 'Forcer le push',
-  forcePushConfirm: {
+  hasCommits: {
     one: '{target} contient {count} commit que {branch} n’a pas (ci-dessous).',
     many: '{target} contient {count} commits que {branch} n’a pas (ci-dessous).',
     other: '{target} contient {count} commits que {branch} n’a pas (ci-dessous).',
@@ -311,6 +311,13 @@ export default {
   openInEditor: 'Ouvrir dans l’éditeur',
   openInTerminal: 'Ouvrir dans le terminal',
   reviewChanges: 'Réviser les changements',
+  updateFromBaseEllipsis: 'Mettre à jour depuis la base…',
+  updateFromBaseTitle: 'Mettre à jour {branch} depuis {base}',
+  updateMethodsHelp:
+    'La fusion laisse les commits de {branch} tels quels et ajoute un commit de fusion si nécessaire. Le rebase les replace au-dessus sous forme de nouveaux commits : s’ils ont déjà été poussés, le prochain push devra être forcé.',
+  update: 'Mettre à jour',
+  updateNoBase:
+    'Aucune branche de base trouvée (ni origin/HEAD, ni main, ni master). Choisissez-en une avec « Utiliser comme branche de base… » sur une branche distante.',
   finishWorktreeEllipsis: 'Terminer l’arbre de travail…',
   openWorktreeNamed: 'Ouvrir l’arbre de travail « {worktree} »',
   checkoutInNewWorktree: 'Basculer vers un nouvel arbre de travail…',

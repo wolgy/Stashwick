@@ -61,7 +61,7 @@ export default {
   pushForce: 'Force-Push (--force-with-lease)',
   pushTags: 'Annotierte Tags pushen (--follow-tags)',
   forcePush: 'Force-Push',
-  forcePushConfirm: {
+  hasCommits: {
     one: '{target} hat {count} Commit, der {branch} fehlt (unten).',
     other: '{target} hat {count} Commits, die {branch} fehlen (unten).',
   },
@@ -298,6 +298,13 @@ export default {
   openInEditor: 'Im Editor öffnen',
   openInTerminal: 'Im Terminal öffnen',
   reviewChanges: 'Änderungen prüfen',
+  updateFromBaseEllipsis: 'Von Basis aktualisieren…',
+  updateFromBaseTitle: '{branch} von {base} aktualisieren',
+  updateMethodsHelp:
+    'Merge lässt die Commits von {branch}, wie sie sind, und fügt bei Bedarf einen Merge-Commit hinzu. Rebase setzt sie als neue Commits obenauf: Wurden sie schon gepusht, muss der nächste Push ein Force-Push sein.',
+  update: 'Aktualisieren',
+  updateNoBase:
+    'Kein Basis-Branch gefunden (kein origin/HEAD, main oder master). Wähle einen mit „Als Basis-Branch verwenden…“ auf einem Remote-Branch.',
   finishWorktreeEllipsis: 'Worktree abschließen…',
   openWorktreeNamed: 'Worktree „{worktree}“ öffnen',
   checkoutInNewWorktree: 'In neuem Worktree auschecken…',
