@@ -70,6 +70,8 @@ export default {
   themeAuto: 'システムに従う',
   themeDark: 'ダーク',
   themeLight: 'ライト',
+  syntaxColors: '差分のシンタックスカラー',
+  syntaxColorsHelp: '言語に応じてコードに色を付けます。オフの場合はプレーンテキストです。',
 
   commandLine: 'コマンドライン',
   installCli: 'コマンドラインツールをインストール…',

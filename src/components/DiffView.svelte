@@ -9,6 +9,7 @@
   import { counted, t } from '../lib/i18n'
   import { blameDate, blameShades } from '../lib/blame'
   import { decorateHunk, type LineDeco } from '../lib/inlineDiff'
+  import { colorDiff, grammarOf, grammarReady, loadGrammar, paint, type Run } from '../lib/highlight'
   import { newest } from '../lib/newest'
 
   type Mode = 'unstaged' | 'staged' | 'readonly'
@@ -18,6 +19,7 @@
     diff,
     mode = 'readonly',
     title = '',
+    path = '',
     canIgnoreSpace = false,
     onApply,
     blameSides,
@@ -26,6 +28,8 @@
     diff: FileDiff | null
     mode?: Mode
     title?: string
+    /** the file's path: its name says which language it is coloured as */
+    path?: string
     /** the diff is loaded with the `ignoreWhitespace` setting, which this view then switches */
     canIgnoreSpace?: boolean
     onApply?: (action: Action, sel: { hunk: number; line: number }[]) => void
@@ -70,6 +74,21 @@
     const f = editFile
     if (f && (await checkEditFile())) openInEditor([f.path], f.repo)
   }
+
+  // ───── syntax colours (see highlight.ts) ─────
+  const grammar = $derived(app.config.settings.syntaxColors ? grammarOf(path) : null)
+  /** counts the grammars loaded: a diff shown before its own was there is coloured then */
+  let grammarsLoaded = $state(0)
+  $effect(() => {
+    if (grammar && !grammarReady(grammar))
+      loadGrammar(grammar)
+        .then(() => grammarsLoaded++)
+        .catch((e) => console.error('syntax colours:', e))
+  })
+  const colors = $derived.by(() => {
+    grammarsLoaded
+    return diff && grammar && grammarReady(grammar) ? colorDiff(diff, grammar) : null
+  })
 
   // ───── ignore whitespace ─────
   /** lines that differ only in whitespace are left out (not for an untracked file, which is all new) */
@@ -350,9 +369,15 @@
   {/if}
 {/snippet}
 
-{#snippet code(text: string, d: LineDeco | undefined)}{#if d?.segs}{#each d.segs as s}{#if s.k}<span class="w-{s.k}">
-          {s.t}
-        </span>{:else}{s.t}{/if}{/each}{:else}{text}{/if}{/snippet}
+{#snippet code(
+  text: string,
+  d: LineDeco | undefined,
+  runs: Run[] | undefined,
+)}{#if d?.segs || runs}{#each paint(text, d?.segs, runs) as s}{#if s.k}<span class="w-{s.k}">
+          {s.runs[0].t}
+        </span>{:else}{#each s.runs as r}{#if r.c}<span class="s-{r.c}">
+              {r.t}
+            </span>{:else}{r.t}{/if}{/each}{/if}{/each}{:else}{text}{/if}{/snippet}
 
 {#snippet uniRow({ line: l, d, at }: Cell)}
   {@const sel = !!at && selected.has(key(...at))}
@@ -363,7 +388,7 @@
     <td class="gut" class:sel class:clickable={ch} {...gutHandlers(at, ch)}>{l.newNo ?? ''}</td>
     {@render annCell(l.kind === '-' ? 'old' : 'new', l.kind === '-' ? l.oldNo : l.newNo)}
     <td class="sign">{l.kind === '\\' ? '' : l.kind}</td>
-    <td class="code">{@render code(l.text, d)}</td>
+    <td class="code">{@render code(l.text, d, l.kind === '-' ? colors?.old[l.oldNo ?? 0] : colors?.new[l.newNo ?? 0])}</td>
   </tr>
 {/snippet}
 
@@ -375,7 +400,7 @@
     <td class="gut" class:r={side === 1} class:sel class:clickable={ch} class:mark={ch} {...gutHandlers(c.at, ch)}>{no ?? ''}</td>
     {@render annCell(side === 0 ? 'old' : 'new', no)}
     <td class="code {lineClass(c.d)}" class:selrow={sel}>
-      {@render code(c.line.text, c.d)}
+      {@render code(c.line.text, c.d, colors?.[side === 0 ? 'old' : 'new'][no ?? 0])}
     </td>
   {:else}
     <td class="gut empty-cell" class:r={side === 1}></td>{#if annotating}<td class="ann-c empty-cell"></td>{/if}<td class="code empty-cell"
@@ -852,6 +877,34 @@
   }
   .w-del {
     background: var(--w-del);
+  }
+  /* syntax colours: readable (4.5:1) on every line background, but not on a selected line's */
+  .s-kw {
+    color: var(--s-kw);
+  }
+  .s-str {
+    color: var(--s-str);
+  }
+  .s-num {
+    color: var(--s-num);
+  }
+  .s-com {
+    color: var(--s-com);
+  }
+  .s-fn {
+    color: var(--s-fn);
+  }
+  .s-ty {
+    color: var(--s-ty);
+  }
+  .s-at {
+    color: var(--s-at);
+  }
+  .s-me {
+    color: var(--s-me);
+  }
+  .selrow [class^='s-'] {
+    color: inherit;
   }
   tr.add-l.selrow,
   td.add-l.selrow {

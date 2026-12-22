@@ -91,6 +91,8 @@ export default {
   themeAuto: 'Follow system',
   themeDark: 'Dark',
   themeLight: 'Light',
+  syntaxColors: 'Syntax colours in diffs',
+  syntaxColorsHelp: 'Colour the code by its language. Off: plain text.',
 
   // ───── command line tool ─────
   commandLine: 'Command line',

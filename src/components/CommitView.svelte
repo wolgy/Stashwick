@@ -615,6 +615,7 @@
         : selectedEntry?.group === 'changes' || selectedEntry?.group === 'untracked'
           ? 'unstaged'
           : 'readonly'}
+      path={selectedEntry?.f.path}
       canIgnoreSpace
       title={selectedEntry
         ? `${selectedEntry.f.path}  ·  ${selectedEntry.group === 'staged' ? t('commit.diffStaged') : selectedEntry.group === 'untracked' ? t('commit.diffUntracked') : selectedEntry.group === 'conflicts' ? t('commit.diffConflict') : t('commit.diffUnstaged')}`

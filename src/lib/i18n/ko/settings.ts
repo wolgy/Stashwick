@@ -70,6 +70,8 @@ export default {
   themeAuto: '시스템 설정 따르기',
   themeDark: '어둡게',
   themeLight: '밝게',
+  syntaxColors: 'diff 구문 색상',
+  syntaxColorsHelp: '언어에 따라 코드에 색을 입힙니다. 끄면 일반 텍스트로 표시합니다.',
 
   commandLine: '명령줄',
   installCli: '명령줄 도구 설치…',

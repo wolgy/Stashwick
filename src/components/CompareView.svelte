@@ -356,6 +356,7 @@
           {diff}
           mode="readonly"
           title={file ? fileLabel(file) : ''}
+          path={file?.path}
           canIgnoreSpace
           blameSides={file && files && cmp
             ? {

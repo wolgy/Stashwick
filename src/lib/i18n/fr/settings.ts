@@ -71,6 +71,8 @@ export default {
   themeAuto: 'Thème du système',
   themeDark: 'Sombre',
   themeLight: 'Clair',
+  syntaxColors: 'Coloration syntaxique dans les diffs',
+  syntaxColorsHelp: 'Colorer le code selon son langage. Désactivé : texte brut.',
 
   commandLine: 'Ligne de commande',
   installCli: 'Installer l’outil en ligne de commande…',

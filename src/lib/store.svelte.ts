@@ -60,6 +60,8 @@ export interface Settings {
    * filter the Log on it, or nothing (double-click checks out either way) */
   treeClick: 'jump' | 'filter' | 'none'
   theme: 'auto' | 'dark' | 'light'
+  /** colour the code in diffs by its language (see highlight.ts) */
+  syntaxColors: boolean
   /** diffs leave out lines that differ only in whitespace (switched in the diff viewer) */
   ignoreWhitespace: boolean
   /** show changed files as a directory tree instead of a flat list */
@@ -126,6 +128,7 @@ const defaultConfig = (): Config => ({
     logTagLabels: false,
     treeClick: 'jump',
     theme: 'auto',
+    syntaxColors: true,
     ignoreWhitespace: false,
     groupByDir: false,
     hiddenWorktreeDirs: '',

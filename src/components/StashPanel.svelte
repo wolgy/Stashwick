@@ -168,7 +168,7 @@
       <div class="splitter" use:splitter={filesPane.drag}></div>
       <div class="diff">
         {#if file}
-          <DiffView {diff} mode="readonly" title={fileLabel(file)} canIgnoreSpace />
+          <DiffView {diff} mode="readonly" title={fileLabel(file)} path={file.path} canIgnoreSpace />
         {/if}
       </div>
     </div>

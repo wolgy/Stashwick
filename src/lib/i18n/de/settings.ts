@@ -71,6 +71,8 @@ export default {
   themeAuto: 'Wie System',
   themeDark: 'Dunkel',
   themeLight: 'Hell',
+  syntaxColors: 'Syntaxfarben in Diffs',
+  syntaxColorsHelp: 'Code nach seiner Sprache einfärben. Aus: reiner Text.',
 
   commandLine: 'Kommandozeile',
   installCli: 'Kommandozeilenwerkzeug installieren…',

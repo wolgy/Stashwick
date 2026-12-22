@@ -902,6 +902,7 @@
           diff={fileDiff}
           mode="readonly"
           title={fileLabel(diffFile)}
+          path={diffFile.path}
           canIgnoreSpace
           blameSides={detail && repo() ? commitFileSides(repo()!, diffFile, detail.hash, detail.parents) : undefined}
           editFile={repo() ? { repo: repo()!, path: diffFile.path } : null}

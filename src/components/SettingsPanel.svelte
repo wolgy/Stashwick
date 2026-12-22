@@ -40,6 +40,7 @@
     'watchFiles',
     'language',
     'theme',
+    'syntaxColors',
   ] as const
   const draft = $state(Object.fromEntries(FIELDS.map((k) => [k, app.config.settings[k]])) as Pick<Settings, (typeof FIELDS)[number]>)
   /** what Save writes: the draft with its numbers made whole and not too small (a field is null while empty) */
@@ -218,6 +219,10 @@
           <span class="label">{t('settings.theme')}</span>
           {@render seg(t('settings.theme'), themes)}
         </div>
+        <label class="item">
+          {@render text(t('settings.syntaxColors'), t('settings.syntaxColorsHelp'))}
+          <input type="checkbox" class="switch" role="switch" bind:checked={draft.syntaxColors} />
+        </label>
       </div>
     </section>
 

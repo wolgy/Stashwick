@@ -67,6 +67,8 @@ export default {
   themeAuto: '跟随系统',
   themeDark: '深色',
   themeLight: '浅色',
+  syntaxColors: '差异中的语法着色',
+  syntaxColorsHelp: '按语言为代码着色。关闭：纯文本。',
 
   commandLine: '命令行',
   installCli: '安装命令行工具…',
