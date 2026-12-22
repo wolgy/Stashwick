@@ -376,6 +376,9 @@
     gap: 10px;
     min-height: 0;
     overflow-y: auto;
+    /* room for the focus ring, which the scroll container would clip */
+    margin: -2px;
+    padding: 2px;
   }
   .field {
     display: flex;
