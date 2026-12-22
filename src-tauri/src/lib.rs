@@ -367,6 +367,12 @@ async fn fetch_repos(app: tauri::AppHandle, run: u32, paths: Vec<String>) -> Ipc
     .await
 }
 
+/// Fetch the repositories `paths` without the user having asked for it; see git::auto_fetch.
+#[tauri::command]
+async fn auto_fetch(paths: Vec<String>) -> Ipc<Vec<git::BulkResult>> {
+    bg(move || Ok(git::auto_fetch(&paths))).await
+}
+
 /// Pull All (fast-forward only) for a workspace; see git::pull_all. `run` is also its id for cancel_op.
 #[tauri::command]
 async fn pull_repos(app: tauri::AppHandle, run: u32, groups: Vec<git::PullGroup>) -> Ipc<Vec<git::BulkResult>> {
@@ -695,6 +701,7 @@ macro_rules! commands {
             pull_branch,
             push,
             push_diagnosis,
+            auto_fetch,
             // stash
             stash_list,
             stash_content,

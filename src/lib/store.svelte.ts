@@ -42,6 +42,9 @@ export interface Settings {
   /** the user's terminal command; the folder goes where {dir} is, else at the end */
   terminalCommand: string
   pullRebase: boolean
+  /** fetch the workspace's repositories every `autoFetchMinutes` while the window has focus (see autoFetch.ts) */
+  autoFetch: boolean
+  autoFetchMinutes: number
   logPageSize: number
   /** the Log's commit order: newest first across branches, or each branch's commits together */
   logOrder: LogOrder
@@ -111,6 +114,8 @@ const defaultConfig = (): Config => ({
     terminal: '',
     terminalCommand: '',
     pullRebase: false,
+    autoFetch: false,
+    autoFetchMinutes: 10,
     logPageSize: 1000,
     logOrder: 'date',
     logFirstParent: false,

@@ -21,6 +21,7 @@ export default {
   opUpdateBranch: '{branch} 업데이트',
   updatedFrom: '{upstream}에서 {branch}을(를) 업데이트했습니다',
 
+  autoFetchFailed: '자동 페치 실패: {repo}',
   fetchAllTitle: '모두 페치',
   pullAllTitle: '모두 풀',
   fetchSectionTitle: '“{section}” 페치',

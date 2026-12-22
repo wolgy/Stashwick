@@ -121,7 +121,7 @@ fn push_dest_protected(repo: &Path, remote: &str, dest: &str) -> R<bool> {
 /// refuses unless the remote branch is still at this commit (push_diagnosis's `remote_tip`; empty:
 /// still doesn't exist), so it only drops the commits the user was shown, not one pushed meanwhile.
 /// There is no force push without it: a plain `--force-with-lease` expects the remote-tracking
-/// branch, which any fetch moves (Fetch All, another program) without the user seeing it.
+/// branch, which any fetch moves (an auto fetch, another program's) without the user seeing it.
 pub fn push(repo: &Path, branch: Option<&str>, tags: bool, expected: Option<&str>) -> R<String> {
     let br = push_branch(repo, branch)?;
     let PushTarget { remote, dest, set_upstream } = push_target(repo, &br)?;

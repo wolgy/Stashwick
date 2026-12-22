@@ -21,6 +21,7 @@ export default {
   opUpdateBranch: 'Actualizar {branch}',
   updatedFrom: 'Se actualizó {branch} desde {upstream}',
 
+  autoFetchFailed: 'Falló el fetch automático: {repo}',
   fetchAllTitle: 'Obtener todo',
   pullAllTitle: 'Traer todo',
   fetchSectionTitle: 'Obtener «{section}»',

@@ -21,6 +21,7 @@ export default {
   opUpdateBranch: '更新 {branch}',
   updatedFrom: '已从 {upstream} 更新 {branch}',
 
+  autoFetchFailed: '自动获取失败：{repo}',
   fetchAllTitle: '全部获取',
   pullAllTitle: '全部拉取',
   fetchSectionTitle: '获取“{section}”',

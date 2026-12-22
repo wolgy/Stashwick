@@ -30,12 +30,15 @@ import { reposIn, sectionById } from './sections'
 import { repoName } from './paths'
 import { short } from './ui'
 import { bulkToast, isQuiet, outcomeTitle } from './bulkReport'
+import { noteFetched } from './autoFetch'
 import { addRemote, currentLabel, otherWorktree } from './actions'
 
 // ───────── fetch / pull ─────────
 
 export async function fetchAll() {
-  await op(t('actions.opFetch'), (r, cancel) => api.fetch(r, cancel), { success: t('actions.fetchedAll'), cancellable: true })
+  const r = repo()
+  const out = await op(t('actions.opFetch'), (x, cancel) => api.fetch(x, cancel), { success: t('actions.fetchedAll'), cancellable: true })
+  if (r && out !== undefined) noteFetched(r)
 }
 
 export async function pull() {
@@ -109,6 +112,7 @@ async function runBulk(title: string, paths: string[], call: (run: number) => Pr
   })
   try {
     const res = await call(run)
+    for (const r of res) if (r.outcome !== 'error' && r.outcome !== 'skipped') noteFetched(r.path)
     report(title, res, app.cancelling.includes(run))
     return res
   } catch (e) {
@@ -248,7 +252,7 @@ export async function pushDialog(branch: string | null = null, presetForce = fal
 /**
  * Force push `br` from the Push dialog: the remote branch is fetched, and the commits a force push
  * deletes from it are listed for the user to confirm (nothing to confirm when there are none). The
- * push is pinned to that fetched tip, not to the remote-tracking branch, which Fetch All or
+ * push is pinned to that fetched tip, not to the remote-tracking branch, which an auto fetch or
  * another program may have moved to commits the user never saw.
  */
 async function forcePush(branch: string | null, br: string, tags: boolean): Promise<boolean> {

@@ -38,6 +38,11 @@ export default {
   pullMerge: '병합',
   pullRebase: '리베이스',
   pullStrategyHelp: '풀할 때 원격 브랜치의 새 커밋을 내 커밋과 합치는 방식입니다.',
+  autoFetch: '자동으로 페치',
+  autoFetchHelp:
+    'Stashwick에 포커스가 있는 동안 워크스페이스의 저장소를 주기적으로 페치하여 앞섬/뒤처짐 커밋 수를 최신으로 유지합니다. 로그인을 요청하지 않으며, 작업을 시작하면 중단됩니다. 터미널에서는 git push --force-with-lease만으로는 페치되었지만 아직 보지 않은 커밋이 더 이상 보호되지 않습니다. git config --global push.useForceIfIncludes true를 실행하면 다시 보호됩니다.',
+  autoFetchMinutes: '페치 간격(분)',
+  autoFetchMinutesHelp: '최소 1분입니다. 페치가 계속 실패하는 저장소는 재시도 간격이 점점 길어집니다.',
   logPageSize: '로그 페이지 크기',
   logPageSizeHelp: '로그가 한 번에 불러오는 커밋 수입니다(최소 100).',
   treeClick: '브랜치 트리에서 한 번 클릭할 때',

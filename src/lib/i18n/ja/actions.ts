@@ -21,6 +21,7 @@ export default {
   opUpdateBranch: '{branch} を更新',
   updatedFrom: '{upstream} から {branch} を更新しました',
 
+  autoFetchFailed: '自動フェッチに失敗: {repo}',
   fetchAllTitle: 'すべてフェッチ',
   pullAllTitle: 'すべてプル',
   fetchSectionTitle: '「{section}」をフェッチ',

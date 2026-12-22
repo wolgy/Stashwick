@@ -116,6 +116,7 @@ export default {
     one: '{branch}: fast-forwarded {count} commit from {upstream}',
     other: '{branch}: fast-forwarded {count} commits from {upstream}',
   },
+  'workspace.autoFetchTimeout': 'stopped: the remote took too long to answer',
   'workspace.fetchFailed': 'fetch failed: {error}',
   'workspace.fetchFailedIn': 'fetch failed in {repo}',
   // remote (git/remote.rs)

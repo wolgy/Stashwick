@@ -330,10 +330,20 @@ fn run_cancellable(repo: &Path, args: &[&str], input: Option<Vec<u8>>, cancelled
 /// error `cancelled_error()`. On Unix git gets its own process group, so that the stop reaches its
 /// helpers (ssh, git-remote-https, upload-pack) too; see `stop`.
 fn run_full_cancellable(repo: &Path, args: &[&str], input: Option<Vec<u8>>, cancelled: impl Fn() -> bool) -> R<Out> {
+    run_full_cancellable_env(repo, args, input, &[], cancelled)
+}
+
+fn run_full_cancellable_env(
+    repo: &Path,
+    args: &[&str],
+    input: Option<Vec<u8>>,
+    envs: &[(&str, &str)],
+    cancelled: impl Fn() -> bool,
+) -> R<Out> {
     if cancelled() {
         return Err(cancelled_error());
     }
-    let mut cmd = git_command(repo, args, input.is_some(), &[]);
+    let mut cmd = git_command(repo, args, input.is_some(), envs);
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
     collect(start(cmd, input)?, Some(&cancelled))

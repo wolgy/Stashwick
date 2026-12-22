@@ -94,6 +94,7 @@ export default {
   'workspace.upToDateToPush': { other: '{branch} 与 {upstream} 一致，已是最新（{count} 个提交待推送）' },
   'workspace.diverged': '{branch} 与 {upstream} 已分叉（领先 {ahead}，落后 {behind}）：需要合并或变基',
   'workspace.fastForwarded': { other: '{branch}：已从 {upstream} 快进 {count} 个提交' },
+  'workspace.autoFetchTimeout': '已停止：远程响应时间过长',
   'workspace.fetchFailed': '获取失败：{error}',
   'workspace.fetchFailedIn': '在 {repo} 中获取失败',
   'remote.noRemoteFor': '找不到 {name} 的远程',

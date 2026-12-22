@@ -37,6 +37,11 @@ export default {
   pullMerge: '合并',
   pullRebase: '变基',
   pullStrategyHelp: '拉取时如何把远程分支的新提交与你的提交整合。',
+  autoFetch: '自动获取',
+  autoFetchHelp:
+    'Stashwick 处于焦点期间定期获取工作区的仓库，让领先和落后的提交数保持最新。它不会要求你登录，你开始操作时会自动停止。在终端中，单独使用 git push --force-with-lease 将不再保护已获取但你还没看过的提交；运行 git config --global push.useForceIfIncludes true 可恢复这种保护。',
+  autoFetchMinutes: '获取间隔（分钟）',
+  autoFetchMinutesHelp: '最少 1 分钟。持续获取失败的仓库，重试间隔会越来越长。',
   logPageSize: '日志每页条数',
   logPageSizeHelp: '日志每次加载的提交数，最少 100。',
   treeClick: '单击分支树中的分支时',

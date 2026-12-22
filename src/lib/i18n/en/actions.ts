@@ -31,6 +31,8 @@ export default {
   updatedFrom: 'Updated {branch} from {upstream}',
 
   // ───────── Fetch All / Pull All ─────────
+  /** Console title: an automatic fetch (Settings → Fetch automatically) keeps failing */
+  autoFetchFailed: 'Auto fetch failed: {repo}',
   fetchAllTitle: 'Fetch All',
   pullAllTitle: 'Pull All',
   /** Fetch All / Pull All of one sidebar section; {section}: its name */

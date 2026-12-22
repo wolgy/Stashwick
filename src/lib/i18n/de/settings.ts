@@ -39,6 +39,11 @@ export default {
   pullMerge: 'Merge',
   pullRebase: 'Rebase',
   pullStrategyHelp: 'Wie Pull die neuen Commits des Remote-Branches mit deinen zusammenführt.',
+  autoFetch: 'Automatisch fetchen',
+  autoFetchHelp:
+    'Die Repositorys des Workspace regelmäßig fetchen, solange Stashwick im Fokus ist, damit die Ahead- und Behind-Zahlen aktuell sind. Dabei wirst du nie nach einer Anmeldung gefragt, und der Fetch stoppt, wenn du eine Operation startest. Im Terminal schützt git push --force-with-lease allein dann keine Commits mehr, die gefetcht wurden, die du aber noch nicht gesehen hast; git config --global push.useForceIfIncludes true stellt das wieder her.',
+  autoFetchMinutes: 'Minuten zwischen zwei Fetches',
+  autoFetchMinutesHelp: 'Mindestens 1. Ein Repository, dessen Fetch immer wieder fehlschlägt, wird immer seltener versucht.',
   logPageSize: 'Seitengröße des Logs',
   logPageSizeHelp: 'Wie viele Commits das Log auf einmal lädt; mindestens 100.',
   treeClick: 'Bei einfachem Klick im Branch-Baum',

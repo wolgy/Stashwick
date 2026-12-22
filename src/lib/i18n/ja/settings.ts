@@ -38,6 +38,11 @@ export default {
   pullMerge: 'マージ',
   pullRebase: 'リベース',
   pullStrategyHelp: 'プル時に、リモートブランチの新しいコミットを自分のコミットとどう統合するか。',
+  autoFetch: '自動でフェッチ',
+  autoFetchHelp:
+    'Stashwick にフォーカスがある間、ワークスペースのリポジトリを定期的にフェッチし、先行・遅れのコミット数を最新に保ちます。サインインを求めることはなく、操作を始めると中断します。ターミナルでは、git push --force-with-lease だけでは、フェッチ済みでまだ見ていないコミットが保護されなくなります。git config --global push.useForceIfIncludes true で再び保護されます。',
+  autoFetchMinutes: 'フェッチの間隔 (分)',
+  autoFetchMinutesHelp: '1 以上。フェッチに失敗し続けるリポジトリは、再試行の間隔が長くなっていきます。',
   logPageSize: 'ログのページサイズ',
   logPageSizeHelp: 'ログが一度に読み込むコミット数 (100 以上)。',
   treeClick: 'ブランチツリーでシングルクリックしたとき',

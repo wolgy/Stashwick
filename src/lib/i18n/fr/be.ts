@@ -120,6 +120,7 @@ export default {
     many: '{branch} : avance rapide de {count} commits depuis {upstream}',
     other: '{branch} : avance rapide de {count} commits depuis {upstream}',
   },
+  'workspace.autoFetchTimeout': 'arrêté : le dépôt distant a mis trop de temps à répondre',
   'workspace.fetchFailed': 'échec du fetch : {error}',
   'workspace.fetchFailedIn': 'échec du fetch dans {repo}',
   'remote.noRemoteFor': 'Aucun dépôt distant trouvé pour {name}',

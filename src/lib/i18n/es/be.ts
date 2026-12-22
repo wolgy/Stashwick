@@ -119,6 +119,7 @@ export default {
     many: '{branch}: fast-forward de {count} commits desde {upstream}',
     other: '{branch}: fast-forward de {count} commits desde {upstream}',
   },
+  'workspace.autoFetchTimeout': 'detenido: el remoto tardó demasiado en responder',
   'workspace.fetchFailed': 'falló el fetch: {error}',
   'workspace.fetchFailedIn': 'falló el fetch en {repo}',
   'remote.noRemoteFor': 'No se encontró ningún remoto para {name}',

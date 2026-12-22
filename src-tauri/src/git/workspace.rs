@@ -3,6 +3,7 @@
 use super::base::base_branch;
 use super::repo::{branch_config, current_branch, has_head, left_right};
 use super::*;
+use std::time::{Duration, Instant};
 
 str_enum!(
     /// What Fetch All / Pull All did in one checkout.
@@ -79,6 +80,40 @@ pub fn fetch_all(paths: &[String], done: impl Fn(&BulkResult) + Sync) -> Vec<Bul
         done(&r);
         r
     })
+}
+
+/// How long an auto fetch of one repository may take: a dead connection can hang for ever.
+const AUTO_FETCH_LIMIT: Duration = Duration::from_secs(300);
+
+/// Auto fetch: Fetch All's fetch in each repository, but one that never gets in the user's way. It
+/// asks nothing (what needs a sign-in fails), and gives way to the user's operations: a repository
+/// one is running in is `Skipped`, and so is one whose fetch was stopped because one started.
+/// `UpToDate`: there is no remote to fetch from.
+pub fn auto_fetch(paths: &[String]) -> Vec<BulkResult> {
+    for_each_limited(paths, BULK_LIMIT, |p| auto_fetch_one(p, AUTO_FETCH_LIMIT))
+}
+
+fn auto_fetch_one(path: &str, limit: Duration) -> BulkResult {
+    let gave_way = || bulk(path, BulkOutcome::Skipped, cancelled_error());
+    try_repo_lock(path, |wanted| {
+        let repo = Path::new(path);
+        match remote_names(repo) {
+            Err(e) => return bulk(path, BulkOutcome::Error, e),
+            Ok(r) if r.is_empty() => return bulk(path, BulkOutcome::UpToDate, ""),
+            Ok(_) => {}
+        }
+        let start = Instant::now();
+        let late = || start.elapsed() > limit;
+        // FETCH_HEAD stays what the user's own last fetch left there
+        let args = ["fetch", "--all", "--prune", "--no-write-fetch-head"];
+        match run_full_cancellable_env(repo, &args, None, &crate::askpass::REFUSE, || wanted() || late()).and_then(op_output) {
+            Ok(out) => bulk(path, BulkOutcome::Fetched, out),
+            Err(_) if wanted() => gave_way(),
+            Err(_) if late() => bulk(path, BulkOutcome::Error, msg!("workspace.autoFetchTimeout")),
+            Err(e) => bulk(path, BulkOutcome::Error, e),
+        }
+    })
+    .unwrap_or_else(gave_way)
 }
 
 /// Fast-forward the current branch to its upstream when that is safe, or say why not:
@@ -264,6 +299,48 @@ mod tests {
         assert!(for_each_limited(&[] as &[u8], 4, |_| 0).is_empty());
         // limit 0 still runs everything (one worker)
         assert_eq!(for_each_limited(&[1, 2], 0, |x| x + 1), [2, 3]);
+    }
+
+    /// An auto fetch brings the remote's new commits and leaves FETCH_HEAD alone; it doesn't start while
+    /// an operation runs in the repository, and one that hangs stops as soon as an operation wants it.
+    #[cfg(unix)]
+    #[test]
+    fn auto_fetch_gives_way_to_operations() {
+        let up = TempDir::bare("auto-fetch-up");
+        let r = TempDir::repo("auto-fetch");
+        commit_with(&r, &[("a.txt", "a\n")], "base");
+        let path = r.to_string_lossy().into_owned();
+        assert_eq!(auto_fetch_one(&path, AUTO_FETCH_LIMIT).outcome, BulkOutcome::UpToDate, "no remote");
+        // two remotes: git then fetches each with a git of its own, which must get the options too
+        sh(&r, &["remote", "add", "origin", &up.display().to_string()]);
+        sh(&r, &["remote", "add", "second", &up.display().to_string()]);
+        sh(&r, &["push", "-q", "origin", "HEAD:refs/heads/new"]);
+        sh(&r, &["update-ref", "-d", "refs/remotes/origin/new"]);
+        let done = auto_fetch_one(&path, AUTO_FETCH_LIMIT);
+        assert_eq!(done.outcome, BulkOutcome::Fetched, "{done:?}");
+        assert_eq!(rev(&r, "origin/new"), rev(&r, "HEAD"));
+        assert!(!r.join(".git/FETCH_HEAD").exists());
+
+        with_repo_locks(&[&path], || {
+            let p = path.clone();
+            let busy = std::thread::spawn(move || auto_fetch_one(&p, AUTO_FETCH_LIMIT)).join().unwrap();
+            assert_eq!(busy.outcome, BulkOutcome::Skipped);
+        });
+
+        let r = TempDir::repo("auto-fetch-hang");
+        let hang = hanging_remote(&r, false);
+        let path = r.to_string_lossy().into_owned();
+        let late = auto_fetch_one(&path, Duration::from_millis(1500));
+        assert!(late.outcome == BulkOutcome::Error && has_msg(&late.message, "workspace.autoFetchTimeout"), "{late:?}");
+        let _ = fs::remove_file(hang.join("pgid"));
+        let p = path.clone();
+        let t = std::thread::spawn(move || auto_fetch_one(&p, AUTO_FETCH_LIMIT));
+        let group = hanging_group(&hang);
+        let start = Instant::now();
+        with_repo_locks(&[&path], || assert!(start.elapsed() < Duration::from_millis(1500), "{:?}", start.elapsed()));
+        assert_eq!(t.join().unwrap().outcome, BulkOutcome::Skipped);
+        assert!(!group_alive(group), "a process of the fetch survived");
+        assert_eq!(lock_files(&r.join(".git")), Vec::<PathBuf>::new());
     }
 
     /// A cancelled Pull All: the hanging fetch is stopped, killed when its helper ignores SIGTERM,

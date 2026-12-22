@@ -54,6 +54,13 @@ export default {
   pullRebase: 'Rebase',
   /** below "Pull strategy" */
   pullStrategyHelp: 'How Pull combines the remote branch’s new commits with yours.',
+  /** switch: fetch in the background; the git commands in its help stay as they are */
+  autoFetch: 'Fetch automatically',
+  autoFetchHelp:
+    'Fetch the workspace’s repositories regularly while Stashwick is focused, so that the ahead and behind counts are current. It never asks you to sign in and stops when you start an operation. In a terminal, a plain git push --force-with-lease no longer protects commits that were fetched but that you haven’t looked at; git config --global push.useForceIfIncludes true restores that.',
+  /** number field below the switch, shown while it is on */
+  autoFetchMinutes: 'Minutes between fetches',
+  autoFetchMinutesHelp: 'At least 1. A repository whose fetch keeps failing is tried less and less often.',
   logPageSize: 'Log page size',
   logPageSizeHelp: 'How many commits the Log loads at a time; at least 100.',
   /** what a single click on a branch or tag in the Log's branch tree does */

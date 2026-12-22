@@ -106,6 +106,7 @@ export default {
   'workspace.fastForwarded': {
     other: '{branch}: {upstream}에서 커밋 {count}개를 fast-forward했습니다',
   },
+  'workspace.autoFetchTimeout': '중지됨: 원격의 응답이 너무 오래 걸렸습니다',
   'workspace.fetchFailed': '페치 실패: {error}',
   'workspace.fetchFailedIn': '{repo}에서 페치 실패',
   'remote.noRemoteFor': '{name}의 원격을 찾을 수 없습니다',

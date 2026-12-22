@@ -29,6 +29,8 @@
     'terminal',
     'terminalCommand',
     'pullRebase',
+    'autoFetch',
+    'autoFetchMinutes',
     'logPageSize',
     'logLabelsFirst',
     'logCompactLabels',
@@ -40,8 +42,12 @@
     'theme',
   ] as const
   const draft = $state(Object.fromEntries(FIELDS.map((k) => [k, app.config.settings[k]])) as Pick<Settings, (typeof FIELDS)[number]>)
-  /** what Save writes: the draft with the page size made whole and at least 100 (the field is null while empty) */
-  const edits = $derived({ ...draft, logPageSize: Math.max(100, Math.round(Number(draft.logPageSize)) || 1000) })
+  /** what Save writes: the draft with its numbers made whole and not too small (a field is null while empty) */
+  const edits = $derived({
+    ...draft,
+    logPageSize: Math.max(100, Math.round(Number(draft.logPageSize)) || 1000),
+    autoFetchMinutes: Math.max(1, Math.round(Number(draft.autoFetchMinutes ?? 10))),
+  })
   const dirty = $derived(FIELDS.some((k) => edits[k] !== app.config.settings[k]))
 
   // theme and language show at once (preview); closing the panel puts back the saved ones, see below
@@ -229,6 +235,16 @@
           {@render text(t('settings.pullStrategy'), t('settings.pullStrategyHelp'))}
           {@render seg(t('settings.pullStrategy'), pulls)}
         </div>
+        <label class="item">
+          {@render text(t('settings.autoFetch'), t('settings.autoFetchHelp'))}
+          <input type="checkbox" class="switch" role="switch" bind:checked={draft.autoFetch} />
+        </label>
+        {#if draft.autoFetch}
+          <label class="item">
+            {@render text(t('settings.autoFetchMinutes'), t('settings.autoFetchMinutesHelp'))}
+            <input type="number" class="num" min="1" bind:value={draft.autoFetchMinutes} />
+          </label>
+        {/if}
       </div>
     </section>
 
