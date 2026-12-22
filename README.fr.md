@@ -4,51 +4,40 @@
 
 [English](README.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · **Français** · [Deutsch](README.de.md)
 
-Un client Git de bureau gratuit et open source, pensé pour travailler sur de nombreux dépôts et arbres de travail (worktrees) à la fois, avec des outils Git à la manière des IDE JetBrains. À utiliser avec un éditeur dont la prise en charge de Git est basique (Zed, Helix, Neovim…).
+Un client Git pour travailler sur de nombreux dépôts et arbres de travail (worktrees) à la fois, avec des outils à la manière de JetBrains. Gratuit et open source. Conçu pour accompagner un éditeur qui gère peu Git, comme Zed, Helix ou Neovim.
 
-- **Plusieurs dépôts et arbres de travail dans une seule fenêtre.** La barre latérale liste chaque dépôt de votre espace de travail, avec ses arbres de travail liés en dessous, chacun affichant sa branche, ses modifications et son avance/retard. Créez, ouvrez, verrouillez, déplacez et supprimez des arbres de travail depuis l'application.
-- **Des outils Git à la JetBrains.** Indexez des lignes ou des hunks isolés, parcourez le graphe des commits, résolvez les conflits dans un outil de fusion à 3 volets, regroupez des commits par squash (même non adjacents) et changez de branche depuis une fenêtre avec recherche.
-- **Sans compte, sans abonnement, sans télémétrie.** GPL-3.0. Stashwick exécute le `git` installé sur votre machine : votre configuration, vos clés SSH, vos assistants d'identifiants, vos hooks et votre signature fonctionnent donc comme d'habitude.
+<img src="media/worktree.svg" alt="Un arbre de travail du début à la fin : le créer, le relire, le squasher dans master, le supprimer" width="100%">
 
-Construit avec Tauri 2 (Rust) et Svelte 5. L'installeur pèse environ 2 à 5 Mo.
+**De nombreux dépôts, une seule fenêtre.** Chaque dépôt de l’espace de travail, avec ses arbres de travail en dessous, affiche sa branche, ses modifications et son avance/retard. Faites un fetch ou un pull de tous à la fois ; les pulls ne font que de l’avance rapide.
 
-## Points forts
+![La vue d’ensemble de l’espace de travail : trois dépôts et deux arbres de travail, dont un arrêté dans une fusion](media/overview.png)
 
-- **Un espace de travail pour de nombreux dépôts.** Fetch All / Pull All (avance rapide uniquement ; ce qui est risqué est ignoré), une vue d’ensemble de ce qui demande votre attention, des sections pour les grands espaces de travail.
-- **Un arbre de travail par tâche, du début à la fin.** Créez-le avec vos fichiers `.env` copiés ; relisez tout ce qu’il a changé depuis sa création, fichier par fichier, en cochant ce que vous avez lu ; intégrez-le par fusion, squash ou rebase, puis supprimez l’arbre de travail et la branche. Conçu pour faire travailler plusieurs agents de code en parallèle.
-- **Réécrire l’historique sans crainte.** Squash de commits non adjacents, fixup dans un commit plus ancien, rebase interactif sans éditeur, annulation de commit ; les commits déjà sur la branche principale partagée sont refusés.
-- **Des push qui s’expliquent.** Un push rejeté liste les commits qui vous manquent et leurs auteurs ; un push forcé est verrouillé sur ce que vous avez vu et ne vise jamais une branche protégée.
-- Et aussi : indexation par ligne et par hunk, outil de fusion à 3 volets, diffs mot à mot et d’images, blame avec historique des lignes, un graphe des commits dessiné comme celui d’IntelliJ IDEA avec des liens `#123` et vers votre outil de suivi, pull request depuis le menu d’une branche, `stashwick .` depuis un terminal, 7 langues.
+**Un arbre de travail par tâche.** Créez-le avec vos fichiers `.env` copiés, relisez ce qu’il a changé fichier par fichier, puis intégrez-le par fusion, squash ou rebase et supprimez-le. Pratique pour faire travailler plusieurs agents de code en parallèle.
 
-Tout ce qu’il fait, par domaine, avec les raccourcis clavier : **[guide d’utilisation](guide/README.md)** (en anglais).
+![Relecture d’un arbre de travail : ses commits et les fichiers modifiés depuis sa création, cochés une fois lus](media/review.png)
+
+**Des outils à la JetBrains.** Indexez des lignes isolées, résolvez les conflits dans un outil de fusion à 3 volets, parcourez le journal avec son arbre des branches et son graphe, et voyez l’historique de n’importe quelles lignes.
+
+![L’outil de fusion à 3 volets sur un conflit dans la documentation de git](media/merge-tool.png)
+
+**Modifier l’historique sans abîmer la branche partagée.** Squash de commits non adjacents, fixup ou reword de commits anciens, rebase interactif. Les commits déjà sur la branche principale du dépôt distant ne sont jamais réécrits, et un push forcé ne passe que si le dépôt distant est toujours tel que vous l’avez vu.
+
+![Rebase interactif : un fixup déplacé sous le commit qu’il corrige](media/rebase.png)
+
+**Votre propre git.** Stashwick exécute le `git` installé sur votre machine : votre configuration, vos clés SSH, vos assistants d’identifiants, vos hooks et votre signature fonctionnent comme d’habitude. Sans compte, sans télémétrie.
+
+Toutes les fonctions et les raccourcis clavier : **[guide d’utilisation](guide/README.md)** (en anglais).
 
 ## Installation
 
-Téléchargez l'installeur pour votre plateforme depuis la page [Releases](https://github.com/wolgy/Stashwick/releases) :
+Téléchargez-le depuis [Releases](https://github.com/wolgy/Stashwick/releases) (2–5 Mo) :
 
-- **macOS** : `.dmg` (Apple Silicon et Intel)
-- **Windows** : `.msi` ou `-setup.exe`
-- **Linux** : `.deb`, `.rpm` ou `.AppImage`
+| macOS | Windows | Linux |
+|---|---|---|
+| `.dmg` (Apple Silicon, Intel) | `.msi` ou `-setup.exe` | `.deb`, `.rpm` ou `.AppImage` |
 
-Stashwick nécessite que `git` 2.36 ou plus récent soit installé et présent dans votre PATH (Ubuntu 22.04 fournit la 2.34 : installez-en une plus récente depuis le PPA `git-core`). Avec un git plus ancien, il vous prévient au démarrage, et les arbres de travail ne sont pas listés.
+- **Nécessite `git` 2.36 ou plus récent** dans votre PATH. Ubuntu 22.04 fournit la 2.34 : installez-en une plus récente depuis le PPA `git-core`.
+- **Pas encore signé.** Sur macOS, faites un clic droit sur l’application → *Ouvrir* (ou exécutez une fois `xattr -cr /Applications/Stashwick.app`). Sur Windows, cliquez sur *Informations complémentaires → Exécuter quand même*.
+- **Depuis un terminal :** `stashwick .` ouvre le dépôt où vous vous trouvez ([configuration par plateforme](guide/README.md#command-line)).
 
-Les builds ne sont pas encore signés, donc au premier lancement :
-
-- **macOS** peut indiquer que l'application « est endommagée » ou « ne peut pas être ouverte ». Faites un clic droit sur l'application → *Ouvrir*, ou exécutez une fois `xattr -cr /Applications/Stashwick.app`.
-- **Windows** SmartScreen : cliquez sur *Informations complémentaires → Exécuter quand même*.
-
-Pour le compiler vous-même, voir [CONTRIBUTING.md](CONTRIBUTING.md).
-
-### Ligne de commande
-
-Comment obtenir la commande `stashwick` sur chaque plateforme : [guide d’utilisation → Command line](guide/README.md#command-line) (en anglais).
-
-```sh
-stashwick .               # the repository you are in (any folder or file inside it)
-stashwick ~/code/api      # another one
-stashwick                 # same as `stashwick .`
-```
-
-## Licence
-
-GPL-3.0-only. Voir [LICENSE](LICENSE).
+Pour le compiler vous-même, voir [CONTRIBUTING.md](CONTRIBUTING.md). Licence : GPL-3.0-only.

@@ -1,7 +1,7 @@
 [package]
 name = "stashwick"
 version = "1.7.0"
-description = "A free, open-source Git client for many repos and worktrees, with JetBrains-style Git tools"
+description = "A Git client for many repositories and worktrees at once, with JetBrains-style tools. Free and open source"
 authors = []
 license = "GPL-3.0-only"
 repository = "https://github.com/wolgy/Stashwick"
