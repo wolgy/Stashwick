@@ -163,14 +163,15 @@ export async function fetchWorkspace(section: string | null = null) {
 
 /**
  * Pull All: fetch each repository (of the workspace or of one section) once, then fast-forward it and
- * each linked worktree the sidebar shows (each has its own branch). Skipped: detached, no upstream,
+ * each linked worktree the sidebar shows (each has its own branch), and its local branches that aren't
+ * checked out and are only behind. Skipped: detached, no upstream,
  * merge/rebase in progress, diverged.
  */
 export async function pullWorkspace(section: string | null = null) {
   const { sec, repos } = bulkScope(section)
   if (!repos.length) return
   const title = sec ? t('actions.pullSectionTitle', { section: sec.name }) : t('actions.pullAllTitle')
-  const groups: PullGroup[] = repos.map((r) => ({ repo: r, worktrees: visibleWorktrees(r).map((w) => w.path) }))
+  const groups: PullGroup[] = repos.map((r) => ({ repo: r, worktrees: visibleWorktrees(r).map((w) => w.path), branches: true }))
   await runBulk(
     title,
     groups.flatMap((g) => [g.repo, ...g.worktrees]),
@@ -185,7 +186,9 @@ export async function fetchOne(path: string) {
 
 /** Fast-forward one repository or worktree when safe, like Pull All (Overview row). */
 export async function pullOne(path: string) {
-  await runBulk(t('actions.pullRepo', { repo: repoName(path) }), [path], (run) => api.pullRepos(run, [{ repo: path, worktrees: [] }]))
+  await runBulk(t('actions.pullRepo', { repo: repoName(path) }), [path], (run) =>
+    api.pullRepos(run, [{ repo: path, worktrees: [], branches: false }]),
+  )
 }
 
 // ───────── push ─────────
