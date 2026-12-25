@@ -18,11 +18,12 @@ const SHOWN_FAILURE = 2
 /** the last fetch of each repository (main checkout), by the user or automatic, since the app started */
 const fetches = new Map<string, LastFetch>()
 
-/** The user fetched `path` (a repository or a worktree of it): its next auto fetch is a full interval away. */
+/** `path` (a repository or a worktree of it) was fetched, by the user or automatically: its next auto fetch is a full interval away. */
 export function noteFetched(path: string) {
-  const main = app.summaries[path]?.main ?? path
-  // the note is an auto fetch's own; one of Pull All (diverged…) stays
-  if ((fetches.get(main)?.failures ?? 0) >= SHOWN_FAILURE) delete app.bulkNotes[main]
+  const mainOf = (p: string) => app.summaries[p]?.main ?? p
+  const main = mainOf(path)
+  // the notes of a fetch that failed, automatic or of Fetch All / Pull All, are over; what a pull met after its fetch (diverged…) stays
+  for (const [p, note] of Object.entries(app.bulkNotes)) if (!note.fetched && mainOf(p) === main) delete app.bulkNotes[p]
   fetches.set(main, { at: Date.now(), failures: 0 })
 }
 

@@ -231,7 +231,10 @@ export function colorDiff(d: FileDiff, g: string): Colors | null {
     for (let k = 0; k <= d.hunks.length; k++) {
       if (!d.gaps || k === 0) texts.push({ nos: [], lines: [] })
       const text = texts[texts.length - 1]
+      // a blank line after another is left out, as it has nothing to colour: several grammars take a time
+      // that grows with the square of the blank lines in a row (100,000 took Scala 8 s)
       const add = (no: number, line: string) => {
+        if (!line.trim() && text.lines.at(-1)?.trim() === '') return
         text.nos.push(no)
         text.lines.push(line)
       }

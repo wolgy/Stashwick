@@ -115,3 +115,12 @@ test('a blob that would hold up the page for seconds is not coloured; one in a s
   assert.equal(colorDiff(diff(`'"', '\\"', ${blob} "x"`), 'c'), null, 'a quote in a character starts no string')
   assert.equal(colorDiff(diff(`"${blob}"`), 'c')!.new[1]![0].c, 'str')
 })
+
+test('thousands of blank lines in a row do not hold up the page, and the lines after them keep their colours', async () => {
+  await loadGrammar('scala')
+  const start = performance.now()
+  const c = colorDiff(lastLineChanged(['/* a', ...Array(100_000).fill(''), 'b */'], 'val a = 1', 'val b = 1'), 'scala')!
+  assert.ok(performance.now() - start < 2000, 'not the square of the blank lines')
+  assert.deepEqual(c.new[100_002], [{ t: 'b */', c: 'com' }])
+  assert.deepEqual(c.new[100_003]![0], { t: 'val', c: 'kw' })
+})
