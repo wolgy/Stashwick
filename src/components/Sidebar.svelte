@@ -23,6 +23,7 @@
     toggleSidebar,
   } from '../lib/store.svelte'
   import Icon from './Icon.svelte'
+  import Caret from './Caret.svelte'
   import { api, type Worktree } from '../lib/api'
   import { summaryBranch, modLabel, headLabel, changesLabel, stateLabel } from '../lib/ui'
   import { samePath, repoName } from '../lib/paths'
@@ -436,7 +437,7 @@
   <div class="top row">
     <button class="ws flat" onclick={wsMenu} title={t('sidebar.switchWorkspace')}>
       <span class="ws-label dim">{t('sidebar.workspaceCaption')}</span>
-      <span class="row"><span class="grow ellipsis ws-name">{ws.name}</span><span class="dim">▾</span></span>
+      <span class="row"><span class="grow ellipsis ws-name">{ws.name}</span><Caret /></span>
     </button>
     <button class="flat hide" onclick={toggleSidebar} title={t('sidebar.hideSidebar', { shortcut: `${modLabel}\\` })}>
       <Icon name="sidebar" />
@@ -480,7 +481,7 @@
           oncontextmenu={(e) => sectionMenu(e, sec)}
           title={folded ? t('sidebar.showSection', { count: row.count }) : t('sidebar.hideSection')}
         >
-          <span class="fold">{folded ? '▸' : '▾'}</span>
+          <Caret open={!folded} />
           <span class="grow ellipsis">{sec.name}</span>
           {#if folded && row.attention}<span class="dot" title={t('sidebar.sectionAttention', { count: row.attention })}>●</span>{/if}
           <span class="dim">{row.count}</span>
@@ -523,22 +524,27 @@
                   onpointerdown={(e) => e.stopPropagation()}
                   onkeydown={() => {}}
                 >
-                  {folded ? '▸' : '▾'}
+                  <Caret open={!folded} />
                 </span>
               {/if}
               <span class="name grow ellipsis">{repoName(path)}</span>
-              {#if folded && nWt}<span class="wt dim" title={t('sidebar.linkedWorktrees', { count: nWt })}>⧉{nWt}</span>{/if}
-              {#if s?.linked}<span class="wt" title={t('sidebar.linkedWorktree')}>⧉</span>{/if}
+              {#if folded && nWt}<span class="wt dim" title={t('sidebar.linkedWorktrees', { count: nWt })}>
+                  <Icon name="worktree" inline />
+                  {nWt}
+                </span>{/if}
+              {#if s?.linked}<span class="wt" title={t('sidebar.linkedWorktree')}><Icon name="worktree" inline /></span>{/if}
               {#if app.bulk?.pending.includes(path)}<span class="dim" title="{app.bulk.title}…">⋯</span>{/if}
-              {#if bulkError(path)}<span class="err" title={t('sidebar.fetchPullFailed', { error: bulkError(path) ?? '' })}>⚠</span>{/if}
+              {#if bulkError(path)}<span class="err" title={t('sidebar.fetchPullFailed', { error: bulkError(path) ?? '' })}>
+                  <Icon name="warning" inline />
+                </span>{/if}
               {#if s?.conflicts}<span class="badge conflict" title={t('sidebar.conflicts')}>!{s.conflicts}</span>
               {:else if s?.changes}<span class="badge" title={changesTitle(path)}>{changesLabel(s)}</span>{/if}
             </div>
             <div class="row sub">
               {#if s?.error}
-                <span class="err ellipsis grow">⚠ {s.error}</span>
+                <span class="err ellipsis grow"><Icon name="warning" inline /> {s.error}</span>
               {:else}
-                <span class="branch ellipsis grow">⎇ {s?.branch ?? '…'}</span>
+                <span class="branch ellipsis grow"><Icon name="branch" inline /> {s?.branch ?? '…'}</span>
                 {#if s?.state}<span class="state">{stateLabel(s.state)}</span>{/if}
                 {#if s?.ahead}<span class="ab" title={t('sidebar.ahead')}>↑{s.ahead}</span>{/if}
                 {#if s?.behind}<span class="ab" title={t('sidebar.behind')}>↓{s.behind}</span>{/if}
@@ -556,16 +562,18 @@
                 (w.locked !== null ? `\n${w.locked ? t('sidebar.lockedReason', { reason: w.locked }) : t('sidebar.locked')}` : '')}
             >
               <div class="row">
-                <span class="wt">⧉</span>
+                <span class="wt"><Icon name="worktree" inline /></span>
                 <span class="name ellipsis grow">{repoName(w.path)}</span>
-                {#if w.locked !== null}<span class="dim" title={t('sidebar.locked')}>🔒</span>{/if}
+                {#if w.locked !== null}<span class="dim" title={t('sidebar.locked')}><Icon name="lock" inline /></span>{/if}
                 {#if app.bulk?.pending.includes(w.path)}<span class="dim" title="{app.bulk.title}…">⋯</span>{/if}
-                {#if bulkError(w.path)}<span class="err" title={t('sidebar.pullFailed', { error: bulkError(w.path) ?? '' })}>⚠</span>{/if}
+                {#if bulkError(w.path)}<span class="err" title={t('sidebar.pullFailed', { error: bulkError(w.path) ?? '' })}>
+                    <Icon name="warning" inline />
+                  </span>{/if}
                 {#if ws_?.conflicts}<span class="badge conflict" title={t('sidebar.conflicts')}>!{ws_.conflicts}</span>
                 {:else if ws_?.changes}<span class="badge" title={changesTitle(w.path)}>{changesLabel(ws_)}</span>{/if}
               </div>
               <div class="row sub">
-                <span class="branch ellipsis grow">⎇ {headLabel(w.branch, w.head)}</span>
+                <span class="branch ellipsis grow"><Icon name="branch" inline /> {headLabel(w.branch, w.head)}</span>
                 {#if ws_?.state}<span class="state">{stateLabel(ws_.state)}</span>{/if}
                 {#if ws_?.ahead}<span class="ab" title={t('sidebar.ahead')}>↑{ws_.ahead}</span>{/if}
                 {#if ws_?.behind}<span class="ab" title={t('sidebar.behind')}>↓{ws_.behind}</span>{/if}
@@ -664,7 +672,7 @@
   }
   .section {
     gap: 4px;
-    padding: 8px 8px 3px;
+    padding: 8px 8px 3px 4px;
     font-size: 11px;
     font-weight: 600;
     color: var(--fg2);
@@ -693,10 +701,11 @@
     opacity: 0.5;
   }
   .fold {
-    width: 12px;
+    display: flex;
+    align-items: center;
+    /* the whole row's height to click on */
+    align-self: stretch;
     margin-left: -4px;
-    color: var(--fg2);
-    font-size: 10px;
     cursor: pointer;
   }
   .list.dragging {

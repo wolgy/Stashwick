@@ -1,5 +1,7 @@
 <script lang="ts">
   import Icon from './Icon.svelte'
+  import Caret from './Caret.svelte'
+  import FolderLabel from './FolderLabel.svelte'
   import type { BranchInfo } from '../lib/api'
   import { app, repo, showMenu, setCopySource, type MenuItem } from '../lib/store.svelte'
   import { checkout, otherWorktree } from '../lib/actions'
@@ -176,7 +178,7 @@
         onclick={() => (collapsed[dirKey(section, row.key)] = row.open)}
         title={row.key}
       >
-        <span class="caret dim">{row.open ? '▾' : '▸'}</span><span class="ellipsis">🗀 {row.name}</span>
+        <FolderLabel open={row.open} name={row.name} />
         <span class="dim">{row.count}</span>
       </button>
     {/snippet}
@@ -194,7 +196,7 @@
     {/snippet}
 
     <button class="node head" onclick={() => (collapsed.local = !collapsed.local)}>
-      {collapsed.local ? '▸' : '▾'}
+      <Caret open={!collapsed.local} />
       {t('log.local')} <span class="dim">{locals.length}</span>
     </button>
     {#if !collapsed.local}
@@ -216,7 +218,9 @@
             >
               <span class="ellipsis grow">{b.current ? '◆ ' : ''}{row.name}</span>
               {#if b.base}{@render baseMark(b)}{/if}
-              {#if otherWorktree(b)}<span class="wt" title={t('log.checkedOutInWorktree', { worktree: b.worktree ?? '' })}>⧉</span>{/if}
+              {#if otherWorktree(b)}<span class="wt" title={t('log.checkedOutInWorktree', { worktree: b.worktree ?? '' })}>
+                  <Icon name="worktree" inline />
+                </span>{/if}
               {#if b.ahead}<span class="ab">↑{b.ahead}</span>{/if}
               {#if b.behind}<span class="ab">↓{b.behind}</span>{/if}
               {#if b.gone}<span class="dim small">{t('log.gone')}</span>{/if}
@@ -228,14 +232,14 @@
     {/if}
 
     <button class="node head" onclick={() => (collapsed.remote = !collapsed.remote)}>
-      {collapsed.remote ? '▸' : '▾'}
+      <Caret open={!collapsed.remote} />
       {t('log.remote')}
     </button>
     {#if !collapsed.remote}
       {#each Object.entries(remotesByName) as [rname, list] (rname)}
         {@const folded = remoteFolded(rname, list.length)}
         <button class="node sub" onclick={() => (collapsed['r:' + rname] = !folded)}>
-          {folded ? '▸' : '▾'}
+          <Caret open={!folded} />
           {rname} <span class="dim">{list.length}</span>
         </button>
         {#if !folded}
@@ -266,7 +270,7 @@
     {/if}
 
     <button class="node head" onclick={() => (collapsed.tags = !collapsed.tags)}>
-      {collapsed.tags ? '▸' : '▾'}
+      <Caret open={!collapsed.tags} />
       {t('log.tags')} <span class="dim">{tags.length}</span>
     </button>
     {#if !collapsed.tags}
@@ -344,10 +348,6 @@
   .node.leaf {
     padding-left: 22px;
     font-size: 12.5px;
-  }
-  .node.dir .caret {
-    width: 10px;
-    flex: none;
   }
   /* a branch row: the branch, and its eye over the right end */
   .leafrow {

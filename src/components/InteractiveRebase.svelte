@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from './Icon.svelte'
   import Panel from './Panel.svelte'
   import { tick, untrack } from 'svelte'
   import type { RebaseAction, RebaseCommit } from '../lib/api'
@@ -273,7 +274,8 @@
       {#each errors as e}<div class="err small">{e}</div>{/each}
       {#if pushedCount}
         <div class="warn small">
-          ⚠ {pushedCount === rows.length
+          <Icon name="warning" inline />
+          {pushedCount === rows.length
             ? t('rebase.allPushed', { upstream: task.upstream ?? '' })
             : t('rebase.somePushed', { count: pushedCount, upstream: task.upstream ?? '' })}
         </div>

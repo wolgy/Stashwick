@@ -1,5 +1,7 @@
 <script lang="ts">
   import { tick } from 'svelte'
+  import Icon from './Icon.svelte'
+  import FolderLabel, { FOLDER_INDENT } from './FolderLabel.svelte'
   import type { ChangedFile } from '../lib/api'
   import { app, toggleGroupByDir } from '../lib/store.svelte'
   import { statusLetter, statusClass, flagStore } from '../lib/ui'
@@ -7,7 +9,7 @@
   import { fileTree, type TreeRow } from '../lib/filetree'
   import { counted, t } from '../lib/i18n'
 
-  // Read-only list of changed files (status letter, rename, 🗀 Folders tree toggle), used by the
+  // Read-only list of changed files (status letter, rename, Folders tree toggle), used by the
   // Log details and the Compare tab. Status '?' is an untracked file. With `viewed` (Compare: review)
   // each file gets a Viewed checkbox, the header a progress count and a "Hide viewed" toggle.
   // ↑/↓ move through the list; Space marks the selected file as viewed.
@@ -150,7 +152,8 @@
       title={grouped ? t('commit.groupedByDirTip') : t('commit.groupByDirTip')}
       onclick={toggleGroupByDir}
     >
-      🗀 {t('commit.folders')}
+      <Icon name="folder" inline />
+      {t('commit.folders')}
     </button>
   </div>
   <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
@@ -166,8 +169,7 @@
           title={row.dir}
           onclick={() => (collapsedDirs[row.key] = !collapsedDirs[row.key])}
         >
-          <span class="caret dim">{collapsedDirs[row.key] ? '▸' : '▾'}</span>
-          <span class="ellipsis">🗀 {row.name}</span>
+          <FolderLabel open={!collapsedDirs[row.key]} name={row.name} />
           <span class="dim small">{row.count}</span>
         </div>
       {:else}
@@ -176,7 +178,7 @@
         <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
         <div
           class="cfile row"
-          style="padding-left:{10 + row.depth * 16 + (grouped ? 14 : 0)}px"
+          style="padding-left:{10 + row.depth * 16 + (grouped ? FOLDER_INDENT : 0)}px"
           class:on={selected === f.path}
           class:viewed={viewed?.has(f.path)}
           onclick={() => onOpen(f)}
@@ -275,9 +277,6 @@
   }
   .cdir {
     gap: 4px;
-  }
-  .caret {
-    width: 10px;
   }
   .files-head button {
     text-transform: none;

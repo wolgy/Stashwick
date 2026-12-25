@@ -755,7 +755,7 @@
         <input type="text" class="f-path" placeholder={t('log.filterPath')} bind:value={app.logFilter.path} spellcheck="false" />
         {#if shownNames.length}
           <span class="chip" title={shownNames.join('\n')}>
-            <span class="ellipsis">⎇ {shownNames.join(', ')}</span>
+            <span class="ellipsis"><Icon name="branch" inline /> {shownNames.join(', ')}</span>
             <button class="flat x" onclick={() => setBranches([])} title={t('log.clearBranchFilter')}><Icon name="close" /></button>
           </span>
         {/if}
