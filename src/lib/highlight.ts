@@ -21,9 +21,9 @@ const MAX_LINE = 2000
 /**
  * Long runs of letters and digits (a hex or base64 blob) that these grammars take a time to read that
  * grows with the square of the run's length: 150 lines of 2000 took C 12 s. C, C++ and Java are quick
- * inside a string, which is matched first here and not counted.
+ * inside a string, which is matched first here (with its escapes; and '"' starts none) and not counted.
  */
-const OUTSIDE_STRINGS = /"[^"]*"|\w{50,}/g
+const OUTSIDE_STRINGS = /"(?:[^"\\]|\\.)*"|'"'|\\.|\w{50,}/g
 const SLOW_RUNS: Record<string, RegExp> = { c: OUTSIDE_STRINGS, cpp: OUTSIDE_STRINGS, java: OUTSIDE_STRINGS, ini: /\w{50,}/g }
 /** The most of them that is coloured, as the sum of the squares of their lengths: 0.2 s. */
 const MAX_RUNS = 10_000_000
@@ -222,6 +222,7 @@ function linesOf(html: string): Run[][] {
 /** Colour the sides of `d` with grammar `g` (loaded); null when it is too long, or not a text diff. */
 export function colorDiff(d: FileDiff, g: string): Colors | null {
   if (!hljs || !d.hunks.length) return null
+  const slowRuns = SLOW_RUNS[g]
   // the text to colour in one go: the file, or a hunk when only the hunks are known
   type Text = { nos: number[]; lines: string[] }
   const colors: Colors = { old: [], new: [] }
@@ -245,7 +246,7 @@ export function colorDiff(d: FileDiff, g: string): Colors | null {
     let slow = 0
     for (const l of texts.flatMap((x) => x.lines)) {
       if (l.length > MAX_LINE || (chars += l.length + 1) > MAX_CHARS) return null
-      for (const r of (SLOW_RUNS[g] && l.match(SLOW_RUNS[g])) || []) if (r[0] !== '"') slow += r.length ** 2
+      for (const r of (slowRuns && l.match(slowRuns)) || []) if (/^\w/.test(r)) slow += r.length ** 2
       if (slow > MAX_RUNS) return null
     }
     const color = (code: string) => linesOf(hljs!.highlight(code, { language: g, ignoreIllegals: true }).value)

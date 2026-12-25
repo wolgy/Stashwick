@@ -112,5 +112,6 @@ test('a blob that would hold up the page for seconds is not coloured; one in a s
   const blob = 'a1b2c3d4e5'.repeat(190)
   const diff = (line: string) => lastLineChanged(Array(100).fill(line), 'int a;', 'int b;')
   assert.equal(colorDiff(diff(blob), 'c'), null)
+  assert.equal(colorDiff(diff(`'"', '\\"', ${blob} "x"`), 'c'), null, 'a quote in a character starts no string')
   assert.equal(colorDiff(diff(`"${blob}"`), 'c')!.new[1]![0].c, 'str')
 })

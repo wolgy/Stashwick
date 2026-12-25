@@ -97,11 +97,12 @@
   }
 
   const diffLoad = newest()
+  /** `quiet`: the diff shown stays until the new one is there */
   async function openFile(f: ChangedFile, quiet = false) {
     const c = app.compare
     const fs = files
     if (!c || !fs) return
-    if (!quiet || file?.path !== f.path) diff = null
+    if (!quiet) diff = null
     file = f
     await diffLoad.run(
       // the sides the list was made from, so the diff matches it even if refs moved
