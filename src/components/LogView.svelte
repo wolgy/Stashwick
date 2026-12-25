@@ -488,18 +488,19 @@
     else if (selected === c.hash) select(marked[marked.length - 1], true)
   }
 
-  async function openFile(f: ChangedFile) {
+  /** `quiet`: the diff shown stays until the new one is there */
+  async function openFile(f: ChangedFile, quiet = false) {
     const r = repo()
     if (!r || !detail) return
     diffFile = f
-    fileDiff = null
+    if (!quiet) fileDiff = null
     await fileLoad.run(
       api.commitFileDiff(r, detail.hash, detail.parents, f.path, f.origPath, app.config.settings.ignoreWhitespace),
       (d) => (fileDiff = d),
       (e) => (fileDiff = noteDiff(String(e))),
     )
   }
-  onIgnoreWhitespace(() => diffFile && openFile(diffFile))
+  onIgnoreWhitespace(() => diffFile && openFile(diffFile, true))
   function stepFile(d: number) {
     if (detail && diffFile) commitDetails?.step(d)
   }

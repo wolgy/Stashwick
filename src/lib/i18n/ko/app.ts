@@ -30,6 +30,7 @@ export default {
   fetchTitle: '모든 원격 페치',
   pull: '풀',
   pullTitle: '풀({shortcut}) — 우클릭하면 옵션 선택',
+  pullOptions: '옵션을 지정하여 풀…',
   push: '푸시',
   pushTitle: '푸시({shortcut})',
   stash: '스태시',

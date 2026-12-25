@@ -221,8 +221,12 @@ const DIAGNOSIS_SHOWN: usize = 50;
 
 /// Where `remote`'s branches are read from to compare with a push: the remote itself, or its push URL
 /// when that is another one (a fork, `remote.<name>.pushurl`): the lease is checked there. Of
-/// several push URLs, the first.
+/// several push URLs, the first. A branch published with `git push -u <url>` has that URL as its
+/// remote: it is used as it is.
 fn push_source(repo: &Path, remote: &str) -> R<String> {
+    if !remote_names(repo)?.iter().any(|r| r == remote) {
+        return Ok(not_option("remote", remote)?.to_string());
+    }
     let push = remote_url(repo, remote, true)?;
     let same = push == remote_url(repo, remote, false)?;
     Ok(if same { not_option("remote", remote)? } else { not_option("URL", &push)? }.to_string())
@@ -678,6 +682,16 @@ mod tests {
         sh(&me, &["config", "--unset", "remote.origin.pushurl"]);
         let d = push_diagnosis(&me, "feat").unwrap();
         push(&me, "feat", false, Some(&d.remote_tip)).unwrap();
+
+        // published to a URL instead of a named remote
+        sh(&me, &["checkout", "-q", "-b", "by-url"]);
+        sh(&me, &["push", "-q", "-u", &fork.text(), "by-url"]);
+        sh(&me, &["commit", "-q", "--amend", "-m", "amended again"]);
+        let d = push_diagnosis(&me, "by-url").unwrap();
+        assert_eq!(d.remote_only_count, 1);
+        push(&me, "by-url", false, Some(&d.remote_tip)).unwrap();
+        assert_eq!(rev(&fork, "by-url"), rev(&me, "HEAD"));
+        sh(&me, &["checkout", "-q", "feat"]);
 
         // a server-side refusal keeps the server's reason
         #[cfg(unix)]

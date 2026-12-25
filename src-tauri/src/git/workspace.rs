@@ -248,8 +248,9 @@ pub fn pull_all(groups: &[PullGroup], done: impl Fn(&BulkResult) + Sync) -> Vec<
                     let mut r = pull_ff(Path::new(p));
                     let moved = if i == 0 && g.branches { ff_branches(Path::new(p)) } else { vec![] };
                     if !moved.is_empty() {
-                        // also when the checkout was skipped (an unpublished branch): the message says why
-                        if r.outcome != BulkOutcome::Error {
+                        // also when the checkout's branch is unpublished. One skipped for another reason (diverged,
+                        // a rebase in progress) stays skipped: that is what needs the user's attention
+                        if r.outcome == BulkOutcome::UpToDate || crate::i18n::has_msg(&r.message, "workspace.noUpstream") {
                             r.outcome = BulkOutcome::Updated;
                         }
                         r.message = join_output(&[r.message, moved.join("\n")]);
@@ -443,7 +444,15 @@ mod tests {
         let res = pull_all(&group(true), |_| {});
         assert_eq!(res[0].outcome, BulkOutcome::Updated);
         assert!(has_msg(&res[0].message, "workspace.noUpstream") && res[0].message.contains("origin/main"), "{res:?}");
-        assert_eq!(["main", "own", "wt", "rebasing"].map(|b| rev(&r, b)), [new, mine, old.clone(), old]);
+        assert_eq!(["main", "own", "wt", "rebasing"].map(|b| rev(&r, b)), [new.clone(), mine, old.clone(), old.clone()]);
+
+        // the branch checked out has diverged: that still shows when another one moved
+        sh(&r, &["checkout", "-q", "own"]);
+        sh(&r, &["branch", "-q", "-f", "main", &old]);
+        let res = pull_all(&group(true), |_| {});
+        assert_eq!(res[0].outcome, BulkOutcome::Skipped);
+        assert!(has_msg(&res[0].message, "workspace.diverged") && has_msg(&res[0].message, "workspace.fastForwarded"), "{res:?}");
+        assert_eq!(rev(&r, "main"), new);
     }
 
     /// A cancelled Pull All: the hanging fetch is stopped, killed when its helper ignores SIGTERM,

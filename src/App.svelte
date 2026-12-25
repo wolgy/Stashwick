@@ -140,6 +140,7 @@
         ? ([
             { label: t('app.fetch'), disabled: !!app.busy, action: () => fetchAll() },
             { label: t('app.pull'), shortcut: `${modLabel}T`, disabled: !!app.busy, action: () => pull() },
+            { label: t('app.pullOptions'), disabled: !!app.busy, action: () => pullDialog() },
             { label: t('app.push'), shortcut: `${modLabel}Shift+K`, disabled: !!app.busy, action: () => pushDialog() },
             { label: t('common.refresh'), shortcut: 'F5', action: () => refreshAll(true) },
             '-',
@@ -344,9 +345,11 @@
           </button>
         {/if}
         <span class="vsep"></span>
-        {#if compact}
-          <button class="flat" onclick={moreMenu} title={t('panels.more')}><Icon name="more" /></button>
-        {:else}
+        <!-- only hidden: measuring tries the fuller levels first, and a new button would lose the focus or a click -->
+        <button class="flat" style:display={compact ? null : 'none'} onclick={moreMenu} title={t('panels.more')}>
+          <Icon name="more" />
+        </button>
+        {#if !compact}
           <button class="flat" disabled={!!app.busy} onclick={stashChanges} title={t('app.stashTitle')}>{t('app.stash')}</button>
           <button class="flat" onclick={() => (app.stashOpen = true)} title={t('app.stashesTitle')}>{t('app.stashes')}</button>
           <span class="vsep"></span>

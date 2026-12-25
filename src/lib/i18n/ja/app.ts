@@ -29,6 +29,7 @@ export default {
   fetchTitle: 'すべてのリモートをフェッチ',
   pull: 'プル',
   pullTitle: 'プル ({shortcut}) — 右クリックでオプション',
+  pullOptions: 'オプションを指定してプル…',
   push: 'プッシュ',
   pushTitle: 'プッシュ ({shortcut})',
   stash: 'スタッシュ',

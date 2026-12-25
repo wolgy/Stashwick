@@ -302,10 +302,12 @@
   /** a drag over line numbers: the line it started on, whether it selects or deselects, and the
    * selection before it (so dragging back shrinks the range again) */
   let drag: { anchor: string; on: boolean; base: Set<string> } | null = null
+  let pressedAt = 0
   /** A press on a changed line's number toggles it as a click did, and starts a drag from it. */
   function press(h: number, l: number, e: MouseEvent) {
     if (!selectable || e.button !== 0) return
     e.preventDefault() // no text selection while dragging
+    pressedAt = e.timeStamp
     toggle(h, l, e)
     const k = key(h, l)
     drag = e.shiftKey ? null : { anchor: k, on: selected.has(k), base: new Set(selected) }
@@ -565,7 +567,10 @@
       {#if selectable}
         <div class="select-row" class:on={selected.size > 0}>
           <div class="dim tip-text">{t('diff.selectTip')}</div>
-          <div class="acts">
+          <!-- in a scrolled diff the buttons appear over its first lines, so under a mouse that pressed
+               there: the second click of a double-click is not for them -->
+          <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+          <div class="acts" onclickcapture={(e) => e.timeStamp - pressedAt < 500 && e.stopPropagation()}>
             <span class="muted">{t('diff.linesSelected', { count: selected.size })}</span>
             {#if mode === 'unstaged'}
               <button class="primary small" onclick={() => onApply?.('stage', selection())}>{t('diff.stageSelected')}</button>
@@ -931,6 +936,8 @@
   }
   .select-row {
     display: grid;
+    position: sticky;
+    left: 0;
     align-items: center;
     font-family: var(--ui);
     font-size: 11.5px;
@@ -951,7 +958,6 @@
     visibility: hidden;
   }
   .select-row.on {
-    position: sticky;
     top: 0;
     z-index: 2;
     background: var(--panel);

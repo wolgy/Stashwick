@@ -30,6 +30,7 @@ export default {
   fetchTitle: 'Récupérer tous les dépôts distants',
   pull: 'Tirer',
   pullTitle: 'Tirer ({shortcut}) — clic droit pour les options',
+  pullOptions: 'Tirer avec options…',
   push: 'Pousser',
   pushTitle: 'Pousser ({shortcut})',
   stash: 'Remiser',

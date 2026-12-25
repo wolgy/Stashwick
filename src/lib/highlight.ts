@@ -18,6 +18,15 @@ export type Colors = Record<'old' | 'new', (Run[] | undefined)[]>
 const MAX_CHARS = 300_000
 /** Nor is a file with a longer line (minified code): thousands of pieces to draw in one line. */
 const MAX_LINE = 2000
+/**
+ * Long runs of letters and digits (a hex or base64 blob) that these grammars take a time to read that
+ * grows with the square of the run's length: 150 lines of 2000 took C 12 s. C, C++ and Java are quick
+ * inside a string, which is matched first here and not counted.
+ */
+const OUTSIDE_STRINGS = /"[^"]*"|\w{50,}/g
+const SLOW_RUNS: Record<string, RegExp> = { c: OUTSIDE_STRINGS, cpp: OUTSIDE_STRINGS, java: OUTSIDE_STRINGS, ini: /\w{50,}/g }
+/** The most of them that is coloured, as the sum of the squares of their lengths: 0.2 s. */
+const MAX_RUNS = 10_000_000
 
 type Loader = () => Promise<{ default: LanguageFn }>
 const GRAMMARS: Record<string, Loader> = {
@@ -233,7 +242,12 @@ export function colorDiff(d: FileDiff, g: string): Colors | null {
       }
     }
     let chars = 0
-    for (const x of texts) for (const l of x.lines) if (l.length > MAX_LINE || (chars += l.length + 1) > MAX_CHARS) return null
+    let slow = 0
+    for (const l of texts.flatMap((x) => x.lines)) {
+      if (l.length > MAX_LINE || (chars += l.length + 1) > MAX_CHARS) return null
+      for (const r of (SLOW_RUNS[g] && l.match(SLOW_RUNS[g])) || []) if (r[0] !== '"') slow += r.length ** 2
+      if (slow > MAX_RUNS) return null
+    }
     const color = (code: string) => linesOf(hljs!.highlight(code, { language: g, ignoreIllegals: true }).value)
     for (const { nos, lines } of texts) {
       const runs = BY_LINE.has(g) ? lines.map((l) => color(l)[0]) : color(lines.join('\n'))

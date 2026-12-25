@@ -521,7 +521,9 @@ export async function promptText(title: string, label: string, value = '', ok = 
 export function showMenu(e: MouseEvent, items: (MenuItem | '-')[]) {
   e.preventDefault()
   e.stopPropagation()
-  app.menu = { x: e.clientX, y: e.clientY, items }
+  // a button pressed with the keyboard: its click has no place of its own in every browser
+  const at = e.type === 'click' && e.detail === 0 ? (e.currentTarget as Element | null)?.getBoundingClientRect() : null
+  app.menu = { x: at?.left ?? e.clientX, y: at?.bottom ?? e.clientY, items }
   // the menu's own (reactive) items: an answer for a menu closed or replaced meanwhile changes nothing shown
   for (const it of app.menu.items) {
     if (it === '-' || !(it.disabled instanceof Promise)) continue

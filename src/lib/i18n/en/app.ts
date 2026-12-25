@@ -38,6 +38,8 @@ export default {
   fetchTitle: 'Fetch all remotes',
   pull: 'Pull',
   pullTitle: 'Pull ({shortcut}) — right-click for options',
+  /** in the toolbar's ⋯ menu: opens the Pull dialog */
+  pullOptions: 'Pull with Options…',
   push: 'Push',
   pushTitle: 'Push ({shortcut})',
   /** button: stash the changes */

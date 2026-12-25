@@ -30,6 +30,7 @@ export default {
   fetchTitle: 'Alle Remotes abrufen',
   pull: 'Pull',
   pullTitle: 'Pull ({shortcut}) – Rechtsklick für Optionen',
+  pullOptions: 'Pull mit Optionen…',
   push: 'Push',
   pushTitle: 'Push ({shortcut})',
   stash: 'Stashen',

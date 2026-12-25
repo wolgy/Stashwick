@@ -104,18 +104,19 @@
   })
 
   const diffLoad = newest()
-  async function openFile(f: ChangedFile) {
+  /** `quiet`: the diff shown stays until the new one is there */
+  async function openFile(f: ChangedFile, quiet = false) {
     const o = opened
     if (!o) return
     file = f
-    diff = null
+    if (!quiet) diff = null
     await diffLoad.run(
       api.stashFileDiff(o.repo, o.hash, f.path, f.origPath, app.config.settings.ignoreWhitespace),
       (d) => (diff = d),
       (e) => (diff = noteDiff(String(e))),
     )
   }
-  onIgnoreWhitespace(() => file && openFile(file))
+  onIgnoreWhitespace(() => file && openFile(file, true))
 </script>
 
 {#snippet stashButtons(s: StashEntry)}

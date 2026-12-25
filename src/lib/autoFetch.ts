@@ -53,8 +53,8 @@ async function fetchOne(path: string) {
     if (r.outcome === 'skipped') return // it gave way to an operation: due again at the next check
     if (r.outcome === 'error') noteFailed(r)
     else noteFetched(path)
-    // git says nothing about a repository without news
-    if (r.fetched && r.message) refreshFetched(path)
+    // git says nothing about a repository without news; one that failed may have fetched its other remotes
+    if (r.message) refreshFetched(path)
   } catch (e) {
     return console.error('auto fetch:', e)
   } finally {

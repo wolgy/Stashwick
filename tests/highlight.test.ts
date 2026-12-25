@@ -106,3 +106,11 @@ test('changed words keep the text colour, the words around them their own', () =
   assert.deepEqual(paint('return b', null, runs), [{ t: 'return b', cls: '' }], 'the same length')
   assert.deepEqual(paint('other text', null, runs), [{ t: 'other text', cls: '' }])
 })
+
+test('a blob that would hold up the page for seconds is not coloured; one in a string is', async () => {
+  await loadGrammar('c')
+  const blob = 'a1b2c3d4e5'.repeat(190)
+  const diff = (line: string) => lastLineChanged(Array(100).fill(line), 'int a;', 'int b;')
+  assert.equal(colorDiff(diff(blob), 'c'), null)
+  assert.equal(colorDiff(diff(`"${blob}"`), 'c')!.new[1]![0].c, 'str')
+})

@@ -42,6 +42,8 @@
   let selectedKey = $state<string | null>(null)
   let multi = $state(new Set<string>())
   let anchor: string | null = null
+  /** the file `diff` is of: the selection is ahead of it while the next diff loads */
+  let diffPath = $state('')
   let diff = $state.raw<FileDiff | null>(null) // only replaced; large diffs would be proxied line by line
   let collapsed = $state<Record<string, boolean>>({})
   let collapsedDirs = $state<Record<string, boolean>>({})
@@ -159,6 +161,7 @@
         ignoreSpace,
       ),
       (d) => {
+        diffPath = e.f.path
         // skip identical reloads (background polling) so the view doesn't flicker
         const same = diff && d.fingerprint === diff.fingerprint && d.hunks.length === diff.hunks.length
         if (same && d.fingerprint && d.ignoresSpace === diff!.ignoresSpace) return
@@ -617,7 +620,7 @@
         : selectedEntry?.group === 'changes' || selectedEntry?.group === 'untracked'
           ? 'unstaged'
           : 'readonly'}
-      path={selectedEntry?.f.path}
+      path={diffPath}
       canIgnoreSpace
       title={selectedEntry
         ? `${selectedEntry.f.path}  ·  ${selectedEntry.group === 'staged' ? t('commit.diffStaged') : selectedEntry.group === 'untracked' ? t('commit.diffUntracked') : selectedEntry.group === 'conflicts' ? t('commit.diffConflict') : t('commit.diffUnstaged')}`

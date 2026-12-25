@@ -27,6 +27,7 @@ export default {
   fetchTitle: '获取所有远程',
   pull: '拉取',
   pullTitle: '拉取 ({shortcut}) — 右键查看选项',
+  pullOptions: '带选项的拉取…',
   push: '推送',
   pushTitle: '推送 ({shortcut})',
   stash: '储藏',

@@ -31,6 +31,7 @@ export default {
   fetchTitle: 'Obtener de todos los remotos',
   pull: 'Traer',
   pullTitle: 'Traer ({shortcut}): clic derecho para ver opciones',
+  pullOptions: 'Traer con opciones…',
   push: 'Push',
   pushTitle: 'Push ({shortcut})',
   stash: 'Stash',
