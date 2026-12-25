@@ -322,7 +322,7 @@
         {#if compact < 2}
           <span class="vsep"></span>
           <button class="flat" disabled={!!app.busy} onclick={fetchAll} title={t('app.fetchTitle')}>
-            <Icon name="fetch" inline={!compact} />{compact ? '' : ` ${t('app.fetch')}`}
+            <Icon name="fetch" inline />{compact ? '' : ` ${t('app.fetch')}`}
           </button>
           <button
             class="flat"
@@ -334,7 +334,7 @@
             }}
             title={t('app.pullTitle', { shortcut: `${modLabel}T` })}
           >
-            <Icon name="pull" inline={!compact} />{compact ? '' : ` ${t('app.pull')}`}
+            <Icon name="pull" inline />{compact ? '' : ` ${t('app.pull')}`}
           </button>
           <button
             class="flat"
@@ -342,13 +342,13 @@
             onclick={() => pushDialog()}
             title={t('app.pushTitle', { shortcut: `${modLabel}Shift+K` })}
           >
-            <Icon name="push" inline={!compact} />{compact ? '' : ` ${t('app.push')}`}
+            <Icon name="push" inline />{compact ? '' : ` ${t('app.push')}`}
           </button>
         {/if}
         <span class="vsep"></span>
         <!-- only hidden: measuring tries the fuller levels first, and a new button would lose the focus or a click -->
         <button class="flat" style:display={compact ? null : 'none'} onclick={moreMenu} title={t('panels.more')}>
-          <Icon name="more" />
+          <Icon name="more" inline />
         </button>
         {#if !compact}
           <button class="flat" disabled={!!app.busy} onclick={stashChanges} title={t('app.stashTitle')}>{t('app.stash')}</button>
@@ -356,9 +356,9 @@
           <span class="vsep"></span>
         {/if}
         {#if compact < 2}
-          <button class="flat" onclick={() => refreshAll(true)} title={t('app.refreshTitle')}><Icon name="refresh" /></button>
+          <button class="flat" onclick={() => refreshAll(true)} title={t('app.refreshTitle')}><Icon name="refresh" inline /></button>
         {/if}
-        <button class="flat" onclick={() => (app.settingsOpen = true)} title={t('app.settings')}><Icon name="settings" /></button>
+        <button class="flat" onclick={() => (app.settingsOpen = true)} title={t('app.settings')}><Icon name="settings" inline /></button>
       </header>
 
       {#if st?.state.kind}

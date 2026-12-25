@@ -223,8 +223,8 @@
       <Icon name="pull" inline />
       {t('overview.pullAll')}
     </button>
-    <button class="flat" onclick={reload} title={t('common.refresh')}><Icon name="refresh" /></button>
-    <button class="flat" onclick={() => closeTab('overview')} title={t('common.close')}><Icon name="close" /></button>
+    <button class="flat" onclick={reload} title={t('common.refresh')}><Icon name="refresh" inline /></button>
+    <button class="flat" onclick={() => closeTab('overview')} title={t('common.close')}><Icon name="close" inline /></button>
   </div>
 
   <div class="scroll">

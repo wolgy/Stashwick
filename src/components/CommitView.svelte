@@ -385,7 +385,7 @@
     <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
     <div class="files" tabindex="0" onkeydown={fileKey} role="listbox">
       <div class="toolbar row">
-        <button class="icon" title={t('commit.refreshTip')} onclick={refreshStatus}><Icon name="refresh" /></button>
+        <button class="icon" title={t('commit.refreshTip')} onclick={refreshStatus}><Icon name="refresh" inline /></button>
         <button
           class="icon"
           title={t('commit.stageAllTip')}
