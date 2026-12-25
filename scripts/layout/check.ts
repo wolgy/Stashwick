@@ -148,8 +148,8 @@ async function loadModules() {
     actions.showInLog(hash)
     // the Log may reload while it opens: selected in 5 looks in a row
     for (let same = 0, end = Date.now() + 8000; same < 5; await new Promise((r) => setTimeout(r, 60))) {
-      const row = document.querySelector('.crow.sel .c-hash')?.textContent
-      same = row && hash.startsWith(row) ? same + 1 : 0
+      const shown = document.querySelector('.crow.sel') && document.querySelector('.details .kv .mono')?.textContent?.trim().slice(0, 12)
+      same = shown && hash.startsWith(shown) ? same + 1 : 0
       if (Date.now() > end) throw new Error(`${branch} not selected in the Log`)
     }
   }
@@ -241,7 +241,7 @@ function report() {
     ...(failures.length ? ['\n## Failures: scenes that didn’t open', ...failures.map((f) => `- ${f}`)] : []),
     '\n## Problems',
     ...lines(problems),
-    '\n## Notes: text shortened with no tooltip, forms that scroll sideways',
+    '\n## Notes: lists and forms that scroll sideways',
     ...lines(results.filter((r) => !PROBLEMS.includes(r.kind))),
   ].join('\n')
 }

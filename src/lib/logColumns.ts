@@ -50,6 +50,10 @@ export const laneX = (lane: number) => GRAPH_INSET + lane * LANE + LANE / 2
 // ───── sharing the panel ─────
 /** keep in sync with .subject min-width */
 const SUBJ_MIN = 90
+/** the part of the panel the subject keeps */
+const SUBJ_SHARE = 0.25
+/** the author gives way down to this before the date does: a date cut to "Jun 2…" says little */
+const AUTHOR_MIN = 80
 /** 5 flex gaps + right padding */
 const ROW_CHROME = 5 * 6 + 8
 /** the most of the room the graph may take, and the least it keeps */
@@ -58,15 +62,16 @@ const GRAPH_MIN_SHOWN = 40
 
 /**
  * Fit the graph and the columns into a panel `panelW` px wide (0: not measured yet) so nothing
- * overlaps: the graph takes at most GRAPH_SHARE of the room left after the subject's minimum, and
- * the columns shrink in proportion (and ellipsize) when they don't fit what is left.
+ * overlaps: the subject keeps SUBJ_SHARE of it, the graph takes at most GRAPH_SHARE of the rest, and
+ * when they don't fit what is left the author shrinks first, then the date with it (ellipsized). A cut
+ * hash is no use: it keeps its width (0: left out).
  */
 export function fitLayout(panelW: number, graphW: number, want: Record<Col, number>): { graph: number; cols: Record<Col, number> } {
-  const room = Math.max(0, panelW - ROW_CHROME - SUBJ_MIN)
+  const room = Math.max(0, panelW - ROW_CHROME - Math.max(SUBJ_MIN, Math.round(panelW * SUBJ_SHARE)))
   const graph = panelW ? Math.min(graphW, Math.max(GRAPH_MIN_SHOWN, Math.floor(room * GRAPH_SHARE))) : graphW
-  const total = COLS.reduce((sum, c) => sum + want[c], 0)
-  const budget = room - graph
-  const k = panelW && total > budget ? Math.max(0, budget) / total : 1
-  const cols = Object.fromEntries(COLS.map((c) => [c, Math.max(COL_SQUEEZED_MIN, Math.floor(want[c] * k))])) as Record<Col, number>
-  return { graph, cols }
+  const budget = panelW ? Math.max(0, room - graph - want.hash) : Infinity
+  const author = Math.min(want.author, Math.max(AUTHOR_MIN, budget - want.date))
+  const k = Math.min(1, budget / (author + want.date))
+  const squeeze = (w: number) => Math.max(COL_SQUEEZED_MIN, Math.floor(w * k))
+  return { graph, cols: { author: squeeze(author), date: squeeze(want.date), hash: want.hash } }
 }

@@ -17,6 +17,8 @@
     detail,
     refs,
     active,
+    below,
+    maxHeight,
     openPath,
     onSelect,
     onOpenFile,
@@ -29,6 +31,10 @@
     refs: RefLabel[]
     /** false while the Log is hidden: what is asked again when refs move waits until it is shown */
     active: boolean
+    /** they lie under the list, not beside it */
+    below: boolean
+    /** how high they may be there */
+    maxHeight: number
     /** the file whose diff is open */
     openPath: string | null
     /** select another commit (a parent) */
@@ -40,8 +46,9 @@
     onLabelMenu: (refs: RefLabel[], e: MouseEvent) => void
   } = $props()
 
-  // the splitter is on the details panel's left edge: dragging left grows it
-  const details = resizable('log.details', 330, 240, 800, { invert: true })
+  // the splitter is on the details panel's left edge, or its top one when it lies under the list
+  const width = resizable('log.details', 330, 240, 800, { invert: true })
+  const height = resizable('log.detailsHeight', 240, 120, () => maxHeight, { axis: 'y', invert: true })
   let fileList = $state<ChangedFiles>()
   /** The previous (-1) or next (1) changed file, as ↑ / ↓ in the list. */
   export function step(d: number) {
@@ -117,9 +124,9 @@
     t(({ head: 'log.refHead', local: 'log.refLocal', remote: 'log.refRemote', tag: 'log.refTag' } as const)[k])
 </script>
 
-<div class="splitter" use:splitter={details.drag}></div>
+<div class="splitter" class:h={below} use:splitter={below ? height.drag : width.drag}></div>
 
-<div class="details" style="width:{details.size}px">
+<div class="details" class:below style={below ? `height:${height.size}px` : `width:${width.size}px`}>
   {#if detail}
     <ChangedFiles bind:this={fileList} files={detail.files} selected={openPath} onOpen={onOpenFile} onMenu={onFileMenu} />
     <div class="meta selectable">
@@ -190,7 +197,7 @@
         </span>
         {#if detail.parents.length}
           <span class="dim">{t('log.parents')}</span>
-          <span>
+          <span class="detail-refs">
             {#each detail.parents as p}<button class="flat tiny mono" onclick={() => onSelect(p)}>{short(p)}</button>{/each}
           </span>
         {/if}
@@ -225,6 +232,21 @@
     overflow-y: auto;
     flex: none;
   }
+  /* under the list: the files on the left, the message on the right */
+  .details.below {
+    flex-direction: row;
+  }
+  .below > :global(.changed) {
+    flex: 1 1 42%;
+    min-width: 0;
+  }
+  .below .meta {
+    flex: 1 1 58%;
+    min-width: 0;
+    max-height: none;
+    border-top: none;
+    border-left: 1px solid var(--border);
+  }
   .msg {
     white-space: pre-wrap;
     margin-bottom: 10px;
@@ -238,7 +260,8 @@
   }
   .kv {
     display: grid;
-    grid-template-columns: auto 1fr;
+    grid-template-columns: auto minmax(0, 1fr);
+    overflow-wrap: anywhere;
     gap: 3px 10px;
     font-size: 12px;
   }
@@ -247,7 +270,14 @@
     flex-wrap: wrap;
     gap: 3px 0;
   }
+  .detail-refs .ref {
+    max-width: 100%;
+    white-space: normal;
+  }
   .detail-refs .rlabel {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
     color: var(--fg);
   }
   .tiny {
