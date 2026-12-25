@@ -71,13 +71,15 @@ try {
   const browser = await engine.launch()
   for (const run of runs) {
     const page = await browser.newPage({ viewport: run.size })
-    page.on('pageerror', (e) => failures.push(`${run.name}: page error: ${e.message}`))
+    let current = 'start' // the scene a page error is reported with; it may come from the one before
+    page.on('pageerror', (e) => failures.push(`${run.name}: ${current}: page error: ${e.message}\n${e.stack ?? ''}`))
     await mockTauri(page, config(run.language), many)
     await page.goto(devUrl)
     await page.evaluate(loadModules)
     if (selfTest) await page.addStyleTag({ content: '.dialog { max-height: none !important } .content { overflow: visible !important }' })
     for (const scene of scenes) {
       if (selfTest ? scene.name !== 'dialog: scan folder' : only && !scene.name.includes(only)) continue
+      current = scene.name
       try {
         await check(page, scene, run.name)
       } catch (e) {

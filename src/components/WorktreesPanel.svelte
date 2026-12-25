@@ -55,7 +55,6 @@
             w.branch,
             app.branches.find((b) => b.base),
           ),
-        beforeFinish: close,
         tail: [
           '-',
           {

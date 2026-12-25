@@ -115,8 +115,6 @@ interface WorktreeMenuOptions {
   noFinish?: boolean
   /** the main worktree: Finish Branch… instead of Finish Worktree… */
   main?: boolean
-  /** runs before Finish */
-  beforeFinish?: () => void
   /** items before Review Changes */
   extra?: (MenuItem | '-')[]
   /** items at the end */
@@ -141,10 +139,7 @@ export function worktreeMenuItems(path: string, o: WorktreeMenuOptions): (MenuIt
     {
       label: t(o.main ? 'actions.finishBranchEllipsis' : 'actions.finishWorktreeEllipsis'),
       disabled: o.noFinish,
-      action: () => {
-        o.beforeFinish?.()
-        finishWorktree(path)
-      },
+      action: () => finishWorktree(path),
     },
     ...(o.tail ?? []),
   ]

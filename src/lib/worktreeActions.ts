@@ -290,6 +290,7 @@ async function finishRefused(path: string, p: FinishPlan, reasons: string[]) {
  * The main worktree (Finish Branch) is switched to the target instead of removed.
  */
 export async function finishWorktree(path: string) {
+  app.worktreesOpen = false
   const options = await askFinishOptions(path)
   const choice = options && (await confirmFinish(path, options))
   if (!choice) return
