@@ -19,6 +19,7 @@
     setCopySource,
     copySelectedName,
     toggleSidebar,
+    showMenu,
     cancelOp,
     onAskpass,
     onAskpassWithdrawn,
@@ -81,6 +82,21 @@
       for (const u of off) u.then((f) => f())
     }
   })
+
+  let toolbarW = $state(0)
+  /** too narrow for every button's word: Fetch, Pull and Push show their icons only, the rest go to a ⋯ menu */
+  const narrow = $derived(toolbarW > 0 && toolbarW < 900)
+  /** the toolbar's actions that have no room in a narrow window */
+  function moreMenu(e: MouseEvent) {
+    const r = app.config.activeRepo!
+    showMenu(e, [
+      { label: t('app.review'), action: () => reviewWorktree(r) },
+      ...(app.summaries[r]?.linked ? [{ label: t('app.finish'), disabled: !!app.busy, action: () => finishWorktree(r) }] : []),
+      '-',
+      { label: t('app.stash'), disabled: !!app.busy, action: () => stashChanges() },
+      { label: t('app.stashes'), action: () => (app.stashOpen = true) },
+    ])
+  }
 
   function onKey(e: KeyboardEvent) {
     if (app.dialog || app.mergeFile || app.rebase) return
@@ -161,9 +177,12 @@
         </div>
       </div>
     {:else}
-      <header class="toolbar row">
-        <span class="repo-name ellipsis" title={app.config.activeRepo}>{repoName(app.config.activeRepo)}</span>
-        <button class="branch-btn" onclick={() => (app.worktreesOpen = true)} title={t('app.worktreesTitle')}>
+      <header class="toolbar row" class:narrow bind:clientWidth={toolbarW}>
+        <button
+          class="branch-btn"
+          onclick={() => (app.worktreesOpen = true)}
+          title={`${app.config.activeRepo}\n${t('app.worktreesTitle')}`}
+        >
           <span class="ellipsis">⧉ {repoName(app.config.activeRepo)}</span>
           <span class="dim">▾</span>
         </button>
@@ -231,21 +250,25 @@
 
         <span class="grow"></span>
 
-        <button class="flat" onclick={() => app.config.activeRepo && reviewWorktree(app.config.activeRepo)} title={t('app.reviewTitle')}>
-          {t('app.review')}
-        </button>
-        {#if app.config.activeRepo && app.summaries[app.config.activeRepo]?.linked}
-          <button
-            class="flat"
-            disabled={!!app.busy}
-            onclick={() => app.config.activeRepo && finishWorktree(app.config.activeRepo)}
-            title={t('app.finishTitle')}
-          >
-            {t('app.finish')}
+        {#if !narrow}
+          <button class="flat" onclick={() => app.config.activeRepo && reviewWorktree(app.config.activeRepo)} title={t('app.reviewTitle')}>
+            {t('app.review')}
           </button>
+          {#if app.config.activeRepo && app.summaries[app.config.activeRepo]?.linked}
+            <button
+              class="flat"
+              disabled={!!app.busy}
+              onclick={() => app.config.activeRepo && finishWorktree(app.config.activeRepo)}
+              title={t('app.finishTitle')}
+            >
+              {t('app.finish')}
+            </button>
+          {/if}
         {/if}
         <span class="vsep"></span>
-        <button class="flat" disabled={!!app.busy} onclick={fetchAll} title={t('app.fetchTitle')}>⇣ {t('app.fetch')}</button>
+        <button class="flat" disabled={!!app.busy} onclick={fetchAll} title={t('app.fetchTitle')}>
+          ⇣{narrow ? '' : ` ${t('app.fetch')}`}
+        </button>
         <button
           class="flat"
           disabled={!!app.busy}
@@ -256,7 +279,7 @@
           }}
           title={t('app.pullTitle', { shortcut: `${modLabel}T` })}
         >
-          ⤓ {t('app.pull')}
+          ⤓{narrow ? '' : ` ${t('app.pull')}`}
         </button>
         <button
           class="flat"
@@ -264,12 +287,16 @@
           onclick={() => pushDialog()}
           title={t('app.pushTitle', { shortcut: `${modLabel}Shift+K` })}
         >
-          ⤒ {t('app.push')}
+          ⤒{narrow ? '' : ` ${t('app.push')}`}
         </button>
         <span class="vsep"></span>
-        <button class="flat" disabled={!!app.busy} onclick={stashChanges} title={t('app.stashTitle')}>{t('app.stash')}</button>
-        <button class="flat" onclick={() => (app.stashOpen = true)} title={t('app.stashesTitle')}>{t('app.stashes')}</button>
-        <span class="vsep"></span>
+        {#if narrow}
+          <button class="flat" onclick={moreMenu} title={t('panels.more')}><Icon name="more" /></button>
+        {:else}
+          <button class="flat" disabled={!!app.busy} onclick={stashChanges} title={t('app.stashTitle')}>{t('app.stash')}</button>
+          <button class="flat" onclick={() => (app.stashOpen = true)} title={t('app.stashesTitle')}>{t('app.stashes')}</button>
+          <span class="vsep"></span>
+        {/if}
         <button class="flat" onclick={() => refreshAll(true)} title={t('app.refreshTitle')}><Icon name="refresh" /></button>
         <button class="flat" onclick={() => (app.settingsOpen = true)} title={t('app.settings')}><Icon name="settings" /></button>
       </header>
@@ -333,7 +360,7 @@
           app.bulk.title,
         )}{/if}
       <span class="grow"></span>
-      {#if current?.upstream}<span class="dim">
+      {#if current?.upstream}<span class="dim ellipsis">
           {t(current.gone ? 'app.trackingGone' : 'app.tracking', { upstream: current.upstream })}
         </span>{/if}
       <button class="flat sb" onclick={() => (app.consoleOpen = !app.consoleOpen)}>
@@ -387,11 +414,34 @@
     border-bottom: 1px solid var(--border);
     background: var(--panel);
   }
-  .repo-name {
-    font-weight: 600;
-    font-size: 14px;
-    max-width: 220px;
-    padding: 0 6px;
+  .toolbar > * {
+    flex-shrink: 0;
+  }
+  /* its buttons shrink one by one, with the toolbar's */
+  .tabs {
+    display: contents;
+  }
+  .toolbar > .branch-btn {
+    /* the branch's name gives way before the worktree's */
+    flex-shrink: 1;
+    min-width: 60px;
+  }
+  .tabs button {
+    flex: none;
+  }
+  .tabs button:first-child {
+    margin-left: 10px;
+  }
+  .tabs .ann {
+    flex: 0 1 auto;
+    min-width: 60px;
+  }
+  .toolbar > .branch-btn ~ .branch-btn,
+  .tabs .ann {
+    flex-shrink: 6;
+  }
+  .toolbar > .branch-btn ~ .branch-btn {
+    min-width: 96px; /* with ↑n ↓n beside the name */
   }
   .branch-btn {
     display: flex;
@@ -412,10 +462,6 @@
     font-size: 11px;
     color: var(--accent);
   }
-  .tabs {
-    margin-left: 14px;
-    gap: 0;
-  }
   .tabs button {
     background: transparent;
     border: none;
@@ -426,6 +472,9 @@
     display: flex;
     align-items: center;
     gap: 6px;
+  }
+  .narrow .tabs button {
+    padding: 0 8px;
   }
   .tabs button.on {
     border-bottom-color: var(--accent);
