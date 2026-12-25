@@ -373,6 +373,7 @@
     background: var(--bg2);
   }
   .bar {
+    flex-wrap: wrap;
     gap: 6px;
     padding: 4px 8px;
     min-height: 36px;

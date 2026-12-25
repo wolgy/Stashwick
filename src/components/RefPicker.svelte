@@ -19,6 +19,10 @@
   } = $props()
 
   let open = $state(false)
+  let picker = $state<HTMLDivElement>()
+  /** how far the popup starts left of the button, so that it stays inside the window */
+  let shift = $state(0)
+  const POP_W = 360
   let q = $state('')
   let active = $state(0)
   let input = $state<HTMLInputElement>()
@@ -45,6 +49,7 @@
   })
 
   async function show() {
+    shift = Math.max(0, picker!.getBoundingClientRect().left + POP_W + 8 - window.innerWidth)
     open = true
     q = ''
     active = 0
@@ -75,7 +80,7 @@
   })
 </script>
 
-<div class="picker">
+<div class="picker" bind:this={picker}>
   <button
     class="pbtn"
     onclick={show}
@@ -88,7 +93,7 @@
   {#if open}
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
     <div class="back" onclick={() => (open = false)}></div>
-    <div class="pop">
+    <div class="pop" style="width:{POP_W}px;left:{-shift}px">
       <input bind:this={input} type="text" placeholder={t('refs.pickerPlaceholder')} bind:value={q} onkeydown={onKey} spellcheck="false" />
       <div class="list" bind:this={list}>
         {#each items as it, i (it.key)}
@@ -112,13 +117,14 @@
 <style>
   .picker {
     position: relative;
-    min-width: 0;
+    min-width: 90px;
+    max-width: 260px;
   }
   .pbtn {
     display: flex;
     align-items: center;
     gap: 6px;
-    max-width: 260px;
+    max-width: 100%;
     padding: 2px 8px;
   }
   .back {
@@ -129,8 +135,6 @@
   .pop {
     position: absolute;
     top: calc(100% + 4px);
-    left: 0;
-    width: 360px;
     max-height: 60vh;
     z-index: 71;
     background: var(--raised);

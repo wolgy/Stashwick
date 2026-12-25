@@ -564,6 +564,7 @@
   }
   .bar {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 8px;
     padding: 4px 8px;
@@ -572,6 +573,7 @@
     min-height: 34px;
   }
   .title {
+    flex-basis: 160px;
     font-size: 12px;
   }
   .add {

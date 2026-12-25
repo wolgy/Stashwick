@@ -34,7 +34,10 @@
     code: string
   }
 
-  const left = resizable('commit.left', 380, 260, 900)
+  let viewW = $state(0)
+  /** what the file list leaves the diff, for its buttons */
+  const DIFF_MIN = 330
+  const left = resizable('commit.left', 380, 260, () => (viewW ? Math.min(900, viewW - DIFF_MIN) : 900))
   // the splitter is above the commit box: dragging up grows it
   const box = resizable('commit.box', 170, 110, 500, { axis: 'y', invert: true })
 
@@ -364,7 +367,7 @@
     })[g]
 </script>
 
-<div class="commitview">
+<div class="commitview" bind:clientWidth={viewW}>
   <div class="left" style="width:{left.size}px">
     <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
     <div class="files" tabindex="0" onkeydown={fileKey} role="listbox">
@@ -390,7 +393,7 @@
         >
           🗀 {t('commit.folders')}
         </button>
-        <span class="dim small">{t('common.files', { count: files.length })}</span>
+        <span class="dim small ellipsis">{t('common.files', { count: files.length })}</span>
       </div>
       {#if !app.status}
         <div class="empty">{t('common.loading')}</div>
@@ -715,6 +718,10 @@
     height: 24px;
     white-space: nowrap;
     cursor: pointer;
+  }
+  /* the count: a long folder name gives way to it */
+  .dir-row .small {
+    min-width: max-content;
   }
   .dir-row:hover {
     background: var(--hover);

@@ -249,7 +249,7 @@
 {/if}
 
 <div class="toasts">
-  {#each app.toasts as toast (toast.id)}
+  {#each [...app.toasts].reverse() as toast (toast.id)}
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div class="toast {toast.kind}" onmouseenter={() => holdToast(toast.id, true)} onmouseleave={() => holdToast(toast.id, false)}>
       <span class="text selectable">{toast.text}</span>
@@ -408,11 +408,14 @@
     bottom: 34px;
     z-index: 100;
     display: flex;
-    flex-direction: column;
+    flex-direction: column-reverse;
     gap: 8px;
     max-width: 440px;
+    max-height: calc(100vh - 42px);
+    overflow-y: auto;
   }
   .toast {
+    flex: none;
     display: flex;
     align-items: flex-start;
     gap: 6px;
