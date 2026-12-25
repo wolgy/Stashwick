@@ -183,11 +183,15 @@ export default {
     '{target} はどこにもチェックアウトされていません。リベースと、ファストフォワードできるマージは、チェックアウトに触れずに直接移動します。マージコミットやスカッシュでは、先にメインのワークツリー (現在 detached HEAD) でチェックアウトします。',
   finishWhereMainProblem:
     '{target} はどこにもチェックアウトされていません。リベースと、ファストフォワードできるマージは、チェックアウトに触れずに直接移動します。マージコミットやスカッシュではメインのワークツリーでチェックアウトする必要がありますが、現在はできません: {problem}。',
+  finishBranchWhere:
+    'その後、{checkout} はターゲットブランチに切り替わります。別のワークツリーがターゲットブランチをチェックアウトしている場合はそこで更新され、{checkout} は {branch} のままで、{branch} は残ります。',
   cantFinish: '{worktree} は現在完了できません:\n\n{reasons}',
   finishWorktree: 'ワークツリーを完了',
+  finishBranch: 'ブランチを完了',
   openToCommit: 'ワークツリーを開いてコミット',
   noOtherBranch: '{branch} のマージ先となる他のローカルブランチがありません。',
   finishWorktreeTitle: 'ワークツリー {worktree} を完了',
+  finishBranchTitle: 'ブランチ {branch} を完了',
   finishLand: {
     other: '{branch} ({target} にないコミット {count} 個) をターゲットブランチに取り込みます:',
   },
@@ -197,7 +201,9 @@ export default {
   finishMethodsHelp:
     '• マージ: ターゲットがチェックアウトされている場所で git merge {branch} を実行します。\n• スカッシュ: {branch} のすべての変更を含む新しいコミットを 1 つターゲットに作成し、続けてそのメッセージを編集します。{branch} 自体のコミットはターゲットに含まれないため、{branch} の削除には -D (強制) が必要です。\n• リベースしてファストフォワード: このワークツリーで {branch} をターゲットにリベースし、ターゲットをそこへ移動します。',
   finishConflictNote: 'コンフリクトが起きるとそこで停止するので、解決してください (バナー)。ワークツリーとブランチは残ります。',
+  finishBranchConflictNote: 'コンフリクトが起きるとそこで停止するので、解決してください (バナー)。ブランチは残ります。',
   targetBranch: 'ターゲットブランチ',
+  chooseTarget: 'ターゲットブランチを選択してください。',
   baseBranchOption: '{branch} (ベースブランチ)',
   method: '方法',
   finishNoFf: 'マージ: 常にマージコミットを作成 (--no-ff)',
@@ -224,6 +230,7 @@ export default {
   opFinishSquash: '{worktree} を完了: {branch} を {target} にスカッシュ',
   opFinishRebase: '{worktree} を完了: {branch} をリベースして {target} にファストフォワード',
   finishStopped: 'ワークツリーの完了が停止しました',
+  finishBranchStopped: 'ブランチの完了が停止しました',
   stoppedRebase:
     '{worktree} でリベースが停止しました (コンフリクト: 詳細はコンソール)。バナーから解決する (「コンフリクトを解決…」の後「続行」) か、「中止」してください。',
   stoppedSquash:
@@ -233,6 +240,8 @@ export default {
   stoppedAgain: 'ワークツリーと {branch} は残ります。その後、もう一度「ワークツリーを完了」を実行して完了してください。',
   stoppedAgainRebase:
     'ワークツリーと {branch} は残ります。その後、もう一度「ワークツリーを完了」を実行して {target} をファストフォワードし、完了してください。',
+  stoppedOnTarget: '{branch} は残り、{target} はプッシュされません。解決した後、必要に応じてブランチの削除やプッシュを行ってください。',
+  stoppedAgainBranch: '{branch} は残ります。その後、もう一度「ブランチを完了」を実行して完了してください。',
   doneMerged: '{branch} を {target} にマージしました',
   doneSquashed: '{branch} を {target} にスカッシュしました',
   doneRebased: '{branch} をリベースして {target} にファストフォワードしました',
@@ -297,6 +306,7 @@ export default {
   updateNoBase:
     'ベースブランチが見つかりません (origin/HEAD、main、master がありません)。リモートブランチの「ベースブランチとして使用…」で選択してください。',
   finishWorktreeEllipsis: 'ワークツリーを完了…',
+  finishBranchEllipsis: 'ブランチを完了…',
   openWorktreeNamed: "ワークツリー '{worktree}' を開く",
   checkoutInNewWorktree: '新しいワークツリーにチェックアウト…',
   deleteBranchAndWorktree: 'ブランチとワークツリーを削除…',

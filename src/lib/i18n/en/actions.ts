@@ -241,12 +241,18 @@ export default {
   /** {problem}: why the main worktree can't check it out */
   finishWhereMainProblem:
     '{target} is not checked out anywhere. Rebase, and a Merge that can fast-forward, move it directly without touching a checkout; a merge commit or Squash would need to check it out in the main worktree, which is not possible now: {problem}.',
-  /** {worktree}: the worktree's folder name; {reasons}: a bulleted list of reasons */
+  /** {checkout}: the main worktree's folder name */
+  finishBranchWhere:
+    'Afterwards {checkout} is switched to the target branch. If another worktree has the target checked out, it is updated there instead: {checkout} then stays on {branch}, which is kept.',
+  /** {worktree}: the worktree's folder name, or the branch for Finish Branch; {reasons}: a bulleted list of reasons */
   cantFinish: "{worktree} can't be finished now:\n\n{reasons}",
   finishWorktree: 'Finish Worktree',
+  /** Finish Worktree for the main worktree: it is switched to the target branch instead of removed */
+  finishBranch: 'Finish Branch',
   openToCommit: 'Open Worktree to Commit',
   noOtherBranch: 'There is no other local branch to merge {branch} into.',
   finishWorktreeTitle: 'Finish Worktree {worktree}',
+  finishBranchTitle: 'Finish Branch {branch}',
   /** {count}: commits on {branch} that are not on {target} */
   finishLand: {
     one: 'Land {branch} ({count} commit not on {target}) on the target branch:',
@@ -260,7 +266,9 @@ export default {
   finishMethodsHelp:
     "• Merge: git merge {branch} where the target is checked out.\n• Squash: one new commit on the target with all of {branch}'s changes; you edit its message next. {branch}'s own commits are not in the target then, so deleting {branch} needs -D (force).\n• Rebase then fast-forward: rebase {branch} onto the target in this worktree, then move the target to it.",
   finishConflictNote: 'On a conflict it stops there for you to resolve (banner); the worktree and branch are kept.',
+  finishBranchConflictNote: 'On a conflict it stops there for you to resolve (banner); the branch is kept.',
   targetBranch: 'Target branch',
+  chooseTarget: 'Choose a target branch.',
   baseBranchOption: '{branch} (base branch)',
   method: 'Method',
   finishNoFf: 'Merge: always create a merge commit (--no-ff)',
@@ -291,6 +299,7 @@ export default {
   opFinishSquash: 'Finish {worktree}: Squash {branch} into {target}',
   opFinishRebase: 'Finish {worktree}: Rebase then fast-forward {branch} into {target}',
   finishStopped: 'Finish Worktree stopped',
+  finishBranchStopped: 'Finish Branch stopped',
   /** {worktree}: the folder name of the checkout where it stopped */
   stoppedRebase:
     'The rebase stopped in {worktree} (conflicts: details in the Console). Resolve them with the banner (Resolve Conflicts…, then Continue), or Abort.',
@@ -300,6 +309,10 @@ export default {
     'The merge stopped in {worktree} (conflicts: details in the Console). Resolve them with the banner (Resolve Conflicts…, then Continue), or Abort.',
   stoppedAgain: 'The worktree and {branch} are kept. Afterwards, run Finish Worktree again to finish.',
   stoppedAgainRebase: 'The worktree and {branch} are kept. Afterwards, run Finish Worktree again to fast-forward {target} and finish.',
+  /** Finish Branch, stopped by a merge or squash in the main worktree, which is on {target} now */
+  stoppedOnTarget:
+    '{branch} is kept, and {target} is not pushed. Once this is resolved, delete the branch or push yourself if you want to.',
+  stoppedAgainBranch: '{branch} is kept. Afterwards, run Finish Branch again to finish.',
   /** the parts of the result toast, joined with ", " (lower case after the first) */
   doneMerged: 'Merged {branch} into {target}',
   doneSquashed: 'Squashed {branch} into {target}',
@@ -379,6 +392,7 @@ export default {
   updateBranchChanged: '{worktree} is no longer on {branch}: nothing was updated.',
   updateNoBase: 'No base branch found (no origin/HEAD, main or master). Choose one with Use as Base Branch… on a remote branch.',
   finishWorktreeEllipsis: 'Finish Worktree…',
+  finishBranchEllipsis: 'Finish Branch…',
   /** {worktree}: the worktree's folder name */
   openWorktreeNamed: "Open Worktree '{worktree}'",
   checkoutInNewWorktree: 'Checkout in New Worktree…',

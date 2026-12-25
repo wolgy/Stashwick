@@ -28,7 +28,7 @@
   import { sequencer, stashChanges } from './lib/actions'
   import { fetchAll, pull, pullDialog, pushDialog, fetchWorkspace, pullWorkspace } from './lib/syncActions'
   import { startAutoFetch } from './lib/autoFetch'
-  import { reviewWorktree, finishWorktree } from './lib/worktreeActions'
+  import { reviewWorktree, finishWorktree, canFinish } from './lib/worktreeActions'
   import { splitter, mod, isCopyKey, modLabel, revLabel, headLabel } from './lib/ui'
   import { repoName, splitPath } from './lib/paths'
   import { stateText } from './lib/stateLabels'
@@ -55,6 +55,14 @@
   const conflictCount = $derived(st?.files.filter((f) => f.conflict).length ?? 0)
   const changeCount = $derived(st?.files.length ?? 0)
   const current = $derived(app.branches.find((b) => b.kind === 'local' && b.current))
+  const linked = $derived(!!app.config.activeRepo && !!app.summaries[app.config.activeRepo]?.linked)
+  const showFinish = $derived(
+    canFinish(
+      linked,
+      current?.name,
+      app.branches.find((b) => b.base),
+    ),
+  )
   // the tab shown: a closed Annotate, Compare or Overview tab shows the Log
   const shown = $derived(
     (app.view === 'annotate' && !app.annotate) || (app.view === 'compare' && !app.compare) || (app.view === 'overview' && !app.overview)
@@ -95,10 +103,9 @@
    * Review, Finish, Stash and Stashes go to a ⋯ menu; 2: so do Fetch, Pull, Push and Refresh.
    */
   let compact = $state(0)
-  const linked = $derived(!!app.config.activeRepo && !!app.summaries[app.config.activeRepo]?.linked)
   /** whatever changes the least room the toolbar needs, but for `compact` */
   const needs = $derived(
-    [linked, shown, !!app.annotate, !!app.compare, !!app.overview, changeCount, st?.ahead, st?.behind, t('app.fetch')].join(),
+    [showFinish, shown, !!app.annotate, !!app.compare, !!app.overview, changeCount, st?.ahead, st?.behind, t('app.fetch')].join(),
   )
   /** the least room each level that didn't fit needs, for the `needs` it was measured with */
   let measured: { needs: string; least: number[] } = { needs: '', least: [] }
@@ -127,7 +134,7 @@
     const r = app.config.activeRepo!
     showMenu(e, [
       { label: t('app.review'), action: () => reviewWorktree(r) },
-      ...(linked ? [{ label: t('app.finish'), disabled: !!app.busy, action: () => finishWorktree(r) }] : []),
+      ...(showFinish ? [{ label: t('app.finish'), disabled: !!app.busy, action: () => finishWorktree(r) }] : []),
       '-',
       ...(compact === 2
         ? ([
@@ -299,12 +306,12 @@
           <button class="flat" onclick={() => app.config.activeRepo && reviewWorktree(app.config.activeRepo)} title={t('app.reviewTitle')}>
             {t('app.review')}
           </button>
-          {#if linked}
+          {#if showFinish}
             <button
               class="flat"
               disabled={!!app.busy}
               onclick={() => app.config.activeRepo && finishWorktree(app.config.activeRepo)}
-              title={t('app.finishTitle')}
+              title={t(linked ? 'app.finishTitle' : 'app.finishBranchTitle')}
             >
               {t('app.finish')}
             </button>

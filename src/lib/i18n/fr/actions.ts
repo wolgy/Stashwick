@@ -199,11 +199,15 @@ export default {
     '{target} n’est extraite nulle part. Un Rebase, ou une Fusion en avance rapide, la déplace directement sans toucher à aucun checkout ; un commit de fusion ou un Squash l’extrait d’abord dans l’arbre de travail principal (actuellement en HEAD détaché).',
   finishWhereMainProblem:
     '{target} n’est extraite nulle part. Un Rebase, ou une Fusion en avance rapide, la déplace directement sans toucher à aucun checkout ; un commit de fusion ou un Squash devrait l’extraire dans l’arbre de travail principal, ce qui est impossible pour l’instant : {problem}.',
+  finishBranchWhere:
+    'Ensuite, {checkout} bascule vers la branche cible. Si un autre arbre de travail a extrait la branche cible, elle y est mise à jour : {checkout} reste alors sur {branch}, qui est conservée.',
   cantFinish: '{worktree} ne peut pas être terminé pour l’instant :\n\n{reasons}',
   finishWorktree: 'Terminer l’arbre de travail',
+  finishBranch: 'Terminer la branche',
   openToCommit: 'Ouvrir l’arbre de travail pour commiter',
   noOtherBranch: 'Il n’existe aucune autre branche locale dans laquelle fusionner {branch}.',
   finishWorktreeTitle: 'Terminer l’arbre de travail {worktree}',
+  finishBranchTitle: 'Terminer la branche {branch}',
   finishLand: {
     one: 'Intégrer {branch} ({count} commit absent de {target}) dans la branche cible :',
     many: 'Intégrer {branch} ({count} commits absents de {target}) dans la branche cible :',
@@ -218,7 +222,9 @@ export default {
     '• Fusion : git merge {branch} là où la cible est extraite.\n• Squash : un seul nouveau commit sur la cible avec toutes les modifications de {branch} ; vous modifiez ensuite son message. Les commits propres de {branch} ne sont alors pas dans la cible : supprimer {branch} demande donc -D (forcé).\n• Rebase puis avance rapide : rebaser {branch} sur la cible dans cet arbre de travail, puis y avancer la cible.',
   finishConflictNote:
     'En cas de conflit, l’opération s’arrête pour que vous le résolviez (bandeau) ; l’arbre de travail et la branche sont conservés.',
+  finishBranchConflictNote: 'En cas de conflit, l’opération s’arrête pour que vous le résolviez (bandeau) ; la branche est conservée.',
   targetBranch: 'Branche cible',
+  chooseTarget: 'Choisissez une branche cible.',
   baseBranchOption: '{branch} (branche de base)',
   method: 'Méthode',
   finishNoFf: 'Fusion : toujours créer un commit de fusion (--no-ff)',
@@ -247,6 +253,7 @@ export default {
   opFinishSquash: 'Terminer {worktree} : squasher {branch} dans {target}',
   opFinishRebase: 'Terminer {worktree} : rebaser puis avancer rapidement {branch} dans {target}',
   finishStopped: 'Terminer l’arbre de travail s’est arrêté',
+  finishBranchStopped: 'Terminer la branche s’est arrêté',
   stoppedRebase:
     'Le rebase s’est arrêté dans {worktree} (conflits : détails dans la Console). Résolvez-les avec le bandeau (Résoudre les conflits…, puis Continuer), ou Abandonner.',
   stoppedSquash:
@@ -256,6 +263,9 @@ export default {
   stoppedAgain: 'L’arbre de travail et {branch} sont conservés. Ensuite, relancez Terminer l’arbre de travail pour terminer.',
   stoppedAgainRebase:
     'L’arbre de travail et {branch} sont conservés. Ensuite, relancez Terminer l’arbre de travail pour avancer rapidement {target} et terminer.',
+  stoppedOnTarget:
+    '{branch} est conservée et {target} n’est pas poussée. Une fois le problème résolu, supprimez la branche ou poussez vous-même si vous le souhaitez.',
+  stoppedAgainBranch: '{branch} est conservée. Ensuite, relancez Terminer la branche pour terminer.',
   doneMerged: '{branch} fusionnée dans {target}',
   doneSquashed: '{branch} squashée dans {target}',
   doneRebased: '{branch} rebasée et intégrée en avance rapide dans {target}',
@@ -320,6 +330,7 @@ export default {
   updateNoBase:
     'Aucune branche de base trouvée (ni origin/HEAD, ni main, ni master). Choisissez-en une avec « Utiliser comme branche de base… » sur une branche distante.',
   finishWorktreeEllipsis: 'Terminer l’arbre de travail…',
+  finishBranchEllipsis: 'Terminer la branche…',
   openWorktreeNamed: 'Ouvrir l’arbre de travail « {worktree} »',
   checkoutInNewWorktree: 'Basculer vers un nouvel arbre de travail…',
   deleteBranchAndWorktree: 'Supprimer la branche et l’arbre de travail…',

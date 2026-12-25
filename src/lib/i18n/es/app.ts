@@ -25,6 +25,8 @@ export default {
   finish: 'Finalizar…',
   finishTitle:
     'Finalizar árbol de trabajo: hacer merge, squash o rebase de la rama de este árbol de trabajo en la rama base, luego eliminar el árbol de trabajo y borrar la rama',
+  finishBranchTitle:
+    'Finalizar rama: hacer merge, squash o rebase de esta rama en la rama base, luego cambiar a la rama base y borrar esta',
   fetch: 'Obtener',
   fetchTitle: 'Obtener de todos los remotos',
   pull: 'Traer',

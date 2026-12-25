@@ -14,7 +14,7 @@
     refreshSummaries,
   } from '../lib/store.svelte'
   import { fetchWorkspace, pullWorkspace, fetchOne, pullOne } from '../lib/syncActions'
-  import { reviewWorktree, finishWorktree } from '../lib/worktreeActions'
+  import { reviewWorktree, finishWorktree, canFinish } from '../lib/worktreeActions'
   import { worktreeMenuItems } from '../lib/menus'
   import { summaryBranch, fmtDate, stateLabel } from '../lib/ui'
   import { samePath, repoName } from '../lib/paths'
@@ -159,6 +159,7 @@
   }
   /** what the branch is compared with: the base branch, unless that is the branch itself */
   const compareBase = (r: Row) => (r.d?.base && r.d.base !== r.branch && !r.s?.error ? r.d.base : null)
+  const finishable = (r: Row) => canFinish(r.linked, r.branch, r.d?.base ? { name: r.d.base } : null)
   function compareRow(r: Row) {
     const base = compareBase(r)
     if (base) openCompare(r.path, base, r.branch ?? 'HEAD', 'merge-base')
@@ -173,7 +174,8 @@
         open: { label: t('common.open'), action: () => openRow(r) },
         branch: r.branch,
         noReview: !!r.s?.error,
-        noFinish: !r.linked || !!r.s?.error,
+        main: !r.linked,
+        noFinish: !finishable(r) || !!r.s?.error,
         extra: [
           { label: t('overview.fetch'), disabled: !!app.bulk, action: () => fetchOne(r.path) },
           { label: t('overview.pullFastForward'), disabled: !!app.bulk, action: () => pullOne(r.path) },
@@ -321,11 +323,11 @@
                 {t('overview.review')}
               </button>
               <button class="flat" onclick={() => openInEditor([r.path])} title={t('overview.openInEditor')}>{t('overview.editor')}</button>
-              {#if r.linked}<button
+              {#if finishable(r)}<button
                   class="flat"
                   disabled={!!s?.error}
                   onclick={() => finishWorktree(r.path)}
-                  title={t('overview.finishTitle')}
+                  title={t(r.linked ? 'overview.finishTitle' : 'app.finishBranchTitle')}
                 >
                   {t('overview.finish')}
                 </button>{/if}

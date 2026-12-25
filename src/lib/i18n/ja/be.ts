@@ -55,11 +55,9 @@ export default {
   'repo.theirsCherryPick': 'チェリーピックしたコミット',
   'repo.reverting': '{commit} をリバート中',
   'repo.theirsRevert': 'リバートしたコミット (逆変更)',
-  'repo.squashPending':
-    '{branch} を {target} にスカッシュマージ中 (ワークツリーを完了): コンフリクトを解決してから「続行」でコミットしてください',
+  'repo.squashPending': '{branch} を {target} にスカッシュマージ中: コンフリクトを解決してから「続行」でコミットしてください',
   'finish.theBranch': 'ブランチ',
   'finish.theTarget': 'ターゲット',
-  'finish.isMain': 'これはメインのワークツリーです: 「ワークツリーを完了」はリンクされたワークツリーのブランチを取り込む機能です。',
   'finish.detached': 'ワークツリーは detached HEAD です: 先にコミット用のブランチを作成してください。',
   'op.merge': 'マージ',
   'op.rebase': 'リベース',

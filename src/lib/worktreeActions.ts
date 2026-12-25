@@ -1,4 +1,4 @@
-// Linked worktrees: create, review, finish, remove, lock, move and prune them.
+// Linked worktrees: create, review, finish (also the main worktree's branch), remove, lock, move and prune them.
 import {
   api,
   type BranchInfo,
@@ -244,9 +244,24 @@ interface FinishChoice {
   message: string
 }
 
+/**
+ * Can a checkout on `branch` be finished? A linked worktree always; the main worktree (Finish
+ * Branch) not on a detached HEAD, nor on a main line: `base` (the repository's base branch) or its
+ * local branch, main or master.
+ */
+export const canFinish = (
+  linked: boolean,
+  branch: string | null | undefined,
+  base: { name: string; remote?: string | null } | null | undefined,
+) => linked || (!!branch && !!base && !['main', 'master', base.name, splitRemote(base).branch].includes(branch))
+
+/** "Finish Worktree", or "Finish Branch" for the main worktree, which is not removed. */
+const finishName = (p: FinishPlan) => t(p.isMain ? 'actions.finishBranch' : 'actions.finishWorktree')
+
 /** Where the target is updated, for the dialogs. */
 function finishWhere(p: FinishPlan) {
   const target = p.target ?? ''
+  if (p.isMain) return t('actions.finishBranchWhere', { checkout: repoName(p.worktree), branch: p.branch ?? '' })
   if (p.targetCheckout) return t('actions.finishWhereCheckedOut', { target, checkout: repoName(p.targetCheckout) })
   if (p.mainProblem) return t('actions.finishWhereMainProblem', { target, problem: p.mainProblem })
   return p.mainBranch
@@ -256,10 +271,13 @@ function finishWhere(p: FinishPlan) {
 
 /** Show why a worktree can't be finished; with uncommitted changes, offer to open it to commit. */
 async function finishRefused(path: string, p: FinishPlan, reasons: string[]) {
-  const message = t('actions.cantFinish', { worktree: repoName(path), reasons: reasons.map((r) => `• ${r}`).join('\n') })
+  const message = t('actions.cantFinish', {
+    worktree: (p.isMain && p.branch) || repoName(path),
+    reasons: reasons.map((r) => `• ${r}`).join('\n'),
+  })
   if (p.dirty && p.problems.length === 1) {
-    if (await confirm(t('actions.finishWorktree'), message, t('actions.openToCommit'))) await showCheckout(path)
-  } else await dialog({ title: t('actions.finishWorktree'), message, ok: t('common.ok'), cancel: null })
+    if (await confirm(finishName(p), message, t('actions.openToCommit'))) await showCheckout(path)
+  } else await dialog({ title: finishName(p), message, ok: t('common.ok'), cancel: null })
 }
 
 /**
@@ -267,6 +285,7 @@ async function finishRefused(path: string, p: FinishPlan, reasons: string[]) {
  * branch) by merge, squash or rebase + fast-forward, then remove the worktree, delete the branch
  * and push the target as chosen. Everything is checked first (see finish_plan); a conflict stops
  * with the checkout left in its merge / rebase state for the banner, keeping worktree and branch.
+ * The main worktree (Finish Branch) is switched to the target instead of removed.
  */
 export async function finishWorktree(path: string) {
   const options = await askFinishOptions(path)
@@ -297,9 +316,11 @@ async function askFinishOptions(path: string): Promise<Omit<FinishChoice, 'messa
     await finishRefused(path, plan, [t('actions.noOtherBranch', { branch })])
     return null
   }
+  // no usable default (e.g. the base branch has no local branch): the user chooses, nothing is preselected
+  const target = plan.target && targets.includes(plan.target) ? plan.target : ''
   const warn = plan.targetProblems.length ? `\n\n⚠ ${plan.targetProblems.join('\n⚠ ')}` : ''
   const res = await dialog({
-    title: t('actions.finishWorktreeTitle', { worktree: repoName(path) }),
+    title: plan.isMain ? t('actions.finishBranchTitle', { branch }) : t('actions.finishWorktreeTitle', { worktree: repoName(path) }),
     message:
       (plan.target
         ? t('actions.finishLand', { branch, count: plan.ahead, target: plan.target })
@@ -308,7 +329,7 @@ async function askFinishOptions(path: string): Promise<Omit<FinishChoice, 'messa
       t('actions.finishMethodsHelp', { branch }) +
       '\n\n' +
       (plan.target ? finishWhere(plan) + '\n' : '') +
-      t('actions.finishConflictNote') +
+      t(plan.isMain ? 'actions.finishBranchConflictNote' : 'actions.finishConflictNote') +
       warn,
     detail: plan.subjects.length ? plan.subjects.join('\n') : undefined,
     fields: [
@@ -316,8 +337,11 @@ async function askFinishOptions(path: string): Promise<Omit<FinishChoice, 'messa
         key: 'target',
         label: t('actions.targetBranch'),
         type: 'select',
-        value: plan.target && targets.includes(plan.target) ? plan.target : targets[0],
-        options: targets.map((b) => ({ value: b, label: b === plan.base ? t('actions.baseBranchOption', { branch: b }) : b })),
+        value: target,
+        options: [
+          ...(target ? [] : [{ value: '', label: '—' }]),
+          ...targets.map((b) => ({ value: b, label: b === plan.base ? t('actions.baseBranchOption', { branch: b }) : b })),
+        ],
       },
       {
         key: 'method',
@@ -327,13 +351,17 @@ async function askFinishOptions(path: string): Promise<Omit<FinishChoice, 'messa
         options: (['merge', 'squash', 'rebase'] as FinishMethod[]).map((m) => ({ value: m, label: t(FINISH_TEXTS[m].label) })),
       },
       { key: 'noFf', label: t('actions.finishNoFf'), type: 'checkbox', value: true },
-      { key: 'remove', label: t('actions.finishRemove'), type: 'checkbox', value: true },
+      ...(plan.isMain ? [] : [{ key: 'remove', label: t('actions.finishRemove'), type: 'checkbox' as const, value: true }]),
       { key: 'deleteBranch', label: t('actions.finishDeleteBranch', { branch }), type: 'checkbox', value: true },
       { key: 'push', label: t('actions.finishPush'), type: 'checkbox', value: false },
     ],
     ok: t('actions.continueEllipsis'),
   })
   if (!res) return null
+  if (!res.target) {
+    toast('error', t('actions.chooseTarget'))
+    return null
+  }
   return {
     plan,
     branch,
@@ -371,7 +399,8 @@ async function confirmFinish(path: string, options: Omit<FinishChoice, 'message'
     toast('error', t('actions.worktreeLockedUntick', { worktree: repoName(path) }))
     return null
   }
-  if (deleteBranch && !remove) {
+  // git deletes no branch that is checked out: the main worktree stays on it when another one has the target
+  if (deleteBranch && (plan.isMain ? !!plan.targetCheckout : !remove)) {
     deleteBranch = false
     toast('info', t('actions.branchKept', { branch }))
   }
@@ -399,7 +428,7 @@ async function confirmFinish(path: string, options: Omit<FinishChoice, 'message'
       toast('error', t('actions.emptyMessage'))
       return null
     }
-  } else if (checkoutMain && target !== plan.base) {
+  } else if (checkoutMain && !plan.isMain && target !== plan.base) {
     const msg = plan.mainBranch
       ? t('actions.checkoutInMainConfirm', { target, mainBranch: plan.mainBranch })
       : t('actions.checkoutInMainConfirmDetached', { target })
@@ -426,9 +455,12 @@ async function explainFinishStopped(where: string, c: FinishChoice) {
   await showCheckout(where)
   const texts = FINISH_TEXTS[c.method]
   const stopped = t(texts.stopped, { worktree: repoName(where) })
-  const again = t(texts.stoppedAgain, { branch: c.branch, target: c.target })
+  // stopped by a merge in the main worktree, that one is on the target now: no branch to finish again there
+  const onTarget = c.method !== 'rebase' && !c.plan.targetCheckout
+  const againKey = !c.plan.isMain ? texts.stoppedAgain : onTarget ? 'actions.stoppedOnTarget' : 'actions.stoppedAgainBranch'
+  const again = t(againKey, { branch: c.branch, target: c.target })
   await dialog({
-    title: t('actions.finishStopped'),
+    title: t(c.plan.isMain ? 'actions.finishBranchStopped' : 'actions.finishStopped'),
     message: `${stopped}\n\n${again}`,
     ok: t('common.ok'),
     cancel: null,

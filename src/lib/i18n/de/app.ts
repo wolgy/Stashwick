@@ -24,6 +24,8 @@ export default {
   finish: 'Abschließen…',
   finishTitle:
     'Worktree abschließen: den Branch dieses Worktrees per Merge, Squash oder Rebase in den Basis-Branch bringen, dann den Worktree entfernen und den Branch löschen',
+  finishBranchTitle:
+    'Branch abschließen: diesen Branch per Merge, Squash oder Rebase in den Basis-Branch bringen, dann zum Basis-Branch wechseln und diesen Branch löschen',
   fetch: 'Abrufen',
   fetchTitle: 'Alle Remotes abrufen',
   pull: 'Pull',

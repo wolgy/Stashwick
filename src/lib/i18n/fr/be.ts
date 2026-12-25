@@ -57,11 +57,9 @@ export default {
   'repo.theirsCherryPick': 'Commit cherry-pické',
   'repo.reverting': 'Revert de {commit}',
   'repo.theirsRevert': 'Commit inversé (revert)',
-  'repo.squashPending':
-    'Fusion squash de {branch} dans {target} (Terminer l’arbre de travail) : résolvez les conflits, puis Continuer pour commiter',
+  'repo.squashPending': 'Fusion squash de {branch} dans {target} : résolvez les conflits, puis Continuer pour commiter',
   'finish.theBranch': 'la branche',
   'finish.theTarget': 'la cible',
-  'finish.isMain': 'Ceci est l’arbre de travail principal : Terminer l’arbre de travail intègre la branche d’un arbre de travail lié.',
   'finish.detached': 'L’arbre de travail est en HEAD détaché : créez d’abord une branche pour ses commits.',
   'op.merge': 'fusion',
   'op.rebase': 'rebase',

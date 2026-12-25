@@ -24,6 +24,8 @@ export default {
   finish: 'Terminer…',
   finishTitle:
     'Terminer l’arbre de travail : fusionner, squasher ou rebaser la branche de cet arbre de travail dans la branche de base, puis supprimer l’arbre de travail et la branche',
+  finishBranchTitle:
+    'Terminer la branche : fusionner, squasher ou rebaser cette branche dans la branche de base, puis basculer vers la branche de base et supprimer celle-ci',
   fetch: 'Récupérer',
   fetchTitle: 'Récupérer tous les dépôts distants',
   pull: 'Tirer',
