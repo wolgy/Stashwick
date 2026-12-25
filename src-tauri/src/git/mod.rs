@@ -330,10 +330,20 @@ fn run_cancellable(repo: &Path, args: &[&str], input: Option<Vec<u8>>, cancelled
 /// error `cancelled_error()`. On Unix git gets its own process group, so that the stop reaches its
 /// helpers (ssh, git-remote-https, upload-pack) too; see `stop`.
 fn run_full_cancellable(repo: &Path, args: &[&str], input: Option<Vec<u8>>, cancelled: impl Fn() -> bool) -> R<Out> {
+    run_full_cancellable_env(repo, args, input, &[], cancelled)
+}
+
+fn run_full_cancellable_env(
+    repo: &Path,
+    args: &[&str],
+    input: Option<Vec<u8>>,
+    envs: &[(&str, &str)],
+    cancelled: impl Fn() -> bool,
+) -> R<Out> {
     if cancelled() {
         return Err(cancelled_error());
     }
-    let mut cmd = git_command(repo, args, input.is_some(), &[]);
+    let mut cmd = git_command(repo, args, input.is_some(), envs);
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
     collect(start(cmd, input)?, Some(&cancelled))
@@ -767,7 +777,7 @@ mod tests {
         // what a downloaded repository's .git/config could hold
         sh(&d, &["config", "core.fsmonitor", &format!("touch '{}'; false", marker.display())]);
         status(&d).unwrap();
-        file_diff(&d, "a.txt", None, LocalChange::Unstaged, None).unwrap();
+        file_diff(&d, "a.txt", None, LocalChange::Unstaged, None, false).unwrap();
         blame(&d, "a.txt", None, "").unwrap();
         run(&d, &["check-ignore", "-q", "a.txt"]).ok();
         assert!(!marker.exists(), "the repository's core.fsmonitor command ran");
@@ -852,7 +862,7 @@ mod tests {
         assert!(in_repo(&r, "sub/../../x").is_err());
         assert!(in_repo(&r, "sub/file.txt").is_ok());
         assert!(resolve_conflict(&r, "/tmp/stashwick-should-not-exist", "x").is_err());
-        assert!(file_diff(&r, "../../etc/hosts", None, LocalChange::Untracked, None).is_err());
+        assert!(file_diff(&r, "../../etc/hosts", None, LocalChange::Untracked, None, false).is_err());
         assert!(create_tag(&r, "-d", "HEAD", "").is_err());
         assert!(create_branch(&r, "--force", "", false).is_err());
         assert!(serde_json::from_str::<SequencerOp>("\"gc\"").is_err());
@@ -875,11 +885,11 @@ mod tests {
         let before = fs::metadata(&idx).unwrap().modified().unwrap();
         assert_eq!(status(&r).unwrap().files.len(), 1);
         summary(&r);
-        assert!(file_diff(&r, "a.txt", None, LocalChange::Unstaged, None).unwrap().hunks.is_empty());
-        assert!(!file_diff(&r, "b.txt", None, LocalChange::Unstaged, None).unwrap().hunks.is_empty());
+        assert!(file_diff(&r, "a.txt", None, LocalChange::Unstaged, None, false).unwrap().hunks.is_empty());
+        assert!(!file_diff(&r, "b.txt", None, LocalChange::Unstaged, None, false).unwrap().hunks.is_empty());
         let paths = |c: CompareFiles| c.files.into_iter().map(|f| f.path).collect::<Vec<_>>();
         assert_eq!(paths(compare_files(&r, "HEAD", None, CompareMode::Direct).unwrap()), ["b.txt"]);
-        compare_file_diff(&r, "HEAD", None, "a.txt", None).unwrap();
+        compare_file_diff(&r, "HEAD", None, "a.txt", None, false).unwrap();
         changed_count(&r, true).unwrap();
         assert_eq!(fs::metadata(&idx).unwrap().modified().unwrap(), before, "the index was rewritten");
         // until it is saved on purpose: a.txt's stat data refreshed, so git doesn't re-read it

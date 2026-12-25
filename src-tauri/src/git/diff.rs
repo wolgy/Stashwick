@@ -64,24 +64,27 @@ const FULL_CONTEXT: &str = "-U100000000";
 
 /// The view of the diff `bytes` that the diff command `args` (with its `--` and paths) printed,
 /// with the unchanged lines around its hunks read from the same diff over the whole file.
-fn view_with_gaps(repo: &Path, args: &[&str], bytes: &[u8]) -> FileDiff {
+fn view_with_gaps(repo: &Path, args: &[&str], bytes: &[u8], ignore_space: bool) -> FileDiff {
     let raw = patch::parse(bytes);
     let mut view = raw.to_view();
     if raw.hunks.is_empty() || raw.binary || raw.combined {
         return view;
     }
-    let mut full = args.to_vec();
-    full.insert(args.iter().position(|a| *a == "--").unwrap_or(args.len()), FULL_CONTEXT);
-    if let Ok(Some(b)) = run_capped(repo, &full, MAX_DIFF_BYTES) {
+    if let Ok(Some(b)) = run_capped(repo, &with_option(args, FULL_CONTEXT), MAX_DIFF_BYTES) {
         view.gaps = raw.gaps(&patch::parse(&b));
+        if ignore_space {
+            // an unchanged line's whitespace may change: the hunks alone don't tell
+            view.fingerprint = patch::fingerprint(&b);
+        }
     }
     view
 }
 
 /// One file's `change` (`orig`: its path in HEAD after a staged rename). `known`: the fingerprint
 /// of the diff the caller shows; when it is still that, its images are not read and sent again.
-pub fn file_diff(repo: &Path, path: &str, orig: Option<&str>, change: LocalChange, known: Option<&str>) -> R<FileDiff> {
-    let d = text_file_diff(repo, path, orig, change)?;
+/// `ignore_space`: see run_view.
+pub fn file_diff(repo: &Path, path: &str, orig: Option<&str>, change: LocalChange, known: Option<&str>, ignore_space: bool) -> R<FileDiff> {
+    let d = text_file_diff(repo, path, orig, change, ignore_space)?;
     if known == Some(d.fingerprint.as_str()) {
         return Ok(d);
     }
@@ -93,7 +96,7 @@ pub fn file_diff(repo: &Path, path: &str, orig: Option<&str>, change: LocalChang
     with_images(repo, d, path, old, new)
 }
 
-fn text_file_diff(repo: &Path, path: &str, orig: Option<&str>, change: LocalChange) -> R<FileDiff> {
+fn text_file_diff(repo: &Path, path: &str, orig: Option<&str>, change: LocalChange, ignore_space: bool) -> R<FileDiff> {
     if change == LocalChange::Untracked {
         let full = in_repo(repo, path)?;
         let meta = std::fs::metadata(&full).map_err(|e| e.to_string())?;
@@ -107,13 +110,28 @@ fn text_file_diff(repo: &Path, path: &str, orig: Option<&str>, change: LocalChan
         return Ok(patch::untracked_view(&content));
     }
     let args = worktree_diff_args(path, orig, change == LocalChange::Staged);
-    run_view(repo, &args.iter().map(String::as_str).collect::<Vec<_>>())
+    run_view(repo, &args.iter().map(String::as_str).collect::<Vec<_>>(), ignore_space)
+}
+
+/// `args` (a diff command with its `--` and paths) with one more option.
+fn with_option<'a>(args: &[&'a str], option: &'a str) -> Vec<&'a str> {
+    let mut a = args.to_vec();
+    a.insert(args.iter().position(|a| *a == "--").unwrap_or(args.len()), option);
+    a
 }
 
 /// The view of the diff command `args` (with its `--` and paths); too_large over MAX_DIFF_BYTES.
-fn run_view(repo: &Path, args: &[&str]) -> R<FileDiff> {
+/// `ignore_space`: lines that differ only in spaces and tabs count as unchanged (`git diff -w`).
+/// Such a view is for reading: its lines can't be staged (apply_lines works on the plain diff, and
+/// refuses this one by its fingerprint).
+fn run_view(repo: &Path, args: &[&str], ignore_space: bool) -> R<FileDiff> {
+    let args = &if ignore_space { with_option(args, "-w") } else { args.to_vec() };
     match run_capped(repo, args, MAX_DIFF_BYTES)? {
-        Some(bytes) => Ok(view_with_gaps(repo, args, &bytes)),
+        Some(bytes) => {
+            let mut view = view_with_gaps(repo, args, &bytes, ignore_space);
+            view.ignores_space = ignore_space && !view.binary;
+            Ok(view)
+        }
         None => Ok(FileDiff { too_large: true, ..Default::default() }),
     }
 }
@@ -326,29 +344,36 @@ pub(super) fn tree_diff<'a>(old: &'a str, new: Option<&'a str>) -> Vec<&'a str> 
 }
 
 /// One file's diff (`orig`: its path on the old side after a rename) from the diff command `args`.
-pub(super) fn diff_view(repo: &Path, args: &[&str], path: &str, orig: Option<&str>) -> R<FileDiff> {
+pub(super) fn diff_view(repo: &Path, args: &[&str], path: &str, orig: Option<&str>, ignore_space: bool) -> R<FileDiff> {
     let mut a = args.to_vec();
     a.push("--");
     let specs = lits(orig.filter(|o| *o != path).into_iter().chain([path]));
     a.extend(specs.iter().map(String::as_str));
-    run_view(repo, &a)
+    run_view(repo, &a, ignore_space)
 }
 
 /// One file's change in commit `hash`, against its first parent. `parents`: the commit's parents
 /// when the caller knows them (empty for a root commit), else they are looked up.
-pub fn commit_file_diff(repo: &Path, hash: &str, parents: Option<Vec<String>>, path: &str, orig: Option<&str>) -> R<FileDiff> {
+pub fn commit_file_diff(
+    repo: &Path,
+    hash: &str,
+    parents: Option<Vec<String>>,
+    path: &str,
+    orig: Option<&str>,
+    ignore_space: bool,
+) -> R<FileDiff> {
     not_option("commit", hash)?;
     let parents = match parents {
         Some(p) => p,
         None => commit_parents(repo, hash)?,
     };
     let d = match parents.first() {
-        Some(p) => diff_view(repo, &tree_diff(not_option("commit", p)?, Some(hash)), path, orig)?,
+        Some(p) => diff_view(repo, &tree_diff(not_option("commit", p)?, Some(hash)), path, orig, ignore_space)?,
         None => {
             let mut root = vec!["diff-tree", "--root", "-p", "--no-commit-id", "-M"];
             root.extend(DIFF_BASE_OPTS);
             root.push(hash);
-            diff_view(repo, &root, path, orig)?
+            diff_view(repo, &root, path, orig, ignore_space)?
         }
     };
     let old = parents.first().map(|p| Src::at(p, orig.unwrap_or(path)));
@@ -370,26 +395,64 @@ mod tests {
         let changes = |d: &FileDiff, hunk: usize| -> Vec<LineSel> {
             d.hunks[hunk].lines.iter().enumerate().filter(|(_, l)| l.kind != ' ').map(|(line, _)| LineSel { hunk, line }).collect()
         };
-        let d = file_diff(&r, "a.txt", None, LocalChange::Unstaged, None).unwrap();
+        let d = file_diff(&r, "a.txt", None, LocalChange::Unstaged, None, false).unwrap();
         assert_eq!(d.hunks.len(), 2);
         // stage only the second hunk's changes
         apply_lines(&r, "a.txt", None, LineMode::Stage, &d.fingerprint, changes(&d, 1)).unwrap();
-        let staged = file_diff(&r, "a.txt", None, LocalChange::Staged, None).unwrap();
+        let staged = file_diff(&r, "a.txt", None, LocalChange::Staged, None, false).unwrap();
         assert_eq!(staged.hunks.len(), 1);
         assert!(staged.hunks[0].lines.iter().any(|l| l.text == "ELEVEN"));
-        let unstaged = file_diff(&r, "a.txt", None, LocalChange::Unstaged, None).unwrap();
+        let unstaged = file_diff(&r, "a.txt", None, LocalChange::Unstaged, None, false).unwrap();
         assert_eq!(unstaged.hunks.len(), 1);
         assert!(unstaged.hunks[0].lines.iter().any(|l| l.text == "TWO"));
 
         // unstage single '+' line (and its '-') back
         apply_lines(&r, "a.txt", None, LineMode::Unstage, &staged.fingerprint, changes(&staged, 0)).unwrap();
-        assert!(file_diff(&r, "a.txt", None, LocalChange::Staged, None).unwrap().hunks.is_empty());
+        assert!(file_diff(&r, "a.txt", None, LocalChange::Staged, None, false).unwrap().hunks.is_empty());
 
         // discard just the "TWO" change
-        let d = file_diff(&r, "a.txt", None, LocalChange::Unstaged, None).unwrap();
+        let d = file_diff(&r, "a.txt", None, LocalChange::Unstaged, None, false).unwrap();
         apply_lines(&r, "a.txt", None, LineMode::Discard, &d.fingerprint, changes(&d, 0)).unwrap();
         let now = fs::read_to_string(r.join("a.txt")).unwrap();
         assert!(now.contains("\n2\n") && now.contains("ELEVEN"), "{now}");
+    }
+
+    /// Ignoring whitespace: a re-indented line is unchanged, in the working tree, the index and a
+    /// commit, and what is left can't be staged by mistake (its lines aren't the real diff's).
+    #[test]
+    fn ignoring_whitespace_leaves_the_real_changes() {
+        let r = TempDir::repo("ignore-space");
+        let base = commit_with(&r, &[("a.txt", "if x {\ny\n}\nend\n")], "first");
+        fs::write(r.join("a.txt"), "if x {\n    y\n}\nEND\n").unwrap();
+        let changed = |d: &FileDiff| -> Vec<String> {
+            d.hunks.iter().flat_map(|h| &h.lines).filter(|l| l.kind != ' ').map(|l| format!("{}{}", l.kind, l.text)).collect()
+        };
+        let all = file_diff(&r, "a.txt", None, LocalChange::Unstaged, None, false).unwrap();
+        assert_eq!(changed(&all).len(), 4);
+        let d = file_diff(&r, "a.txt", None, LocalChange::Unstaged, None, true).unwrap();
+        assert_eq!(changed(&d), ["-end", "+END"]);
+        assert!(d.ignores_space && !all.ignores_space);
+        // an unchanged line far from the hunk is indented differently: another view
+        let lines = |indent: &str| format!("END\n{}{indent}far\n", "l\n".repeat(9));
+        commit_with(&r, &[("b.txt", &lines("").replace("END", "end"))], "b");
+        let shown = |indent: &str| {
+            fs::write(r.join("b.txt"), lines(indent)).unwrap();
+            file_diff(&r, "b.txt", None, LocalChange::Unstaged, None, true).unwrap()
+        };
+        let (a, b) = (shown(" "), shown("  "));
+        assert_eq!(changed(&a), changed(&b));
+        assert_ne!(a.fingerprint, b.fingerprint);
+        fs::write(r.join("b.txt"), lines("").replace("END", "end")).unwrap();
+
+        let sel = sel_where(&d, |l| l.kind == '+');
+        assert!(apply_lines(&r, "a.txt", None, LineMode::Stage, &d.fingerprint, sel).is_err());
+
+        sh(&r, &["add", "a.txt"]);
+        assert_eq!(changed(&file_diff(&r, "a.txt", None, LocalChange::Staged, None, true).unwrap()), ["-end", "+END"]);
+        let spaces = commit_with(&r, &[("a.txt", "if x {\n  y\n}\nend\n")], "only spaces");
+        assert!(commit_file_diff(&r, &spaces, None, "a.txt", None, true).unwrap().hunks.is_empty());
+        assert!(!commit_file_diff(&r, &spaces, None, "a.txt", None, false).unwrap().hunks.is_empty());
+        assert!(compare_file_diff(&r, &base, None, "a.txt", None, true).unwrap().hunks.is_empty());
     }
 
     /// The untracked file's view gets a fingerprint that stays the same, so polling doesn't re-render.
@@ -397,9 +460,9 @@ mod tests {
     fn untracked_fingerprint_is_stable() {
         let r = TempDir::repo("untracked-fingerprint");
         fs::write(r.join("u.txt"), "u\n").unwrap();
-        let a = file_diff(&r, "u.txt", None, LocalChange::Untracked, None).unwrap();
+        let a = file_diff(&r, "u.txt", None, LocalChange::Untracked, None, false).unwrap();
         assert!(!a.fingerprint.is_empty());
-        assert_eq!(a.fingerprint, file_diff(&r, "u.txt", None, LocalChange::Untracked, None).unwrap().fingerprint);
+        assert_eq!(a.fingerprint, file_diff(&r, "u.txt", None, LocalChange::Untracked, None, false).unwrap().fingerprint);
     }
 
     /// A commit's file diff is the same whether its parents are passed or looked up; a root
@@ -408,9 +471,9 @@ mod tests {
     fn commit_file_diff_of_a_root_commit() {
         let r = TempDir::repo("commit-file-diff");
         let h = commit_with(&r, &[("a.txt", "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n")], "first");
-        let fd = commit_file_diff(&r, &h, None, "a.txt", None).unwrap();
+        let fd = commit_file_diff(&r, &h, None, "a.txt", None, false).unwrap();
         assert_eq!(fd.hunks[0].lines.len(), 12);
-        assert_eq!(commit_file_diff(&r, &h, Some(vec![]), "a.txt", None).unwrap().hunks.len(), fd.hunks.len());
+        assert_eq!(commit_file_diff(&r, &h, Some(vec![]), "a.txt", None, false).unwrap().hunks.len(), fd.hunks.len());
     }
 
     #[test]
@@ -434,15 +497,15 @@ mod tests {
             assert_eq!(g[1].lines, (14..=22).map(|i| format!("l{i}")).collect::<Vec<_>>());
             assert_eq!(g[2].lines, ["l29", "l30"]);
         };
-        check(&file_diff(&r, "a.txt", None, LocalChange::Unstaged, None).unwrap());
+        check(&file_diff(&r, "a.txt", None, LocalChange::Unstaged, None, false).unwrap());
         stage(&r, &["a.txt".into()]).unwrap();
-        check(&file_diff(&r, "a.txt", None, LocalChange::Staged, None).unwrap());
+        check(&file_diff(&r, "a.txt", None, LocalChange::Staged, None, false).unwrap());
         commit(&r, "change", CommitOptions::default()).unwrap();
         let head = log(&r, &LogQuery::default()).unwrap()[0].hash.clone();
-        check(&commit_file_diff(&r, &head, None, "a.txt", None).unwrap());
+        check(&commit_file_diff(&r, &head, None, "a.txt", None, false).unwrap());
         // a root commit (diff-tree) has one gap-free hunk
         let root = log(&r, &LogQuery::default()).unwrap()[1].hash.clone();
-        let d = commit_file_diff(&r, &root, None, "a.txt", None).unwrap();
+        let d = commit_file_diff(&r, &root, None, "a.txt", None, false).unwrap();
         assert_eq!(d.gaps.unwrap().iter().map(|g| g.lines.len()).sum::<usize>(), 0);
     }
 
@@ -456,7 +519,7 @@ mod tests {
         commit(&r, "init", CommitOptions::default()).unwrap();
         // CRLF: change two lines in separate hunks? one hunk; stage only first change
         fs::write(r.join("w.txt"), "ONE\r\ntwo\r\nTHREE\r\n").unwrap();
-        let d = file_diff(&r, "w.txt", None, LocalChange::Unstaged, None).unwrap();
+        let d = file_diff(&r, "w.txt", None, LocalChange::Unstaged, None, false).unwrap();
         let idx: Vec<usize> =
             d.hunks[0].lines.iter().enumerate().filter(|(_, l)| l.text == "one" || l.text == "ONE").map(|(i, _)| i).collect();
         apply_lines(&r, "w.txt", None, LineMode::Stage, &d.fingerprint, idx.into_iter().map(|line| LineSel { hunk: 0, line }).collect())
@@ -465,7 +528,7 @@ mod tests {
         assert_eq!(idx_content, "ONE\r\ntwo\r\nthree\r\n");
         // no-EOL: modify last line, stage it
         fs::write(r.join("n.txt"), "x\nY").unwrap();
-        let d = file_diff(&r, "n.txt", None, LocalChange::Unstaged, None).unwrap();
+        let d = file_diff(&r, "n.txt", None, LocalChange::Unstaged, None, false).unwrap();
         let idx: Vec<LineSel> = d.hunks[0]
             .lines
             .iter()
@@ -478,7 +541,7 @@ mod tests {
         // staged new file: unstage only one of its lines
         fs::write(r.join("z.txt"), "l1\nl2\nl3\n").unwrap();
         stage(&r, &["z.txt".into()]).unwrap();
-        let d = file_diff(&r, "z.txt", None, LocalChange::Staged, None).unwrap();
+        let d = file_diff(&r, "z.txt", None, LocalChange::Staged, None, false).unwrap();
         let sel = vec![LineSel { hunk: 0, line: 1 }];
         apply_lines(&r, "z.txt", None, LineMode::Unstage, &d.fingerprint, sel).unwrap();
         assert_eq!(run_s(&r, &["show", ":z.txt"]).unwrap(), "l1\nl3\n");
@@ -505,7 +568,7 @@ mod tests {
         fs::write(r.join("base"), "b\n").unwrap();
         stage(&r, &["base".into()]).unwrap();
         commit(&r, "init", CommitOptions::default()).unwrap();
-        let view = |p: &str| file_diff(&r, p, None, LocalChange::Untracked, None).unwrap();
+        let view = |p: &str| file_diff(&r, p, None, LocalChange::Untracked, None, false).unwrap();
         let lines = |ls: &[usize]| ls.iter().map(|&line| LineSel { hunk: 0, line }).collect::<Vec<_>>();
         let state = |p: &str| status(&r).unwrap().files.into_iter().find(|f| f.path == p).map(|f| (f.untracked, f.index, f.worktree));
 
@@ -518,7 +581,7 @@ mod tests {
         assert_eq!(fs::read_to_string(r.join("n.txt")).unwrap(), "l1\nl2\nl3\nl4");
         assert_eq!(state("n.txt"), Some((false, 'A', 'M')));
         // the rest is an ordinary unstaged change; a file not staged stays untracked
-        let rest = file_diff(&r, "n.txt", None, LocalChange::Unstaged, None).unwrap();
+        let rest = file_diff(&r, "n.txt", None, LocalChange::Unstaged, None, false).unwrap();
         assert_eq!(rest.hunks.iter().flat_map(|h| &h.lines).filter(|l| l.kind == '+').count(), 2);
         assert_eq!(state("other.txt").map(|s| s.0), Some(true));
 
@@ -582,17 +645,17 @@ mod tests {
         commit(&r, "init", CommitOptions::default()).unwrap();
         fs::write(r.join("n.txt"), "x\nY").unwrap();
         // stage only the addition: index gets both lines
-        let d = file_diff(&r, "n.txt", None, LocalChange::Unstaged, None).unwrap();
+        let d = file_diff(&r, "n.txt", None, LocalChange::Unstaged, None, false).unwrap();
         apply_lines(&r, "n.txt", None, LineMode::Stage, &d.fingerprint, sel_where(&d, |l| l.kind == '+')).unwrap();
         assert_eq!(run_s(&r, &["show", ":n.txt"]).unwrap(), "x\ny\nY");
         // unstage only the addition again: back to HEAD
-        let d = file_diff(&r, "n.txt", None, LocalChange::Staged, None).unwrap();
+        let d = file_diff(&r, "n.txt", None, LocalChange::Staged, None, false).unwrap();
         let plus = sel_where(&d, |l| l.kind == '+' && l.text == "Y");
         apply_lines(&r, "n.txt", None, LineMode::Unstage, &d.fingerprint, plus).unwrap();
         // only "Y" goes; the separate "-y / +y" change (adding y's newline) stays staged
         assert_eq!(run_s(&r, &["show", ":n.txt"]).unwrap(), "x\ny\n");
         // discard only the deletion: worktree gets the old line back, keeps the new one
-        let d = file_diff(&r, "n.txt", None, LocalChange::Unstaged, None).unwrap();
+        let d = file_diff(&r, "n.txt", None, LocalChange::Unstaged, None, false).unwrap();
         apply_lines(&r, "n.txt", None, LineMode::Discard, &d.fingerprint, sel_where(&d, |l| l.kind == '-')).unwrap();
         assert_eq!(fs::read_to_string(r.join("n.txt")).unwrap(), "x\ny\nY");
     }
@@ -611,18 +674,18 @@ mod tests {
         commit_bytes(&r, &[("a.PNG", &png(1))], "c");
         let head = commit_bytes(&r, &[("a.PNG", &png(2)), ("b.png", &png(3))], "c");
         // changed between two commits: both sides' bytes; added: no old side
-        assert_eq!(sides(commit_file_diff(&r, &head, None, "a.PNG", None).unwrap()), (Some(png(1)), Some(png(2))));
-        assert_eq!(sides(commit_file_diff(&r, &head, None, "b.png", None).unwrap()), (None, Some(png(3))));
+        assert_eq!(sides(commit_file_diff(&r, &head, None, "a.PNG", None, false).unwrap()), (Some(png(1)), Some(png(2))));
+        assert_eq!(sides(commit_file_diff(&r, &head, None, "b.png", None, false).unwrap()), (None, Some(png(3))));
         // the index against HEAD, and the working tree in Compare
         fs::write(r.join("a.PNG"), png(4)).unwrap();
         stage(&r, &["a.PNG".into()]).unwrap();
         fs::write(r.join("a.PNG"), png(5)).unwrap();
-        assert_eq!(sides(file_diff(&r, "a.PNG", None, LocalChange::Staged, None).unwrap()), (Some(png(2)), Some(png(4))));
-        assert_eq!(sides(file_diff(&r, "a.PNG", None, LocalChange::Unstaged, None).unwrap()), (Some(png(4)), Some(png(5))));
+        assert_eq!(sides(file_diff(&r, "a.PNG", None, LocalChange::Staged, None, false).unwrap()), (Some(png(2)), Some(png(4))));
+        assert_eq!(sides(file_diff(&r, "a.PNG", None, LocalChange::Unstaged, None, false).unwrap()), (Some(png(4)), Some(png(5))));
         // the caller already shows this diff: its images are not read again
-        let shown = file_diff(&r, "a.PNG", None, LocalChange::Unstaged, None).unwrap().fingerprint;
-        assert!(file_diff(&r, "a.PNG", None, LocalChange::Unstaged, Some(&shown)).unwrap().image.is_none());
-        assert_eq!(sides(compare_file_diff(&r, &head, None, "a.PNG", None).unwrap()), (Some(png(2)), Some(png(5))));
+        let shown = file_diff(&r, "a.PNG", None, LocalChange::Unstaged, None, false).unwrap().fingerprint;
+        assert!(file_diff(&r, "a.PNG", None, LocalChange::Unstaged, Some(&shown), false).unwrap().image.is_none());
+        assert_eq!(sides(compare_file_diff(&r, &head, None, "a.PNG", None, false).unwrap()), (Some(png(2)), Some(png(5))));
         // SVG stays a text diff
         assert_eq!(image_kind("x.svg"), None);
 
@@ -630,7 +693,7 @@ mod tests {
         let big = [png(6), vec![0; MAX_DIFF_BYTES]].concat();
         commit_bytes(&r, &[("big.png", &big)], "c");
         fs::write(r.join("big.png"), [big.as_slice(), b"x"].concat()).unwrap();
-        let i = file_diff(&r, "big.png", None, LocalChange::Unstaged, None).unwrap().image.unwrap();
+        let i = file_diff(&r, "big.png", None, LocalChange::Unstaged, None, false).unwrap().image.unwrap();
         assert_eq!(i.old, Some(ImageSide { data: None, size: big.len() as u64 }));
         assert_eq!(i.new, Some(ImageSide { data: None, size: big.len() as u64 + 1 }));
 
@@ -640,7 +703,7 @@ mod tests {
             let outside = r.with_file_name(format!("{}-outside.png", r.file_name().unwrap().to_string_lossy()));
             fs::write(&outside, png(7)).unwrap();
             std::os::unix::fs::symlink(&outside, r.join("link.png")).unwrap();
-            let d = file_diff(&r, "link.png", None, LocalChange::Untracked, None).unwrap();
+            let d = file_diff(&r, "link.png", None, LocalChange::Untracked, None, false).unwrap();
             assert!(d.note.is_none() && d.image.as_ref().is_none_or(|i| i.new.is_none()), "{d:?}");
             fs::remove_file(&outside).ok();
         }
@@ -659,7 +722,7 @@ mod tests {
         let st = status(&r).unwrap();
         let g = st.files.iter().find(|f| f.path == "g.txt").unwrap();
         assert_eq!(g.index, 'R');
-        let d = file_diff(&r, "g.txt", Some("f.txt"), LocalChange::Staged, None).unwrap();
+        let d = file_diff(&r, "g.txt", Some("f.txt"), LocalChange::Staged, None, false).unwrap();
         assert_eq!(d.hunks.len(), 2);
         let first: Vec<LineSel> = sel_where(&d, |l| l.kind != ' ').into_iter().filter(|s| s.hunk == 0).collect();
         apply_lines(&r, "g.txt", Some("f.txt"), LineMode::Unstage, &d.fingerprint, first).unwrap();

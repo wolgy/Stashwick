@@ -31,6 +31,8 @@ export default {
   updatedFrom: 'Updated {branch} from {upstream}',
 
   // ───────── Fetch All / Pull All ─────────
+  /** Console title: an automatic fetch (Settings → Fetch automatically) keeps failing */
+  autoFetchFailed: 'Auto fetch failed: {repo}',
   fetchAllTitle: 'Fetch All',
   pullAllTitle: 'Pull All',
   /** Fetch All / Pull All of one sidebar section; {section}: its name */
@@ -84,7 +86,11 @@ export default {
   pushTags: 'Push annotated tags (--follow-tags)',
   /** dialog title and button */
   forcePush: 'Force Push',
-  forcePushConfirm: 'Force push {branch}? Remote commits not in your branch will be lost (protected by --force-with-lease).',
+  /** what a force push would delete, or Update from Base… bring in; {target}: e.g. origin/main; the commits are listed below */
+  hasCommits: {
+    one: "{target} has {count} commit that {branch} doesn't have (below).",
+    other: "{target} has {count} commits that {branch} doesn't have (below).",
+  },
   pushed: 'Pushed {branch}',
   /** dialog when the remote refused a push */
   pushRejectedTitle: 'Push of {branch} Rejected',
@@ -97,7 +103,7 @@ export default {
     one: "{target} has {count} commit that {branch} doesn't have (below), so the push was rejected.",
     other: "{target} has {count} commits that {branch} doesn't have (below), so the push was rejected.",
   },
-  /** a force push (--force-with-lease) was refused because the remote branch moved since the last fetch */
+  /** a force push was refused because the remote branch moved since it was last looked at */
   pushStaleLease: {
     one: "{target} changed after it was last fetched: it has {count} commit that {branch} doesn't have (below). The force push was stopped so that it doesn't delete it unseen.",
     other:
@@ -362,6 +368,16 @@ export default {
   openInEditor: 'Open in Editor',
   openInTerminal: 'Open in Terminal',
   reviewChanges: 'Review Changes',
+  /** menu item of a worktree: merge or rebase its branch with the newest base branch */
+  updateFromBaseEllipsis: 'Update from Base…',
+  updateFromBaseTitle: 'Update {branch} from {base}',
+  updateMethodsHelp:
+    'Merge keeps the commits of {branch} as they are and adds a merge commit when needed. Rebase puts them on top as new commits: if they were already pushed, the next push has to be a force push.',
+  /** button */
+  update: 'Update',
+  /** Update from Base…: another branch was checked out there while its dialog was open */
+  updateBranchChanged: '{worktree} is no longer on {branch}: nothing was updated.',
+  updateNoBase: 'No base branch found (no origin/HEAD, main or master). Choose one with Use as Base Branch… on a remote branch.',
   finishWorktreeEllipsis: 'Finish Worktree…',
   /** {worktree}: the worktree's folder name */
   openWorktreeNamed: "Open Worktree '{worktree}'",

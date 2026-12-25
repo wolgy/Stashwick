@@ -60,7 +60,7 @@ export default {
   showDiff: 'Diff anzeigen',
   annotateAt: 'Annotieren bei {hash}',
   showHistory: 'Historie anzeigen',
-  filterText: 'Text oder Hash in der Nachricht',
+  filterText: 'Nachricht oder Hash',
   filterUser: 'Benutzer',
   filterPath: 'Pfad',
   clear: 'Zurücksetzen',

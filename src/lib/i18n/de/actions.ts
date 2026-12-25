@@ -21,6 +21,7 @@ export default {
   opUpdateBranch: '{branch} aktualisieren',
   updatedFrom: '{branch} von {upstream} aktualisiert',
 
+  autoFetchFailed: 'Automatischer Fetch fehlgeschlagen: {repo}',
   fetchAllTitle: 'Alle abrufen',
   pullAllTitle: 'Alle pullen',
   fetchSectionTitle: '„{section}“ abrufen',
@@ -60,8 +61,10 @@ export default {
   pushForce: 'Force-Push (--force-with-lease)',
   pushTags: 'Annotierte Tags pushen (--follow-tags)',
   forcePush: 'Force-Push',
-  forcePushConfirm:
-    'Force-Push für {branch}? Commits auf dem Remote, die nicht in deinem Branch sind, gehen verloren (geschützt durch --force-with-lease).',
+  hasCommits: {
+    one: '{target} hat {count} Commit, der {branch} fehlt (unten).',
+    other: '{target} hat {count} Commits, die {branch} fehlen (unten).',
+  },
   pushed: '{branch} gepusht',
   pushRejectedTitle: 'Push von {branch} abgelehnt',
   pushServerRefused:
@@ -295,6 +298,14 @@ export default {
   openInEditor: 'Im Editor öffnen',
   openInTerminal: 'Im Terminal öffnen',
   reviewChanges: 'Änderungen prüfen',
+  updateFromBaseEllipsis: 'Von Basis aktualisieren…',
+  updateFromBaseTitle: '{branch} von {base} aktualisieren',
+  updateMethodsHelp:
+    'Merge lässt die Commits von {branch}, wie sie sind, und fügt bei Bedarf einen Merge-Commit hinzu. Rebase setzt sie als neue Commits obenauf: Wurden sie schon gepusht, muss der nächste Push ein Force-Push sein.',
+  update: 'Aktualisieren',
+  updateBranchChanged: '{worktree} ist nicht mehr auf {branch}: Es wurde nichts aktualisiert.',
+  updateNoBase:
+    'Kein Basis-Branch gefunden (kein origin/HEAD, main oder master). Wähle einen mit „Als Basis-Branch verwenden…“ auf einem Remote-Branch.',
   finishWorktreeEllipsis: 'Worktree abschließen…',
   openWorktreeNamed: 'Worktree „{worktree}“ öffnen',
   checkoutInNewWorktree: 'In neuem Worktree auschecken…',

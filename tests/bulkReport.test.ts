@@ -4,7 +4,12 @@ import { bulkToast, isQuiet } from '../src/lib/bulkReport.ts'
 import { setLocale } from '../src/lib/i18n/index.ts'
 import type { BulkResult } from '../src/lib/api.ts'
 
-const result = (outcome: BulkResult['outcome'], message = ''): BulkResult => ({ path: `/r/${outcome}`, outcome, message })
+const result = (outcome: BulkResult['outcome'], message = ''): BulkResult => ({
+  path: `/r/${outcome}`,
+  outcome,
+  message,
+  fetched: false,
+})
 
 test('isQuiet: up to date, or fetched without output', () => {
   assert.equal(isQuiet(result('up-to-date', 'Already up to date.')), true)

@@ -57,7 +57,7 @@ export default {
   showDiff: 'Diff 보기',
   annotateAt: '{hash} 시점으로 어노테이트',
   showHistory: '히스토리 보기',
-  filterText: '메시지의 텍스트 또는 해시',
+  filterText: '메시지 또는 해시',
   filterUser: '사용자',
   filterPath: '경로',
   clear: '지우기',

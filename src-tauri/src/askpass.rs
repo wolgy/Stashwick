@@ -24,6 +24,11 @@ use std::sync::{LazyLock, Mutex, OnceLock};
 /// The variable that tells the helper where the app listens: `<port>:<token>`.
 const VAR: &str = "STASHWICK_ASKPASS";
 
+/// For a git nobody waits for (auto fetch): every prompt is refused without asking the user. git and
+/// ssh still start the helper, which finds no address in VAR and fails; Git Credential Manager
+/// (which has windows of its own) is told not to ask.
+pub const REFUSE: [(&str, &str); 2] = [(VAR, "refuse"), ("GCM_INTERACTIVE", "never")];
+
 /// What the helper sends: the token, and the prompt git or ssh gave it.
 #[derive(Serialize, Deserialize)]
 struct Ask {

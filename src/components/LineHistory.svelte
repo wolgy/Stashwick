@@ -84,7 +84,7 @@
         </div>
         <div class="diff">
           {#if change}
-            <DiffView diff={change.diff} mode="readonly" title={`${short(change.hash)} ${change.subject}`} />
+            <DiffView diff={change.diff} {path} mode="readonly" title={`${short(change.hash)} ${change.subject}`} />
           {/if}
         </div>
       </div>

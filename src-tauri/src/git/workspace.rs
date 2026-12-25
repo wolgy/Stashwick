@@ -1,8 +1,10 @@
 //! The workspace: Fetch All / Pull All, repository details, finding repositories.
 
 use super::base::base_branch;
+use super::branches::parse_track;
 use super::repo::{branch_config, current_branch, has_head, left_right};
 use super::*;
+use std::time::{Duration, Instant};
 
 str_enum!(
     /// What Fetch All / Pull All did in one checkout.
@@ -45,10 +47,12 @@ pub struct BulkResult {
     pub outcome: BulkOutcome,
     /// git's output, or why it was skipped or failed
     pub message: String,
+    /// its remotes were fetched, also when a checkout was then skipped or failed to fast-forward
+    pub fetched: bool,
 }
 
 fn bulk(path: &str, outcome: BulkOutcome, message: impl Into<String>) -> BulkResult {
-    BulkResult { path: path.to_string(), outcome, message: message.into() }
+    BulkResult { path: path.to_string(), outcome, message: message.into(), fetched: outcome == BulkOutcome::Fetched }
 }
 
 /// `git fetch --all --prune` (like the toolbar's Fetch) under the repository's lock. Skipped once
@@ -79,6 +83,45 @@ pub fn fetch_all(paths: &[String], done: impl Fn(&BulkResult) + Sync) -> Vec<Bul
         done(&r);
         r
     })
+}
+
+/// How long an auto fetch of one repository may take: a dead connection can hang for ever.
+const AUTO_FETCH_LIMIT: Duration = Duration::from_secs(300);
+
+/// Auto fetch: Fetch All's fetch, but one that never gets in the user's way. It asks nothing (what
+/// needs a sign-in fails), and gives way to the user's operations: `Skipped` when one is running in
+/// the repository, or started meanwhile, which stops the fetch. `UpToDate`: there is no remote to
+/// fetch from.
+pub fn auto_fetch(repo: &Path) -> BulkResult {
+    auto_fetch_within(repo, AUTO_FETCH_LIMIT)
+}
+
+fn auto_fetch_within(repo: &Path, limit: Duration) -> BulkResult {
+    let path = &*repo.to_string_lossy();
+    let gave_way = || bulk(path, BulkOutcome::Skipped, cancelled_error());
+    try_repo_lock(path, |wanted| {
+        match remote_names(repo) {
+            Err(e) => return bulk(path, BulkOutcome::Error, e),
+            Ok(r) if r.is_empty() => return bulk(path, BulkOutcome::UpToDate, ""),
+            Ok(_) => {}
+        }
+        let start = Instant::now();
+        let late = || start.elapsed() > limit;
+        // FETCH_HEAD stays what the user's own last fetch left there; submodules have locks of their
+        // own, which this one doesn't hold
+        let args = ["fetch", "--all", "--prune", "--no-write-fetch-head", "--no-recurse-submodules"];
+        match run_full_cancellable_env(repo, &args, None, &crate::askpass::REFUSE, || wanted() || late()).and_then(op_output) {
+            // with several remotes git names each, news or not
+            Ok(out) => {
+                let news: Vec<&str> = out.lines().filter(|l| !l.starts_with("Fetching ")).collect();
+                bulk(path, BulkOutcome::Fetched, news.join("\n"))
+            }
+            Err(_) if wanted() => gave_way(),
+            Err(_) if late() => bulk(path, BulkOutcome::Error, msg!("workspace.autoFetchTimeout")),
+            Err(e) => bulk(path, BulkOutcome::Error, e),
+        }
+    })
+    .unwrap_or_else(gave_way)
 }
 
 /// Fast-forward the current branch to its upstream when that is safe, or say why not:
@@ -142,10 +185,49 @@ pub fn pull_ff(repo: &Path) -> BulkResult {
 pub struct PullGroup {
     pub repo: String,
     pub worktrees: Vec<String>,
+    /// also fast-forward the repository's local branches that aren't checked out (ff_branches)
+    pub branches: bool,
+}
+
+/// Fast-forward the local branches that no worktree has checked out to their remote upstreams, as
+/// far as fetched, and say which moved (`main` while a feature branch is checked out). One that has
+/// commits of its own, or no upstream, stays. git does the moving (`git fetch . <from>:<to>`): it
+/// refuses anything but a fast-forward, and a branch a worktree is rebasing or bisecting, which
+/// isn't checked out then but moves when that ends. An alias of another branch (a symbolic ref) is
+/// left out: git would move the branch it stands for, even a checked-out one, without its files.
+fn ff_branches(repo: &Path) -> Vec<String> {
+    let format = "--format=%(refname)%00%(upstream)%00%(upstream:track,nobracket)%00%(worktreepath)%00%(symref)";
+    let raw = run_s(repo, &["for-each-ref", format, "refs/heads"]).unwrap_or_default();
+    let mut moved = Vec::new();
+    for line in raw.lines() {
+        let Some([branch, upstream, track, worktree, alias]) = fields_by(line, '\0') else { continue };
+        // only behind: no commits of its own, and something to move to
+        let (0, behind @ 1..) = parse_track(track) else { continue };
+        if !worktree.is_empty() || !alias.is_empty() || !upstream.starts_with("refs/remotes/") {
+            continue;
+        }
+        let refspec = format!("{upstream}:{branch}");
+        // --show-forced-updates: with fetch.showForcedUpdates=false git doesn't check for a fast-forward
+        let args = [
+            "fetch",
+            "--no-write-fetch-head",
+            "--show-forced-updates",
+            "--no-tags",
+            "--no-prune",
+            "--no-recurse-submodules",
+            ".",
+            &refspec,
+        ];
+        if run_op(repo, &args).is_ok() {
+            moved.push(msg!("workspace.fastForwarded", branch = short_ref(branch), upstream = short_ref(upstream), count = behind));
+        }
+    }
+    moved
 }
 
 /// Pull All: per repository (`BULK_LIMIT` at a time) fetch once, as its worktrees share the
-/// refs, then `pull_ff` it and each of its worktrees in turn. One result per checkout, in order;
+/// refs, then `pull_ff` it and each of its worktrees in turn (and `ff_branches`, in the repository's
+/// result). One result per checkout, in order;
 /// `done` is called as each checkout finishes. Once cancelled, fetches stop and the checkouts not
 /// fast-forwarded yet are skipped; a fast-forward already running finishes.
 pub fn pull_all(groups: &[PullGroup], done: impl Fn(&BulkResult) + Sync) -> Vec<BulkResult> {
@@ -153,7 +235,7 @@ pub fn pull_all(groups: &[PullGroup], done: impl Fn(&BulkResult) + Sync) -> Vec<
         let fetched = fetch_one(&g.repo);
         let mut out = Vec::with_capacity(1 + g.worktrees.len());
         for (i, p) in std::iter::once(&g.repo).chain(&g.worktrees).enumerate() {
-            let r = if fetched.outcome == BulkOutcome::Error {
+            let mut r = if fetched.outcome == BulkOutcome::Error {
                 if i == 0 {
                     bulk(p, BulkOutcome::Error, msg!("workspace.fetchFailed", error = fetched.message))
                 } else {
@@ -162,8 +244,20 @@ pub fn pull_all(groups: &[PullGroup], done: impl Fn(&BulkResult) + Sync) -> Vec<
             } else if cancel_requested() {
                 bulk(p, BulkOutcome::Skipped, cancelled_error())
             } else {
-                with_repo_locks(&[p], || pull_ff(Path::new(p)))
+                with_repo_locks(&[p], || {
+                    let mut r = pull_ff(Path::new(p));
+                    let moved = if i == 0 && g.branches { ff_branches(Path::new(p)) } else { vec![] };
+                    if !moved.is_empty() {
+                        // also when the checkout was skipped (an unpublished branch): the message says why
+                        if r.outcome != BulkOutcome::Error {
+                            r.outcome = BulkOutcome::Updated;
+                        }
+                        r.message = join_output(&[r.message, moved.join("\n")]);
+                    }
+                    r
+                })
             };
+            r.fetched = fetched.fetched;
             done(&r);
             out.push(r);
         }
@@ -266,6 +360,92 @@ mod tests {
         assert_eq!(for_each_limited(&[1, 2], 0, |x| x + 1), [2, 3]);
     }
 
+    /// An auto fetch brings the remote's new commits and leaves FETCH_HEAD alone; it doesn't start while
+    /// an operation runs in the repository, and one that hangs stops as soon as an operation wants it.
+    #[cfg(unix)]
+    #[test]
+    fn auto_fetch_gives_way_to_operations() {
+        let up = TempDir::bare("auto-fetch-up");
+        let r = TempDir::repo("auto-fetch");
+        commit_with(&r, &[("a.txt", "a\n")], "base");
+        let path = r.text();
+        assert_eq!(auto_fetch(&r).outcome, BulkOutcome::UpToDate, "no remote");
+        // two remotes: git then fetches each with a git of its own, which must get the options too
+        sh(&r, &["remote", "add", "origin", &up.text()]);
+        sh(&r, &["remote", "add", "second", &up.text()]);
+        sh(&r, &["push", "-q", "origin", "HEAD:refs/heads/new"]);
+        sh(&r, &["update-ref", "-d", "refs/remotes/origin/new"]);
+        let done = auto_fetch(&r);
+        assert_eq!(done.outcome, BulkOutcome::Fetched, "{done:?}");
+        assert!(done.message.contains("origin/new"), "{done:?}");
+        assert_eq!(auto_fetch(&r).message, "", "no news");
+        assert_eq!(rev(&r, "origin/new"), rev(&r, "HEAD"));
+        assert!(!r.join(".git/FETCH_HEAD").exists());
+
+        with_repo_locks(&[&path], || {
+            let p = path.clone();
+            let busy = std::thread::spawn(move || auto_fetch(Path::new(&p))).join().unwrap();
+            assert_eq!(busy.outcome, BulkOutcome::Skipped);
+        });
+
+        let r = TempDir::repo("auto-fetch-hang");
+        let hang = hanging_remote(&r, false);
+        let path = r.text();
+        let late = auto_fetch_within(&r, Duration::from_millis(1500));
+        assert!(late.outcome == BulkOutcome::Error && has_msg(&late.message, "workspace.autoFetchTimeout"), "{late:?}");
+        let _ = fs::remove_file(hang.join("pgid"));
+        let p = path.clone();
+        let t = std::thread::spawn(move || auto_fetch(Path::new(&p)));
+        let group = hanging_group(&hang);
+        let start = Instant::now();
+        with_repo_locks(&[&path], || assert!(start.elapsed() < Duration::from_millis(1500), "{:?}", start.elapsed()));
+        assert_eq!(t.join().unwrap().outcome, BulkOutcome::Skipped);
+        assert!(!group_alive(group), "a process of the fetch survived");
+        assert_eq!(lock_files(&r.join(".git")), Vec::<PathBuf>::new());
+    }
+
+    /// Pull All moves a branch nobody has checked out when it is only behind, and leaves alone one with
+    /// its own commits, one checked out in a worktree and one a worktree is rebasing.
+    #[test]
+    fn pull_all_fast_forwards_branches_that_are_not_checked_out() {
+        let up = TempDir::bare("ff-branches-up");
+        let r = TempDir::repo("ff-branches");
+        let old = commit_with(&r, &[("a.txt", "a\n")], "base");
+        sh(&r, &["remote", "add", "origin", &up.text()]);
+        let new = commit_with(&r, &[("a.txt", "b\n")], "new");
+        sh(&r, &["push", "-q", "origin", "main", "main:own", "main:wt", "main:rebasing"]);
+        sh(&r, &["checkout", "-q", "-b", "work"]);
+        for b in ["main", "own", "wt", "rebasing"] {
+            sh(&r, &["branch", "-f", b, &old]);
+            sh(&r, &["branch", "-q", "--set-upstream-to", &format!("origin/{b}"), b]);
+        }
+        let mine = commit_with(&r, &[("c.txt", "c\n")], "mine");
+        sh(&r, &["branch", "-f", "own", &mine]);
+        sh(&r, &["reset", "-q", "--hard", &new]);
+        sh(&r, &["update-ref", "refs/remotes/origin/own", &commit_with(&r, &[("d.txt", "d\n")], "theirs")]);
+        sh(&r, &["push", "-q", "origin", "refs/remotes/origin/own:refs/heads/own"]);
+        let (wt, reb) = (TempDir::beside(&r, "wt"), TempDir::beside(&r, "reb"));
+        sh(&r, &["worktree", "add", "-q", &wt.text(), "wt"]);
+        sh(&r, &["worktree", "add", "-q", &reb.text(), "rebasing"]);
+        // stopped at once: HEAD is detached, `rebasing` counts as not checked out
+        assert!(run(&reb, &["rebase", "--exec", "false", "--root"]).is_err());
+        assert_eq!(current_branch(&reb), None);
+
+        // an alias of a branch checked out in a worktree, with an upstream of its own
+        sh(&r, &["symbolic-ref", "refs/heads/alias", "refs/heads/wt"]);
+        sh(&r, &["config", "branch.alias.remote", "origin"]);
+        sh(&r, &["config", "branch.alias.merge", "refs/heads/main"]);
+
+        let group = |branches| [PullGroup { repo: r.text(), worktrees: vec![], branches }];
+        let res = pull_all(&group(false), |_| {});
+        assert_eq!((res[0].outcome, res[0].fetched), (BulkOutcome::Skipped, true));
+        assert_eq!(rev(&r, "main"), old, "only when asked for");
+        let res = pull_all(&group(true), |_| {});
+        assert_eq!(res[0].outcome, BulkOutcome::Updated);
+        assert!(has_msg(&res[0].message, "workspace.noUpstream") && res[0].message.contains("origin/main"), "{res:?}");
+        assert_eq!(["main", "own", "wt", "rebasing"].map(|b| rev(&r, b)), [new, mine, old.clone(), old]);
+    }
+
     /// A cancelled Pull All: the hanging fetch is stopped, killed when its helper ignores SIGTERM,
     /// and the checkouts left are skipped as cancelled rather than failed.
     #[cfg(unix)]
@@ -274,7 +454,7 @@ mod tests {
         let r = TempDir::repo("cancel-pull-all");
         let hang = hanging_remote(&r, true);
         let path = r.to_string_lossy().into_owned();
-        let groups = vec![PullGroup { repo: path.clone(), worktrees: vec![format!("{path}-wt")] }];
+        let groups = vec![PullGroup { repo: path.clone(), worktrees: vec![format!("{path}-wt")], branches: true }];
         let id = 4_000_002;
         let t = std::thread::spawn(move || Cancellable::new(id).run(|| pull_all(&groups, |_| {})));
         let group = hanging_group(&hang);
@@ -356,7 +536,7 @@ mod tests {
         assert_eq!(rev(&ff, "origin/main"), tip);
         assert_ne!(head(&ff), tip);
 
-        let group = |p: &Path, wts: &[&Path]| PullGroup { repo: s(p), worktrees: wts.iter().map(|w| s(w)).collect() };
+        let group = |p: &Path, wts: &[&Path]| PullGroup { repo: s(p), worktrees: wts.iter().map(|w| s(w)).collect(), branches: false };
         let groups = [
             group(&ff, &[&wt]),
             group(&diverged, &[]),

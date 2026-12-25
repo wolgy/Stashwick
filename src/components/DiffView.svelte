@@ -4,11 +4,12 @@
   import type { Gap } from '../lib/bindings/Gap'
   import type { ImageSide } from '../lib/bindings/ImageSide'
   import { showInLog } from '../lib/actions'
-  import { openInEditor } from '../lib/store.svelte'
+  import { app, openInEditor, saveConfig } from '../lib/store.svelte'
   import { flagStore, short, fmtDate, fmtSize } from '../lib/ui'
   import { counted, t } from '../lib/i18n'
   import { blameDate, blameShades } from '../lib/blame'
   import { decorateHunk, type LineDeco } from '../lib/inlineDiff'
+  import { colorDiff, grammarOf, grammarReady, loadGrammar, paint, type Piece, type Run } from '../lib/highlight'
   import { newest } from '../lib/newest'
 
   type Mode = 'unstaged' | 'staged' | 'readonly'
@@ -18,6 +19,8 @@
     diff,
     mode = 'readonly',
     title = '',
+    path = '',
+    canIgnoreSpace = false,
     onApply,
     blameSides,
     editFile,
@@ -25,6 +28,10 @@
     diff: FileDiff | null
     mode?: Mode
     title?: string
+    /** the file's path: its name says which language it is coloured as */
+    path?: string
+    /** the diff is loaded with the `ignoreWhitespace` setting, which this view then switches */
+    canIgnoreSpace?: boolean
     onApply?: (action: Action, sel: { hunk: number; line: number }[]) => void
     /**
      * the files on the two sides of the diff, for its Annotate button (git blame of each side, shown
@@ -66,6 +73,41 @@
   async function openEditFile() {
     const f = editFile
     if (f && (await checkEditFile())) openInEditor([f.path], f.repo)
+  }
+
+  // ───── syntax colours (see highlight.ts) ─────
+  const grammar = $derived(app.config.settings.syntaxColors ? grammarOf(path) : null)
+  /** counts the grammars loaded: a diff shown before its own was there is coloured then */
+  let grammarsLoaded = $state(0)
+  $effect(() => {
+    if (grammar && !grammarReady(grammar))
+      loadGrammar(grammar)
+        .then(() => grammarsLoaded++)
+        .catch((e) => console.error('syntax colours:', e))
+  })
+  const colors = $derived.by(() => {
+    grammarsLoaded
+    return diff && grammar && grammarReady(grammar) ? colorDiff(diff, grammar) : null
+  })
+
+  // ───── ignore whitespace ─────
+  /** the diff shown leaves out lines that differ only in whitespace */
+  const ignoring = $derived(!!diff?.ignoresSpace)
+  /** why a diff has no hunks, from git's header lines */
+  function noHunksText(header: string[]) {
+    const has = (start: string) => header.some((h) => h.startsWith(start))
+    const whole = has('new file') || has('deleted file') // an empty file
+    // git names the two contents (`index a..b`) when they differ, or prints nothing at all
+    const spaces = ignoring && !whole && (!header.length || has('index '))
+    const parts = [
+      has('old mode') && t('diff.modeChanged'),
+      spaces ? t('diff.onlyWhitespace') : has('rename from') && t('diff.renamedNoChanges'),
+    ]
+    return parts.filter(Boolean).join(' · ') || t('diff.noContentChanges')
+  }
+  function toggleIgnoring() {
+    app.config.settings.ignoreWhitespace = !app.config.settings.ignoreWhitespace
+    saveConfig()
   }
 
   // ───── annotations (git blame of each side) ─────
@@ -215,7 +257,9 @@
   const isChange = (l: DiffLine) => l.kind === '+' || l.kind === '-'
   const changeKeys = $derived((diff?.hunks ?? []).flatMap((h, hi) => h.lines.flatMap((l, li) => (isChange(l) ? [key(hi, li)] : []))))
   // an untracked file's lines too: staging them marks the file intent-to-add first (backend)
-  const selectable = $derived(mode !== 'readonly' && !!onApply)
+  const stageable = $derived(mode !== 'readonly' && !!onApply)
+  // not while whitespace is ignored: these lines aren't those of the diff that would be staged
+  const selectable = $derived(stageable && !ignoring)
   const stats = $derived.by(() => {
     let a = 0
     let d = 0
@@ -311,6 +355,21 @@
     const cell = (li: number | null): Cell | null => (li === null ? null : { line: lines[li], d: decorated[hi].decos[li], at: [hi, li] })
     return decorated[hi].rows.map(([l, r]) => [cell(l), cell(r)] as const)
   }
+  /** unified rows of the drawn part of hunk hi; like pairRows made again only with `decorated`, not when a fold opens */
+  function uniRows(hi: number): Cell[] {
+    const lines = diff!.hunks[hi].lines.slice(
+      0,
+      untrack(() => drawn.caps[hi]),
+    )
+    return lines.map((line, li) => ({ line, d: decorated[hi].decos[li], at: [hi, li] }))
+  }
+
+  /** Draws a line's text in its cell. By hand: a Svelte block for each coloured piece took most of a large diff's time. */
+  const code = (text: string, d: LineDeco | undefined, runs: Run[] | undefined) => (td: HTMLElement) => {
+    if (!d?.segs && !runs) return void (td.textContent = text)
+    const span = (p: Piece) => Object.assign(document.createElement('span'), { className: p.cls, textContent: p.t })
+    td.replaceChildren(...paint(text, d?.segs, runs).map((p) => (p.cls ? span(p) : p.t)))
+  }
 
   /** the pixel size of each image shown, once it loaded ('error': the WebView cannot decode it) */
   let natural = $state.raw(new Map<ImageSide, { w: number; h: number } | 'error'>())
@@ -337,10 +396,6 @@
   {/if}
 {/snippet}
 
-{#snippet code(text: string, d: LineDeco | undefined)}{#if d?.segs}{#each d.segs as s}{#if s.k}<span class="w-{s.k}">
-          {s.t}
-        </span>{:else}{s.t}{/if}{/each}{:else}{text}{/if}{/snippet}
-
 {#snippet uniRow({ line: l, d, at }: Cell)}
   {@const sel = !!at && selected.has(key(...at))}
   {@const ch = !!at && selectable && isChange(l)}
@@ -350,7 +405,7 @@
     <td class="gut" class:sel class:clickable={ch} {...gutHandlers(at, ch)}>{l.newNo ?? ''}</td>
     {@render annCell(l.kind === '-' ? 'old' : 'new', l.kind === '-' ? l.oldNo : l.newNo)}
     <td class="sign">{l.kind === '\\' ? '' : l.kind}</td>
-    <td class="code">{@render code(l.text, d)}</td>
+    <td class="code" {@attach code(l.text, d, l.kind === '-' ? colors?.old[l.oldNo ?? 0] : colors?.new[l.newNo ?? 0])}></td>
   </tr>
 {/snippet}
 
@@ -361,7 +416,8 @@
     {@const ch = !!c.at && selectable && isChange(c.line)}
     <td class="gut" class:r={side === 1} class:sel class:clickable={ch} class:mark={ch} {...gutHandlers(c.at, ch)}>{no ?? ''}</td>
     {@render annCell(side === 0 ? 'old' : 'new', no)}
-    <td class="code {lineClass(c.d)}" class:selrow={sel}>{@render code(c.line.text, c.d)}</td>
+    <td class="code {lineClass(c.d)}" class:selrow={sel} {@attach code(c.line.text, c.d, colors?.[side === 0 ? 'old' : 'new'][no ?? 0])}
+    ></td>
   {:else}
     <td class="gut empty-cell" class:r={side === 1}></td>{#if annotating}<td class="ann-c empty-cell"></td>{/if}<td class="code empty-cell"
     ></td>
@@ -465,6 +521,17 @@
         {t('diff.openInEditor')}
       </button>
     {/if}
+    {#if canIgnoreSpace && diff && !diff.untracked && !diff.binary && !diff.image && !diff.tooLarge && !diff.note}
+      <button
+        class="flat fold-toggle"
+        class:on={app.config.settings.ignoreWhitespace}
+        aria-pressed={app.config.settings.ignoreWhitespace}
+        onclick={toggleIgnoring}
+        title={stageable ? t('diff.ignoreWhitespaceStagingTip') : t('diff.ignoreWhitespaceTip')}
+      >
+        {t('diff.ignoreWhitespace')}
+      </button>
+    {/if}
     {#if diff?.gaps && diff.hunks.length}
       <button
         class="flat fold-toggle"
@@ -499,11 +566,7 @@
       <div class="empty">{t('diff.tooLarge')}</div>
     {:else if !diff.hunks.length}
       <div class="empty">
-        {diff.header.some((h) => h.startsWith('old mode'))
-          ? t('diff.modeChanged')
-          : diff.header.some((h) => h.startsWith('rename from'))
-            ? t('diff.renamedNoChanges')
-            : t('diff.noContentChanges')}
+        {noHunksText(diff.header)}
       </div>
     {:else}
       <!-- at the top, where it is seen before scrolling. Once lines are selected it is hidden (the
@@ -511,8 +574,10 @@
            the mouse on the press that selects the first one, a drag would start on the next line -->
       {#if selectable}
         <div class="tip dim" class:off={selected.size > 0}>{t('diff.selectTip')}</div>
+      {:else if stageable}
+        <div class="tip dim">{t('diff.ignoringTip')}</div>
       {/if}
-      {#each diff.hunks as h, hi}
+      {#each diff.hunks as _, hi}
         {@const gap = drawn.gaps[hi]}
         {#if gap !== null}{@render gapLines(hi, gap)}{/if}
         {#if drawn.caps[hi]}
@@ -531,13 +596,7 @@
               {/if}
             </div>
           {/if}
-          {@render table(
-            sideBySide
-              ? pairRows(hi)
-              : h.lines
-                  .slice(0, drawn.caps[hi])
-                  .map((line, li) => ({ line, d: decorated[hi].decos[li], at: [hi, li] as [number, number] })),
-          )}
+          {@render table(sideBySide ? pairRows(hi) : uniRows(hi))}
         {/if}
       {/each}
       {@const tail = drawn.gaps[diff.hunks.length]}
@@ -652,6 +711,9 @@
   .fold-toggle {
     font-size: 12px;
     padding: 2px 8px;
+  }
+  .fold-toggle.on {
+    background: var(--sel);
   }
   .hunk-head.thin {
     height: 6px;
@@ -806,19 +868,47 @@
     background: var(--mod-sel);
   }
   /* words replaced, inserted and deleted inside a modified line */
-  .w-mod,
-  .w-add,
-  .w-del {
+  .code > :global(.w-mod),
+  .code > :global(.w-add),
+  .code > :global(.w-del) {
     border-radius: 2px;
   }
-  .w-mod {
+  .code > :global(.w-mod) {
     background: var(--mod-strong);
   }
-  .w-add {
+  .code > :global(.w-add) {
     background: var(--w-add);
   }
-  .w-del {
+  .code > :global(.w-del) {
     background: var(--w-del);
+  }
+  /* syntax colours: readable (4.5:1) on every line background, but not on a selected line's */
+  .code > :global(.s-kw) {
+    color: var(--s-kw);
+  }
+  .code > :global(.s-str) {
+    color: var(--s-str);
+  }
+  .code > :global(.s-num) {
+    color: var(--s-num);
+  }
+  .code > :global(.s-com) {
+    color: var(--s-com);
+  }
+  .code > :global(.s-fn) {
+    color: var(--s-fn);
+  }
+  .code > :global(.s-ty) {
+    color: var(--s-ty);
+  }
+  .code > :global(.s-at) {
+    color: var(--s-at);
+  }
+  .code > :global(.s-me) {
+    color: var(--s-me);
+  }
+  .selrow :global([class^='s-']) {
+    color: inherit;
   }
   tr.add-l.selrow,
   td.add-l.selrow {

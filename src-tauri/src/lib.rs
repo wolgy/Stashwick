@@ -200,8 +200,8 @@ macro_rules! cmd_index {
 }
 
 cmd!(status() -> git::RepoStatus => |r| git::status(r));
-cmd!(file_diff(path: String, orig_path: Option<String>, staged: bool, untracked: bool, known: Option<String>) -> patch::FileDiff
-    => |r| git::file_diff(r, &path, orig_path.as_deref(), git::LocalChange::from_flags(staged, untracked), known.as_deref()));
+cmd!(file_diff(path: String, orig_path: Option<String>, staged: bool, untracked: bool, known: Option<String>, ignore_space: bool) -> patch::FileDiff
+    => |r| git::file_diff(r, &path, orig_path.as_deref(), git::LocalChange::from_flags(staged, untracked), known.as_deref(), ignore_space));
 cmd_index!(apply_lines(path: String, orig_path: Option<String>, mode: git::LineMode, fingerprint: String, sel: Vec<LineSel>) -> String
     => |r| git::apply_lines(r, &path, orig_path.as_deref(), mode, &fingerprint, sel));
 cmd_index!(stage(paths: Vec<String>) -> String => |r| git::stage(r, &paths));
@@ -216,8 +216,8 @@ cmd!(log_row(query: LogQuery, hash: String) -> Option<usize> => |r| git::log_row
 cmd!(commit_detail(hash: String) -> git::CommitDetail => |r| git::commit_detail(r, &hash));
 cmd!(incoming_subjects(from: String, to: String) -> Vec<String> => |r| git::incoming_subjects(r, &from, &to));
 cmd!(containing_branches(hash: String) -> git::ContainingBranches => |r| git::containing_branches(r, &hash));
-cmd!(commit_file_diff(hash: String, parents: Option<Vec<String>>, path: String, orig_path: Option<String>) -> patch::FileDiff
-    => |r| git::commit_file_diff(r, &hash, parents, &path, orig_path.as_deref()));
+cmd!(commit_file_diff(hash: String, parents: Option<Vec<String>>, path: String, orig_path: Option<String>, ignore_space: bool) -> patch::FileDiff
+    => |r| git::commit_file_diff(r, &hash, parents, &path, orig_path.as_deref(), ignore_space));
 cmd!(line_history(path: String, rev: Option<String>, start: u32, end: u32) -> git::LineHistory
     => |r| git::line_history(r, &path, rev.as_deref(), start, end));
 cmd!(blame(path: String, rev: Option<String>, slot: Option<String>) -> git::Blame
@@ -226,8 +226,8 @@ cmd!(blame(path: String, rev: Option<String>, slot: Option<String>) -> git::Blam
 cmd!(compare_commits(a: String, b: Option<String>) -> git::CompareCommits => |r| git::compare_commits(r, &a, b.as_deref()));
 cmd!(compare_files(a: String, b: Option<String>, mode: git::CompareMode) -> git::CompareFiles
     => |r| git::compare_files(r, &a, b.as_deref(), mode));
-cmd!(compare_file_diff(base: String, b: Option<String>, path: String, orig_path: Option<String>) -> patch::FileDiff
-    => |r| git::compare_file_diff(r, &base, b.as_deref(), &path, orig_path.as_deref()));
+cmd!(compare_file_diff(base: String, b: Option<String>, path: String, orig_path: Option<String>, ignore_space: bool) -> patch::FileDiff
+    => |r| git::compare_file_diff(r, &base, b.as_deref(), &path, orig_path.as_deref(), ignore_space));
 cmd!(branches() -> Vec<git::BranchInfo> => |r| git::branches(r));
 cmd!(remote_names() -> Vec<String> => |r| git::remote_names(r));
 cmd!(remote_list() -> Vec<git::Remote> => |r| git::remote_list(r));
@@ -269,16 +269,18 @@ cmd_mut!(create_tag(name: String, rev: String, message: String) -> String => |r|
 cmd_cancellable!(push_tag(remote: String, name: String) -> String => |r| git::push_tag(r, &remote, &name));
 cmd_mut!(delete_remote_tag(remote: String, name: String) -> String => |r| git::delete_remote_tag(r, &remote, &name));
 cmd_cancellable!(fetch() -> String => |r| git::fetch(r));
+// without the repository's lock, which it takes itself when it is free
+cmd!(auto_fetch() -> git::BulkResult => |r| Ok(git::auto_fetch(r)));
 cmd_mut!(pull(rebase: bool) -> String => |r| git::pull(r, rebase));
 cmd_mut!(pull_branch(name: String, kind: git::BranchScope, rebase: bool) -> String => |r| git::pull_branch(r, &name, kind, rebase));
-cmd_cancellable!(push(branch: Option<String>, force: bool, tags: bool, expected: Option<String>) -> String
-    => |r| git::push(r, branch.as_deref(), force, tags, expected.as_deref()));
+cmd_cancellable!(push(branch: String, tags: bool, expected: Option<String>) -> String
+    => |r| git::push(r, &branch, tags, expected.as_deref()));
 // fetches the branch a push goes to: changes its remote-tracking branch
-cmd_cancellable!(push_diagnosis(branch: Option<String>) -> git::PushDiagnosis => |r| git::push_diagnosis(r, branch.as_deref()));
+cmd_cancellable!(push_diagnosis(branch: String) -> git::PushDiagnosis => |r| git::push_diagnosis(r, &branch));
 cmd!(stash_list() -> Vec<git::StashEntry> => |r| git::stash_list(r));
 cmd!(stash_content(hash: String) -> git::StashContent => |r| git::stash_content(r, &hash));
-cmd!(stash_file_diff(hash: String, path: String, orig_path: Option<String>) -> patch::FileDiff
-    => |r| git::stash_file_diff(r, &hash, &path, orig_path.as_deref()));
+cmd!(stash_file_diff(hash: String, path: String, orig_path: Option<String>, ignore_space: bool) -> patch::FileDiff
+    => |r| git::stash_file_diff(r, &hash, &path, orig_path.as_deref(), ignore_space));
 cmd_mut!(stash_push(message: String, untracked: bool) -> String => |r| git::stash_push(r, &message, untracked));
 cmd_mut!(stash_action(action: git::StashAction, hash: String) -> String => |r| git::stash_action(r, action, &hash));
 cmd_mut!(stash_branch(hash: String, name: String) -> String => |r| git::stash_branch(r, &hash, &name));
@@ -695,6 +697,7 @@ macro_rules! commands {
             pull_branch,
             push,
             push_diagnosis,
+            auto_fetch,
             // stash
             stash_list,
             stash_content,

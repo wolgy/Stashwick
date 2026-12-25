@@ -11,7 +11,7 @@
     type FileDiff,
     noteDiff,
   } from '../lib/api'
-  import { app, overlayOpen, showMenu, closeTab, toast, type CompareTarget } from '../lib/store.svelte'
+  import { app, overlayOpen, showMenu, closeTab, toast, onIgnoreWhitespace, type CompareTarget } from '../lib/store.svelte'
   import { viewedKey, loadViewed, saveViewed } from '../lib/viewed'
   import { showInLog, showHistory, annotate } from '../lib/actions'
   import { reviewWorktree } from '../lib/worktreeActions'
@@ -105,11 +105,13 @@
     file = f
     await diffLoad.run(
       // the sides the list was made from, so the diff matches it even if refs moved
-      api.compareFileDiff(c.repo, fs.base, fs.b, f.path, f.origPath),
+      api.compareFileDiff(c.repo, fs.base, fs.b, f.path, f.origPath, app.config.settings.ignoreWhitespace),
       (d) => (diff = d),
       (e) => (diff = noteDiff(String(e))),
     )
   }
+
+  onIgnoreWhitespace(() => file && openFile(file, true))
 
   // ───── header ─────
   function setMode(m: CompareMode) {
@@ -350,6 +352,8 @@
           {diff}
           mode="readonly"
           title={file ? fileLabel(file) : ''}
+          path={file?.path}
+          canIgnoreSpace
           blameSides={file && files && cmp
             ? {
                 old:

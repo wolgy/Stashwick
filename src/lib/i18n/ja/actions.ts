@@ -21,6 +21,7 @@ export default {
   opUpdateBranch: '{branch} を更新',
   updatedFrom: '{upstream} から {branch} を更新しました',
 
+  autoFetchFailed: '自動フェッチに失敗: {repo}',
   fetchAllTitle: 'すべてフェッチ',
   pullAllTitle: 'すべてプル',
   fetchSectionTitle: '「{section}」をフェッチ',
@@ -59,7 +60,7 @@ export default {
   pushForce: '強制プッシュ (--force-with-lease)',
   pushTags: '注釈付きタグをプッシュ (--follow-tags)',
   forcePush: '強制プッシュ',
-  forcePushConfirm: '{branch} を強制プッシュしますか? ブランチにないリモートのコミットは失われます (--force-with-lease で保護されます)。',
+  hasCommits: { other: '{target} には {branch} にないコミットが {count} 件あります (下記)。' },
   pushed: '{branch} をプッシュしました',
   pushRejectedTitle: '{branch} のプッシュが拒否されました',
   pushServerRefused:
@@ -287,6 +288,14 @@ export default {
   openInEditor: 'エディターで開く',
   openInTerminal: 'ターミナルで開く',
   reviewChanges: '変更をレビュー',
+  updateFromBaseEllipsis: 'ベースから更新…',
+  updateFromBaseTitle: '{branch} を {base} から更新',
+  updateMethodsHelp:
+    'マージは {branch} のコミットをそのまま残し、必要ならマージコミットを追加します。リベースはそれらを新しいコミットとして上に積み直します。すでにプッシュ済みの場合、次のプッシュは強制プッシュになります。',
+  update: '更新',
+  updateBranchChanged: '{worktree} はもう {branch} をチェックアウトしていません。何も更新していません。',
+  updateNoBase:
+    'ベースブランチが見つかりません (origin/HEAD、main、master がありません)。リモートブランチの「ベースブランチとして使用…」で選択してください。',
   finishWorktreeEllipsis: 'ワークツリーを完了…',
   openWorktreeNamed: "ワークツリー '{worktree}' を開く",
   checkoutInNewWorktree: '新しいワークツリーにチェックアウト…',

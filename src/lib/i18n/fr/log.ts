@@ -62,7 +62,7 @@ export default {
   showDiff: 'Afficher le diff',
   annotateAt: 'Annoter à {hash}',
   showHistory: 'Afficher l’historique',
-  filterText: 'Texte ou hash dans le message',
+  filterText: 'Message ou hash',
   filterUser: 'Utilisateur',
   filterPath: 'Chemin',
   clear: 'Effacer',

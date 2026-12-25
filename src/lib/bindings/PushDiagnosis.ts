@@ -2,7 +2,7 @@
 import type { RemoteCommit } from "./RemoteCommit";
 
 /**
- * What a rejected push ran into (push_diagnosis).
+ * What a rejected push ran into, or a force push would delete (push_diagnosis).
  */
 export type PushDiagnosis = { 
 /**
@@ -10,7 +10,8 @@ export type PushDiagnosis = {
  */
 target: string, 
 /**
- * its tip as just fetched: the lease of a force push from here (push's `expected`)
+ * its tip as just fetched, empty when the remote doesn't have the branch: the lease of a force
+ * push from here (push's `expected`)
  */
 remoteTip: string, 
 /**

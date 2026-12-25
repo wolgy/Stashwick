@@ -115,6 +115,7 @@ export default {
     one: '{branch}: {count} Commit per Fast-Forward von {upstream} übernommen',
     other: '{branch}: {count} Commits per Fast-Forward von {upstream} übernommen',
   },
+  'workspace.autoFetchTimeout': 'gestoppt: Das Remote hat zu lange nicht geantwortet',
   'workspace.fetchFailed': 'Fetch fehlgeschlagen: {error}',
   'workspace.fetchFailedIn': 'Fetch in {repo} fehlgeschlagen',
   'remote.noRemoteFor': 'Kein Remote für {name} gefunden',

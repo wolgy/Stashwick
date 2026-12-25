@@ -39,6 +39,11 @@ export default {
   pullMerge: 'Fusion',
   pullRebase: 'Rebase',
   pullStrategyHelp: 'Comment Tirer combine les nouveaux commits de la branche distante avec les vôtres.',
+  autoFetch: 'Récupérer automatiquement',
+  autoFetchHelp:
+    'Récupérer régulièrement les dépôts de l’espace de travail tant que Stashwick a le focus, pour que les nombres de commits en avance et en retard soient à jour. Aucune connexion n’est demandée, et la récupération s’arrête quand vous lancez une opération. Dans un terminal, git push --force-with-lease seul ne protège plus les commits récupérés que vous n’avez pas encore vus ; git config --global push.useForceIfIncludes true rétablit cette protection.',
+  autoFetchMinutes: 'Minutes entre deux récupérations',
+  autoFetchMinutesHelp: 'Au moins 1. Un dépôt dont la récupération échoue sans cesse est réessayé de moins en moins souvent.',
   logPageSize: 'Taille de page du Journal',
   logPageSizeHelp: 'Nombre de commits que le Journal charge à la fois ; au moins 100.',
   treeClick: 'Sur un simple clic dans l’arbre des branches',
@@ -66,6 +71,8 @@ export default {
   themeAuto: 'Thème du système',
   themeDark: 'Sombre',
   themeLight: 'Clair',
+  syntaxColors: 'Coloration syntaxique dans les diffs',
+  syntaxColorsHelp: 'Colorer le code selon son langage. Désactivé : texte brut.',
 
   commandLine: 'Ligne de commande',
   installCli: 'Installer l’outil en ligne de commande…',

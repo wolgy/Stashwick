@@ -108,6 +108,7 @@ export default {
   'workspace.fastForwarded': {
     other: '{branch}: {upstream} から {count} 個のコミットをファストフォワードしました',
   },
+  'workspace.autoFetchTimeout': '中止しました: リモートの応答に時間がかかりすぎました',
   'workspace.fetchFailed': 'フェッチに失敗しました: {error}',
   'workspace.fetchFailedIn': '{repo} でフェッチに失敗しました',
   'remote.noRemoteFor': '{name} のリモートが見つかりません',

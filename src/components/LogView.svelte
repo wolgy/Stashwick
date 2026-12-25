@@ -10,7 +10,17 @@
     type ChangedFile,
     type LogQuery,
   } from '../lib/api'
-  import { app, overlayOpen, repo, showMenu, setCopySource, saveConfig, toast, type MenuItem } from '../lib/store.svelte'
+  import {
+    app,
+    overlayOpen,
+    repo,
+    showMenu,
+    setCopySource,
+    saveConfig,
+    toast,
+    onIgnoreWhitespace,
+    type MenuItem,
+  } from '../lib/store.svelte'
   import { layoutGraph, newGraphState, laneColor, mainColor, MAIN, LOCAL_MAIN, type GraphRow, type GraphState } from '../lib/graph'
   import {
     annotate,
@@ -479,11 +489,12 @@
     diffFile = f
     fileDiff = null
     await fileLoad.run(
-      api.commitFileDiff(r, detail.hash, detail.parents, f.path, f.origPath),
+      api.commitFileDiff(r, detail.hash, detail.parents, f.path, f.origPath, app.config.settings.ignoreWhitespace),
       (d) => (fileDiff = d),
       (e) => (fileDiff = noteDiff(String(e))),
     )
   }
+  onIgnoreWhitespace(() => diffFile && openFile(diffFile))
   function stepFile(d: number) {
     if (detail && diffFile) commitDetails?.step(d)
   }
@@ -897,6 +908,8 @@
           diff={fileDiff}
           mode="readonly"
           title={fileLabel(diffFile)}
+          path={diffFile.path}
+          canIgnoreSpace
           blameSides={detail && repo() ? commitFileSides(repo()!, diffFile, detail.hash, detail.parents) : undefined}
           editFile={repo() ? { repo: repo()!, path: diffFile.path } : null}
         />

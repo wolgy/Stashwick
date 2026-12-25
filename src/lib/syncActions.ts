@@ -30,12 +30,22 @@ import { reposIn, sectionById } from './sections'
 import { repoName } from './paths'
 import { short } from './ui'
 import { bulkToast, isQuiet, outcomeTitle } from './bulkReport'
+import { noteFetched } from './autoFetch'
 import { addRemote, currentLabel, otherWorktree } from './actions'
 
 // ───────── fetch / pull ─────────
 
 export async function fetchAll() {
-  await op(t('actions.opFetch'), (r, cancel) => api.fetch(r, cancel), { success: t('actions.fetchedAll'), cancellable: true })
+  const r = repo()
+  if (r) await fetchRemotes(r, t('actions.fetchedAll'))
+}
+
+/** Fetch every remote of repository (or worktree) `r`; whether it did. `success`: the toast then. */
+export async function fetchRemotes(r: string, success?: string) {
+  const out = await op(t('actions.opFetch'), (x, cancel) => api.fetch(x, cancel), { repo: r, success, cancellable: true })
+  if (out === undefined) return false
+  noteFetched(r)
+  return true
 }
 
 export async function pull() {
@@ -109,6 +119,7 @@ async function runBulk(title: string, paths: string[], call: (run: number) => Pr
   })
   try {
     const res = await call(run)
+    for (const r of res) if (r.fetched) noteFetched(r.path)
     report(title, res, app.cancelling.includes(run))
     return res
   } catch (e) {
@@ -159,14 +170,15 @@ export async function fetchWorkspace(section: string | null = null) {
 
 /**
  * Pull All: fetch each repository (of the workspace or of one section) once, then fast-forward it and
- * each linked worktree the sidebar shows (each has its own branch). Skipped: detached, no upstream,
+ * each linked worktree the sidebar shows (each has its own branch), and its local branches that aren't
+ * checked out and are only behind. Skipped: detached, no upstream,
  * merge/rebase in progress, diverged.
  */
 export async function pullWorkspace(section: string | null = null) {
   const { sec, repos } = bulkScope(section)
   if (!repos.length) return
   const title = sec ? t('actions.pullSectionTitle', { section: sec.name }) : t('actions.pullAllTitle')
-  const groups: PullGroup[] = repos.map((r) => ({ repo: r, worktrees: visibleWorktrees(r).map((w) => w.path) }))
+  const groups: PullGroup[] = repos.map((r) => ({ repo: r, worktrees: visibleWorktrees(r).map((w) => w.path), branches: true }))
   await runBulk(
     title,
     groups.flatMap((g) => [g.repo, ...g.worktrees]),
@@ -181,7 +193,9 @@ export async function fetchOne(path: string) {
 
 /** Fast-forward one repository or worktree when safe, like Pull All (Overview row). */
 export async function pullOne(path: string) {
-  await runBulk(t('actions.pullRepo', { repo: repoName(path) }), [path], (run) => api.pullRepos(run, [{ repo: path, worktrees: [] }]))
+  await runBulk(t('actions.pullRepo', { repo: repoName(path) }), [path], (run) =>
+    api.pullRepos(run, [{ repo: path, worktrees: [], branches: false }]),
+  )
 }
 
 // ───────── push ─────────
@@ -242,24 +256,58 @@ export async function pushDialog(branch: string | null = null, presetForce = fal
     ok: t('actions.push'),
   })
   if (!res) return false
-  if (res.force && !(await confirm(t('actions.forcePush'), t('actions.forcePushConfirm', { branch: br }), t('actions.forcePush'), true)))
-    return false
-  return pushOp(branch, br, !!res.force, !!res.tags)
+  return res.force ? forcePush(r, br, !!res.tags) : pushOp(r, br, !!res.tags)
 }
+
+/**
+ * Force push `br` from the Push dialog: the remote branch is fetched, and the commits a force push
+ * deletes from it are listed for the user to confirm (nothing to confirm when there are none). The
+ * push is pinned to that fetched tip, not to the remote-tracking branch, which an auto fetch or
+ * another program may have moved to commits the user never saw.
+ */
+async function forcePush(r: string, br: string, tags: boolean): Promise<boolean> {
+  const d = await diagnosePush(r, br)
+  if (!d) return false
+  if (d.remoteOnlyCount) {
+    const p = { target: d.target, branch: br, count: d.remoteOnlyCount }
+    const message = t('actions.hasCommits', p) + '\n\n' + forceHint(d, br)
+    if (!(await confirm(t('actions.forcePush'), message, t('actions.forcePush'), true, remoteOnlyText(d)))) return false
+  }
+  return pushOp(r, br, tags, d.remoteTip)
+}
+
+/** Fetch the remote branch a push of `br` goes to and compare (api.pushDiagnosis). */
+const diagnosePush = (r: string, br: string) =>
+  op(t('actions.opPushDiagnose', { branch: br }), (x, cancel) => api.pushDiagnosis(x, br, cancel), { repo: r, cancellable: true })
+
+/** The commits only the remote branch has, one per line with their authors. */
+function remoteOnlyText(d: PushDiagnosis) {
+  const more = d.remoteOnlyCount - d.remoteOnly.length
+  return (
+    d.remoteOnly.map((c) => `${short(c.hash)}  ${c.author}  ${c.subject}`).join('\n') +
+    (more > 0 ? '\n' + t('actions.pushMoreCommits', { count: more }) : '')
+  )
+}
+
+/** What a force push of `br` does to the commits only the remote branch has: all the user's own, or others' too. */
+const forceHint = (d: PushDiagnosis, br: string) =>
+  t(d.allMine ? 'actions.pushHintForceMine' : 'actions.pushHintForceTheirs', { target: d.target, branch: br })
 
 /** The push rejections the push flow explains in a dialog instead of an error toast (pushRejected). */
 const PUSH_REJECTED: ErrorCode[] = ['push-diverged', 'push-stale-lease', 'push-remote-rejected']
 
-/** Push `branch` (null = current; `br` its name); `expected`: the lease of a force push (api.push).
+/** Push branch `br` of repository `r` (not the active one: another may be selected while the push
+ *  flow runs); `expected`: a force push, pinned to that commit (api.push).
  *  Whether it was pushed, here or by a Force Push from the rejection dialog. */
-async function pushOp(branch: string | null, br: string, force: boolean, tags: boolean, expected: string | null = null): Promise<boolean> {
-  const out = await opOutcome(t('actions.pushTitle', { branch: br }), (x, cancel) => api.push(x, branch, force, tags, expected, cancel), {
+async function pushOp(r: string, br: string, tags: boolean, expected: string | null = null): Promise<boolean> {
+  const out = await opOutcome(t('actions.pushTitle', { branch: br }), (x, cancel) => api.push(x, br, tags, expected, cancel), {
+    repo: r,
     success: t('actions.pushed', { branch: br }),
     cancellable: true,
     expect: PUSH_REJECTED,
   })
   if (out?.ok) return true
-  if (out?.code && PUSH_REJECTED.includes(out.code)) return pushRejected(branch, br, tags, out.err, out.code)
+  if (out?.code && PUSH_REJECTED.includes(out.code)) return pushRejected(r, br, tags, out.err, out.code)
   return false
 }
 
@@ -269,37 +317,32 @@ async function pushOp(branch: string | null, br: string, force: boolean, tags: b
  * and Force Push (not on a protected branch), which is pinned to the fetched tip: a commit pushed
  * after this dialog showed makes it fail (and come back here) rather than be deleted unseen.
  */
-async function pushRejected(branch: string | null, br: string, tags: boolean, err: string, code: ErrorCode): Promise<boolean> {
+async function pushRejected(r: string, br: string, tags: boolean, err: string, code: ErrorCode): Promise<boolean> {
   const title = t('actions.pushRejectedTitle', { branch: br })
   if (code === 'push-remote-rejected') {
     await dialog({ title, message: t('actions.pushServerRefused'), detail: err, ok: t('common.close'), cancel: null })
     return false
   }
-  const d = await op(t('actions.opPushDiagnose', { branch: br }), (x, cancel) => api.pushDiagnosis(x, branch, cancel), {
-    cancellable: true,
-  })
+  const d = await diagnosePush(r, br)
   if (!d) return false
   const rebase = app.config.settings.pullRebase
-  const canPull = br === app.status?.branch
+  // no tip: the branch was deleted from the remote meanwhile
+  const canPull = r === repo() && br === app.status?.branch && !!d.remoteTip
   const canForce = !d.protected
-  const more = d.remoteOnlyCount - d.remoteOnly.length
-  const detail =
-    d.remoteOnly.map((c) => `${short(c.hash)}  ${c.author}  ${c.subject}`).join('\n') +
-    (more > 0 ? '\n' + t('actions.pushMoreCommits', { count: more }) : '')
   const pullLabel = t(rebase ? 'actions.opPullRebase' : 'actions.opPullMerge')
   const force = { label: t('actions.forcePush'), danger: true }
   const main = canPull ? { label: pullLabel } : canForce ? force : null
-  const r = await dialog({
+  const res = await dialog({
     title,
     message: rejectionText(d, code, br, canPull, rebase),
-    detail: detail || undefined,
+    detail: remoteOnlyText(d) || undefined,
     ok: main?.label ?? t('common.close'),
     danger: main === force,
     cancel: main ? undefined : null,
     alt: canPull && canForce ? force : undefined,
   })
-  if (!r || !main) return false
-  if (r.alt || main === force) return pushOp(branch, br, true, tags, d.remoteTip)
+  if (!res || !main) return false
+  if (res.alt || main === force) return pushOp(r, br, tags, d.remoteTip)
   // the branch pushed to, which may not be the upstream (a new branch whose name was taken)
   const target = app.branches.find((b) => b.kind === 'remote' && b.name === d.target)
   await (target ? pullBranch(target) : pull())
@@ -310,16 +353,17 @@ async function pushRejected(branch: string | null, br: string, tags: boolean, er
 function rejectionText(d: PushDiagnosis, code: ErrorCode, br: string, canPull: boolean, rebase: boolean) {
   const p = { target: d.target, branch: br, count: d.remoteOnlyCount }
   let why: string
-  if (!d.remoteOnlyCount) why = t('actions.pushRemoteMoved', p)
+  if (!d.remoteTip) why = t('be.workspace.upstreamGone', { branch: br })
+  else if (!d.remoteOnlyCount) why = t('actions.pushRemoteMoved', p)
   else if (code === 'push-stale-lease') why = t('actions.pushStaleLease', p)
   else why = t('actions.pushDiverged', p)
-  let pullHint: string
-  if (!canPull) pullHint = t('actions.pushHintCheckout', p)
-  else pullHint = t(rebase ? 'actions.pushHintPullRebase' : 'actions.pushHintPullMerge', p)
-  let forceHint = ''
-  if (d.protected) forceHint = t('be.protect.forcePush', { branch: d.target })
-  else if (d.remoteOnlyCount) forceHint = t(d.allMine ? 'actions.pushHintForceMine' : 'actions.pushHintForceTheirs', p)
-  return [why, pullHint, forceHint].filter(Boolean).join('\n\n')
+  let pullHint = ''
+  if (canPull) pullHint = t(rebase ? 'actions.pushHintPullRebase' : 'actions.pushHintPullMerge', p)
+  else if (d.remoteTip) pullHint = t('actions.pushHintCheckout', p)
+  let force = ''
+  if (d.protected) force = t('be.protect.forcePush', { branch: d.target })
+  else if (d.remoteOnlyCount) force = forceHint(d, br)
+  return [why, pullHint, force].filter(Boolean).join('\n\n')
 }
 
 /** Whether `name` is a protected remote branch (a remote's main, master or default branch, e.g. origin/main). */

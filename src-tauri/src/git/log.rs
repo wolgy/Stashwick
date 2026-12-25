@@ -57,7 +57,7 @@ pub struct Commit {
     pub main_unpushed: bool,
 }
 
-#[derive(Deserialize, Debug, Default)]
+#[derive(Deserialize, Debug, Clone, Default)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct LogQuery {
@@ -179,7 +179,40 @@ fn log_args(repo: &Path, q: &LogQuery, format: &str) -> R<Option<LogArgs>> {
     Ok(Some(LogArgs { args: a, revs, refs }))
 }
 
+/// The commit the text filter names by its hash: 7 or more hex digits (git's own short hashes) that
+/// are the start of exactly one commit's hash. The Log lists it first, whatever its message says and
+/// the other filters hide, then the commits whose message has the text (`This reverts commit …`).
+fn commit_by_hash(repo: &Path, q: &LogQuery) -> Option<String> {
+    let t = q.text.as_deref()?.trim();
+    if !(7..=64).contains(&t.len()) || !t.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    // in a partial clone git would ask the remote for a commit it doesn't have
+    let args = ["rev-parse", "--verify", "--quiet", &format!("{t}^{{commit}}")];
+    let hash = run_op_env(repo, &args, None, &[("GIT_NO_LAZY_FETCH", "1")]).ok()?.lines().next()?.to_string();
+    // a branch of that name, or a tag object's hash, leads to a commit with another one
+    hash.starts_with(&t.to_ascii_lowercase()).then_some(hash)
+}
+
 pub fn log(repo: &Path, q: &LogQuery) -> R<Vec<Commit>> {
+    let Some(hash) = commit_by_hash(repo, q) else { return log_matching(repo, q) };
+    // it takes the first row: the others' rows are one further down
+    let mut out = Vec::new();
+    if q.skip == 0 {
+        // `^!`: without its parents, else git walks all the history before it first (see LogCursor)
+        let only = LogQuery { branches: vec![format!("{hash}^!")], in_main: q.in_main, ..Default::default() };
+        out = log_matching(repo, &only)?;
+    }
+    if q.skip > 0 || q.limit != 1 {
+        let rest =
+            LogQuery { skip: q.skip.saturating_sub(1), limit: if q.skip == 0 { q.limit.saturating_sub(1) } else { q.limit }, ..q.clone() };
+        out.extend(log_matching(repo, &rest)?);
+    }
+    Ok(out)
+}
+
+/// The commits of `q` that all its filters let through.
+fn log_matching(repo: &Path, q: &LogQuery) -> R<Vec<Commit>> {
     let Some(LogArgs { args: a, revs, refs }) = log_args(repo, q, "%H%x1f%P%x1f%aN%x1f%at%x1f%D%x1f%s%x1e")? else {
         return Ok(vec![]);
     };
@@ -217,12 +250,16 @@ pub fn log(repo: &Path, q: &LogQuery) -> R<Vec<Commit>> {
 /// hashes only, and stops at the match.
 pub fn log_row(repo: &Path, q: &LogQuery, hash: &str) -> R<Option<usize>> {
     use std::io::BufRead;
+    let named = commit_by_hash(repo, q);
+    if named.as_deref() == Some(hash) {
+        return Ok(Some(0));
+    }
     let Some(l) = log_args(repo, q, "%H")? else { return Ok(None) };
     let a: Vec<&str> = l.args.iter().map(String::as_str).collect();
     let mut git = start(git_command(repo, &a, false, &[]), None)?;
     let found = (&mut git).split(b'\n').map_while(Result::ok).filter(|l| !l.is_empty()).position(|l| l == hash.as_bytes());
     if found.is_some() {
-        return Ok(found); // dropping `git` stops it
+        return Ok(found.map(|row| row + named.is_some() as usize)); // dropping `git` stops it
     }
     log_ended(&mut git)?;
     Ok(None)
@@ -716,6 +753,40 @@ mod tests {
         assert_eq!(page(2, 2), ["c23", "c22"]);
         // a bad revision still reports git's error
         assert!(log(&d, &LogQuery { branches: vec!["nope".into()], limit: 5, ..Default::default() }).is_err());
+    }
+
+    /// A hash in the text filter finds its commit, outside the chosen branches too, and the commits
+    /// that mention it; pages and rows count both. Hex digits that name no commit are plain text.
+    #[test]
+    fn log_text_filter_finds_a_commit_by_its_hash() {
+        let d = TempDir::repo("log-hash");
+        sh(&d, &["commit", "-q", "--allow-empty", "-m", "base"]);
+        sh(&d, &["checkout", "-q", "-b", "side"]);
+        sh(&d, &["commit", "-q", "--allow-empty", "-m", "wanted"]);
+        let hash = rev(&d, "side");
+        sh(&d, &["checkout", "-q", "main"]);
+        for i in 0..3 {
+            sh(&d, &["commit", "-q", "--allow-empty", "-m", &format!("revert {i} of {}", &hash[..12])]);
+        }
+        sh(&d, &["commit", "-q", "--allow-empty", "-m", "ticket 1234567"]);
+        let q = |text: &str, skip, limit| LogQuery {
+            text: Some(text.into()),
+            branches: vec!["main".into()],
+            skip,
+            limit,
+            ..Default::default()
+        };
+        let subjects = |q: LogQuery| log(&d, &q).unwrap().into_iter().map(|c| c.subject).collect::<Vec<_>>();
+        let short = hash[..8].to_uppercase();
+        let wanted = ["wanted", "revert 2 of", "revert 1 of", "revert 0 of"];
+        let all = subjects(q(&short, 0, 0));
+        assert!(all.len() == 4 && all.iter().zip(wanted).all(|(s, w)| s.starts_with(w)), "{all:?}");
+        let paged: Vec<String> = [(0, 1), (1, 2), (3, 2)].into_iter().flat_map(|(s, l)| subjects(q(&short, s, l))).collect();
+        assert_eq!(paged, all);
+        assert_eq!(log_row(&d, &q(&short, 0, 0), &hash), Ok(Some(0)));
+        assert_eq!(log_row(&d, &q(&short, 0, 0), &rev(&d, "main~1")), Ok(Some(1)));
+        assert_eq!(subjects(q("1234567", 0, 0)), ["ticket 1234567"]);
+        assert!(subjects(q(&hash[..6], 0, 0)).iter().all(|s| s.starts_with("revert")), "too short for a hash");
     }
 
     #[test]

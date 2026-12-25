@@ -155,6 +155,7 @@ export const noteDiff = (note: string): FileDiff => ({
   note,
   gaps: null,
   image: null,
+  ignoresSpace: false,
 })
 
 /** A failed command: git's (or Stashwick's, in the current language) message, shown as is (`String(e)`), and its code. */
@@ -182,9 +183,17 @@ export const INDEX_REV = ':'
 
 export const api = {
   status: (repo: string) => call<RepoStatus>('status', { repo }),
-  /** `known`: the fingerprint of the diff shown; when it is unchanged its images are not sent again */
-  fileDiff: (repo: string, path: string, origPath: string | null, staged: boolean, untracked: boolean, known: string | null = null) =>
-    call<FileDiff>('file_diff', { repo, path, origPath, staged, untracked, known }),
+  /** `known`: the fingerprint of the diff shown; when it is unchanged its images are not sent again.
+   * `ignoreSpace` (here and below): leave out lines that differ only in whitespace; for reading, not staging */
+  fileDiff: (
+    repo: string,
+    path: string,
+    origPath: string | null,
+    staged: boolean,
+    untracked: boolean,
+    known: string | null,
+    ignoreSpace: boolean,
+  ) => call<FileDiff>('file_diff', { repo, path, origPath, staged, untracked, known, ignoreSpace }),
   applyLines: (
     repo: string,
     path: string,
@@ -212,8 +221,8 @@ export const api = {
   incomingSubjects: (repo: string, from: string, to: string) => call<string[]>('incoming_subjects', { repo, from, to }),
   containingBranches: (repo: string, hash: string) => call<ContainingBranches>('containing_branches', { repo, hash }),
   /** parents: the commit's parents when known (empty for a root commit), saves looking them up */
-  commitFileDiff: (repo: string, hash: string, parents: string[] | null, path: string, origPath: string | null) =>
-    call<FileDiff>('commit_file_diff', { repo, hash, parents, path, origPath }),
+  commitFileDiff: (repo: string, hash: string, parents: string[] | null, path: string, origPath: string | null, ignoreSpace: boolean) =>
+    call<FileDiff>('commit_file_diff', { repo, hash, parents, path, origPath, ignoreSpace }),
   /** the commits that changed lines start–end (1-based) of `path` at `rev` (null: the working tree), newest first */
   lineHistory: (repo: string, path: string, rev: string | null, start: number, end: number) =>
     call<LineHistory>('line_history', { repo, path, rev, start, end }),
@@ -225,8 +234,8 @@ export const api = {
   compareCommits: (repo: string, a: string, b: string | null) => call<CompareCommits>('compare_commits', { repo, a, b }),
   compareFiles: (repo: string, a: string, b: string | null, mode: CompareMode) => call<CompareFiles>('compare_files', { repo, a, b, mode }),
   /** one file's diff from base to b (null = working tree): CompareFiles.base and .b */
-  compareFileDiff: (repo: string, base: string, b: string | null, path: string, origPath: string | null) =>
-    call<FileDiff>('compare_file_diff', { repo, base, b, path, origPath }),
+  compareFileDiff: (repo: string, base: string, b: string | null, path: string, origPath: string | null, ignoreSpace: boolean) =>
+    call<FileDiff>('compare_file_diff', { repo, base, b, path, origPath, ignoreSpace }),
   branches: (repo: string) => call<BranchInfo[]>('branches', { repo }),
   remoteNames: (repo: string) => call<string[]>('remote_names', { repo }),
   remoteList: (repo: string) => call<Remote[]>('remote_list', { repo }),
@@ -277,17 +286,18 @@ export const api = {
   fetch: (repo: string, cancel?: number) => call<string>('fetch', { repo, cancel }),
   pull: (repo: string, rebase: boolean) => call<string>('pull', { repo, rebase }),
   pullBranch: (repo: string, name: string, kind: BranchScope, rebase: boolean) => call<string>('pull_branch', { repo, name, kind, rebase }),
-  /** `expected`: force push only if the remote branch is still at this commit (PushDiagnosis.remoteTip) */
-  push: (repo: string, branch: string | null, force: boolean, tags: boolean, expected: string | null = null, cancel?: number) =>
-    call<string>('push', { repo, branch, force, tags, expected, cancel }),
-  /** fetches the branch a push of `branch` (null = current) goes to and compares: why a push was rejected */
-  pushDiagnosis: (repo: string, branch: string | null, cancel?: number) => call<PushDiagnosis>('push_diagnosis', { repo, branch, cancel }),
+  /** `expected`: a force push, done only if the remote branch is still at this commit (PushDiagnosis.remoteTip) */
+  push: (repo: string, branch: string, tags: boolean, expected: string | null, cancel?: number) =>
+    call<string>('push', { repo, branch, tags, expected, cancel }),
+  /** fetches the branch a push of `branch` goes to and compares: why a push was
+   * rejected, or what a force push would delete */
+  pushDiagnosis: (repo: string, branch: string, cancel?: number) => call<PushDiagnosis>('push_diagnosis', { repo, branch, cancel }),
   stashList: (repo: string) => call<StashEntry[]>('stash_list', { repo }),
   /** hash: StashEntry.hash */
   stashContent: (repo: string, hash: string) => call<StashContent>('stash_content', { repo, hash }),
   /** one file of stashContent */
-  stashFileDiff: (repo: string, hash: string, path: string, origPath: string | null) =>
-    call<FileDiff>('stash_file_diff', { repo, hash, path, origPath }),
+  stashFileDiff: (repo: string, hash: string, path: string, origPath: string | null, ignoreSpace: boolean) =>
+    call<FileDiff>('stash_file_diff', { repo, hash, path, origPath, ignoreSpace }),
   stashPush: (repo: string, message: string, untracked: boolean) => call<string>('stash_push', { repo, message, untracked }),
   /** hash: StashEntry.hash (its stash@{n} may have shifted) */
   stashAction: (repo: string, action: StashAction, hash: string) => call<string>('stash_action', { repo, action, hash }),
@@ -319,6 +329,8 @@ export const api = {
   watchRepos: (paths: string[]) => call<WatchFailure[]>('watch_repos', { paths }),
   /** Fetch All: `git fetch --all --prune` in each repo, 4 at a time; emits `bulk-progress` with `run` */
   fetchRepos: (run: number, paths: string[]) => call<BulkResult[]>('fetch_repos', { run, paths }),
+  /** auto fetch: like fetchRepos for one repository, but asks for no sign-in and gives way to other operations (`skipped`) */
+  autoFetch: (repo: string) => call<BulkResult>('auto_fetch', { repo }),
   /** Pull All: per group fetch once, then fast-forward only where safe; emits `bulk-progress` with `run` */
   pullRepos: (run: number, groups: PullGroup[]) => call<BulkResult[]>('pull_repos', { run, groups }),
   /** stop the running fetch, push, Fetch All or Pull All `id` (its `cancel` or `run`): a fetch or push

@@ -39,6 +39,11 @@ export default {
   pullMerge: 'Merge',
   pullRebase: 'Rebase',
   pullStrategyHelp: 'Cómo combina Traer los commits nuevos de la rama remota con los tuyos.',
+  autoFetch: 'Fetch automático',
+  autoFetchHelp:
+    'Hacer fetch periódicamente de los repositorios del espacio de trabajo mientras Stashwick tiene el foco, para que los contadores de commits por delante y por detrás estén al día. Nunca te pide iniciar sesión y se detiene cuando empiezas una operación. En un terminal, git push --force-with-lease por sí solo deja de proteger los commits ya obtenidos que aún no has visto; git config --global push.useForceIfIncludes true recupera esa protección.',
+  autoFetchMinutes: 'Minutos entre cada fetch',
+  autoFetchMinutesHelp: 'Como mínimo 1. Un repositorio cuyo fetch sigue fallando se reintenta cada vez con menos frecuencia.',
   logPageSize: 'Tamaño de página del Log',
   logPageSizeHelp: 'Cuántos commits carga el Log de una vez; como mínimo 100.',
   treeClick: 'Al hacer un solo clic en el árbol de ramas',
@@ -66,6 +71,8 @@ export default {
   themeAuto: 'Según el sistema',
   themeDark: 'Oscuro',
   themeLight: 'Claro',
+  syntaxColors: 'Colores de sintaxis en los diffs',
+  syntaxColorsHelp: 'Colorea el código según su lenguaje. Desactivado: texto sin formato.',
 
   commandLine: 'Línea de comandos',
   installCli: 'Instalar herramienta de línea de comandos…',

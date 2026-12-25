@@ -26,7 +26,7 @@ import {
   type TagRef,
 } from './actions'
 import { pullBranch, pushDialog } from './syncActions'
-import { finishWorktree, newWorktree, removeWorktreeOf, reviewWorktree } from './worktreeActions'
+import { finishWorktree, newWorktree, removeWorktreeOf, reviewWorktree, updateFromBase } from './worktreeActions'
 
 /** Context-menu items for a local or remote branch, shared by the Log branch tree and Branches popup (tags: tagMenuItems). */
 export function branchMenuItems(b: BranchInfo, extra: (MenuItem | '-')[] = []): (MenuItem | '-')[] {
@@ -124,7 +124,7 @@ interface WorktreeMenuOptions {
 /**
  * Context-menu items for a worktree or checkout at `path` (Worktrees panel, sidebar, Overview):
  * `open`, Open in Editor, Open in Terminal, Copy Name / Branch Name / Path, then `extra`, Review
- * Changes, Finish Worktree… and `tail`.
+ * Changes, Update from Base…, Finish Worktree… and `tail`.
  */
 export function worktreeMenuItems(path: string, o: WorktreeMenuOptions): (MenuItem | '-')[] {
   return [
@@ -135,6 +135,7 @@ export function worktreeMenuItems(path: string, o: WorktreeMenuOptions): (MenuIt
     '-',
     ...(o.extra ?? []),
     { label: t('actions.reviewChanges'), disabled: o.noReview, action: () => reviewWorktree(path) },
+    { label: t('actions.updateFromBaseEllipsis'), disabled: o.noReview || !o.branch, action: () => updateFromBase(path) },
     {
       label: t('actions.finishWorktreeEllipsis'),
       disabled: o.noFinish,

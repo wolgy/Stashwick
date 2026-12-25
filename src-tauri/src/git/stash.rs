@@ -79,7 +79,7 @@ pub fn stash_content(repo: &Path, hash: &str) -> R<StashContent> {
 
 /// One file's diff in a stash (`path`, `orig`: a StashContent file): from the commit it was stashed
 /// on to the stash, or to the untracked files' commit for an untracked file.
-pub fn stash_file_diff(repo: &Path, hash: &str, path: &str, orig: Option<&str>) -> R<FileDiff> {
+pub fn stash_file_diff(repo: &Path, hash: &str, path: &str, orig: Option<&str>, ignore_space: bool) -> R<FileDiff> {
     let c = stash_commits(repo, hash)?;
     let mut to = c.hash;
     if let Some(u) = c.untracked {
@@ -88,7 +88,7 @@ pub fn stash_file_diff(repo: &Path, hash: &str, path: &str, orig: Option<&str>) 
             to = u;
         }
     }
-    compare_file_diff(repo, &c.base, Some(&to), path, orig)
+    compare_file_diff(repo, &c.base, Some(&to), path, orig, ignore_space)
 }
 
 pub fn stash_push(repo: &Path, message: &str, untracked: bool) -> R<String> {
@@ -150,7 +150,7 @@ mod tests {
         let files: Vec<(&str, &str)> = c.files.iter().map(|f| (f.status.as_str(), f.path.as_str())).collect();
         assert_eq!(files, [("M", "a.txt"), ("A", "staged.txt"), ("?", "new.txt")]);
         let added = |hash: &str, path: &str| -> Vec<String> {
-            let diff = stash_file_diff(&d, hash, path, None).unwrap();
+            let diff = stash_file_diff(&d, hash, path, None, false).unwrap();
             diff.hunks.iter().flat_map(|h| h.lines.iter()).filter(|l| l.kind == '+').map(|l| l.text.clone()).collect()
         };
         assert_eq!(added(&wip.hash, "a.txt"), ["two"]);

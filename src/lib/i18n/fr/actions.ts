@@ -21,6 +21,7 @@ export default {
   opUpdateBranch: 'Mettre à jour {branch}',
   updatedFrom: '{branch} mise à jour depuis {upstream}',
 
+  autoFetchFailed: 'Échec de la récupération automatique : {repo}',
   fetchAllTitle: 'Tout récupérer',
   pullAllTitle: 'Tout tirer',
   fetchSectionTitle: 'Récupérer « {section} »',
@@ -65,8 +66,11 @@ export default {
   pushForce: 'Forcer le push (--force-with-lease)',
   pushTags: 'Pousser les tags annotés (--follow-tags)',
   forcePush: 'Forcer le push',
-  forcePushConfirm:
-    'Forcer le push de {branch} ? Les commits distants absents de votre branche seront perdus (protégé par --force-with-lease).',
+  hasCommits: {
+    one: '{target} contient {count} commit que {branch} n’a pas (ci-dessous).',
+    many: '{target} contient {count} commits que {branch} n’a pas (ci-dessous).',
+    other: '{target} contient {count} commits que {branch} n’a pas (ci-dessous).',
+  },
   pushed: '{branch} poussée',
   pushRejectedTitle: 'Push de {branch} rejeté',
   pushServerRefused:
@@ -307,6 +311,14 @@ export default {
   openInEditor: 'Ouvrir dans l’éditeur',
   openInTerminal: 'Ouvrir dans le terminal',
   reviewChanges: 'Réviser les changements',
+  updateFromBaseEllipsis: 'Mettre à jour depuis la base…',
+  updateFromBaseTitle: 'Mettre à jour {branch} depuis {base}',
+  updateMethodsHelp:
+    'La fusion laisse les commits de {branch} tels quels et ajoute un commit de fusion si nécessaire. Le rebase les replace au-dessus sous forme de nouveaux commits : s’ils ont déjà été poussés, le prochain push devra être forcé.',
+  update: 'Mettre à jour',
+  updateBranchChanged: '{worktree} n’est plus sur {branch} : rien n’a été mis à jour.',
+  updateNoBase:
+    'Aucune branche de base trouvée (ni origin/HEAD, ni main, ni master). Choisissez-en une avec « Utiliser comme branche de base… » sur une branche distante.',
   finishWorktreeEllipsis: 'Terminer l’arbre de travail…',
   openWorktreeNamed: 'Ouvrir l’arbre de travail « {worktree} »',
   checkoutInNewWorktree: 'Basculer vers un nouvel arbre de travail…',

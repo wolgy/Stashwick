@@ -1,5 +1,14 @@
 // Linked worktrees: create, review, finish, remove, lock, move and prune them.
-import { api, type BranchInfo, type FinishMethod, type FinishPlan, type FinishResult, type Worktree, type WorktreeMode } from './api'
+import {
+  api,
+  type BranchInfo,
+  type FinishMethod,
+  type FinishPlan,
+  type FinishResult,
+  type RepoStatus,
+  type Worktree,
+  type WorktreeMode,
+} from './api'
 import {
   app,
   op,
@@ -22,6 +31,7 @@ import { short, splitRemote, deletableUpstream } from './ui'
 import { repoConfigKey, withRepoEntry } from './repoConfig'
 import { squashMessage } from './squashMessage'
 import { baseBranch, deleteBranchNamed } from './actions'
+import { fetchRemotes } from './syncActions'
 
 // ───────── create and review ─────────
 
@@ -125,6 +135,73 @@ export async function reviewWorktree(path: string) {
   await openCompare(path, base ?? 'HEAD', null, 'merge-base')
 }
 
+// ───────── update from the base branch ─────────
+
+/**
+ * Update from Base…: bring the base branch's new commits (the base as Review Changes uses it) into
+ * the branch checked out at `path`, by rebase or merge. The remotes are fetched first, so that it is
+ * the base branch as it is now. When it stops at a conflict, the checkout is opened: its banner
+ * has Continue and Abort.
+ */
+export async function updateFromBase(path: string) {
+  let base: string | null, st: RepoStatus
+  try {
+    ;[base, st] = await Promise.all([baseBranch(path), api.status(path)])
+  } catch (e) {
+    return toast('error', String(e))
+  }
+  if (!base) return toast('error', t('actions.updateNoBase'))
+  if (st.state.kind) return toast('error', t('actions.finishCurrentFirst'))
+  if (!st.branch) return toast('error', t('be.remote.detached'))
+  const branch = st.branch
+  if (!(await fetchRemotes(path))) return
+  let incoming: string[]
+  try {
+    incoming = await api.incomingSubjects(path, 'HEAD', base)
+  } catch (e) {
+    return toast('error', String(e))
+  }
+  if (!incoming.length) return toast('success', t('be.workspace.upToDate', { branch, upstream: base }))
+  const res = await dialog({
+    title: t('actions.updateFromBaseTitle', { branch, base }),
+    message:
+      t('actions.hasCommits', { target: base, branch, count: incoming.length }) + '\n\n' + t('actions.updateMethodsHelp', { branch }),
+    detail: incoming.toReversed().join('\n'),
+    fields: [
+      {
+        key: 'method',
+        label: t('actions.method'),
+        type: 'select',
+        value: app.config.settings.pullRebase ? 'rebase' : 'merge',
+        options: [
+          { value: 'merge', label: t('actions.opMerge', { rev: base }) },
+          { value: 'rebase', label: t('actions.opRebaseOnto', { rev: base }) },
+        ],
+      },
+    ],
+    ok: t('actions.update'),
+  })
+  if (!res) return
+  // a terminal or an agent may have checked out another branch there since
+  const now = await api.status(path).catch(() => null)
+  if (now?.branch !== branch) return toast('error', t('actions.updateBranchChanged', { worktree: repoName(path), branch }))
+  const rebase = res.method === 'rebase'
+  const done = await op(
+    t(rebase ? 'actions.opRebaseOnto' : 'actions.opMerge', { rev: base }),
+    (x) => (rebase ? api.rebase(x, base) : api.merge(x, base)),
+    { repo: path, success: t('actions.updatedFrom', { branch, upstream: base }) },
+  )
+  if (done !== undefined || samePath(path, repo() ?? '')) return
+  const stopped = await api.status(path).catch(() => null)
+  if (stopped?.state.kind) await showCheckout(path)
+}
+
+/** Show the checkout at `path` in the Commit tab: its changes, and the banner of a merge or rebase it is in. */
+async function showCheckout(path: string) {
+  if (!samePath(repo() ?? '', path)) await openWorktree(path)
+  app.view = 'commit'
+}
+
 // ───────── finish a worktree ─────────
 
 /** How each method of Finish Worktree is named: in the dialog, as the Console title, when it stopped and when it is done. */
@@ -181,10 +258,7 @@ function finishWhere(p: FinishPlan) {
 async function finishRefused(path: string, p: FinishPlan, reasons: string[]) {
   const message = t('actions.cantFinish', { worktree: repoName(path), reasons: reasons.map((r) => `• ${r}`).join('\n') })
   if (p.dirty && p.problems.length === 1) {
-    if (await confirm(t('actions.finishWorktree'), message, t('actions.openToCommit'))) {
-      await openWorktree(path)
-      app.view = 'commit'
-    }
+    if (await confirm(t('actions.finishWorktree'), message, t('actions.openToCommit'))) await showCheckout(path)
   } else await dialog({ title: t('actions.finishWorktree'), message, ok: t('common.ok'), cancel: null })
 }
 
@@ -349,8 +423,7 @@ async function runFinish(path: string, c: FinishChoice) {
 
 /** A conflict stopped it in checkout `where`: show that checkout, and how to go on. */
 async function explainFinishStopped(where: string, c: FinishChoice) {
-  if (!samePath(repo() ?? '', where)) await openWorktree(where)
-  app.view = 'commit'
+  await showCheckout(where)
   const texts = FINISH_TEXTS[c.method]
   const stopped = t(texts.stopped, { worktree: repoName(where) })
   const again = t(texts.stoppedAgain, { branch: c.branch, target: c.target })
@@ -384,11 +457,10 @@ async function cleanUpAfterFinish(path: string, c: FinishChoice, result: FinishR
     if (ok !== undefined) done.push(t('actions.doneDeleted', { branch }))
   }
   if (c.push) {
-    const ok = await op(
-      t('actions.pushTitle', { branch: target }),
-      (_, cancel) => api.push(at ?? path, target, false, false, null, cancel),
-      { affects, cancellable: true },
-    )
+    const ok = await op(t('actions.pushTitle', { branch: target }), (x, cancel) => api.push(x, target, false, null, cancel), {
+      repo: at ?? path,
+      cancellable: true,
+    })
     if (ok !== undefined) done.push(t('actions.donePushed', { branch: target }))
   }
   toast('success', done.join(', '))

@@ -26,6 +26,7 @@
   import { numberedRepos } from './lib/sections'
   import { sequencer, stashChanges } from './lib/actions'
   import { fetchAll, pull, pullDialog, pushDialog, fetchWorkspace, pullWorkspace } from './lib/syncActions'
+  import { startAutoFetch } from './lib/autoFetch'
   import { reviewWorktree, finishWorktree } from './lib/worktreeActions'
   import { splitter, mod, isCopyKey, modLabel, revLabel, headLabel } from './lib/ui'
   import { repoName, splitPath } from './lib/paths'
@@ -69,6 +70,7 @@
     // then the repositories asked for on the command line (`stashwick .`)
     initApp().then(openLaunches)
     const stopRefreshLoop = startRefreshLoop()
+    const stopAutoFetch = startAutoFetch()
     const off = [
       listen<RepoChanged>('repo-changed', ({ payload: e }) => onRepoChanged(e.path, e.refs, e.files)),
       listen<WatchFailure>('watch-failed', ({ payload: f }) => watchFailed([localizeDeep(f)])),
@@ -78,6 +80,7 @@
     ]
     return () => {
       stopRefreshLoop()
+      stopAutoFetch()
       for (const u of off) u.then((f) => f())
     }
   })

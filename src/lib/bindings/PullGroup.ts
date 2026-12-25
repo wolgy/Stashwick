@@ -3,4 +3,8 @@
 /**
  * A repository for Pull All, with the linked worktrees to fast-forward along with it.
  */
-export type PullGroup = { repo: string, worktrees: Array<string>, };
+export type PullGroup = { repo: string, worktrees: Array<string>, 
+/**
+ * also fast-forward the repository's local branches that aren't checked out (ff_branches)
+ */
+branches: boolean, };

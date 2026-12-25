@@ -20,6 +20,12 @@ export default {
   openInEditor: 'Ouvrir dans l’éditeur',
   openInEditorTip: 'Ouvrir le fichier de l’arbre de travail dans votre éditeur',
   notInWorkingTree: 'L’arbre de travail n’a pas ce fichier',
+  ignoreWhitespace: 'Ignorer les espaces',
+  ignoreWhitespaceTip: 'Masque les lignes qui ne diffèrent que par des espaces et des tabulations',
+  ignoreWhitespaceStagingTip:
+    'Masque les lignes qui ne diffèrent que par des espaces et des tabulations ; pendant ce temps, impossible d’indexer des lignes ou des hunks',
+  ignoringTip: 'Les espaces sont ignorés : pour indexer ou annuler des lignes, désactivez « Ignorer les espaces ».',
+  onlyWhitespace: 'Seuls les espaces ont changé',
   showWholeFileTip: 'Afficher le fichier entier',
   foldUnchangedTip: 'Replier les lignes inchangées',
   showWholeFile: 'Afficher le fichier entier',

@@ -27,6 +27,15 @@
   --w-add: #234a36;
   --w-del: #484a4a;
   --conf-bg: rgba(229, 164, 67, 0.2);
+  /* syntax colours: keywords, strings, numbers, comments, functions, types, attributes, annotations */
+  --s-kw: #d9976f;
+  --s-str: #7dbd86;
+  --s-num: #45bcc8;
+  --s-com: #9a9ea6;
+  --s-fn: #6db5f8;
+  --s-ty: #c3b2ee;
+  --s-at: #d592ca;
+  --s-me: #bdb76b;
   --st-M: #6e9fff;
   --st-A: #73bd79;
   --st-D: #9da0a8;
@@ -60,6 +69,14 @@
   --mod-sel: rgba(53, 116, 240, 0.5);
   --w-add: var(--add-strong);
   --w-del: rgba(0, 0, 0, 0.12);
+  --s-kw: #0033b3;
+  --s-str: #05640f;
+  --s-num: #0f4bc4;
+  --s-com: #5c5f66;
+  --s-fn: #005a70;
+  --s-ty: #6a3d9a;
+  --s-at: #871094;
+  --s-me: #665700;
   --st-M: #2a62d8;
   --st-A: #2d8a3a;
   --st-D: #6f737a;

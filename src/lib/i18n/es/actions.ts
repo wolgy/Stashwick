@@ -21,6 +21,7 @@ export default {
   opUpdateBranch: 'Actualizar {branch}',
   updatedFrom: 'Se actualizó {branch} desde {upstream}',
 
+  autoFetchFailed: 'Falló el fetch automático: {repo}',
   fetchAllTitle: 'Obtener todo',
   pullAllTitle: 'Traer todo',
   fetchSectionTitle: 'Obtener «{section}»',
@@ -65,8 +66,11 @@ export default {
   pushForce: 'Push forzado (--force-with-lease)',
   pushTags: 'Enviar etiquetas anotadas (--follow-tags)',
   forcePush: 'Push forzado',
-  forcePushConfirm:
-    '¿Hacer push forzado de {branch}? Se perderán los commits remotos que no estén en tu rama (protegido por --force-with-lease).',
+  hasCommits: {
+    one: '{target} tiene {count} commit que {branch} no tiene (abajo).',
+    many: '{target} tiene {count} commits que {branch} no tiene (abajo).',
+    other: '{target} tiene {count} commits que {branch} no tiene (abajo).',
+  },
   pushed: 'Push de {branch} completado',
   pushRejectedTitle: 'Push de {branch} rechazado',
   pushServerRefused: 'El servidor rechazó el push. Un push forzado no ayudaría: el servidor decide qué acepta. Su respuesta:',
@@ -305,6 +309,14 @@ export default {
   openInEditor: 'Abrir en el editor',
   openInTerminal: 'Abrir en la terminal',
   reviewChanges: 'Revisar cambios',
+  updateFromBaseEllipsis: 'Actualizar desde la base…',
+  updateFromBaseTitle: 'Actualizar {branch} desde {base}',
+  updateMethodsHelp:
+    'Merge deja los commits de {branch} como están y añade un commit de merge si hace falta. Rebase los pone encima como commits nuevos: si ya se habían enviado, el próximo push tendrá que ser forzado.',
+  update: 'Actualizar',
+  updateBranchChanged: '{worktree} ya no está en {branch}: no se actualizó nada.',
+  updateNoBase:
+    'No se encontró la rama base (no hay origin/HEAD, main ni master). Elige una con «Usar como rama base…» en una rama remota.',
   finishWorktreeEllipsis: 'Finalizar árbol de trabajo…',
   openWorktreeNamed: "Abrir el árbol de trabajo '{worktree}'",
   checkoutInNewWorktree: 'Checkout en nuevo árbol de trabajo…',

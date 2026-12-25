@@ -391,13 +391,13 @@ fn is_untracked(repo: &Path, path: &str) -> R<bool> {
 }
 
 /// One file's diff from `base` to `b` (None = the working tree): `CompareFiles::base` and `b`.
-pub fn compare_file_diff(repo: &Path, base: &str, b: Option<&str>, path: &str, orig: Option<&str>) -> R<FileDiff> {
+pub fn compare_file_diff(repo: &Path, base: &str, b: Option<&str>, path: &str, orig: Option<&str>, ignore_space: bool) -> R<FileDiff> {
     not_option("revision", base)?;
     b.map(|b| not_option("revision", b)).transpose()?;
-    let d = diff_view(repo, &tree_diff(base, b), path, orig)?;
+    let d = diff_view(repo, &tree_diff(base, b), path, orig, ignore_space)?;
     // no output at all: maybe an untracked file of the working tree
     if b.is_none() && !d.too_large && d.header.is_empty() && is_untracked(repo, path)? {
-        return file_diff(repo, path, None, LocalChange::Untracked, None);
+        return file_diff(repo, path, None, LocalChange::Untracked, None, ignore_space);
     }
     let new = b.map_or(Src::Worktree(path), |b| Src::at(b, path));
     with_images(repo, d, path, Some(Src::at(base, orig.unwrap_or(path))), new)
@@ -485,7 +485,7 @@ mod tests {
         // the diff of one file between the sides compare_files resolved
         let file_diff = |a: &str, b: Option<&str>, mode: &str, path: &str, orig: Option<&str>| {
             let s = compare_files(&r, a, b, mode.parse().unwrap()).unwrap();
-            compare_file_diff(&r, &s.base, s.b.as_deref(), path, orig).unwrap()
+            compare_file_diff(&r, &s.base, s.b.as_deref(), path, orig, false).unwrap()
         };
         let d = file_diff("main", Some("feat"), "direct", "b.txt", None);
         let lines = |d: &FileDiff| d.hunks.iter().flat_map(|h| h.lines.iter().map(|l| format!("{}{}", l.kind, l.text))).collect::<Vec<_>>();
@@ -538,8 +538,8 @@ mod tests {
         assert!(compare_commits(&r, "--output=/tmp/x", Some("main")).is_err());
         assert!(compare_commits(&r, "main", Some("-p")).is_err());
         assert!(compare_files(&r, "main", Some("--no-index"), CompareMode::Direct).is_err());
-        assert!(compare_file_diff(&r, "-R", None, "a.txt", None).is_err());
-        assert!(compare_file_diff(&r, "main", Some("--output=x"), "a.txt", None).is_err());
+        assert!(compare_file_diff(&r, "-R", None, "a.txt", None, false).is_err());
+        assert!(compare_file_diff(&r, "main", Some("--output=x"), "a.txt", None, false).is_err());
         assert!(serde_json::from_str::<CompareMode>("\"sideways\"").is_err(), "refused when the command's arguments are read");
         let e = compare_files(&r, "no-such-branch", Some("main"), CompareMode::Direct).unwrap_err();
         assert_eq!(e, msg!("compare.unknownRevision", rev = "no-such-branch"));

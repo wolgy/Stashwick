@@ -69,6 +69,9 @@ pub struct FileDiff {
     /// Both sides of a binary diff of a raster image (git::image_kind), to show instead of
     /// "binary file"; None for any other diff.
     pub image: Option<ImageDiff>,
+    /// Lines that differ only in spaces and tabs are shown as unchanged (`git diff -w`). Never for a
+    /// binary diff, which has no lines.
+    pub ignores_space: bool,
 }
 
 /// The two versions of a changed image; a side is None when the file is not there (added or
