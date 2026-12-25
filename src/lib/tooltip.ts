@@ -38,7 +38,7 @@ const observer = new MutationObserver((records) => {
 
 const plain = (s: string | null) => (s ?? '').trim().replace(/\s+/g, ' ')
 
-/** The name at `at` that its ellipsis cuts off, up to the titled element it is in; '' when all of it shows. */
+/** The element at `at` whose text an ellipsis cuts off, looked for up to the titled element it is in. */
 function cutName(at: Element | null, titled: Element | null) {
   for (let e = at; e && e !== document.body; e = e === titled ? null : e.parentElement)
     if (e.scrollWidth > e.clientWidth && getComputedStyle(e).textOverflow === 'ellipsis') return e as HTMLElement

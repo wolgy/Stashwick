@@ -1,6 +1,5 @@
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte'
-  import { innerWidth } from 'svelte/reactivity/window'
   import { listen } from '@tauri-apps/api/event'
   import type { AskpassPrompt, RepoChanged, WatchFailure } from './lib/api'
   import { localizeDeep, t } from './lib/i18n'
@@ -48,9 +47,8 @@
   import InteractiveRebase from './components/InteractiveRebase.svelte'
   import WorkspaceOverview from './components/WorkspaceOverview.svelte'
 
-  /** what the sidebar leaves the rest of the window: the toolbar's least */
-  const MAIN_MIN = 600
-  const side = resizable('sidebar', 240, 170, () => Math.min(480, (innerWidth.current ?? Infinity) - MAIN_MIN))
+  // it leaves the toolbar its least
+  const side = resizable('sidebar', 240, 170, 480, { leave: 600 })
 
   const st = $derived(app.status)
   const conflictCount = $derived(st?.files.filter((f) => f.conflict).length ?? 0)
@@ -93,25 +91,31 @@
    * How much the toolbar leaves out for want of room. 1: Fetch, Pull and Push show their icons only, and
    * Review, Finish, Stash and Stashes go to a ⋯ menu; 2: so do Fetch, Pull, Push and Refresh.
    */
-  let compact = $state<0 | 1 | 2>(0)
+  let compact = $state(0)
   const linked = $derived(!!app.config.activeRepo && !!app.summaries[app.config.activeRepo]?.linked)
+  /** whatever changes the least room the toolbar needs, but for `compact` */
+  const needs = $derived(
+    [linked, shown, !!app.annotate, !!app.compare, !!app.overview, changeCount, st?.ahead, st?.behind, t('app.fetch')].join(),
+  )
+  /** the least room each level that didn't fit needs, for the `needs` it was measured with */
+  let measured: { needs: string; least: number[] } = { needs: '', least: [] }
   const fitted = newest()
-  // As little as fits: tried from the fullest, before the browser paints. Under 900 px the names have
-  // more use of the room than the words.
-  /** whatever changes the least room the toolbar needs */
-  const needs = $derived([linked, !!app.annotate, !!app.compare, !!app.overview, changeCount, st?.ahead, st?.behind, t('app.fetch')].join())
+  // leaves out as little as fits, tried from the fullest before the browser paints
   $effect(() => {
     const el = toolbar
-    const from = toolbarW < 900 ? 1 : 0
-    void needs
-    if (!el || !toolbarW) return
+    const w = toolbarW
+    if (measured.needs !== needs) measured = { needs, least: [] }
+    const { least } = measured
+    if (!el || !w) return
     const isNewest = fitted.begin()
     void (async () => {
-      for (const level of [0, 1, 2] as const) {
-        if (level < from) continue
+      // under 900 px the names have more use of the room than the words
+      for (let level = w < 900 ? 1 : 0; level <= 2; level++) {
+        if (level < 2 && least[level] > w) continue
         compact = level
         await tick()
         if (!isNewest() || el.scrollWidth <= el.clientWidth) return
+        least[level] = el.scrollWidth
       }
     })()
   })
@@ -235,7 +239,7 @@
           <span class="dim">▾</span>
         </button>
 
-        <div class="tabs row">
+        <div class="tabs">
           <button class:on={app.view === 'commit'} onclick={() => (app.view = 'commit')} title="{modLabel}K">
             {t('app.commitTab')}
             {#if changeCount}<span class="badge">{changeCount}</span>{/if}
@@ -468,21 +472,8 @@
     flex-shrink: 1;
     min-width: 60px;
   }
-  .tabs button {
-    flex: none;
-  }
-  .tabs button:first-child {
-    margin-left: 10px;
-  }
-  .tabs .ann {
-    flex: 0 1 auto;
-    min-width: 60px;
-  }
-  .toolbar > .branch-btn ~ .branch-btn,
-  .tabs .ann {
-    flex-shrink: 6;
-  }
   .toolbar > .branch-btn ~ .branch-btn {
+    flex-shrink: 6;
     min-width: 96px; /* with ↑n ↓n beside the name */
   }
   .branch-btn {
@@ -505,6 +496,7 @@
     color: var(--accent);
   }
   .tabs button {
+    flex: none;
     background: transparent;
     border: none;
     border-bottom: 2px solid transparent;
@@ -525,7 +517,12 @@
   .tabs button:hover {
     background: var(--hover);
   }
+  .tabs button:first-child {
+    margin-left: 10px;
+  }
   .tabs .ann {
+    flex: 0 6 auto;
+    min-width: 60px;
     max-width: 260px;
   }
   .tabs .x {

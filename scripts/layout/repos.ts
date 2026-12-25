@@ -2,12 +2,13 @@
 // Many branches, tags, worktrees, stashes and remotes, long names without a space to break at, a
 // commit with 400 files, a merge stopped on 30 conflicts, 60 repositories in a workspace.
 // Everything is in $LAYOUT_DIR (default /tmp/stashwick-layout) and offline: the remotes' addresses
-// don't exist. Made once; change VERSION with the content, and they are made again.
+// don't exist. Made once, and again when this file changes.
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 
-const VERSION = '1'
+/** the content of the repositories: this file */
+const version = String(Bun.hash(readFileSync(import.meta.path)))
 export const layoutDir = process.env.LAYOUT_DIR ?? '/tmp/stashwick-layout'
 /** the big repository; its checkout has 300 changed files */
 export const big = join(layoutDir, 'big-repository')
@@ -24,7 +25,8 @@ export const many = join(layoutDir, 'many')
 export const longBranch = 'feature/PLAT-12345-make-the-checkout-service-retry-idempotent-payment-requests-after-a-gateway-timeout-v2'
 /** a second one, with a linked worktree (`longWorktree`) */
 export const otherBranch = longBranch.replace('feature', 'bugfix')
-export const longTag = `release-candidate-for-${longBranch.slice(8)}`
+/** nowhere to break a line: some name things so */
+export const longTag = `release_candidate_for_${longBranch.slice(8).replaceAll('-', '_')}`
 export const longSubject =
   'Retry idempotent payment requests after a gateway timeout, and stop counting a timed-out attempt as a failed payment in the daily report, which made the support team call customers whose order had gone through'
 const longDir = 'services/checkout-service/src/main/java/com/example/platform/checkout/payments/gateway/retry/internal'
@@ -45,7 +47,7 @@ const write = (root: string, path: string, text: string) => {
 
 export function makeRepos() {
   const stamp = join(layoutDir, 'version')
-  if (existsSync(stamp) && readFileSync(stamp, 'utf8') === VERSION) return
+  if (existsSync(stamp) && readFileSync(stamp, 'utf8') === version) return
   // only ever a folder this script made, or a new one
   if (existsSync(layoutDir) && !existsSync(join(layoutDir, 'gitconfig'))) throw new Error(`${layoutDir} exists and is not from this script`)
   rmSync(layoutDir, { recursive: true, force: true })
@@ -63,7 +65,7 @@ export function makeRepos() {
     git(d, 'init', '-q')
     git(d, 'commit', '-q', '--allow-empty', '-m', 'Start')
   }
-  writeFileSync(stamp, VERSION)
+  writeFileSync(stamp, version)
 }
 
 /** The history through `git fast-import`: thousands of refs and commits in a second. */

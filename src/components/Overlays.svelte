@@ -304,7 +304,6 @@
     width: 100%;
     text-align: left;
     white-space: normal;
-    overflow-wrap: anywhere;
     background: none;
     border: none;
     border-radius: 4px;

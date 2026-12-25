@@ -12,7 +12,7 @@
   import { t } from '../lib/i18n'
   import { newest } from '../lib/newest'
 
-  const filesPane = resizable('stash.files', 300, 180, 700)
+  const filesPane = resizable('stash.files', 300, 180, 700, { leave: 330 })
 
   let stashes = $state<StashEntry[]>([])
   let stashError = $state('')

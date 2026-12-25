@@ -80,14 +80,10 @@ export function audit(selector: string): Finding[] {
   /** text cut here shows whole as a tooltip: lib/tooltip.ts does it for an ellipsis, a title for one that fades out */
   const whole = (p: Element) => style(p).textOverflow === 'ellipsis' || (style(p).maskImage !== 'none' && !!p.closest('[title]'))
   const clips = (p: Element) => style(p).overflowX !== 'visible' || style(p).overflowY !== 'visible'
-  const seenHeight = (b: Box, by: Element[]) => {
-    const see = reachable(b, by)
-    return see.b - see.t
-  }
 
-  // hit tests must also see what lets the pointer through (a tooltip box)
+  // hit tests must also see a tooltip box, which lets the pointer through
   const solid = document.createElement('style')
-  solid.textContent = '* { pointer-events: auto !important }'
+  solid.textContent = '.tip { pointer-events: auto !important }'
   document.head.append(solid)
   /** controls reported as cut: their text is not reported again */
   const cut = new Set<Element>()
@@ -133,18 +129,22 @@ export function audit(selector: string): Finding[] {
       if (b.r - b.l < 1) continue
       // a line of it cut off above or below, by an ancestor that doesn't scroll or the window's edge
       const lines = [...range.getClientRects()].map(box)
-      if (lines.some((l) => l.r > l.l && seenHeight(l, [e, ...clippers(e)].filter(clips)) < (l.b - l.t) * 0.75))
-        add('clipped', e, node.data, 'a line cut off above or below')
+      const around = [e, ...clippers(e)].filter(clips)
+      const seenHeight = (l: Box) => {
+        const see = reachable(l, around)
+        return see.b - see.t
+      }
+      if (lines.some((l) => l.r > l.l && seenHeight(l) < (l.b - l.t) * 0.75)) add('clipped', e, node.data, 'a line cut off above or below')
       // something that isn't part of the dialog or menu drawn over its text, at either end or the middle of a line
       for (const line of lines) {
-        const now = reachable(line, [e, ...clippers(e)].filter(clips), false)
+        const now = reachable(line, around, false)
         if (now.r - now.l < SLACK || now.b - now.t < SLACK) continue
         const over = [now.l + 1, (now.l + now.r) / 2, now.r - 1]
           .map((x) => document.elementFromPoint(x, (now.t + now.b) / 2))
           .find((hit) => hit && !root.contains(hit) && !hit.contains(root))
         if (over) add('covered', e, node.data, `by ${name(over)}`)
       }
-      const by = [e, ...clippers(e)].filter((p) => style(p).overflowX !== 'visible')
+      const by = around.filter((p) => style(p).overflowX !== 'visible')
       const cutBy = by.find((p) => {
         const c = p.getBoundingClientRect()
         return b.r > c.right + SLACK || b.l < c.left - SLACK

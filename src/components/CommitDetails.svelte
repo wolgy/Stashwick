@@ -18,7 +18,6 @@
     refs,
     active,
     below,
-    maxHeight,
     openPath,
     onSelect,
     onOpenFile,
@@ -33,8 +32,6 @@
     active: boolean
     /** they lie under the list, not beside it */
     below: boolean
-    /** how high they may be there */
-    maxHeight: number
     /** the file whose diff is open */
     openPath: string | null
     /** select another commit (a parent) */
@@ -47,8 +44,9 @@
   } = $props()
 
   // the splitter is on the details panel's left edge, or its top one when it lies under the list
-  const width = resizable('log.details', 330, 240, 800, { invert: true })
-  const height = resizable('log.detailsHeight', 240, 120, () => maxHeight, { axis: 'y', invert: true })
+  const width = resizable('log.details', 330, 240, 800, { leave: 380, invert: true })
+  // the list keeps its filters and some commits
+  const height = resizable('log.detailsHeight', 240, 120, 800, { leave: 240, axis: 'y', invert: true })
   let fileList = $state<ChangedFiles>()
   /** The previous (-1) or next (1) changed file, as ↑ / ↓ in the list. */
   export function step(d: number) {
@@ -213,9 +211,10 @@
   .rlabel {
     display: inline-flex;
     align-items: center;
+    max-width: 100%;
     margin-right: 10px;
-    white-space: nowrap;
-    color: var(--fg2);
+    overflow-wrap: anywhere;
+    color: var(--fg);
     --ref-icon: 15px;
   }
   .details {
@@ -242,7 +241,6 @@
   }
   .below .meta {
     flex: 1 1 58%;
-    min-width: 0;
     max-height: none;
     border-top: none;
     border-left: 1px solid var(--border);
@@ -261,7 +259,6 @@
   .kv {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
-    overflow-wrap: anywhere;
     gap: 3px 10px;
     font-size: 12px;
   }
@@ -273,12 +270,6 @@
   .detail-refs .ref {
     max-width: 100%;
     white-space: normal;
-  }
-  .detail-refs .rlabel {
-    max-width: 100%;
-    white-space: normal;
-    overflow-wrap: anywhere;
-    color: var(--fg);
   }
   .tiny {
     padding: 0 4px;

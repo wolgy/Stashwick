@@ -28,8 +28,8 @@
   // The Compare tab: A ↔ B from app.compare (see openCompare). Read-only. Files can be marked as
   // viewed (Review Changes): n / p open the next / previous file not viewed yet, v toggles the mark.
 
-  const left = resizable('compare.left', 400, 260, 900)
-  const top = resizable('compare.commits', 220, 70, 800, { axis: 'y' })
+  const left = resizable('compare.left', 400, 260, 900, { leave: 250 })
+  const top = resizable('compare.commits', 220, 70, 800, { leave: 150, axis: 'y' })
 
   let commits = $state.raw<CompareCommits | null>(null)
   let files = $state.raw<CompareFiles | null>(null)

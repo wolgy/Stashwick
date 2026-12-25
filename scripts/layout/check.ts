@@ -5,22 +5,25 @@
 //   bun scripts/layout/check.ts                    all of it; exit code 1 when there are problems
 //   bun scripts/layout/check.ts --only 'menu:'     the scenes whose name contains this
 //   bun scripts/layout/check.ts --webkit           in WebKit, as on macOS and Linux (once: bunx playwright install webkit)
+//   bun scripts/layout/check.ts --pictures         keeps a picture of every scene, not only of those with a problem
 //   bun scripts/layout/check.ts --self-test        undoes a fixed bug in the page and expects it to be found
-// Writes report.md, report.json and a picture of each scene with a finding to $LAYOUT_DIR/out.
+// Writes report.md, report.json and a picture of each scene with a problem to $LAYOUT_DIR/out.
 // The app runs in a headless browser on the IPC bridge, as for the README's pictures (scripts/media).
 import type { ChildProcess } from 'node:child_process'
 import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { parseArgs } from 'node:util'
 import { chromium, webkit, type Page } from 'playwright'
-import { bridgeUrl, root, start, startBridge } from '../media/common'
+import { devUrl, mockTauri, root, startBridge, startVite } from '../media/common'
 import { audit, PROBLEMS, type Finding } from './audit'
 import { big, conflicted, gitEnv, layoutDir, longName, makeRepos, many } from './repos'
 import { args, scenes, type AppModules, type Scene } from './scenes'
 
-const option = (name: string) => (process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : undefined)
-const only = option('--only')
-const selfTest = process.argv.includes('--self-test')
-const engine = process.argv.includes('--webkit') ? webkit : chromium
+const { values: flags } = parseArgs({
+  options: { only: { type: 'string' }, webkit: { type: 'boolean' }, 'self-test': { type: 'boolean' }, pictures: { type: 'boolean' } },
+})
+const { only, 'self-test': selfTest } = flags
+const engine = flags.webkit ? webkit : chromium
 
 const window = JSON.parse(readFileSync(join(root, 'src-tauri/tauri.conf.json'), 'utf8')).app.windows[0]
 const small = { width: window.minWidth, height: window.minHeight }
@@ -32,11 +35,10 @@ const runs = selfTest
       { name: 'smallest-de', size: small, language: 'de' },
     ]
 
-if (process.argv.includes('--only') && !scenes.some((s) => only && s.name.includes(only)))
-  throw new Error(`--only ${only ?? ''}: no scene has this in its name (see scenes.ts)`)
+if (only !== undefined && !scenes.some((s) => s.name.includes(only)))
+  throw new Error(`--only ${only}: no scene has this in its name (see scenes.ts)`)
 
 makeRepos()
-const devUrl = 'http://localhost:5199'
 const out = join(layoutDir, 'out')
 rmSync(out, { recursive: true, force: true })
 mkdirSync(out, { recursive: true })
@@ -65,14 +67,12 @@ const children: ChildProcess[] = []
 try {
   Object.assign(process.env, gitEnv)
   children.push(await startBridge())
-  children.push(await start(['bunx', 'vite', '--port', '5199', '--strictPort'], root, /ready in/))
+  children.push(await startVite())
   const browser = await engine.launch()
   for (const run of runs) {
     const page = await browser.newPage({ viewport: run.size })
     page.on('pageerror', (e) => failures.push(`${run.name}: page error: ${e.message}`))
-    await page.addInitScript({ content: `window.__MEDIA__ = ${JSON.stringify({ bridge: bridgeUrl, config: config(run.language) })}` })
-    await page.addInitScript({ content: readFileSync(join(root, 'scripts/media/tauri-mock.js'), 'utf8') })
-    await page.addInitScript(pickFolder, many)
+    await mockTauri(page, config(run.language), many)
     await page.goto(devUrl)
     await page.evaluate(loadModules)
     if (selfTest) await page.addStyleTag({ content: '.dialog { max-height: none !important } .content { overflow: visible !important }' })
@@ -109,13 +109,6 @@ if (selfTest) {
 }
 
 // ───────── in the page ─────────
-
-/** the folder picker answers with this folder */
-function pickFolder(folder: string) {
-  const tauri = (globalThis as any).__TAURI_INTERNALS__
-  const invoke = tauri.invoke
-  tauri.invoke = (cmd: string, a: unknown) => (cmd === 'plugin:dialog|open' ? Promise.resolve(folder) : invoke(cmd, a))
-}
 
 /** window.__layout: the running app's own modules (Vite serves each once), and what scenes.ts drives them with */
 async function loadModules() {
@@ -170,13 +163,11 @@ async function reset({ repo, view }: { repo: string; view: string }) {
   }
   document.querySelector<HTMLElement>('.picker .back')?.click()
   document.querySelector<HTMLElement>('.modal-back')?.click()
+  for (const tab of ['annotate', 'compare', 'overview'] as const) store.closeTab(tab)
   Object.assign(app, {
     menu: null,
     mergeFile: null,
     rebase: null,
-    annotate: null,
-    compare: null,
-    overview: false,
     branchesOpen: false,
     settingsOpen: false,
     stashOpen: false,
@@ -187,6 +178,7 @@ async function reset({ repo, view }: { repo: string; view: string }) {
     toasts: [],
     view,
   })
+  if (store.overlayOpen()) throw new Error('a new panel or dialog stays open: close it here, in reset()')
   app.config.settings.groupByDir = false
   if (app.config.activeRepo !== repo) await store.setActiveRepo(repo)
   await until(view === 'log' ? '.crow' : '.commitview .files')
@@ -217,11 +209,11 @@ async function check(page: Page, scene: Scene, run: string) {
     })
   await page.waitForTimeout(350) // the data it loads, and its last layout
   const found = await page.evaluate(audit, scene.check ?? scene.wait)
+  const count = found.filter((f) => PROBLEMS.includes(f.kind)).length
   const picture = `${run} ${fileName(scene)}.png`
-  await page.screenshot({ path: join(out, picture) })
-  if (!found.some((f) => PROBLEMS.includes(f.kind)) && !process.argv.includes('--pictures')) rmSync(join(out, picture))
+  if (count || flags.pictures) await page.screenshot({ path: join(out, picture) })
   results.push(...found.map((f) => ({ ...f, scene: scene.name, run, picture })))
-  console.log(`${run}  ${scene.name}  ${found.filter((f) => PROBLEMS.includes(f.kind)).length || 'ok'}`)
+  console.log(`${run}  ${scene.name}  ${count || 'ok'}`)
 }
 
 /** What makes findings the same: one thing drawn over many dialogs, or one element of the page around every view. */

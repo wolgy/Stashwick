@@ -6,9 +6,15 @@ import { stateText } from './stateLabels'
 /** A short random id (workspaces, sections). */
 export const newId = () => Math.random().toString(36).slice(2, 10)
 
-/** Svelte action: drag a splitter. Calls onDelta with pixel movement since drag start. */
-export function splitter(node: HTMLElement, params: { onStart: () => void; onDelta: (dx: number, dy: number) => void }) {
+type SplitterParams = { onStart: () => void; onDelta: (dx: number, dy: number) => void; onRoom?: (box: HTMLElement) => void }
+/** Svelte action: drag a splitter. Calls onDelta with pixel movement since drag start, and onRoom with
+ * the element the splitter is in, now and when that changes size. */
+export function splitter(node: HTMLElement, params: SplitterParams) {
   let p = params
+  const box = node.parentElement!
+  const room = p.onRoom && new ResizeObserver(() => p.onRoom?.(box))
+  room?.observe(box)
+  p.onRoom?.(box)
   const down = (e: PointerEvent) => {
     e.preventDefault()
     const sx = e.clientX
@@ -26,10 +32,12 @@ export function splitter(node: HTMLElement, params: { onStart: () => void; onDel
   }
   node.addEventListener('pointerdown', down)
   return {
-    update(np: typeof params) {
+    update(np: SplitterParams) {
       p = np
+      p.onRoom?.(box)
     },
     destroy() {
+      room?.disconnect()
       node.removeEventListener('pointerdown', down)
     },
   }

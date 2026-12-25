@@ -31,8 +31,8 @@ test('the panel is shared so nothing overlaps', () => {
   assert.deepEqual(fitLayout(1200, 120, want), { graph: 120, cols: want })
   // narrow: the subject keeps a quarter of the panel, the graph takes at most 40% of the rest, the author
   // shrinks before the date and the hash keeps its width (a cut one is no use)
-  const narrow = fitLayout(500, 260, want)
-  const room = 500 - 38 - 125
+  const narrow = fitLayout(560, 260, want)
+  const room = 560 - 38 - 140
   assert.equal(narrow.graph, Math.floor(room * 0.4))
   assert.ok(narrow.cols.author < want.author && narrow.cols.author < narrow.cols.date)
   assert.equal(narrow.cols.hash, want.hash)
@@ -41,13 +41,13 @@ test('the panel is shared so nothing overlaps', () => {
   const { author, date } = fitLayout(540, 60, want).cols
   assert.ok(author < want.author && author >= 80)
   assert.equal(date, want.date)
-  // the hash left out (0) takes no room
-  assert.equal(fitLayout(500, 260, { ...want, hash: 0 }).cols.hash, 0)
   // a hash dragged wide gives that back before the others shrink
   assert.deepEqual(fitLayout(600, 60, { ...want, hash: 400 }).cols, { ...want, hash: 600 - 38 - 150 - 60 - 270 })
-  assert.equal(fitLayout(500, 260, { ...want, hash: 400 }).cols.hash, 70)
-  // very narrow: every column keeps a sliver, the graph its minimum
+  assert.equal(fitLayout(560, 260, { ...want, hash: 400 }).cols.hash, 70)
+  // narrower still: the hash is left out
+  assert.equal(fitLayout(519, 260, want).cols.hash, 0)
+  // very narrow: the author and the date keep a sliver, the graph its minimum
   const tiny = fitLayout(100, 260, want)
   assert.equal(tiny.graph, 40)
-  assert.deepEqual(Object.values(tiny.cols), [24, 24, 70])
+  assert.deepEqual(tiny.cols, { author: 24, date: 24, hash: 0 })
 })

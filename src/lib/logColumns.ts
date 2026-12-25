@@ -52,6 +52,8 @@ export const laneX = (lane: number) => GRAPH_INSET + lane * LANE + LANE / 2
 const SUBJ_MIN = 90
 /** the part of the panel the subject keeps */
 const SUBJ_SHARE = 0.25
+/** in a panel narrower than this the hash is left out: the subjects need the room (the details show it) */
+const HASH_MIN_PANEL = 520
 /** the author gives way down to this before the date does: a date cut to "Jun 2…" says little */
 const AUTHOR_MIN = 80
 /** 5 flex gaps + right padding */
@@ -64,13 +66,14 @@ const GRAPH_MIN_SHOWN = 40
  * Fit the graph and the columns into a panel `panelW` px wide (0: not measured yet) so nothing
  * overlaps: the subject keeps SUBJ_SHARE of it, the graph takes at most GRAPH_SHARE of the rest, and
  * when they don't fit what is left the author shrinks first, then the date with it (ellipsized). A cut
- * hash is no use: it keeps its width (0: left out), but for what it was dragged wider than a hash.
+ * hash is no use: it keeps its width, but for what it was dragged wider than a hash, or is left out (0).
  */
 export function fitLayout(panelW: number, graphW: number, want: Record<Col, number>): { graph: number; cols: Record<Col, number> } {
+  if (!panelW) return { graph: graphW, cols: want }
   const room = Math.max(0, panelW - ROW_CHROME - Math.max(SUBJ_MIN, Math.round(panelW * SUBJ_SHARE)))
-  const graph = panelW ? Math.min(graphW, Math.max(GRAPH_MIN_SHOWN, Math.floor(room * GRAPH_SHARE))) : graphW
-  const free = panelW ? room - graph : Infinity
-  const hash = Math.min(want.hash, Math.max(COL_DEFAULT.hash, free - want.author - want.date))
+  const graph = Math.min(graphW, Math.max(GRAPH_MIN_SHOWN, Math.floor(room * GRAPH_SHARE)))
+  const free = room - graph
+  const hash = panelW < HASH_MIN_PANEL ? 0 : Math.min(want.hash, Math.max(COL_DEFAULT.hash, free - want.author - want.date))
   const budget = Math.max(0, free - hash)
   const author = Math.min(want.author, Math.max(AUTHOR_MIN, budget - want.date))
   const k = Math.min(1, budget / (author + want.date))

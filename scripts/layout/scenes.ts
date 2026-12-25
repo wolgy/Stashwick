@@ -14,7 +14,7 @@ export interface AppModules {
   /** right-click (or, with `left`, click) the first element matching the selector */
   menu: (selector: string, left?: boolean) => void
   /** click the open menu's item with this translated text */
-  item: (key: string) => void
+  item: (key: string) => Promise<void>
   /** a branch or tag of the open repository */
   ref: (name: string, kind?: 'local' | 'remote' | 'tag') => import('../../src/lib/api').BranchInfo
   /** show the commit a branch is on in the Log, and wait until it is selected and stays so */
@@ -31,26 +31,14 @@ export interface Scene {
   check?: string
 }
 /** what `open` can use of this file: it runs in the page, without its imports */
-export const args = { big, conflicted, finishable, longBranch, longSubject, longTag, longWorktree, otherBranch }
+export const args = { big, finishable, longBranch, longSubject, longTag, longWorktree, otherBranch }
 
-const dialog = (name: string, open: Scene['open'], extra: Partial<Scene> = {}): Scene => ({
-  name: `dialog: ${name}`,
-  open,
-  wait: '.dialog',
-  ...extra,
-})
-const menu = (name: string, open: Scene['open'], extra: Partial<Scene> = {}): Scene => ({
-  name: `menu: ${name}`,
-  open,
-  wait: '.menu',
-  ...extra,
-})
-const panel = (name: string, open: Scene['open'], extra: Partial<Scene> = {}): Scene => ({
-  name: `panel: ${name}`,
-  open,
-  wait: '.panel',
-  ...extra,
-})
+const kind =
+  (prefix: string, base: Pick<Scene, 'wait' | 'check'>) =>
+  (name: string, open: Scene['open'], extra: Partial<Scene> = {}): Scene => ({ name: `${prefix}: ${name}`, open, ...base, ...extra })
+const dialog = kind('dialog', { wait: '.dialog' })
+const menu = kind('menu', { wait: '.menu' })
+const panel = kind('panel', { wait: '.panel', check: '.panel' })
 
 export const scenes: Scene[] = [
   // ───── views ─────
@@ -86,14 +74,13 @@ export const scenes: Scene[] = [
   },
   {
     name: 'view: annotate',
-    open: (m, a) =>
-      m.store.repo() && m.api.status(a.big).then((s) => m.actions.annotate(s.files.find((f) => f.path.endsWith('.java'))!.path)),
+    open: (m, a) => m.api.status(a.big).then((s) => m.actions.annotate(s.files.find((f) => f.path.endsWith('.java'))!.path)),
     wait: '.tabs .ann.on',
     check: '.app',
   },
   {
     name: 'view: compare',
-    open: (m, a) => m.store.app && m.actions.compareWithWorkingTree(a.otherBranch),
+    open: (m, a) => m.actions.compareWithWorkingTree(a.otherBranch),
     wait: '.compare .cfile',
     check: '.app',
   },
@@ -142,7 +129,9 @@ export const scenes: Scene[] = [
   {
     name: 'view: commit, a line selected',
     open: async (m) => {
-      await m.until('.diffview .select-row')
+      await m.until('.commitview .file')
+      m.menu('.commitview .file', true)
+      await m.until('.diffview .gut.mark')
       document.querySelector('.diffview .gut.mark')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
     },
     wait: '.select-row.on',
@@ -159,9 +148,9 @@ export const scenes: Scene[] = [
 
   // ───── panels and popups ─────
   { name: 'popup: branches', open: (m) => (m.store.app.branchesOpen = true), wait: '.popup .item', check: '.popup' },
-  panel('worktrees', (m) => (m.store.app.worktreesOpen = true), { wait: '.panel .srow', check: '.panel' }),
-  panel('remotes', (m) => (m.store.app.remotesOpen = true), { wait: '.panel .srow', check: '.panel' }),
-  panel('stashes', (m) => (m.store.app.stashOpen = true), { wait: '.panel .srow', check: '.panel' }),
+  panel('worktrees', (m) => (m.store.app.worktreesOpen = true), { wait: '.panel .srow' }),
+  panel('remotes', (m) => (m.store.app.remotesOpen = true), { wait: '.panel .srow' }),
+  panel('stashes', (m) => (m.store.app.stashOpen = true), { wait: '.panel .srow' }),
   panel(
     'a stash',
     async (m) => {
@@ -169,7 +158,7 @@ export const scenes: Scene[] = [
       await m.until('.srow')
       m.menu('.srow:nth-child(2) button', true)
     },
-    { wait: '.panel .cfile', check: '.panel' },
+    { wait: '.panel .cfile' },
   ),
   panel('settings', (m) => (m.store.app.settingsOpen = true)),
   panel('interactive rebase', async (m) => {
@@ -228,8 +217,7 @@ export const scenes: Scene[] = [
     async (m) => {
       await m.inLog('main')
       m.menu('.crow.sel')
-      await m.until('.menu .has-sub')
-      m.item('log.branchesMenu')
+      await m.item('log.branchesMenu')
     },
     { view: 'log', wait: '.menu .sub' },
   ),
@@ -238,8 +226,7 @@ export const scenes: Scene[] = [
     async (m) => {
       await m.inLog('main')
       m.menu('.crow.sel')
-      await m.until('.menu .has-sub')
-      m.item('log.tagsMenu')
+      await m.item('log.tagsMenu')
     },
     { view: 'log', wait: '.menu .sub' },
   ),
@@ -248,8 +235,7 @@ export const scenes: Scene[] = [
     async (m) => {
       await m.inLog('main')
       m.menu('.crow.sel')
-      await m.until('.menu .has-sub')
-      m.item('log.branchesMenu')
+      await m.item('log.branchesMenu')
       await m.until('.sub .has-sub')
       m.menu('.sub .has-sub > button', true)
     },

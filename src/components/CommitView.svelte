@@ -34,12 +34,10 @@
     code: string
   }
 
-  let viewW = $state(0)
-  /** what the file list leaves the diff, for its buttons */
-  const DIFF_MIN = 330
-  const left = resizable('commit.left', 380, 260, () => (viewW ? Math.min(900, viewW - DIFF_MIN) : 900))
+  // the diff keeps room for its buttons
+  const left = resizable('commit.left', 380, 260, 900, { leave: 330 })
   // the splitter is above the commit box: dragging up grows it
-  const box = resizable('commit.box', 170, 110, 500, { axis: 'y', invert: true })
+  const box = resizable('commit.box', 170, 110, 500, { leave: 160, axis: 'y', invert: true })
 
   let selectedKey = $state<string | null>(null)
   let multi = $state(new Set<string>())
@@ -367,7 +365,7 @@
     })[g]
 </script>
 
-<div class="commitview" bind:clientWidth={viewW}>
+<div class="commitview">
   <div class="left" style="width:{left.size}px">
     <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
     <div class="files" tabindex="0" onkeydown={fileKey} role="listbox">

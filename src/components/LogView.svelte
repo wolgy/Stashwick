@@ -119,17 +119,10 @@
   // 0 = auto: fit the content of the loaded commits. Dragging a header edge pins a width; double-click returns to auto.
   const colStores = { author: sizeStore('log.col.author', 0), date: sizeStore('log.col.date', 0), hash: sizeStore('log.col.hash', 0) }
   let colW = $state<Record<Col, number>>({ author: colStores.author.get(), date: colStores.date.get(), hash: colStores.hash.get() })
-  let centerW = $state(0)
   /** the room for the list and the commit's details */
   let mainW = $state(0)
-  let mainH = $state(0)
   /** narrow: the details go under the list, so that both stay readable */
   const below = $derived(mainW > 0 && mainW < 780)
-  /** in a list narrower than this the hashes are left out: the subjects need the room (the details show the hash) */
-  const HASH_MIN_LIST = 520
-  /** with the details under it, the list keeps its filters and some commits */
-  const LIST_MIN_H = 240
-  const shownCols = $derived(centerW && centerW < HASH_MIN_LIST ? COLS.filter((c) => c !== 'hash') : COLS)
   /** the rows' width: without the scrollbar */
   let rowsW = $state(0)
 
@@ -184,11 +177,7 @@
 
   const filtered = $derived(!!(app.logFilter.author.trim() || app.logFilter.text.trim() || app.logFilter.path.trim()))
   const layout = $derived(
-    fitLayout(rowsW || centerW, graphWidth(graph, filtered), {
-      author: colWidth('author'),
-      date: colWidth('date'),
-      hash: shownCols.includes('hash') ? colWidth('hash') : 0,
-    }),
+    fitLayout(rowsW, graphWidth(graph, filtered), { author: colWidth('author'), date: colWidth('date'), hash: colWidth('hash') }),
   )
   const colStyle = $derived(COLS.map((col) => `--w-${col}:${layout.cols[col]}px`).join(';'))
 
@@ -738,9 +727,9 @@
 <div class="logview">
   <LogBranchTree bind:this={branchTree} onSetBranches={setBranches} onJump={jumpTo} />
 
-  <div class="main" class:below bind:clientWidth={mainW} bind:clientHeight={mainH}>
+  <div class="main" class:below bind:clientWidth={mainW}>
     <!-- commit table -->
-    <div class="center" class:labels-first={app.config.settings.logLabelsFirst} style={colStyle} bind:clientWidth={centerW}>
+    <div class="center" class:labels-first={app.config.settings.logLabelsFirst} style={colStyle}>
       <div class="filters row">
         <input
           type="text"
@@ -778,7 +767,7 @@
         <span class="th-graph" style="width:{layout.graph}px"></span>
         <span class="subject ellipsis">{t('log.subject')}</span>
         <span class="refs"></span>
-        {#each shownCols as col}
+        {#each COLS.filter((c) => layout.cols[c]) as col}
           <span class="c-{col} th">
             {t(`log.${col}`)}
             <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -870,7 +859,7 @@
               </span>
               <span class="c-author ellipsis muted">{c.author}</span>
               <span class="c-date ellipsis muted">{fmtDate(c.time)}</span>
-              {#if shownCols.includes('hash')}<span class="c-hash mono dim">{short(c.hash)}</span>{/if}
+              {#if layout.cols.hash}<span class="c-hash mono dim">{short(c.hash)}</span>{/if}
             </div>
           {/each}
         </div>
@@ -880,7 +869,6 @@
     <CommitDetails
       bind:this={commitDetails}
       {below}
-      maxHeight={mainH ? mainH - LIST_MIN_H : Infinity}
       {detail}
       refs={detailRefs}
       {active}
@@ -950,8 +938,7 @@
     background: var(--panel);
     border-bottom: 1px solid var(--border);
   }
-  /* In a narrow window the User and Path boxes give up width first, and no box or the branch chip goes
-     below a readable size (with fixed widths, the Text box and the chip were squeezed to a few pixels). */
+  /* Each box starts at its least readable width and grows; what has no room in the row wraps. */
   .f-text {
     flex: 4 1 80px;
     min-width: 80px;
