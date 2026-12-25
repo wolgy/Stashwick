@@ -129,7 +129,12 @@
   // 0 = auto: fit the content of the loaded commits. Dragging a header edge pins a width; double-click returns to auto.
   const colStores = { author: sizeStore('log.col.author', 0), date: sizeStore('log.col.date', 0), hash: sizeStore('log.col.hash', 0) }
   let colW = $state<Record<Col, number>>({ author: colStores.author.get(), date: colStores.date.get(), hash: colStores.hash.get() })
-  let centerW = $state(0)
+  /** the room for the list and the commit's details */
+  let mainW = $state(0)
+  /** narrow: the details go under the list, so that both stay readable */
+  const below = $derived(mainW > 0 && mainW < 780)
+  /** the rows' width: without the scrollbar */
+  let rowsW = $state(0)
 
   // text measuring via canvas (no DOM layout); results cached per string so reloads only measure new values
   let fonts = $state({ ui: '', mono: '' })
@@ -182,7 +187,7 @@
 
   const filtered = $derived(!!(app.logFilter.author.trim() || app.logFilter.text.trim() || app.logFilter.path.trim()))
   const layout = $derived(
-    fitLayout(centerW, graphWidth(graph, filtered), { author: colWidth('author'), date: colWidth('date'), hash: colWidth('hash') }),
+    fitLayout(rowsW, graphWidth(graph, filtered), { author: colWidth('author'), date: colWidth('date'), hash: colWidth('hash') }),
   )
   const colStyle = $derived(COLS.map((col) => `--w-${col}:${layout.cols[col]}px`).join(';'))
 
@@ -508,14 +513,6 @@
     if (!exhausted && !loading && scrollTop + viewH > (commits.length - PREFETCH_ROWS) * ROW) load(false)
   }
 
-  /** A cut-off subject gets its whole text as a tooltip (lib/tooltip.ts), one that fits gets none. Set as
-   * the pointer comes over it: before the tooltip code, which listens on the document, reads the title. */
-  function subjectTip(e: MouseEvent) {
-    const el = e.currentTarget as HTMLElement
-    if (el.scrollWidth > el.clientWidth) el.title = el.textContent ?? ''
-    else el.removeAttribute('title')
-  }
-
   function onKey(e: KeyboardEvent) {
     if (e.key === 'F2') {
       const c = commits.find((c) => c.hash === selected)
@@ -741,154 +738,159 @@
 <div class="logview">
   <LogBranchTree bind:this={branchTree} onSetBranches={setBranches} onJump={jumpTo} />
 
-  <!-- commit table -->
-  <div class="center" class:labels-first={app.config.settings.logLabelsFirst} style={colStyle} bind:clientWidth={centerW}>
-    <div class="filters row">
-      <input
-        type="text"
-        class="f-text"
-        placeholder={t('log.filterText')}
-        bind:this={textFilter}
-        bind:value={app.logFilter.text}
-        spellcheck="false"
-      />
-      <input type="text" class="f-user" placeholder={t('log.filterUser')} bind:value={app.logFilter.author} spellcheck="false" />
-      <input type="text" class="f-path" placeholder={t('log.filterPath')} bind:value={app.logFilter.path} spellcheck="false" />
-      {#if shownNames.length}
-        <span class="chip" title={shownNames.join('\n')}>
-          <span class="ellipsis">⎇ {shownNames.join(', ')}</span>
-          <button class="flat x" onclick={() => setBranches([])} title={t('log.clearBranchFilter')}><Icon name="close" /></button>
-        </span>
-      {/if}
-      {#if filtered}<button class="flat" onclick={() => Object.assign(app.logFilter, { text: '', author: '', path: '' })}>
-          {t('log.clear')}
-        </button>{/if}
-      <select
-        bind:value={app.config.settings.logOrder}
-        onchange={saveConfig}
-        title={t(app.config.settings.logOrder === 'topo' ? 'log.orderTopoTip' : 'log.orderDateTip')}
-        aria-label={t('log.order')}
-      >
-        <option value="date">{t('log.orderDate')}</option>
-        <option value="topo">{t('log.orderTopo')}</option>
-      </select>
-      <label class="row first-parent" title={t('log.firstParentTip')}>
-        <input type="checkbox" bind:checked={app.config.settings.logFirstParent} onchange={saveConfig} />{t('log.firstParent')}
-      </label>
-    </div>
-    <div class="thead row">
-      <span class="th-graph" style="width:{layout.graph}px"></span>
-      <span class="subject ellipsis">{t('log.subject')}</span>
-      <span class="refs"></span>
-      {#each COLS as col}
-        <span class="c-{col} th">
-          {t(`log.${col}`)}
-          <!-- svelte-ignore a11y_no_static_element_interactions -->
-          <span
-            class="col-grip"
-            title={t(colW[col] ? 'log.colGrip' : 'log.colGripAuto')}
-            use:splitter={colDrag(col)}
-            ondblclick={() => colAuto(col)}
-          ></span>
-        </span>
-      {/each}
-    </div>
-    <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
-    <div
-      class="scroller"
-      bind:this={scroller}
-      bind:clientHeight={viewH}
-      onscroll={onScroll}
-      tabindex="0"
-      onkeydown={onKey}
-      onpointerdown={(e) => setCopySource(commitCopy, e)}
-      role="grid"
-    >
-      {#if error}
-        <div class="empty">{error}</div>
-      {:else if !commits.length && !loading}
-        <div class="empty">{t('log.noCommits')}</div>
-      {/if}
-      <div style="height:{commits.length * ROW}px;position:relative">
-        {#each commits.slice(start, end) as c, i (c.hash)}
-          {@const idx = start + i}
-          {@const g = graph[idx]}
-          {@const ls = rowLabels(c.refs, labelOpts)}
-          <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-          <div
-            class="crow row"
-            class:sel={markedSet.has(c.hash)}
-            class:merge={c.parents.length > 1}
-            style="top:{idx * ROW}px"
-            onclick={(e) => clickRow(c, e)}
-            oncontextmenu={(e) => commitMenu(c, e)}
-          >
-            <svg class="graph" width={layout.graph} height={ROW}>
-              {#if g && !filtered}
-                {#each shownEdges(g.passes, (p) => Math.min(p.from, p.to)) as p}<path
-                    d={curve(laneX(p.from), 0, laneX(p.to), ROW)}
-                    stroke={laneColor(p.color)}
-                  />{/each}
-                {#each shownEdges(g.incoming, (p) => Math.min(p.from, g.col)) as p}<path
-                    d={curve(laneX(p.from), 0, laneX(g.col), ROW / 2)}
-                    stroke={laneColor(p.color)}
-                  />{/each}
-                {#each shownEdges(g.outgoing, (p) => Math.min(p.to, g.col)) as p}<path
-                    d={curve(laneX(g.col), ROW / 2, laneX(p.to), ROW)}
-                    stroke={laneColor(p.color)}
-                  />{/each}
-                <circle
-                  cx={laneX(g.col)}
-                  cy={ROW / 2}
-                  r={c.parents.length > 1 ? 3 : 4}
-                  fill={laneColor(g.color)}
-                  stroke="var(--bg2)"
-                  stroke-width="1.5"
-                >
-                  <title>{mainTip(c)}</title>
-                </circle>
-              {:else}
-                {@const m = mainColor(c)}
-                <circle cx="9" cy={ROW / 2} r="3.5" fill={m === null ? 'var(--accent)' : laneColor(m)}><title>{mainTip(c)}</title></circle>
-              {/if}
-            </svg>
-            <!-- svelte-ignore a11y_no_static_element_interactions, a11y_mouse_events_have_key_events -->
-            <span class="subject ellipsis" class:dim={c.parents.length > 1} onmouseover={subjectTip}>{c.subject}</span>
-            <span class="refs" title={labelsTip(ls)}>
-              {#each ls as l}
-                {@const refs = labelRefs(l)}
-                <!-- svelte-ignore a11y_no_static_element_interactions -->
-                <span
-                  class="rlabel"
-                  class:current={l.current}
-                  ondblclick={() => labelCheckout(l, c.hash)}
-                  oncontextmenu={(e) => labelMenu(refs, e, c)}
-                >
-                  <RefIcons refs={stackOf(refs, l.current)} />{labelText(l)}
-                </span>
-              {/each}
-            </span>
-            <span class="c-author ellipsis muted">{c.author}</span>
-            <span class="c-date ellipsis muted">{fmtDate(c.time)}</span>
-            <span class="c-hash mono dim">{short(c.hash)}</span>
-          </div>
+  <div class="main" class:below bind:clientWidth={mainW}>
+    <!-- commit table -->
+    <div class="center" class:labels-first={app.config.settings.logLabelsFirst} style={colStyle}>
+      <div class="filters row">
+        <input
+          type="text"
+          class="f-text"
+          placeholder={t('log.filterText')}
+          bind:this={textFilter}
+          bind:value={app.logFilter.text}
+          spellcheck="false"
+        />
+        <input type="text" class="f-user" placeholder={t('log.filterUser')} bind:value={app.logFilter.author} spellcheck="false" />
+        <input type="text" class="f-path" placeholder={t('log.filterPath')} bind:value={app.logFilter.path} spellcheck="false" />
+        {#if shownNames.length}
+          <span class="chip" title={shownNames.join('\n')}>
+            <span class="ellipsis">⎇ {shownNames.join(', ')}</span>
+            <button class="flat x" onclick={() => setBranches([])} title={t('log.clearBranchFilter')}><Icon name="close" /></button>
+          </span>
+        {/if}
+        {#if filtered}<button class="flat" onclick={() => Object.assign(app.logFilter, { text: '', author: '', path: '' })}>
+            {t('log.clear')}
+          </button>{/if}
+        <select
+          bind:value={app.config.settings.logOrder}
+          onchange={saveConfig}
+          title={t(app.config.settings.logOrder === 'topo' ? 'log.orderTopoTip' : 'log.orderDateTip')}
+          aria-label={t('log.order')}
+        >
+          <option value="date">{t('log.orderDate')}</option>
+          <option value="topo">{t('log.orderTopo')}</option>
+        </select>
+        <label class="row first-parent" title={t('log.firstParentTip')}>
+          <input type="checkbox" bind:checked={app.config.settings.logFirstParent} onchange={saveConfig} />{t('log.firstParent')}
+        </label>
+      </div>
+      <div class="thead row">
+        <span class="th-graph" style="width:{layout.graph}px"></span>
+        <span class="subject ellipsis">{t('log.subject')}</span>
+        <span class="refs"></span>
+        {#each COLS.filter((c) => layout.cols[c]) as col}
+          <span class="c-{col} th">
+            {t(`log.${col}`)}
+            <!-- svelte-ignore a11y_no_static_element_interactions -->
+            <span
+              class="col-grip"
+              title={t(colW[col] ? 'log.colGrip' : 'log.colGripAuto')}
+              use:splitter={colDrag(col)}
+              ondblclick={() => colAuto(col)}
+            ></span>
+          </span>
         {/each}
       </div>
-      {#if loading && !commits.length}<div class="empty">{t('common.loading')}</div>{/if}
+      <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+      <div
+        class="scroller"
+        bind:this={scroller}
+        bind:clientHeight={viewH}
+        bind:clientWidth={rowsW}
+        onscroll={onScroll}
+        tabindex="0"
+        onkeydown={onKey}
+        onpointerdown={(e) => setCopySource(commitCopy, e)}
+        role="grid"
+      >
+        {#if error}
+          <div class="empty">{error}</div>
+        {:else if !commits.length && !loading}
+          <div class="empty">{t('log.noCommits')}</div>
+        {/if}
+        <div style="height:{commits.length * ROW}px;position:relative">
+          {#each commits.slice(start, end) as c, i (c.hash)}
+            {@const idx = start + i}
+            {@const g = graph[idx]}
+            {@const ls = rowLabels(c.refs, labelOpts)}
+            <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+            <div
+              class="crow row"
+              class:sel={markedSet.has(c.hash)}
+              class:merge={c.parents.length > 1}
+              style="top:{idx * ROW}px"
+              onclick={(e) => clickRow(c, e)}
+              oncontextmenu={(e) => commitMenu(c, e)}
+            >
+              <svg class="graph" width={layout.graph} height={ROW}>
+                {#if g && !filtered}
+                  {#each shownEdges(g.passes, (p) => Math.min(p.from, p.to)) as p}<path
+                      d={curve(laneX(p.from), 0, laneX(p.to), ROW)}
+                      stroke={laneColor(p.color)}
+                    />{/each}
+                  {#each shownEdges(g.incoming, (p) => Math.min(p.from, g.col)) as p}<path
+                      d={curve(laneX(p.from), 0, laneX(g.col), ROW / 2)}
+                      stroke={laneColor(p.color)}
+                    />{/each}
+                  {#each shownEdges(g.outgoing, (p) => Math.min(p.to, g.col)) as p}<path
+                      d={curve(laneX(g.col), ROW / 2, laneX(p.to), ROW)}
+                      stroke={laneColor(p.color)}
+                    />{/each}
+                  <circle
+                    cx={laneX(g.col)}
+                    cy={ROW / 2}
+                    r={c.parents.length > 1 ? 3 : 4}
+                    fill={laneColor(g.color)}
+                    stroke="var(--bg2)"
+                    stroke-width="1.5"
+                  >
+                    <title>{mainTip(c)}</title>
+                  </circle>
+                {:else}
+                  {@const m = mainColor(c)}
+                  <circle cx="9" cy={ROW / 2} r="3.5" fill={m === null ? 'var(--accent)' : laneColor(m)}>
+                    <title>{mainTip(c)}</title>
+                  </circle>
+                {/if}
+              </svg>
+              <span class="subject ellipsis" class:dim={c.parents.length > 1}>{c.subject}</span>
+              <span class="refs" title={labelsTip(ls)}>
+                {#each ls as l}
+                  {@const refs = labelRefs(l)}
+                  <!-- svelte-ignore a11y_no_static_element_interactions -->
+                  <span
+                    class="rlabel"
+                    class:current={l.current}
+                    ondblclick={() => labelCheckout(l, c.hash)}
+                    oncontextmenu={(e) => labelMenu(refs, e, c)}
+                  >
+                    <RefIcons refs={stackOf(refs, l.current)} />{labelText(l)}
+                  </span>
+                {/each}
+              </span>
+              <span class="c-author ellipsis muted">{c.author}</span>
+              <span class="c-date ellipsis muted">{fmtDate(c.time)}</span>
+              {#if layout.cols.hash}<span class="c-hash mono dim">{short(c.hash)}</span>{/if}
+            </div>
+          {/each}
+        </div>
+        {#if loading && !commits.length}<div class="empty">{t('common.loading')}</div>{/if}
+      </div>
     </div>
+    <CommitDetails
+      bind:this={commitDetails}
+      {below}
+      {detail}
+      refs={detailRefs}
+      {active}
+      openPath={diffFile?.path ?? null}
+      onSelect={(hash) => select(hash)}
+      onOpenFile={openFile}
+      onFileMenu={fileMenu}
+      onLabelCheckout={labelCheckout}
+      onLabelMenu={(refs, e) => labelMenu(refs, e)}
+    />
   </div>
-  <CommitDetails
-    bind:this={commitDetails}
-    {detail}
-    refs={detailRefs}
-    {active}
-    openPath={diffFile?.path ?? null}
-    onSelect={(hash) => select(hash)}
-    onOpenFile={openFile}
-    onFileMenu={fileMenu}
-    onLabelCheckout={labelCheckout}
-    onLabelMenu={(refs, e) => labelMenu(refs, e)}
-  />
 </div>
 
 {#if diffFile}
@@ -926,32 +928,43 @@
     height: 100%;
     min-height: 0;
   }
+  .main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+  }
+  .main.below {
+    flex-direction: column;
+  }
   .center {
     flex: 1;
     min-width: 0;
+    min-height: 0;
     display: flex;
     flex-direction: column;
     background: var(--bg2);
   }
   .filters {
+    flex-wrap: wrap;
     padding: 6px;
     gap: 6px;
     background: var(--panel);
     border-bottom: 1px solid var(--border);
   }
-  /* In a narrow window the User and Path boxes give up width first, and no box or the branch chip goes
-     below a readable size (with fixed widths, the Text box and the chip were squeezed to a few pixels). */
+  /* Each box starts at its least readable width and grows; what has no room in the row wraps. */
   .f-text {
-    flex: 1 1 120px;
+    flex: 4 1 80px;
     min-width: 80px;
   }
   .f-user {
-    flex: 0 1 130px;
+    flex: 2 1 60px;
     min-width: 60px;
+    max-width: 130px;
   }
   .f-path {
-    flex: 0 1 170px;
+    flex: 2 1 70px;
     min-width: 70px;
+    max-width: 170px;
   }
   .first-parent {
     gap: 4px;

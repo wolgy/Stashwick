@@ -5,14 +5,13 @@
 // Vite dev server, opens the app in headless Chromium with tauri-mock.js in place of the Tauri
 // window, and clicks through each scene as a user would.
 import { type ChildProcess } from 'node:child_process'
-import { readFileSync, mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { chromium, type Page } from 'playwright'
 import sharp from 'sharp'
-import { bridgeUrl, gitRepo as repo, mediaDir, out, root, start, startBridge } from './common'
+import { devUrl, gitRepo as repo, mediaDir, mockTauri, out, startBridge, startVite } from './common'
 
 const repos = [repo, join(mediaDir, 'git-scm.com'), join(mediaDir, 'gitgitgadget')]
-const devUrl = 'http://localhost:5199'
 /** the scene step that ran last, for a page error's report */
 let lastStep = 'start'
 const step = (s: string) => (lastStep = s)
@@ -45,15 +44,14 @@ const children: ChildProcess[] = []
 try {
   mkdirSync(out, { recursive: true })
   children.push(await startBridge())
-  children.push(await start(['bunx', 'vite', '--port', '5199', '--strictPort'], root, /ready in/))
+  children.push(await startVite())
 
   const browser = await chromium.launch()
   const page = await browser.newPage({ viewport: { width: 1720, height: 900 }, deviceScaleFactor: 2 })
   page.on('pageerror', (e) =>
     console.error(`page error (after: ${lastStep}):`, e.message, '\n', e.stack?.split('\n').slice(0, 8).join('\n')),
   )
-  await page.addInitScript({ content: `window.__MEDIA__ = ${JSON.stringify({ bridge: bridgeUrl, config })}` })
-  await page.addInitScript({ content: readFileSync(join(import.meta.dir, 'tauri-mock.js'), 'utf8') })
+  await mockTauri(page, config)
   await page.goto(devUrl)
   try {
     await scenes(page)

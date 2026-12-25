@@ -242,9 +242,10 @@
             <button class="flat" onclick={() => resolveAll('ours')}>{t('merge.allToLeft')}</button>
             <button class="flat" onclick={() => resolveAll('theirs')}>{t('merge.allToRight')}</button>
           {/if}
-          <span class="grow"></span>
-          <button onclick={close}>{t('common.cancel')}</button>
-          <button class="primary" onclick={save}>{t('merge.saveMarkResolved')}</button>
+          <span class="row end">
+            <button onclick={close}>{t('common.cancel')}</button>
+            <button class="primary" onclick={save}>{t('merge.saveMarkResolved')}</button>
+          </span>
         </div>
       {/if}
     </div>
@@ -276,6 +277,7 @@
     gap: 10px;
   }
   .title {
+    overflow-wrap: anywhere;
     font-weight: 600;
   }
   .title :global(code) {
@@ -414,7 +416,12 @@
     font-size: 11px;
     padding: 1px;
   }
+  .foot .end {
+    margin-left: auto;
+  }
   .foot {
+    flex-wrap: wrap;
+    flex: none;
     padding: 8px 12px;
     border-top: 1px solid var(--border);
     gap: 8px;

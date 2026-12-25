@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, untrack } from 'svelte'
+  import { onMount, tick, untrack } from 'svelte'
   import { listen } from '@tauri-apps/api/event'
   import type { AskpassPrompt, RepoChanged, WatchFailure } from './lib/api'
   import { localizeDeep, t } from './lib/i18n'
@@ -19,6 +19,7 @@
     setCopySource,
     copySelectedName,
     toggleSidebar,
+    showMenu,
     cancelOp,
     onAskpass,
     onAskpassWithdrawn,
@@ -33,6 +34,7 @@
   import { stateText } from './lib/stateLabels'
   import { requestCommitBoxFocus } from './lib/focus.svelte'
   import { resizable } from './lib/resizable.svelte'
+  import { newest } from './lib/newest'
   import Icon from './components/Icon.svelte'
   import Sidebar from './components/Sidebar.svelte'
   import CommitView from './components/CommitView.svelte'
@@ -46,7 +48,8 @@
   import InteractiveRebase from './components/InteractiveRebase.svelte'
   import WorkspaceOverview from './components/WorkspaceOverview.svelte'
 
-  const side = resizable('sidebar', 240, 170, 480)
+  // it leaves the toolbar its least
+  const side = resizable('sidebar', 240, 170, 480, { leave: 600 })
 
   const st = $derived(app.status)
   const conflictCount = $derived(st?.files.filter((f) => f.conflict).length ?? 0)
@@ -84,6 +87,61 @@
       for (const u of off) u.then((f) => f())
     }
   })
+
+  let toolbar = $state<HTMLElement>()
+  let toolbarW = $state(0)
+  /**
+   * How much the toolbar leaves out for want of room. 1: Fetch, Pull and Push show their icons only, and
+   * Review, Finish, Stash and Stashes go to a ⋯ menu; 2: so do Fetch, Pull, Push and Refresh.
+   */
+  let compact = $state(0)
+  const linked = $derived(!!app.config.activeRepo && !!app.summaries[app.config.activeRepo]?.linked)
+  /** whatever changes the least room the toolbar needs, but for `compact` */
+  const needs = $derived(
+    [linked, shown, !!app.annotate, !!app.compare, !!app.overview, changeCount, st?.ahead, st?.behind, t('app.fetch')].join(),
+  )
+  /** the least room each level that didn't fit needs, for the `needs` it was measured with */
+  let measured: { needs: string; least: number[] } = { needs: '', least: [] }
+  const fitted = newest()
+  // leaves out as little as fits, tried from the fullest before the browser paints
+  $effect(() => {
+    const el = toolbar
+    const w = toolbarW
+    if (measured.needs !== needs) measured = { needs, least: [] }
+    const { least } = measured
+    if (!el || !w) return
+    const isNewest = fitted.begin()
+    void (async () => {
+      // under 900 px the names have more use of the room than the words
+      for (let level = w < 900 ? 1 : 0; level <= 2; level++) {
+        if (level < 2 && least[level] > w) continue
+        compact = level
+        await tick()
+        if (!isNewest() || el.scrollWidth <= el.clientWidth) return
+        least[level] = el.scrollWidth
+      }
+    })()
+  })
+  /** the toolbar's actions that have no room in a narrow window */
+  function moreMenu(e: MouseEvent) {
+    const r = app.config.activeRepo!
+    showMenu(e, [
+      { label: t('app.review'), action: () => reviewWorktree(r) },
+      ...(linked ? [{ label: t('app.finish'), disabled: !!app.busy, action: () => finishWorktree(r) }] : []),
+      '-',
+      ...(compact === 2
+        ? ([
+            { label: t('app.fetch'), disabled: !!app.busy, action: () => fetchAll() },
+            { label: t('app.pull'), shortcut: `${modLabel}T`, disabled: !!app.busy, action: () => pull() },
+            { label: t('app.push'), shortcut: `${modLabel}Shift+K`, disabled: !!app.busy, action: () => pushDialog() },
+            { label: t('common.refresh'), shortcut: 'F5', action: () => refreshAll(true) },
+            '-',
+          ] as const)
+        : []),
+      { label: t('app.stash'), disabled: !!app.busy, action: () => stashChanges() },
+      { label: t('app.stashes'), action: () => (app.stashOpen = true) },
+    ])
+  }
 
   function onKey(e: KeyboardEvent) {
     if (app.dialog || app.mergeFile || app.rebase) return
@@ -164,9 +222,12 @@
         </div>
       </div>
     {:else}
-      <header class="toolbar row">
-        <span class="repo-name ellipsis" title={app.config.activeRepo}>{repoName(app.config.activeRepo)}</span>
-        <button class="branch-btn" onclick={() => (app.worktreesOpen = true)} title={t('app.worktreesTitle')}>
+      <header class="toolbar row" class:narrow={compact > 0} bind:this={toolbar} bind:clientWidth={toolbarW}>
+        <button
+          class="branch-btn"
+          onclick={() => (app.worktreesOpen = true)}
+          title={`${app.config.activeRepo}\n${t('app.worktreesTitle')}`}
+        >
           <span class="ellipsis">⧉ {repoName(app.config.activeRepo)}</span>
           <span class="dim">▾</span>
         </button>
@@ -181,7 +242,7 @@
           <span class="dim">▾</span>
         </button>
 
-        <div class="tabs row">
+        <div class="tabs">
           <button class:on={app.view === 'commit'} onclick={() => (app.view = 'commit')} title="{modLabel}K">
             {t('app.commitTab')}
             {#if changeCount}<span class="badge">{changeCount}</span>{/if}
@@ -234,46 +295,58 @@
 
         <span class="grow"></span>
 
-        <button class="flat" onclick={() => app.config.activeRepo && reviewWorktree(app.config.activeRepo)} title={t('app.reviewTitle')}>
-          {t('app.review')}
-        </button>
-        {#if app.config.activeRepo && app.summaries[app.config.activeRepo]?.linked}
+        {#if !compact}
+          <button class="flat" onclick={() => app.config.activeRepo && reviewWorktree(app.config.activeRepo)} title={t('app.reviewTitle')}>
+            {t('app.review')}
+          </button>
+          {#if linked}
+            <button
+              class="flat"
+              disabled={!!app.busy}
+              onclick={() => app.config.activeRepo && finishWorktree(app.config.activeRepo)}
+              title={t('app.finishTitle')}
+            >
+              {t('app.finish')}
+            </button>
+          {/if}
+        {/if}
+        {#if compact < 2}
+          <span class="vsep"></span>
+          <button class="flat" disabled={!!app.busy} onclick={fetchAll} title={t('app.fetchTitle')}>
+            ⇣{compact ? '' : ` ${t('app.fetch')}`}
+          </button>
           <button
             class="flat"
             disabled={!!app.busy}
-            onclick={() => app.config.activeRepo && finishWorktree(app.config.activeRepo)}
-            title={t('app.finishTitle')}
+            onclick={pull}
+            oncontextmenu={(e) => {
+              e.preventDefault()
+              pullDialog()
+            }}
+            title={t('app.pullTitle', { shortcut: `${modLabel}T` })}
           >
-            {t('app.finish')}
+            ⤓{compact ? '' : ` ${t('app.pull')}`}
+          </button>
+          <button
+            class="flat"
+            disabled={!!app.busy}
+            onclick={() => pushDialog()}
+            title={t('app.pushTitle', { shortcut: `${modLabel}Shift+K` })}
+          >
+            ⤒{compact ? '' : ` ${t('app.push')}`}
           </button>
         {/if}
         <span class="vsep"></span>
-        <button class="flat" disabled={!!app.busy} onclick={fetchAll} title={t('app.fetchTitle')}>⇣ {t('app.fetch')}</button>
-        <button
-          class="flat"
-          disabled={!!app.busy}
-          onclick={pull}
-          oncontextmenu={(e) => {
-            e.preventDefault()
-            pullDialog()
-          }}
-          title={t('app.pullTitle', { shortcut: `${modLabel}T` })}
-        >
-          ⤓ {t('app.pull')}
-        </button>
-        <button
-          class="flat"
-          disabled={!!app.busy}
-          onclick={() => pushDialog()}
-          title={t('app.pushTitle', { shortcut: `${modLabel}Shift+K` })}
-        >
-          ⤒ {t('app.push')}
-        </button>
-        <span class="vsep"></span>
-        <button class="flat" disabled={!!app.busy} onclick={stashChanges} title={t('app.stashTitle')}>{t('app.stash')}</button>
-        <button class="flat" onclick={() => (app.stashOpen = true)} title={t('app.stashesTitle')}>{t('app.stashes')}</button>
-        <span class="vsep"></span>
-        <button class="flat" onclick={() => refreshAll(true)} title={t('app.refreshTitle')}><Icon name="refresh" /></button>
+        {#if compact}
+          <button class="flat" onclick={moreMenu} title={t('panels.more')}><Icon name="more" /></button>
+        {:else}
+          <button class="flat" disabled={!!app.busy} onclick={stashChanges} title={t('app.stashTitle')}>{t('app.stash')}</button>
+          <button class="flat" onclick={() => (app.stashOpen = true)} title={t('app.stashesTitle')}>{t('app.stashes')}</button>
+          <span class="vsep"></span>
+        {/if}
+        {#if compact < 2}
+          <button class="flat" onclick={() => refreshAll(true)} title={t('app.refreshTitle')}><Icon name="refresh" /></button>
+        {/if}
         <button class="flat" onclick={() => (app.settingsOpen = true)} title={t('app.settings')}><Icon name="settings" /></button>
       </header>
 
@@ -336,7 +409,7 @@
           app.bulk.title,
         )}{/if}
       <span class="grow"></span>
-      {#if current?.upstream}<span class="dim">
+      {#if current?.upstream}<span class="dim ellipsis">
           {t(current.gone ? 'app.trackingGone' : 'app.tracking', { upstream: current.upstream })}
         </span>{/if}
       <button class="flat sb" onclick={() => (app.consoleOpen = !app.consoleOpen)}>
@@ -390,11 +463,21 @@
     border-bottom: 1px solid var(--border);
     background: var(--panel);
   }
-  .repo-name {
-    font-weight: 600;
-    font-size: 14px;
-    max-width: 220px;
-    padding: 0 6px;
+  .toolbar > * {
+    flex-shrink: 0;
+  }
+  /* its buttons shrink one by one, with the toolbar's */
+  .tabs {
+    display: contents;
+  }
+  .toolbar > .branch-btn {
+    /* the branch's name gives way before the worktree's */
+    flex-shrink: 1;
+    min-width: 60px;
+  }
+  .toolbar > .branch-btn ~ .branch-btn {
+    flex-shrink: 6;
+    min-width: 96px; /* with ↑n ↓n beside the name */
   }
   .branch-btn {
     display: flex;
@@ -415,11 +498,8 @@
     font-size: 11px;
     color: var(--accent);
   }
-  .tabs {
-    margin-left: 14px;
-    gap: 0;
-  }
   .tabs button {
+    flex: none;
     background: transparent;
     border: none;
     border-bottom: 2px solid transparent;
@@ -430,6 +510,9 @@
     align-items: center;
     gap: 6px;
   }
+  .narrow .tabs button {
+    padding: 0 8px;
+  }
   .tabs button.on {
     border-bottom-color: var(--accent);
     font-weight: 600;
@@ -437,7 +520,12 @@
   .tabs button:hover {
     background: var(--hover);
   }
+  .tabs button:first-child {
+    margin-left: 10px;
+  }
   .tabs .ann {
+    flex: 0 6 auto;
+    min-width: 60px;
     max-width: 260px;
   }
   .tabs .x {

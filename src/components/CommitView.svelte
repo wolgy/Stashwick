@@ -34,9 +34,10 @@
     code: string
   }
 
-  const left = resizable('commit.left', 380, 260, 900)
+  // the diff keeps room for its buttons
+  const left = resizable('commit.left', 380, 260, 900, { leave: 330 })
   // the splitter is above the commit box: dragging up grows it
-  const box = resizable('commit.box', 170, 110, 500, { axis: 'y', invert: true })
+  const box = resizable('commit.box', 170, 110, 500, { leave: 160, axis: 'y', invert: true })
 
   let selectedKey = $state<string | null>(null)
   let multi = $state(new Set<string>())
@@ -400,7 +401,7 @@
         >
           🗀 {t('commit.folders')}
         </button>
-        <span class="dim small">{t('common.files', { count: files.length })}</span>
+        <span class="dim small ellipsis">{t('common.files', { count: files.length })}</span>
       </div>
       {#if !app.status}
         <div class="empty">{t('common.loading')}</div>
@@ -727,6 +728,10 @@
     height: 24px;
     white-space: nowrap;
     cursor: pointer;
+  }
+  /* the count: a long folder name gives way to it */
+  .dir-row .small {
+    min-width: max-content;
   }
   .dir-row:hover {
     background: var(--hover);

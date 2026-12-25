@@ -31,7 +31,8 @@
       const el =
         dlgEl?.querySelector<HTMLElement>('input[type=text],input[type=password],input:not([type]),textarea,select') ??
         dlgEl?.querySelector<HTMLElement>('button.ok')
-      el?.focus()
+      // a dialog too long for the window starts at its message, not scrolled down to the field
+      el?.focus({ preventScroll: true })
       if (el instanceof HTMLInputElement) el.select()
     })
   })
@@ -60,7 +61,7 @@
       if (!menuEl) return
       const r = menuEl.getBoundingClientRect()
       menuPos = {
-        x: Math.min(m.x, window.innerWidth - r.width - 4),
+        x: Math.max(4, Math.min(m.x, window.innerWidth - r.width - 4)),
         y: m.y + r.height > window.innerHeight ? Math.max(4, m.y - r.height) : m.y,
       }
     })
@@ -68,20 +69,30 @@
 
   /**
    * Place a submenu when it appears: at its item's right, or its left when it goes past the right edge
-   * and less so there; moved up when it goes past the bottom, but not past the top (a submenu taller
-   * than the window scrolls). Focuses its first item when it was opened from the keyboard.
+   * and less so there; then moved as far as needed to be inside the window. Where that puts it over its
+   * item, it goes below or above it: it opens on hover, and the click on the item would run what is on top.
+   * It is placed in the window, not in the menu it belongs to, which cuts off what is outside it when it
+   * scrolls. Focuses its first item when it was opened from the keyboard.
    */
   function placeSub(sub: HTMLElement) {
     const W = window.innerWidth
     const H = window.innerHeight
-    if (sub.offsetHeight > H - 8) {
-      sub.style.maxHeight = `${H - 8}px`
-      sub.style.overflowY = 'auto'
-    }
     const r = sub.getBoundingClientRect()
     const item = sub.parentElement!.getBoundingClientRect()
-    if (r.right > W - 4 && 4 - (item.left - r.width) < r.right - (W - 4)) sub.classList.add('left')
-    if (r.bottom > H - 4) sub.style.top = `${Math.max(H - 4 - r.bottom, 4 - r.top) - 5}px`
+    const left = item.left - r.width
+    const x = item.right + r.width > W - 4 && 4 - left < item.right + r.width - (W - 4) ? left : item.right
+    const inside = Math.max(4, Math.min(x, W - 4 - r.width))
+    let top = Math.max(4, Math.min(item.top - 5, H - 4 - r.height))
+    if (inside < item.right && inside + r.width > item.left) {
+      const below = H - 4 - item.bottom
+      const above = item.top - 4
+      const under = r.height <= below || below >= above
+      const height = Math.min(r.height, under ? below : above)
+      sub.style.maxHeight = `${height}px`
+      top = under ? item.bottom : item.top - height
+    }
+    sub.style.left = `${inside}px`
+    sub.style.top = `${top}px`
     if (sub.parentElement!.contains(document.activeElement)) focusFirst(sub)
   }
   const focusFirst = (sub: Element | null) => sub?.querySelector<HTMLElement>('.item:not(:disabled)')?.focus()
@@ -198,11 +209,11 @@
   <div class="backdrop">
     <div class="dialog" bind:this={dlgEl} role="dialog" aria-modal="true">
       <div class="title">{d.title}</div>
-      {#if d.message}<div class="msg">{d.message}</div>{/if}
-      {#if d.detail}<pre class="detail mono selectable">{d.detail}</pre>{/if}
-      {#if d.fields?.length}
-        <!-- scrolls on its own so the buttons stay on screen with many fields -->
-        <div class="fields">
+      {#if d.message || d.detail || d.fields?.length}
+        <!-- scrolls between the title and the buttons, which stay on screen however much there is -->
+        <div class="content">
+          {#if d.message}<div class="msg">{d.message}</div>{/if}
+          {#if d.detail}<pre class="detail mono selectable">{d.detail}</pre>{/if}
           {#each d.fields ?? [] as f (f.key)}
             <label class="field" class:check={f.type === 'checkbox'}>
               {#if f.type === 'checkbox'}
@@ -249,7 +260,7 @@
 {/if}
 
 <div class="toasts">
-  {#each app.toasts as toast (toast.id)}
+  {#each [...app.toasts].reverse() as toast (toast.id)}
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div class="toast {toast.kind}" onmouseenter={() => holdToast(toast.id, true)} onmouseleave={() => holdToast(toast.id, false)}>
       <span class="text selectable">{toast.text}</span>
@@ -276,7 +287,12 @@
   .menu {
     position: fixed;
     z-index: 91;
+    /* as wide as its longest item, up to a limit: longer ones (branch names) wrap */
+    width: max-content;
     min-width: 200px;
+    max-width: min(560px, calc(100vw - 8px));
+    max-height: calc(100vh - 8px);
+    overflow-y: auto;
     background: var(--raised);
     border: 1px solid var(--border2);
     border-radius: 6px;
@@ -287,6 +303,7 @@
     display: flex;
     width: 100%;
     text-align: left;
+    white-space: normal;
     background: none;
     border: none;
     border-radius: 4px;
@@ -303,18 +320,6 @@
   .item.danger:hover {
     background: var(--danger);
     color: #fff;
-  }
-  .has-sub {
-    position: relative;
-  }
-  .sub {
-    position: absolute;
-    left: 100%;
-    top: -5px;
-  }
-  .sub.left {
-    left: auto;
-    right: 100%;
   }
   .item.open {
     background: var(--accent);
@@ -370,7 +375,7 @@
     margin: 0;
     white-space: pre-wrap;
   }
-  .fields {
+  .content {
     display: flex;
     flex-direction: column;
     gap: 10px;
@@ -379,6 +384,10 @@
     /* room for the focus ring, which the scroll container would clip */
     margin: -2px;
     padding: 2px;
+  }
+  /* it scrolls rather than squeeze what is in it */
+  .content > * {
+    flex: none;
   }
   .field {
     display: flex;
@@ -405,15 +414,22 @@
   }
   .toasts {
     position: fixed;
-    right: 14px;
-    bottom: 34px;
+    right: 0;
+    bottom: 8px;
+    /* room for the toasts' shadows, which the scroll container would clip; clicks go through it */
+    padding: 10px 14px 26px 20px;
+    pointer-events: none;
     z-index: 100;
     display: flex;
-    flex-direction: column;
+    flex-direction: column-reverse;
     gap: 8px;
-    max-width: 440px;
+    max-width: 474px;
+    max-height: calc(100vh - 8px);
+    overflow-y: auto;
   }
   .toast {
+    pointer-events: auto;
+    flex: none;
     display: flex;
     align-items: flex-start;
     gap: 6px;

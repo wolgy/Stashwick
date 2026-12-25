@@ -16,6 +16,7 @@
     "test": "bun run test:ui && bun run test:rust",
     "test:ui": "bun test tests/",
     "test:rust": "cd src-tauri && cargo test --lib",
+    "check:layout": "bun scripts/layout/check.ts",
     "format": "prettier --write 'src/**/*.{ts,svelte,css}' 'tests/**/*.ts' && cd src-tauri && cargo fmt",
     "format:check": "prettier --check 'src/**/*.{ts,svelte,css}' 'tests/**/*.ts' && cd src-tauri && cargo fmt --check"
   },

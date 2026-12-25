@@ -102,6 +102,8 @@ body {
   user-select: none;
   -webkit-user-select: none;
   cursor: default;
+  /* a branch or file name without a space breaks rather than run out of its box */
+  overflow-wrap: break-word;
 }
 input,
 textarea,

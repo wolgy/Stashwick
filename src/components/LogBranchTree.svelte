@@ -27,7 +27,7 @@
 
   /** how much further in a folder's branches start (px) */
   const DIR_INDENT = 14
-  const tree = resizable('log.tree', 220, 140, 500)
+  const tree = resizable('log.tree', 220, 140, 500, { leave: 330 })
 
   let treeFilter = $state('')
   let collapsed = $state<Record<string, boolean>>({ tags: true })

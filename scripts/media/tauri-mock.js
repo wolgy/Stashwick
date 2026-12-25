@@ -2,9 +2,9 @@
 // app's `invoke` goes to the IPC bridge (src-tauri/src/bridge.rs), which runs the real commands on
 // a real repository. What only the app's window or the OS can answer (its config, events, dialogs,
 // the clipboard, opening a browser or an editor) is answered here. window.__MEDIA__ is set before:
-// { bridge: 'http://127.0.0.1:7091', config: {...} }.
+// { bridge: 'http://127.0.0.1:7091', config: {...}, folder: what the folder picker answers }.
 ;(() => {
-  const { bridge, config } = window.__MEDIA__
+  const { bridge, config, folder = null } = window.__MEDIA__
   const local = {
     load_config: () => config,
     save_config: () => null,
@@ -18,6 +18,7 @@
     open_in_editor: () => null,
     open_in_terminal: () => null,
     install_cli: () => null,
+    'plugin:dialog|open': () => folder,
   }
   // the event, window, dialog and clipboard plugins: nothing to do without a window
   const plugin = (cmd) => (cmd === 'plugin:event|listen' ? ++listenerId : null)
