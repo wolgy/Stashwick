@@ -191,9 +191,11 @@ export async function updateFromBase(path: string) {
     (x) => (rebase ? api.rebase(x, base) : api.merge(x, base)),
     { repo: path, success: t('actions.updatedFrom', { branch, upstream: base }) },
   )
-  if (done !== undefined || samePath(path, repo() ?? '')) return
+  if (done !== undefined) return
   const stopped = await api.status(path).catch(() => null)
-  if (stopped?.state.kind) await showCheckout(path)
+  if (!stopped?.state.kind) return
+  app.worktreesOpen = false // started from the Worktrees panel, which covers the banner
+  if (!samePath(path, repo() ?? '')) await showCheckout(path)
 }
 
 /** Show the checkout at `path` in the Commit tab: its changes, and the banner of a merge or rebase it is in. */
@@ -288,6 +290,7 @@ async function finishRefused(path: string, p: FinishPlan, reasons: string[]) {
  * The main worktree (Finish Branch) is switched to the target instead of removed.
  */
 export async function finishWorktree(path: string) {
+  app.worktreesOpen = false
   const options = await askFinishOptions(path)
   const choice = options && (await confirmFinish(path, options))
   if (!choice) return
