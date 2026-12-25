@@ -45,7 +45,7 @@ function cutName(at: Element | null, titled: Element | null) {
   return null
 }
 
-/** What the tooltip says: the title, after the cut-off name unless it has it (but for a sign like ⎇ before it). */
+/** What the tooltip says: the title, after the cut-off name unless it has it (but for a sign like ◆ before it). */
 function content() {
   const name = cut.replace(/^[^\p{L}\p{N}]+/u, '')
   return !name || plain(text).includes(name) ? text : text ? `${cut}\n${text}` : cut

@@ -93,10 +93,13 @@
             <b class="ellipsis">{repoName(w.path)}</b>
             {#if w.main}<span class="tag">{t('panels.tagMain')}</span>{/if}
             {#if w.current}<span class="tag on">{t('panels.tagCurrent')}</span>{/if}
-            {#if w.locked !== null}<span class="tag warn" title={w.locked || t('panels.tagLocked')}>🔒 {t('panels.tagLocked')}</span>{/if}
+            {#if w.locked !== null}<span class="tag warn" title={w.locked || t('panels.tagLocked')}>
+                <Icon name="lock" inline />
+                {t('panels.tagLocked')}
+              </span>{/if}
             {#if w.prunable !== null}<span class="tag bad" title={w.prunable}>{t('panels.tagMissing')}</span>{/if}
             <span class="mono branch ellipsis">
-              {#if w.bare}{t('panels.bare')}{:else if w.branch}⎇ {w.branch}{:else}{t('panels.detachedAt', {
+              {#if w.bare}{t('panels.bare')}{:else if w.branch}<Icon name="branch" inline /> {w.branch}{:else}{t('panels.detachedAt', {
                   hash: w.head ? short(w.head) : '',
                 })}{/if}
             </span>

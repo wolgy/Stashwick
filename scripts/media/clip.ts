@@ -11,6 +11,7 @@ import { writeFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Commit } from '../../src/lib/bindings/Commit'
 import type { CompareFiles } from '../../src/lib/bindings/CompareFiles'
+import { icons, type IconName } from '../../src/lib/icons'
 import { call, gitRepo as repo, mediaDir, out, startBridge } from './common'
 
 const worktree = join(mediaDir, 'git-doc-push')
@@ -41,6 +42,11 @@ const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
 /** cut `s` to about `px` wide at 13 px (an average glyph is ~6.8 px; the picture has no text metrics) */
 const fit = (s: string, px: number) => (s.length * 6.8 <= px ? s : s.slice(0, Math.max(1, Math.floor(px / 6.8) - 1)) + '…')
 const text = (x: number, y: number, s: string, attrs = '') => `<text x="${x}" y="${y}" ${attrs}>${esc(s)}</text>`
+
+/** a text after an icon of the app */
+const iconText = (x: number, y: number, name: IconName, color: string, s: string, attrs: string) =>
+  `<path transform="translate(${x} ${y - 11.5}) scale(.6)" d="${icons[name].join('')}" fill="none" stroke="${color}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>` +
+  text(x + 18, y, s, attrs)
 
 // ───── animation: keyframes over the loop, as CSS ─────
 const css: string[] = []
@@ -81,7 +87,7 @@ const T = {
 const ROW_H = 46
 function sidebar(): string {
   const repoRow = (y: number, name: string, br: string, attrs = '') =>
-    `<g ${attrs}>${text(18, y + 18, name, `font-weight="500" fill="${theme.fg}"`)}${text(18, y + 36, '⎇ ' + br, `font-family="${MONO}" font-size="11.5" fill="${theme.fg2}"`)}</g>`
+    `<g ${attrs}>${text(18, y + 18, name, `font-weight="500" fill="${theme.fg}"`)}${iconText(18, y + 36, 'branch', theme.fg2, br, `font-family="${MONO}" font-size="11.5" fill="${theme.fg2}"`)}</g>`
   const head =
     text(18, 28, 'WORKSPACE', `font-size="10.5" letter-spacing=".6" fill="${theme.fg3}"`) +
     text(18, 48, 'Open source', `font-weight="600" fill="${theme.fg}"`)
@@ -99,8 +105,8 @@ function sidebar(): string {
     T.created,
     T.done + 2,
     `<rect class="${shown(T.review, T.done)}" x="6" y="${y0 + ROW_H}" width="${SIDE - 12}" height="${ROW_H - 4}" rx="5" fill="${theme.sel}"/>` +
-      text(30, y0 + ROW_H + 18, '⧉ git-doc-push', `fill="${theme.fg}"`) +
-      text(30, y0 + ROW_H + 36, '⎇ ' + fit(branch, 120), `font-family="${MONO}" font-size="11.5" fill="${theme.fg2}"`) +
+      iconText(30, y0 + ROW_H + 18, 'worktree', theme.accent, 'git-doc-push', `fill="${theme.fg}"`) +
+      iconText(30, y0 + ROW_H + 36, 'branch', theme.fg2, fit(branch, 120), `font-family="${MONO}" font-size="11.5" fill="${theme.fg2}"`) +
       text(SIDE - 34, y0 + ROW_H + 36, '↑4', `font-size="11.5" fill="${theme.accent}"`),
   )
   const gitSel = `<rect class="${animate([
@@ -132,7 +138,7 @@ function sidebar(): string {
 const X = SIDE + 20
 const tabs = (repoName: string, br: string, active: string) =>
   text(X, 28, repoName, `font-weight="600" fill="${theme.fg}"`) +
-  text(X + 120, 28, '⎇ ' + fit(br, 220), `font-family="${MONO}" font-size="12" fill="${theme.fg2}"`) +
+  iconText(X + 120, 28, 'branch', theme.fg2, fit(br, 220), `font-family="${MONO}" font-size="12" fill="${theme.fg2}"`) +
   ['Commit', 'Log', 'Review', 'Finish…']
     .map((t, i) => {
       const x = X + 400 + i * 78

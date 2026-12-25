@@ -1,5 +1,6 @@
 <script lang="ts" module>
   import type { RefKind } from '../lib/api'
+  import { icons } from '../lib/icons'
 
   /** the colour of each kind of ref (the same as the `.ref` labels in app.css); the current branch is HEAD's */
   const COLOR: Record<RefKind | 'current', string> = {
@@ -9,9 +10,7 @@
     remote: '#9876aa',
     tag: '#56a8f5',
   }
-  /** a tag outline on a 24×24 grid, its hole at the top right and its point at the bottom left (as IntelliJ IDEA's) */
-  const TAG = 'M13 3h7a1 1 0 0 1 1 1v7l-9.5 9.5a1.5 1.5 0 0 1-2.1 0l-5.9-5.9a1.5 1.5 0 0 1 0-2.1Z'
-  const HOLE = 'M18 7.5a1.5 1.5 0 1 1-3 0a1.5 1.5 0 1 1 3 0Z'
+  const [TAG, HOLE] = icons.tag
   /** how far (grid units) each tag of a stack sits from the next; most tags a stack draws */
   const STEP = 7
   const MOST = 5

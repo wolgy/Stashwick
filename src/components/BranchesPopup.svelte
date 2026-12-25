@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from './Icon.svelte'
   import { app, showMenu, copyName } from '../lib/store.svelte'
   import type { BranchInfo } from '../lib/api'
   import { newBranch, checkoutRevision, checkout, checkoutTag, otherWorktree, compareBranches } from '../lib/actions'
@@ -67,7 +68,8 @@
             newBranch()
           }}
         >
-          ＋ {t('refs.newBranch')}
+          <Icon name="plus" inline />
+          {t('refs.newBranch')}
         </button>
         <button
           class="item act"
@@ -76,7 +78,8 @@
             checkoutRevision()
           }}
         >
-          ⎋ {t('refs.checkoutTagOrRevision')}
+          <Icon name="tag" inline />
+          {t('refs.checkoutTagOrRevision')}
         </button>
         <button
           class="item act"
@@ -85,7 +88,8 @@
             compareBranches()
           }}
         >
-          ⇄ {t('refs.compareBranches')}
+          <Icon name="swap" inline />
+          {t('refs.compareBranches')}
         </button>
         <button
           class="item act"
@@ -94,7 +98,8 @@
             newWorktree()
           }}
         >
-          ⧉ {t('refs.newWorktree')}
+          <Icon name="worktree" inline />
+          {t('refs.newWorktree')}
         </button>
         <button
           class="item act"
@@ -103,7 +108,8 @@
             app.worktreesOpen = true
           }}
         >
-          ⧉ {t('refs.manageWorktrees')}
+          <Icon name="worktree" inline />
+          {t('refs.manageWorktrees')}
         </button>
         <button
           class="item act"
@@ -112,7 +118,8 @@
             app.remotesOpen = true
           }}
         >
-          ⇅ {t('refs.manageRemotes')}
+          <Icon name="remote" inline />
+          {t('refs.manageRemotes')}
         </button>
       {/if}
       {#if locals.length}<div class="section-title">{t('refs.local')}</div>{/if}
@@ -121,7 +128,8 @@
           <span class="star">{b.current ? '◆' : ''}</span>
           <span class="name ellipsis grow" class:cur={b.current}>{b.name}</span>
           {#if otherWorktree(b)}<span class="ab" title={t('refs.checkedOutInWorktree', { worktree: b.worktree ?? '' })}>
-              ⧉ {t('refs.worktree')}
+              <Icon name="worktree" inline />
+              {t('refs.worktree')}
             </span>{/if}
           {#if b.ahead}<span class="ab">↑{b.ahead}</span>{/if}
           {#if b.behind}<span class="ab">↓{b.behind}</span>{/if}

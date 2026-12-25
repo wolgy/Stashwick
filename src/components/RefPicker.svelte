@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Caret from './Caret.svelte'
   import { tick } from 'svelte'
   import { app } from '../lib/store.svelte'
   import { fuzzyMatch, filterRefs, listNav, revLabel } from '../lib/ui'
@@ -88,7 +89,7 @@
   >
     <span class="dim">{prefix}</span>
     <span class="ellipsis mono">{revLabel(value)}</span>
-    <span class="dim">▾</span>
+    <Caret />
   </button>
   {#if open}
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->

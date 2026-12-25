@@ -171,7 +171,7 @@
           onkeydown={(e) => subItemKey(e, depth, it)}
         >
           <span class="grow">{it.label}</span>
-          <span class="arrow">▸</span>
+          <span class="arrow"><Icon name="next" inline /></span>
         </button>
         {#if open}
           <!-- svelte-ignore a11y_no_static_element_interactions -->

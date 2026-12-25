@@ -36,6 +36,7 @@
   import { resizable } from './lib/resizable.svelte'
   import { newest } from './lib/newest'
   import Icon from './components/Icon.svelte'
+  import Caret from './components/Caret.svelte'
   import Sidebar from './components/Sidebar.svelte'
   import CommitView from './components/CommitView.svelte'
   import LogView from './components/LogView.svelte'
@@ -236,18 +237,18 @@
           onclick={() => (app.worktreesOpen = true)}
           title={`${app.config.activeRepo}\n${t('app.worktreesTitle')}`}
         >
-          <span class="ellipsis">⧉ {repoName(app.config.activeRepo)}</span>
-          <span class="dim">▾</span>
+          <span class="ellipsis"><Icon name="worktree" inline /> {repoName(app.config.activeRepo)}</span>
+          <Caret />
         </button>
         <button
           class="branch-btn"
           onclick={() => (app.branchesOpen = !app.branchesOpen)}
           title={t('app.branchesTitle', { shortcut: `${modLabel}B` })}
         >
-          <span class="mono">⎇ {headLabel(st?.branch, st?.head)}</span>
+          <span class="mono"><Icon name="branch" inline /> {headLabel(st?.branch, st?.head)}</span>
           {#if st?.ahead}<span class="ab">↑{st.ahead}</span>{/if}
           {#if st?.behind}<span class="ab">↓{st.behind}</span>{/if}
-          <span class="dim">▾</span>
+          <Caret />
         </button>
 
         <div class="tabs">
@@ -321,7 +322,7 @@
         {#if compact < 2}
           <span class="vsep"></span>
           <button class="flat" disabled={!!app.busy} onclick={fetchAll} title={t('app.fetchTitle')}>
-            ⇣{compact ? '' : ` ${t('app.fetch')}`}
+            <Icon name="fetch" inline={!compact} />{compact ? '' : ` ${t('app.fetch')}`}
           </button>
           <button
             class="flat"
@@ -333,7 +334,7 @@
             }}
             title={t('app.pullTitle', { shortcut: `${modLabel}T` })}
           >
-            ⤓{compact ? '' : ` ${t('app.pull')}`}
+            <Icon name="pull" inline={!compact} />{compact ? '' : ` ${t('app.pull')}`}
           </button>
           <button
             class="flat"
@@ -341,7 +342,7 @@
             onclick={() => pushDialog()}
             title={t('app.pushTitle', { shortcut: `${modLabel}Shift+K` })}
           >
-            ⤒{compact ? '' : ` ${t('app.push')}`}
+            <Icon name="push" inline={!compact} />{compact ? '' : ` ${t('app.push')}`}
           </button>
         {/if}
         <span class="vsep"></span>
@@ -410,14 +411,13 @@
       {/if}
     {/snippet}
     <footer class="statusbar row">
-      {#if app.busy}<span class="spin">◐</span><span>{app.busy}…</span>{@render cancelButton(
+      {#if app.busy}<span class="spin"><Icon name="spinner" inline /></span><span>{app.busy}…</span>{@render cancelButton(
           app.busyCancel,
           app.busy,
         )}{:else if !app.bulk}<span class="dim">{t('app.ready')}</span>{/if}
-      {#if app.bulk}<span class="spin">◐</span><span>{app.bulk.title}… {app.bulk.done}/{app.bulk.total}</span>{@render cancelButton(
-          app.bulk.run,
-          app.bulk.title,
-        )}{/if}
+      {#if app.bulk}<span class="spin"><Icon name="spinner" inline /></span><span>
+          {app.bulk.title}… {app.bulk.done}/{app.bulk.total}
+        </span>{@render cancelButton(app.bulk.run, app.bulk.title)}{/if}
       <span class="grow"></span>
       {#if current?.upstream}<span class="dim ellipsis">
           {t(current.gone ? 'app.trackingGone' : 'app.tracking', { upstream: current.upstream })}
@@ -588,15 +588,6 @@
   .sb {
     font-size: 12px;
     padding: 0 6px;
-  }
-  .spin {
-    display: inline-block;
-    animation: spin 1s linear infinite;
-  }
-  @keyframes spin {
-    to {
-      transform: rotate(360deg);
-    }
   }
   .welcome h2 {
     margin: 0 0 8px;

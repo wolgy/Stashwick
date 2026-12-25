@@ -216,10 +216,12 @@
       </span>{/if}
     <!-- the whole workspace, also in a section's Overview (the section's header menu fetches or pulls just that section) -->
     <button class="flat" disabled={!!app.bulk || !ws.repos.length} onclick={() => fetchWorkspace()} title={t('overview.fetchAllTitle')}>
-      ⇣ {t('overview.fetchAll')}
+      <Icon name="fetch" inline />
+      {t('overview.fetchAll')}
     </button>
     <button class="flat" disabled={!!app.bulk || !ws.repos.length} onclick={() => pullWorkspace()} title={t('overview.pullAllTitle')}>
-      ⤓ {t('overview.pullAll')}
+      <Icon name="pull" inline />
+      {t('overview.pullAll')}
     </button>
     <button class="flat" onclick={reload} title={t('common.refresh')}><Icon name="refresh" /></button>
     <button class="flat" onclick={() => closeTab('overview')} title={t('common.close')}><Icon name="close" /></button>
@@ -230,7 +232,7 @@
       <thead>
         <tr>
           <th class="mark" title={t('overview.needsAttentionFirst')}>
-            <button class="flat" onclick={() => sortOn('attention')}>⚑{arrow('attention')}</button>
+            <button class="flat" onclick={() => sortOn('attention')}><Icon name="flag" inline />{arrow('attention')}</button>
           </th>
           <th><button class="flat" onclick={() => sortOn('name')}>{t('overview.colName')}{arrow('name')}</button></th>
           <th><button class="flat" onclick={() => sortOn('branch')}>{t('overview.colBranch')}{arrow('branch')}</button></th>
@@ -254,23 +256,25 @@
           >
             <td class="mark">
               {#if pending(r)}
-                <span class="spin" title="{app.bulk?.title}…">◐</span>
+                <span class="spin" title="{app.bulk?.title}…"><Icon name="spinner" inline /></span>
               {:else if r.level}
                 <span class="dot l{r.level}" title={r.reasons.join('\n')}>●</span>
               {/if}
             </td>
             <td class="name">
               <div class="row">
-                {#if r.linked}<span class="wt" title={t('overview.linkedWorktreeOf', { repo: repoName(r.main) })}>⧉</span>{/if}
+                {#if r.linked}<span class="wt" title={t('overview.linkedWorktreeOf', { repo: repoName(r.main) })}>
+                    <Icon name="worktree" inline />
+                  </span>{/if}
                 <span class="ellipsis" class:main={!r.linked}>{repoName(r.path)}</span>
                 {#if r.linked}<span class="dim small ellipsis">{repoName(r.main)}</span>{/if}
               </div>
             </td>
             <td class="branch">
               {#if s?.error}
-                <span class="err ellipsis">⚠ {s.error}</span>
+                <span class="err ellipsis"><Icon name="warning" inline /> {s.error}</span>
               {:else}
-                <span class="mono">⎇ {s?.branch ?? r.branch ?? '…'}</span>
+                <span class="mono"><Icon name="branch" inline /> {s?.branch ?? r.branch ?? '…'}</span>
                 {#if s?.upstream}<span class="dim small"> → {s.upstream}</span>
                 {:else if s && r.branch}<span class="dim small"> {t('overview.noUpstream')}</span>{/if}
               {/if}
@@ -474,14 +478,5 @@
   }
   .empty-row {
     padding: 14px;
-  }
-  .spin {
-    display: inline-block;
-    animation: spin 1s linear infinite;
-  }
-  @keyframes spin {
-    to {
-      transform: rotate(360deg);
-    }
   }
 </style>

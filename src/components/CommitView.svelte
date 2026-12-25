@@ -1,5 +1,7 @@
 <script lang="ts">
   import Icon from './Icon.svelte'
+  import Caret from './Caret.svelte'
+  import FolderLabel, { FOLDER_INDENT } from './FolderLabel.svelte'
   import { untrack } from 'svelte'
   import { api, noteDiff, type FileDiff, type FileStatus } from '../lib/api'
   import { workingFileSides } from '../lib/blameSides'
@@ -390,10 +392,12 @@
           disabled={!groups.changes.length && !groups.untracked.length}
           onclick={() => stage([...groups.changes, ...groups.untracked])}
         >
-          ＋ {t('commit.stageAll')}
+          <Icon name="plus" inline />
+          {t('commit.stageAll')}
         </button>
         <button class="icon" title={t('commit.unstageAllTip')} disabled={!groups.staged.length} onclick={() => unstage(groups.staged)}>
-          － {t('commit.unstageAll')}
+          <Icon name="minus" inline />
+          {t('commit.unstageAll')}
         </button>
         <span class="grow"></span>
         <button
@@ -402,7 +406,8 @@
           title={grouped ? t('commit.groupedByDirTip') : t('commit.groupByDirTip')}
           onclick={toggleGroupByDir}
         >
-          🗀 {t('commit.folders')}
+          <Icon name="folder" inline />
+          {t('commit.folders')}
         </button>
         <span class="dim small ellipsis">{t('common.files', { count: files.length })}</span>
       </div>
@@ -411,7 +416,7 @@
       {:else if !files.length}
         <div class="empty">
           <div>
-            <div style="font-size:28px">✓</div>
+            <div style="--icon-size:36px"><Icon name="check" /></div>
             {t('commit.workingTreeClean')}
           </div>
         </div>
@@ -425,7 +430,7 @@
             onclick={() => (collapsed[g] = !collapsed[g])}
             oncontextmenu={(e) => groupMenu(g, e)}
           >
-            <span class="caret">{collapsed[g] ? '▸' : '▾'}</span>
+            <Caret open={!collapsed[g]} />
             <span class="grow">{titles(g)} <span class="dim">{groups[g].length}</span></span>
             {#if g === 'staged'}
               <button
@@ -464,8 +469,7 @@
                   onclick={() => (collapsedDirs[row.key] = !collapsedDirs[row.key])}
                   oncontextmenu={(ev) => groupMenu(g, ev, es(), row.dir)}
                 >
-                  <span class="caret">{collapsedDirs[row.key] ? '▸' : '▾'}</span>
-                  <span class="ellipsis">🗀 {row.name}</span>
+                  <FolderLabel open={!collapsedDirs[row.key]} name={row.name} />
                   <span class="dim small grow">{row.count}</span>
                   <span class="acts">
                     {#if g === 'staged'}
@@ -511,7 +515,7 @@
                 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
                 <div
                   class="file row"
-                  style="padding-left:{24 + row.depth * 16 + (grouped ? 14 : 0)}px"
+                  style="padding-left:{24 + row.depth * 16 + (grouped ? FOLDER_INDENT : 0)}px"
                   class:sel={multi.has(k)}
                   class:focus={selectedKey === k}
                   data-key={k}
@@ -685,10 +689,6 @@
   }
   .group-head.conflict {
     color: var(--danger);
-  }
-  .caret {
-    width: 10px;
-    color: var(--fg3);
   }
   .group-head .icon {
     --icon-size: 14px;

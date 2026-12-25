@@ -170,9 +170,9 @@ button.flat:hover:not(:disabled) {
   background: var(--hover);
   border-color: transparent;
 }
-/* a toolbar button showing only an <Icon>: tighter padding, no line-height gap under the svg */
-button.flat:has(> .icon-svg:only-child),
-button.icon:has(> .icon-svg:only-child) {
+/* a toolbar button showing only an <Icon> (one beside text is inline): tighter padding, no line-height gap under the svg */
+button.flat:has(> .icon-svg:not(.inline)),
+button.icon:has(> .icon-svg:not(.inline)) {
   padding: 1px 4px;
   line-height: 0;
 }
@@ -233,6 +233,17 @@ button.icon:has(> .icon-svg:only-child) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* around <Icon name="spinner" />: something is running */
+.spin {
+  display: inline-flex;
+  vertical-align: middle;
+  animation: spin 1s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 .row {
   display: flex;
