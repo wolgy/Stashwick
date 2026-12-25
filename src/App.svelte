@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { onMount, untrack } from 'svelte'
+  import { onMount, tick, untrack } from 'svelte'
+  import { innerWidth } from 'svelte/reactivity/window'
   import { listen } from '@tauri-apps/api/event'
   import type { AskpassPrompt, RepoChanged, WatchFailure } from './lib/api'
   import { localizeDeep, t } from './lib/i18n'
@@ -33,6 +34,7 @@
   import { stateText } from './lib/stateLabels'
   import { requestCommitBoxFocus } from './lib/focus.svelte'
   import { resizable } from './lib/resizable.svelte'
+  import { newest } from './lib/newest'
   import Icon from './components/Icon.svelte'
   import Sidebar from './components/Sidebar.svelte'
   import CommitView from './components/CommitView.svelte'
@@ -46,7 +48,9 @@
   import InteractiveRebase from './components/InteractiveRebase.svelte'
   import WorkspaceOverview from './components/WorkspaceOverview.svelte'
 
-  const side = resizable('sidebar', 240, 170, 480)
+  /** what the sidebar leaves the rest of the window: the toolbar's least */
+  const MAIN_MIN = 600
+  const side = resizable('sidebar', 240, 170, () => Math.min(480, (innerWidth.current ?? Infinity) - MAIN_MIN))
 
   const st = $derived(app.status)
   const conflictCount = $derived(st?.files.filter((f) => f.conflict).length ?? 0)
@@ -83,16 +87,50 @@
     }
   })
 
+  let toolbar = $state<HTMLElement>()
   let toolbarW = $state(0)
-  /** too narrow for every button's word: Fetch, Pull and Push show their icons only, the rest go to a ⋯ menu */
-  const narrow = $derived(toolbarW > 0 && toolbarW < 900)
+  /**
+   * How much the toolbar leaves out for want of room. 1: Fetch, Pull and Push show their icons only, and
+   * Review, Finish, Stash and Stashes go to a ⋯ menu; 2: so do Fetch, Pull, Push and Refresh.
+   */
+  let compact = $state<0 | 1 | 2>(0)
+  const linked = $derived(!!app.config.activeRepo && !!app.summaries[app.config.activeRepo]?.linked)
+  const fitted = newest()
+  // As little as fits: tried from the fullest, before the browser paints. Under 900 px the names have
+  // more use of the room than the words.
+  /** whatever changes the least room the toolbar needs */
+  const needs = $derived([linked, !!app.annotate, !!app.compare, !!app.overview, changeCount, st?.ahead, st?.behind, t('app.fetch')].join())
+  $effect(() => {
+    const el = toolbar
+    const from = toolbarW < 900 ? 1 : 0
+    void needs
+    if (!el || !toolbarW) return
+    const isNewest = fitted.begin()
+    void (async () => {
+      for (const level of [0, 1, 2] as const) {
+        if (level < from) continue
+        compact = level
+        await tick()
+        if (!isNewest() || el.scrollWidth <= el.clientWidth) return
+      }
+    })()
+  })
   /** the toolbar's actions that have no room in a narrow window */
   function moreMenu(e: MouseEvent) {
     const r = app.config.activeRepo!
     showMenu(e, [
       { label: t('app.review'), action: () => reviewWorktree(r) },
-      ...(app.summaries[r]?.linked ? [{ label: t('app.finish'), disabled: !!app.busy, action: () => finishWorktree(r) }] : []),
+      ...(linked ? [{ label: t('app.finish'), disabled: !!app.busy, action: () => finishWorktree(r) }] : []),
       '-',
+      ...(compact === 2
+        ? ([
+            { label: t('app.fetch'), disabled: !!app.busy, action: () => fetchAll() },
+            { label: t('app.pull'), shortcut: `${modLabel}T`, disabled: !!app.busy, action: () => pull() },
+            { label: t('app.push'), shortcut: `${modLabel}Shift+K`, disabled: !!app.busy, action: () => pushDialog() },
+            { label: t('common.refresh'), shortcut: 'F5', action: () => refreshAll(true) },
+            '-',
+          ] as const)
+        : []),
       { label: t('app.stash'), disabled: !!app.busy, action: () => stashChanges() },
       { label: t('app.stashes'), action: () => (app.stashOpen = true) },
     ])
@@ -177,7 +215,7 @@
         </div>
       </div>
     {:else}
-      <header class="toolbar row" class:narrow bind:clientWidth={toolbarW}>
+      <header class="toolbar row" class:narrow={compact > 0} bind:this={toolbar} bind:clientWidth={toolbarW}>
         <button
           class="branch-btn"
           onclick={() => (app.worktreesOpen = true)}
@@ -250,11 +288,11 @@
 
         <span class="grow"></span>
 
-        {#if !narrow}
+        {#if !compact}
           <button class="flat" onclick={() => app.config.activeRepo && reviewWorktree(app.config.activeRepo)} title={t('app.reviewTitle')}>
             {t('app.review')}
           </button>
-          {#if app.config.activeRepo && app.summaries[app.config.activeRepo]?.linked}
+          {#if linked}
             <button
               class="flat"
               disabled={!!app.busy}
@@ -265,39 +303,43 @@
             </button>
           {/if}
         {/if}
+        {#if compact < 2}
+          <span class="vsep"></span>
+          <button class="flat" disabled={!!app.busy} onclick={fetchAll} title={t('app.fetchTitle')}>
+            ⇣{compact ? '' : ` ${t('app.fetch')}`}
+          </button>
+          <button
+            class="flat"
+            disabled={!!app.busy}
+            onclick={pull}
+            oncontextmenu={(e) => {
+              e.preventDefault()
+              pullDialog()
+            }}
+            title={t('app.pullTitle', { shortcut: `${modLabel}T` })}
+          >
+            ⤓{compact ? '' : ` ${t('app.pull')}`}
+          </button>
+          <button
+            class="flat"
+            disabled={!!app.busy}
+            onclick={() => pushDialog()}
+            title={t('app.pushTitle', { shortcut: `${modLabel}Shift+K` })}
+          >
+            ⤒{compact ? '' : ` ${t('app.push')}`}
+          </button>
+        {/if}
         <span class="vsep"></span>
-        <button class="flat" disabled={!!app.busy} onclick={fetchAll} title={t('app.fetchTitle')}>
-          ⇣{narrow ? '' : ` ${t('app.fetch')}`}
-        </button>
-        <button
-          class="flat"
-          disabled={!!app.busy}
-          onclick={pull}
-          oncontextmenu={(e) => {
-            e.preventDefault()
-            pullDialog()
-          }}
-          title={t('app.pullTitle', { shortcut: `${modLabel}T` })}
-        >
-          ⤓{narrow ? '' : ` ${t('app.pull')}`}
-        </button>
-        <button
-          class="flat"
-          disabled={!!app.busy}
-          onclick={() => pushDialog()}
-          title={t('app.pushTitle', { shortcut: `${modLabel}Shift+K` })}
-        >
-          ⤒{narrow ? '' : ` ${t('app.push')}`}
-        </button>
-        <span class="vsep"></span>
-        {#if narrow}
+        {#if compact}
           <button class="flat" onclick={moreMenu} title={t('panels.more')}><Icon name="more" /></button>
         {:else}
           <button class="flat" disabled={!!app.busy} onclick={stashChanges} title={t('app.stashTitle')}>{t('app.stash')}</button>
           <button class="flat" onclick={() => (app.stashOpen = true)} title={t('app.stashesTitle')}>{t('app.stashes')}</button>
           <span class="vsep"></span>
         {/if}
-        <button class="flat" onclick={() => refreshAll(true)} title={t('app.refreshTitle')}><Icon name="refresh" /></button>
+        {#if compact < 2}
+          <button class="flat" onclick={() => refreshAll(true)} title={t('app.refreshTitle')}><Icon name="refresh" /></button>
+        {/if}
         <button class="flat" onclick={() => (app.settingsOpen = true)} title={t('app.settings')}><Icon name="settings" /></button>
       </header>
 

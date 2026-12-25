@@ -169,6 +169,7 @@ button.icon:has(> .icon-svg:only-child) {
   color: var(--fg);
   font-size: 12px;
   white-space: pre-line;
+  overflow-wrap: anywhere;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
   pointer-events: none;
 }

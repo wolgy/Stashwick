@@ -69,9 +69,10 @@
 
   /**
    * Place a submenu when it appears: at its item's right, or its left when it goes past the right edge
-   * and less so there; then moved as far as needed to be inside the window. It is placed in the window,
-   * not in the menu it belongs to, which cuts off what is outside it when it scrolls. Focuses its first
-   * item when it was opened from the keyboard.
+   * and less so there; then moved as far as needed to be inside the window. Where that puts it over its
+   * item, it goes below or above it: it opens on hover, and the click on the item would run what is on top.
+   * It is placed in the window, not in the menu it belongs to, which cuts off what is outside it when it
+   * scrolls. Focuses its first item when it was opened from the keyboard.
    */
   function placeSub(sub: HTMLElement) {
     const W = window.innerWidth
@@ -80,8 +81,18 @@
     const item = sub.parentElement!.getBoundingClientRect()
     const left = item.left - r.width
     const x = item.right + r.width > W - 4 && 4 - left < item.right + r.width - (W - 4) ? left : item.right
-    sub.style.left = `${Math.max(4, Math.min(x, W - 4 - r.width))}px`
-    sub.style.top = `${Math.max(4, Math.min(item.top - 5, H - 4 - r.height))}px`
+    const inside = Math.max(4, Math.min(x, W - 4 - r.width))
+    let top = Math.max(4, Math.min(item.top - 5, H - 4 - r.height))
+    if (inside < item.right && inside + r.width > item.left) {
+      const below = H - 4 - item.bottom
+      const above = item.top - 4
+      const under = r.height <= below || below >= above
+      const height = Math.min(r.height, under ? below : above)
+      sub.style.maxHeight = `${height}px`
+      top = under ? item.bottom : item.top - height
+    }
+    sub.style.left = `${inside}px`
+    sub.style.top = `${top}px`
     if (sub.parentElement!.contains(document.activeElement)) focusFirst(sub)
   }
   const focusFirst = (sub: Element | null) => sub?.querySelector<HTMLElement>('.item:not(:disabled)')?.focus()
@@ -404,17 +415,21 @@
   }
   .toasts {
     position: fixed;
-    right: 14px;
-    bottom: 34px;
+    right: 0;
+    bottom: 8px;
+    /* room for the toasts' shadows, which the scroll container would clip; clicks go through it */
+    padding: 10px 14px 26px 20px;
+    pointer-events: none;
     z-index: 100;
     display: flex;
     flex-direction: column-reverse;
     gap: 8px;
-    max-width: 440px;
-    max-height: calc(100vh - 42px);
+    max-width: 474px;
+    max-height: calc(100vh - 8px);
     overflow-y: auto;
   }
   .toast {
+    pointer-events: auto;
     flex: none;
     display: flex;
     align-items: flex-start;

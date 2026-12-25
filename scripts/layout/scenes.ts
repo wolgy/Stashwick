@@ -13,8 +13,8 @@ export interface AppModules {
   t: typeof import('../../src/lib/i18n').t
   /** right-click (or, with `left`, click) the first element matching the selector */
   menu: (selector: string, left?: boolean) => void
-  /** click the open menu's item with this translated text, or its n-th */
-  item: (key: string | number) => void
+  /** click the open menu's item with this translated text */
+  item: (key: string) => void
   /** a branch or tag of the open repository */
   ref: (name: string, kind?: 'local' | 'remote' | 'tag') => import('../../src/lib/api').BranchInfo
   /** show the commit a branch is on in the Log, and wait until it is selected and stays so */
@@ -124,6 +124,28 @@ export const scenes: Scene[] = [
       m.store.app.view = 'overview'
     },
     wait: '.overview tbody tr',
+    check: '.app',
+  },
+  {
+    name: 'view: every tab open',
+    // a linked worktree: with the Finish button too
+    open: async (m, a) => {
+      await m.store.setActiveRepo(a.finishable)
+      const s = await m.api.status(a.big)
+      m.actions.annotate(s.files.find((f) => f.path.endsWith('.java'))!.path)
+      m.store.app.overview = true
+      m.actions.compareWithWorkingTree(a.otherBranch)
+    },
+    wait: '.tabs .ann ~ .ann ~ .ann',
+    check: '.app',
+  },
+  {
+    name: 'view: commit, a line selected',
+    open: async (m) => {
+      await m.until('.diffview .select-row')
+      document.querySelector('.diffview .gut.mark')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+    },
+    wait: '.select-row.on',
     check: '.app',
   },
   { name: 'view: stopped merge', repo: conflicted, wait: '.banner', check: '.app' },

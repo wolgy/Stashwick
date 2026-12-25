@@ -25,7 +25,10 @@ export function resizable(
       onStart: () => (start = clamp(size)),
       onDelta: (dx: number, dy: number) => {
         const d = axis === 'x' ? dx : dy
-        size = clamp(start + (invert ? -d : d))
+        const n = clamp(start + (invert ? -d : d))
+        // against its limit nothing moves: a larger size kept for a larger window stays
+        if (n === clamp(size)) return
+        size = n
         store.set(size)
       },
     },

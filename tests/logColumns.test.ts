@@ -43,6 +43,9 @@ test('the panel is shared so nothing overlaps', () => {
   assert.equal(date, want.date)
   // the hash left out (0) takes no room
   assert.equal(fitLayout(500, 260, { ...want, hash: 0 }).cols.hash, 0)
+  // a hash dragged wide gives that back before the others shrink
+  assert.deepEqual(fitLayout(600, 60, { ...want, hash: 400 }).cols, { ...want, hash: 600 - 38 - 150 - 60 - 270 })
+  assert.equal(fitLayout(500, 260, { ...want, hash: 400 }).cols.hash, 70)
   // very narrow: every column keeps a sliver, the graph its minimum
   const tiny = fitLayout(100, 260, want)
   assert.equal(tiny.graph, 40)

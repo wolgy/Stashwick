@@ -433,16 +433,6 @@
     {#if diff && !diff.binary && !diff.tooLarge}
       <span class="add">+{stats.a}</span><span class="del">−{stats.d}</span>
     {/if}
-    {#if selectable && selected.size}
-      <span class="muted">{t('diff.linesSelected', { count: selected.size })}</span>
-      {#if mode === 'unstaged'}
-        <button class="primary" onclick={() => onApply?.('stage', selection())}>{t('diff.stageSelected')}</button>
-        <button onclick={() => onApply?.('discard', selection())}>{t('diff.rollbackSelected')}</button>
-      {:else}
-        <button class="primary" onclick={() => onApply?.('unstage', selection())}>{t('diff.unstageSelected')}</button>
-      {/if}
-      <button class="flat" onclick={() => (selected = new Set())}>{t('diff.clear')}</button>
-    {/if}
     {#if annNote}
       <span class="dim ellipsis ann-note" title={annNote}>{annNote}</span>
     {/if}
@@ -506,11 +496,23 @@
             : t('diff.noContentChanges')}
       </div>
     {:else}
-      <!-- at the top, where it is seen before scrolling. Once lines are selected it is hidden (the
-           bar then holds the buttons it speaks of) but keeps its place: if the lines moved up under
-           the mouse on the press that selects the first one, a drag would start on the next line -->
+      <!-- at the top, where it is seen before scrolling. Once lines are selected, their buttons take the
+           tip's place and stay in view. Both always have their space: if the lines moved under the mouse
+           on the press that selects the first one, a drag would start on another line -->
       {#if selectable}
-        <div class="select-tip dim" class:off={selected.size > 0}>{t('diff.selectTip')}</div>
+        <div class="select-row" class:on={selected.size > 0}>
+          <div class="dim tip-text">{t('diff.selectTip')}</div>
+          <div class="acts">
+            <span class="muted">{t('diff.linesSelected', { count: selected.size })}</span>
+            {#if mode === 'unstaged'}
+              <button class="primary small" onclick={() => onApply?.('stage', selection())}>{t('diff.stageSelected')}</button>
+              <button class="small" onclick={() => onApply?.('discard', selection())}>{t('diff.rollbackSelected')}</button>
+            {:else}
+              <button class="primary small" onclick={() => onApply?.('unstage', selection())}>{t('diff.unstageSelected')}</button>
+            {/if}
+            <button class="flat small" onclick={() => (selected = new Set())}>{t('diff.clear')}</button>
+          </div>
+        </div>
       {/if}
       {#each diff.hunks as h, hi}
         {@const gap = drawn.gaps[hi]}
@@ -837,16 +839,32 @@
   .empty-cell {
     background: repeating-linear-gradient(135deg, transparent 0 4px, var(--border) 4px 5px);
   }
-  .select-tip {
+  .select-row {
+    display: grid;
+    align-items: center;
     font-family: var(--ui);
     font-size: 11.5px;
     padding: 4px 10px;
-    position: sticky;
-    left: 0;
     user-select: none;
   }
-  .select-tip.off {
+  .select-row > * {
+    grid-area: 1 / 1;
+  }
+  .select-row .acts {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+  }
+  .select-row:not(.on) .acts,
+  .select-row.on .tip-text {
     visibility: hidden;
+  }
+  .select-row.on {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: var(--panel);
   }
   /* changed images: the versions side by side, each scaled down to fit its half, never up */
   .images {

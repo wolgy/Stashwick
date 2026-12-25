@@ -32,6 +32,9 @@ const runs = selfTest
       { name: 'smallest-de', size: small, language: 'de' },
     ]
 
+if (process.argv.includes('--only') && !scenes.some((s) => only && s.name.includes(only)))
+  throw new Error(`--only ${only ?? ''}: no scene has this in its name (see scenes.ts)`)
+
 makeRepos()
 const devUrl = 'http://localhost:5199'
 const out = join(layoutDir, 'out')
