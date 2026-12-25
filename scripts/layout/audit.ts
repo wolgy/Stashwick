@@ -2,10 +2,9 @@
 
 export interface Finding {
   /** cut: a control that can't be reached or is partly cut off. covered: something lies over a control.
-   * outside: text painted past its dialog, menu or panel. clipped: text cut without an ellipsis.
-   * Notes, for a person to judge: hidden: text cut with an ellipsis and no tooltip with the rest.
-   * sideways: a list or form that scrolls sideways. */
-  kind: 'cut' | 'covered' | 'outside' | 'clipped' | 'hidden' | 'sideways'
+   * outside: text painted past its dialog, menu or panel. clipped: text cut with nothing to show the rest.
+   * A note, for a person to judge: sideways: a list or form that scrolls sideways. */
+  kind: 'cut' | 'covered' | 'outside' | 'clipped' | 'sideways'
   /** the element, as tag.class within its parent */
   where: string
   text: string
@@ -78,6 +77,8 @@ export function audit(selector: string): Finding[] {
     return { l: Math.max(l, 0), t: Math.max(t, 0), r: Math.min(r, innerWidth), b: Math.min(bt, innerHeight) }
   }
 
+  /** text cut here shows whole as a tooltip: lib/tooltip.ts does it for an ellipsis, a title for one that fades out */
+  const whole = (p: Element) => style(p).textOverflow === 'ellipsis' || (style(p).maskImage !== 'none' && !!p.closest('[title]'))
   const clips = (p: Element) => style(p).overflowX !== 'visible' || style(p).overflowY !== 'visible'
   const seenHeight = (b: Box, by: Element[]) => {
     const see = reachable(b, by)
@@ -154,9 +155,7 @@ export function audit(selector: string): Finding[] {
           // code is meant to scroll sideways
           if (!s.fontFamily.includes('mono') && !e.closest('.mono, pre, table'))
             add('sideways', cutBy, node.data, `${cutBy.scrollWidth} px in ${cutBy.clientWidth}`)
-        } else if (s.textOverflow !== 'ellipsis') add('clipped', e, node.data, `cut by ${name(cutBy)}`)
-        // a title, here or around it, or one set when the pointer comes (.subject in the Log)
-        else if (!e.closest('[title]') && !e.closest('.crow')) add('hidden', e, node.data, 'no tooltip')
+        } else if (!whole(cutBy)) add('clipped', e, node.data, `cut by ${name(cutBy)}`)
       } else if (!cutBy && (b.r > surface.r + SLACK || b.l < surface.l - SLACK)) {
         add('outside', e, node.data, `${Math.round(Math.max(b.r - surface.r, surface.l - b.l))} px past ${name(root)}`)
       }
