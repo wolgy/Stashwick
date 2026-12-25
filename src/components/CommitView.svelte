@@ -137,9 +137,10 @@
     }
     const ignoreSpace = app.config.settings.ignoreWhitespace
     const key = `${r}\0${entryKey(e)}\0${e.f.index}${e.f.worktree}\0${e.f.origPath ?? ''}\0${ignoreSpace}`
+    // `diff` untracked: this sets it, and would run again for its own answer (a conflict's note without end)
     if (
       key === diffKey &&
-      diff &&
+      untrack(() => diff) &&
       !maybeChanged(
         untrack(() => app.statusFiles),
         e.f.path,
