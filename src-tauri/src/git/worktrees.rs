@@ -106,7 +106,12 @@ pub fn worktree_add(repo: &Path, path: &str, mode: WorktreeMode, branch: &str, s
         not_option("branch", branch)?;
     }
     match mode {
-        WorktreeMode::New => run_op(repo, &["worktree", "add", "-b", branch, path, start]),
+        WorktreeMode::New => {
+            let mut args = vec!["worktree", "add"];
+            args.extend(no_track(repo, branch, start));
+            args.extend(["-b", branch, path, start]);
+            run_op(repo, &args)
+        }
         WorktreeMode::Remote => run_op(repo, &["worktree", "add", "--track", "-b", branch, path, start]),
         WorktreeMode::Existing => run_op(repo, &["worktree", "add", path, branch]),
         WorktreeMode::Detached => run_op(repo, &["worktree", "add", "--detach", path, start]),

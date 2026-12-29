@@ -334,10 +334,28 @@ pub fn checkout_carry(repo: &Path, name: &str, kind: CheckoutKind, carry: bool) 
     }
 }
 
+/// `--no-track` for a new branch `name` that starts at a remote branch of another name. By default
+/// git makes that one its upstream, and a push of `feat` made from `origin/main` then goes to `main`
+/// (push_target). Without an upstream, the first push publishes `feat`. From any other start, and for
+/// a remote branch of the same name, git's own default and settings decide.
+pub(super) fn no_track(repo: &Path, name: &str, start: &str) -> Option<&'static str> {
+    let full = run_s(repo, &["rev-parse", "-q", "--verify", "--symbolic-full-name", start]).ok()?;
+    let (_, branch) = split_remote_ref(repo, full.trim().strip_prefix("refs/remotes/")?).ok()?;
+    (branch != name).then_some("--no-track")
+}
+
+/// Create branch `name` at `start` (empty: HEAD); see no_track for its upstream.
 pub fn create_branch(repo: &Path, name: &str, start: &str, do_checkout: bool) -> R<String> {
     not_option("branch name", name)?;
     let start = if start.is_empty() { "HEAD" } else { not_option("start point", start)? };
-    if do_checkout { run_checkout(repo, || run_op(repo, &["checkout", "-b", name, start])) } else { run_op(repo, &["branch", name, start]) }
+    let mut args = if do_checkout { vec!["checkout"] } else { vec!["branch"] };
+    args.extend(no_track(repo, name, start));
+    if do_checkout {
+        args.extend(["-b", name, start]);
+        return run_checkout(repo, || run_op(repo, &args));
+    }
+    args.extend([name, start]);
+    run_op(repo, &args)
 }
 
 pub fn delete_branch(repo: &Path, name: &str, kind: BranchScope, force: bool) -> R<String> {
@@ -662,6 +680,36 @@ mod tests {
         assert_eq!(current_branch(&d).as_deref(), Some("new"));
         // a checkout that didn't switch still fails
         assert!(checkout(&d, "no-such-branch", CheckoutKind::Local).is_err());
+    }
+
+    /// A branch made from `origin/main` is pushed to a branch of its own, not to `main`; one made from
+    /// the remote branch of its own name tracks it.
+    #[test]
+    fn a_new_branch_does_not_track_a_remote_branch_of_another_name() {
+        let up = TempDir::bare("new-branch-up");
+        let d = TempDir::repo("new-branch");
+        // git's default, whatever this computer's settings say
+        sh(&d, &["config", "branch.autoSetupMerge", "true"]);
+        sh(&d, &["remote", "add", "origin", &up.text()]);
+        commit_with(&d, &[("a", "a\n")], "init");
+        sh(&d, &["push", "-q", "origin", "main", "main:refs/heads/same"]);
+        let main = rev(&up, "main");
+        let upstream = |b: &str| branch_config(&d, b, "merge");
+
+        create_branch(&d, "same", "origin/same", false).unwrap();
+        assert_eq!(upstream("same").as_deref(), Some("refs/heads/same"));
+        create_branch(&d, "plain", "origin/main", false).unwrap();
+        assert_eq!(upstream("plain"), None);
+        let wt = TempDir::beside(&d, "wt");
+        worktree_add(&d, &wt.text(), WorktreeMode::New, "in-wt", "origin/main").unwrap();
+        assert_eq!(upstream("in-wt"), None);
+
+        create_branch(&d, "feat", "origin/main", true).unwrap();
+        commit_with(&d, &[("a", "b\n")], "work");
+        push(&d, "feat", false, None).unwrap();
+        assert_eq!(rev(&up, "main"), main, "the push went to main");
+        assert_eq!(rev(&up, "feat"), rev(&d, "feat"));
+        assert_eq!(upstream("feat").as_deref(), Some("refs/heads/feat"));
     }
 
     /// The frontend offers a force delete when git's (English) message says the branch isn't merged.
