@@ -44,6 +44,11 @@
   --st-R: #6e9fff;
   --st-U: #f75464;
   --st-Q: #d48a5b;
+  /* labels and icons of the current branch (and HEAD), local and remote branches, and tags: readable (4.5:1) on a hovered row too */
+  --ref-current: #ebb05a;
+  --ref-local: #82c28b;
+  --ref-remote: #c5a7d6;
+  --ref-tag: #74b9f9;
   --mono: 'JetBrains Mono', 'SF Mono', Menlo, Consolas, 'DejaVu Sans Mono', monospace;
   --ui: -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Ubuntu, sans-serif;
   color-scheme: dark;
@@ -87,6 +92,10 @@
   --st-R: #2a62d8;
   --st-U: #d0322f;
   --st-Q: #a8582b;
+  --ref-current: #7d4e00;
+  --ref-local: #256b30;
+  --ref-remote: #70478a;
+  --ref-tag: #1a5c9f;
   color-scheme: light;
 }
 * {
@@ -328,28 +337,28 @@ button.flat:hover:not(:disabled) {
   border: 1px solid;
 }
 .ref.local {
-  color: #6aab73;
+  color: var(--ref-local);
   border-color: #6aab7366;
   background: #6aab7318;
 }
 .ref.local.current {
-  color: #e5a443;
+  color: var(--ref-current);
   border-color: #e5a44388;
   background: #e5a4431c;
   font-weight: 600;
 }
 .ref.remote {
-  color: #9876aa;
+  color: var(--ref-remote);
   border-color: #9876aa66;
   background: #9876aa18;
 }
 .ref.tag {
-  color: #56a8f5;
+  color: var(--ref-tag);
   border-color: #56a8f566;
   background: #56a8f518;
 }
 .ref.head {
-  color: #e5a443;
+  color: var(--ref-current);
   border-color: #e5a44388;
 }
 .st {

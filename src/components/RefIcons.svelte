@@ -4,11 +4,11 @@
 
   /** the colour of each kind of ref (the same as the `.ref` labels in app.css); the current branch is HEAD's */
   const COLOR: Record<RefKind | 'current', string> = {
-    head: '#e5a443',
-    current: '#e5a443',
-    local: '#6aab73',
-    remote: '#9876aa',
-    tag: '#56a8f5',
+    head: 'var(--ref-current)',
+    current: 'var(--ref-current)',
+    local: 'var(--ref-local)',
+    remote: 'var(--ref-remote)',
+    tag: 'var(--ref-tag)',
   }
   const [TAG, HOLE] = icons.tag
   /** how far (grid units) each tag of a stack sits from the next; most tags a stack draws */
@@ -41,7 +41,7 @@
   {#each shown as r, i}
     <g
       transform="translate({i * STEP} 0)"
-      stroke={COLOR[r.current ? 'current' : r.kind]}
+      style:stroke={COLOR[r.current ? 'current' : r.kind]}
       mask={i < shown.length - 1 ? `url(#${id})` : undefined}
     >
       <path d={TAG} />
