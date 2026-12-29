@@ -473,6 +473,10 @@
     font-size: 12px;
     color: var(--fg2);
   }
+  /* only on the row pointed at, the active one and the one reached with Tab; the others keep the space */
+  tr:not(:hover, .active, :focus-within) .acts button {
+    opacity: 0;
+  }
   .acts button:hover:not(:disabled) {
     color: var(--fg);
   }
