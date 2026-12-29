@@ -121,8 +121,9 @@ struct LogArgs {
     refs: String,
 }
 
-/// The `git log` of the Log for `q`, printing `format` per commit; None when the repository has no
-/// commit yet. The pages (log) and a commit's row (log_row) use the same one, so they agree.
+/// The `git log` of the Log for `q`, printing `format` per commit; None when the repository, or the
+/// current branch when only that is asked for, has no commit yet. The pages (log) and a commit's row
+/// (log_row) use the same one, so they agree.
 fn log_args(repo: &Path, q: &LogQuery, format: &str) -> R<Option<LogArgs>> {
     let mut a: Vec<String> = vec![
         "log".into(),
@@ -157,11 +158,16 @@ fn log_args(repo: &Path, q: &LogQuery, format: &str) -> R<Option<LogArgs>> {
     // any branch exist, the key of a kept `git log` (log_page) and of the in-main set
     let refs = run_s(repo, &["show-ref", "--head"]).unwrap_or_default();
     let chosen: Vec<&str> = q.branches.iter().map(String::as_str).filter(|s| !s.is_empty()).collect();
+    let head = refs.lines().any(|l| l.ends_with(" HEAD"));
     let revs: Vec<String> = if !chosen.is_empty() {
+        // the current branch has no commit yet (a new repository, an orphan branch): git fails on HEAD
+        let chosen: Vec<&str> = chosen.into_iter().filter(|b| head || *b != "HEAD").collect();
+        if chosen.is_empty() {
+            return Ok(None);
+        }
         // a ref name from the repository (`--output=…` is a valid tag name) must not become an option
         chosen.into_iter().map(|b| not_option("revision", b).map(String::from)).collect::<R<_>>()?
     } else {
-        let head = refs.lines().any(|l| l.ends_with(" HEAD"));
         if !head && !refs.lines().any(|l| l.contains(" refs/heads/") || l.contains(" refs/remotes/")) {
             return Ok(None);
         }
@@ -625,7 +631,9 @@ mod tests {
     #[test]
     fn log_and_details_of_a_first_commit() {
         let r = TempDir::repo("first-commit");
+        let head = LogQuery { branches: vec!["HEAD".into()], ..Default::default() };
         assert!(log(&r, &LogQuery::default()).unwrap().is_empty());
+        assert!(log(&r, &head).unwrap().is_empty(), "the current branch has no commit yet: no error");
         fs::write(r.join("a.txt"), "a\n").unwrap();
         fs::write(r.join("new file.txt"), "x\n").unwrap();
         let st = status(&r).unwrap();

@@ -20,7 +20,7 @@ import {
 } from './api'
 import type { TrackerLink } from './links'
 import { singleFlight } from './singleFlight'
-import { existingRefs } from './branchSet'
+import { existingRefs, setAfterSwitch } from './branchSet'
 import { setLocale, t, type LocaleSetting } from './i18n'
 import { copyText, isTyping, newId } from './ui'
 import { samePath, repoName, worktreeHidden } from './paths'
@@ -1025,7 +1025,8 @@ async function answerPrompt(p: AskpassPrompt) {
 // ───────── workspace / repo management ─────────
 /**
  * Make `path` the active repository (null: none). What belonged to the previous one (status,
- * branches, tabs, dialogs, Log filter) is dropped. `refresh` false: the caller refreshes.
+ * branches, tabs, dialogs, Log filter) is dropped, except that a Log showing the current branch goes
+ * on showing the current branch. `refresh` false: the caller refreshes.
  */
 export function setActiveRepo(path: string | null, refresh = true) {
   if (app.config.activeRepo === path) return
@@ -1033,7 +1034,7 @@ export function setActiveRepo(path: string | null, refresh = true) {
   if (path) app.config.lastRepoByWorkspace[app.config.activeWorkspace] = path
   app.status = null
   app.branches = []
-  app.logFilter = logFilter()
+  app.logFilter = { ...logFilter(), branches: setAfterSwitch(app.logFilter.branches) }
   app.logReveal = null
   app.rebase = null
   app.mergeFile = null

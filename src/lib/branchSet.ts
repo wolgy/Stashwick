@@ -15,6 +15,10 @@ export function existingRefs(set: string[], refs: { full: string }[]): string[] 
   return set.filter((r) => !r.startsWith('refs/') || have.has(r))
 }
 
+/** The set for another repository or worktree: the current branch stays chosen (`HEAD` is the branch
+ * checked out there), while the other branches and commits belong to the one left. */
+export const setAfterSwitch = (set: string[]): string[] => (set.includes('HEAD') ? ['HEAD'] : [])
+
 /** The one revision the set shows, when it is one (Show in Log's ref, a branch for ⌘C). */
 export const soleRef = (set: string[]): string | null => (set.length === 1 ? set[0] : null)
 
