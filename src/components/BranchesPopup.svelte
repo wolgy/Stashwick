@@ -219,8 +219,8 @@
     background: var(--accent);
     color: #fff;
   }
-  .item.active .dim,
-  .item:hover .dim {
+  .item.active :is(.dim, .star, .chev),
+  .item:hover :is(.dim, .star, .chev) {
     color: #ffffffbb;
   }
   .act {

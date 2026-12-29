@@ -10,7 +10,9 @@
   --border2: #43454a;
   --fg: #dfe1e5;
   --fg2: #9da0a8;
-  --fg3: #6f737a;
+  --fg3: #9396a0;
+  /* both greys on a highlighted or raised background, see below */
+  --fg-hl: #b4b7be;
   --accent: #3574f0;
   --accent-fg: #fff;
   --danger: #f75464;
@@ -58,8 +60,10 @@
   --border2: #c9ccd6;
   --fg: #1e1f22;
   --fg2: #5a5d63;
-  --fg3: #8c8f96;
+  --fg3: #63666d;
+  --fg-hl: #5a5d63;
   --accent: #3574f0;
+  --warn: #8a5600;
   --add-bg: rgba(84, 175, 84, 0.16);
   --add-strong: rgba(84, 175, 84, 0.35);
   --del-bg: rgba(226, 77, 77, 0.13);
@@ -200,6 +204,40 @@ button.icon:has(> .icon-svg:not(.inline)) {
 }
 .dim {
   color: var(--fg3);
+}
+/* Grey text stays readable (4.5:1) on a selected or hovered row, and on the raised or tinted background of menus, badges, banners
+   and the like. A new kind of row or popup with grey text belongs in this list. */
+:is(
+  .repo,
+  .section,
+  .crow,
+  .rrow,
+  .cfile,
+  .file,
+  .dir-row,
+  .group-head,
+  .node,
+  .item,
+  .srow,
+  .overview tbody tr,
+  .ctabs button,
+  .tabs button
+):hover,
+:is(.repo, .overview tbody tr).active,
+.repo.parent-active,
+:is(.crow, .rrow, .file).sel,
+:is(.cfile, .node, .item, .ctabs button, .files-head button).on,
+.wrow.cur,
+.chip,
+.badge,
+.pbtn,
+.banner,
+.unres,
+.annotate .gut,
+:is(.menu, .popup, .pop, .toast),
+button.flat:hover:not(:disabled) {
+  --fg2: var(--fg-hl);
+  --fg3: var(--fg-hl);
 }
 .selectable {
   user-select: text;
