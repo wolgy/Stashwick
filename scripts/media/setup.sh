@@ -23,7 +23,7 @@ edit() { python3 -c 'import sys; p,a,b=sys.argv[1:]; s=open(p).read(); assert a 
 
 wt=$dir/git-doc-push
 if [ ! -d "$wt" ]; then
-  git worktree add -q -b doc/push-refspec-examples "$wt" origin/master
+  git worktree add -q --track -b doc/push-refspec-examples "$wt" origin/master
   cd "$wt"
   printf '\nTo push every branch under topic/ to the same names on teh remote:\n\n------------\n$ git push origin "refs/heads/topic/*:refs/heads/topic/*"\n------------\n' >> Documentation/git-push.adoc
   ada 'doc: push: show a refspec with a wildcard in the examples'
@@ -57,7 +57,7 @@ the slower linkgit:githooks[5] interface.'
   cd "$repo"
   git worktree remove "$dir/tmp-wording"
   # this side, then the merge, which stops on the paragraph
-  git worktree add -q -b fsmonitor/more-tests "$wt" origin/master
+  git worktree add -q --track -b fsmonitor/more-tests "$wt" origin/master
   cd "$wt"
   edit $f "$old" 'This daemon talks to commands like `git status` over the
 link:technical/api-simple-ipc.html[simple IPC] interface, which is

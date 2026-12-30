@@ -30,10 +30,11 @@ const theme = {
   border2: '#c9ccd6',
   fg: '#1e1f22',
   fg2: '#5a5d63',
-  fg3: '#8c8f96',
-  accent: '#3574f0',
+  fg3: '#63666d',
+  accent: '#2f6ee9',
+  accentText: '#2458c6',
   graph: '#8a8f98',
-  green: '#2d8a3a',
+  green: '#256b30',
 }
 const FONT = `-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif`
 const MONO = `ui-monospace, SFMono-Regular, Menlo, monospace`
@@ -105,9 +106,9 @@ function sidebar(): string {
     T.created,
     T.done + 2,
     `<rect class="${shown(T.review, T.done)}" x="6" y="${y0 + ROW_H}" width="${SIDE - 12}" height="${ROW_H - 4}" rx="5" fill="${theme.sel}"/>` +
-      iconText(30, y0 + ROW_H + 18, 'worktree', theme.accent, 'git-doc-push', `fill="${theme.fg}"`) +
+      iconText(30, y0 + ROW_H + 18, 'worktree', theme.accentText, 'git-doc-push', `fill="${theme.fg}"`) +
       iconText(30, y0 + ROW_H + 36, 'branch', theme.fg2, fit(branch, 120), `font-family="${MONO}" font-size="11.5" fill="${theme.fg2}"`) +
-      text(SIDE - 34, y0 + ROW_H + 36, '↑4', `font-size="11.5" fill="${theme.accent}"`),
+      text(SIDE - 34, y0 + ROW_H + 36, '↑4', `font-size="11.5" fill="${theme.accentText}"`),
   )
   const gitSel = `<rect class="${animate([
     [0, 'opacity:1'],
@@ -200,7 +201,7 @@ function reviewView(subjects: string[], files: string[]): string {
       return (
         box +
         tick +
-        text(X + 24, y, name, `fill="${theme.accent}"`) +
+        text(X + 24, y, name, `fill="${theme.accentText}"`) +
         text(X + 34 + name.length * 7, y, f.slice(0, -name.length - 1), `font-size="12" fill="${theme.fg3}"`)
       )
     })
