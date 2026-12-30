@@ -27,7 +27,7 @@ import {
 import { t, type Key } from './i18n'
 import { mapRepos } from './sections'
 import { samePath, joinPath, parentDir, resolvePath, repoName } from './paths'
-import { short, splitRemote, deletableUpstream } from './ui'
+import { short, revLabel, splitRemote, deletableUpstream } from './ui'
 import { repoConfigKey, withRepoEntry } from './repoConfig'
 import { squashMessage } from './squashMessage'
 import { baseBranch, deleteBranchNamed } from './actions'
@@ -55,6 +55,20 @@ export async function newWorktree(from?: { name: string; kind: string; remote?: 
   const mode: WorktreeMode = !from ? 'new' : kind === 'local' ? 'existing' : kind === 'remote' ? 'remote' : 'detached'
   const local = kind === 'remote' ? splitRemote(from!).branch : (from?.name ?? '')
   const branchExists = (n: string) => app.branches.some((b) => b.kind === 'local' && b.name === n)
+  /** the branch to make or check out, and what it (or the detached HEAD) starts at */
+  const chosen = (v: Record<string, any>) => {
+    if (v.mode === 'new') return { branch: String(v.name ?? '').trim(), start: String(v.start) }
+    if (v.mode === 'existing') return { branch: String(v.existing), start: '' }
+    if (v.mode === 'detached') return { branch: '', start: String(v.revision) }
+    const remote = app.branches.find((b) => b.kind === 'remote' && b.name === v.remote) ?? { name: String(v.remote) }
+    return { branch: String(v.localName ?? '').trim() || splitRemote(remote).branch, start: remote.name }
+  }
+  const folderName = (v: Record<string, any>) => {
+    const { branch, start } = chosen(v)
+    const tail =
+      v.mode !== 'detached' ? branch : start === 'HEAD' ? 'detached' : revLabel(start).replace(/^refs\/(heads|remotes|tags)\//, '')
+    return `${base}-${slug(tail) || 'worktree'}`
+  }
   const res = await dialog({
     title: from ? t('actions.newWorktreeFrom', { ref: kind === 'commit' ? short(from.name) : from.name }) : t('actions.newWorktree'),
     message: t('actions.newWorktreeExplain'),
@@ -71,9 +85,41 @@ export async function newWorktree(from?: { name: string; kind: string; remote?: 
           { value: 'detached', label: t('actions.wtModeDetached') },
         ],
       },
-      { key: 'branch', label: t('actions.wtBranchName'), type: 'text', value: mode === 'detached' ? '' : local, placeholder: 'feature/…' },
-      { key: 'start', label: t('actions.wtStart'), type: 'text', value: mode === 'existing' ? '' : (from?.name ?? '') },
-      { key: 'path', label: t('actions.wtFolder'), type: 'text', placeholder: joinPath(parentDir(main), `${base}-…`) },
+      // one mode's fields show at a time
+      { key: 'name', label: t('actions.branchName'), type: 'text', placeholder: 'feature/…', show: (v) => v.mode === 'new' },
+      { key: 'start', label: t('actions.wtStart'), type: 'ref', refs: 'any', value: from?.name ?? 'HEAD', show: (v) => v.mode === 'new' },
+      {
+        key: 'existing',
+        label: t('actions.wtLocalBranch'),
+        type: 'ref',
+        refs: 'local',
+        value: kind === 'local' || branchExists(local) ? local : '',
+        show: (v) => v.mode === 'existing',
+      },
+      {
+        key: 'remote',
+        label: t('actions.wtRemoteBranch'),
+        type: 'ref',
+        refs: 'remote',
+        value: kind === 'remote' ? from!.name : '',
+        show: (v) => v.mode === 'remote',
+      },
+      { key: 'localName', label: t('actions.wtLocalName'), type: 'text', show: (v) => v.mode === 'remote' },
+      {
+        key: 'revision',
+        label: t('actions.wtRevision'),
+        type: 'ref',
+        refs: 'any',
+        value: from?.name ?? 'HEAD',
+        show: (v) => v.mode === 'detached',
+      },
+      {
+        key: 'path',
+        label: t('actions.wtFolder'),
+        type: 'folder',
+        placeholder: joinPath(parentDir(main), `${base}-…`),
+        name: folderName,
+      },
       {
         key: 'copy',
         label: t('actions.wtCopy'),
@@ -87,14 +133,12 @@ export async function newWorktree(from?: { name: string; kind: string; remote?: 
   })
   if (!res) return
   const m = res.mode as WorktreeMode
-  const branch = String(res.branch ?? '').trim()
-  const start = String(res.start ?? '').trim()
-  if (m !== 'detached' && !branch) return toast('error', t('actions.enterBranchName'))
-  if (m === 'remote' && !start) return toast('error', t('actions.enterRemoteStart'))
-  const tail = slug(m === 'detached' ? (start ? short(start) : 'detached') : branch) || 'worktree'
+  if ((m === 'existing' && !res.existing) || (m === 'remote' && !res.remote)) return toast('error', t('actions.chooseBranch'))
+  const { branch, start } = chosen(res)
+  if (m === 'new' && !branch) return toast('error', t('actions.enterBranchName'))
   // git runs in the repository, so a typed relative folder is taken from there; copy and open need it too
   const typed = String(res.path ?? '').trim()
-  const path = typed ? resolvePath(r, typed) : joinPath(parentDir(main), `${base}-${tail}`)
+  const path = typed ? resolvePath(r, typed) : joinPath(parentDir(main), folderName(res))
   // remembered per repository, also when cleared
   const copy = String(res.copy ?? '').trim()
   if (copy !== (app.config.worktreeCopy[repoConfigKey(r)] ?? '')) {
@@ -339,12 +383,9 @@ async function askFinishOptions(path: string): Promise<Omit<FinishChoice, 'messa
       {
         key: 'target',
         label: t('actions.targetBranch'),
-        type: 'select',
+        type: 'ref',
         value: target,
-        options: [
-          ...(target ? [] : [{ value: '', label: '—' }]),
-          ...targets.map((b) => ({ value: b, label: b === plan.base ? t('actions.baseBranchOption', { branch: b }) : b })),
-        ],
+        refs: targets.map((b) => ({ value: b, label: b === plan.base ? t('actions.baseBranchOption', { branch: b }) : b })),
       },
       {
         key: 'method',
@@ -579,7 +620,12 @@ export async function lockWorktree(w: Worktree) {
 }
 
 export async function moveWorktree(w: Worktree) {
-  const to = await promptText(t('actions.moveWorktreeTitle'), t('actions.newFolder'), w.path, t('actions.move'))
+  const res = await dialog({
+    title: t('actions.moveWorktreeTitle'),
+    fields: [{ key: 'to', label: t('actions.newFolder'), type: 'folder', value: w.path, name: () => repoName(w.path) }],
+    ok: t('actions.move'),
+  })
+  const to = String(res?.to ?? '').trim()
   const r = repo()
   if (!r || !to || samePath(to, w.path)) return
   const main = await mainWorktree(r)

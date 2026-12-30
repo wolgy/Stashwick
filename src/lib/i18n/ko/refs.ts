@@ -12,6 +12,8 @@ export default {
   pickerTitleWorkingTree: '{prefix}: 워킹 트리 — 클릭하여 변경',
   pickerPlaceholder: '브랜치, 태그 또는 리비전',
   pickerEmpty: '브랜치, 태그 또는 리비전을 입력하세요',
+  chooseBranch: '브랜치 선택…',
+  noBranches: '브랜치 없음',
   searchPlaceholder: '브랜치와 태그 검색  (Enter = 체크아웃)',
   newBranch: '새 브랜치…',
   checkoutTagOrRevision: '태그 또는 리비전 체크아웃…',

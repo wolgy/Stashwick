@@ -20,6 +20,10 @@ export default {
   pickerTitleWorkingTree: '{prefix}: the working tree — click to change',
   pickerPlaceholder: 'Branch, tag or revision',
   pickerEmpty: 'Type a branch, tag or revision',
+  /** On the picker's button while nothing is chosen */
+  chooseBranch: 'Choose a branch…',
+  /** The picker's list is empty */
+  noBranches: 'No branches',
   // BranchesPopup
   /** Enter is a key; keep "Enter" */
   searchPlaceholder: 'Search branches and tags  (Enter = checkout)',

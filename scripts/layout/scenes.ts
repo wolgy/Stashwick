@@ -196,6 +196,14 @@ export const scenes: Scene[] = [
   // ───── menus ─────
   menu('workspaces', (m) => m.menu('.sidebar .ws', true)),
   menu('repository', (m) => m.menu('.sidebar .repo')),
+  menu(
+    'repository, Move to Workspace',
+    async (m) => {
+      m.menu('.sidebar .repo')
+      await m.item('sidebar.moveToWorkspace')
+    },
+    { wait: '.menu .sub' },
+  ),
   menu('section', (m) => m.menu('.sidebar .section')),
   menu('worktree in the sidebar', (m) => m.menu('.sidebar .wtrow')),
   menu('branch', (m, a) => {
@@ -278,6 +286,8 @@ export const scenes: Scene[] = [
   }),
   dialog('issue links', (m, a) => m.actions.editIssueLinks(a.longWorktree)),
   dialog('new branch from', (m, a) => m.actions.newBranch(a.longBranch, a.longBranch)),
+  dialog('new branch', (m) => m.actions.newBranch()),
+  dialog('checkout revision', (m) => m.actions.checkoutRevision(), { wait: '.pop .item', check: '.pop' }),
   dialog('rename branch', (m, a) => m.actions.renameBranch(m.ref(a.longBranch))),
   dialog('delete branch', (m, a) => m.actions.deleteBranch(m.ref(a.longBranch))),
   dialog('delete remote branch', (m, a) => m.actions.deleteBranch(m.ref(`origin/${a.longBranch}`, 'remote'))),
@@ -288,6 +298,18 @@ export const scenes: Scene[] = [
   dialog('delete tag on remote', (m, a) => m.actions.deleteRemoteTag(m.ref(a.longTag, 'tag'))),
   dialog('use as base branch', (m, a) => m.actions.useAsBaseBranch(m.ref(`origin/${a.longBranch}`, 'remote'))),
   dialog('new worktree', (m, a) => m.wt.newWorktree({ name: a.longBranch, kind: 'local' })),
+  dialog('new worktree from a remote branch', (m, a) =>
+    m.wt.newWorktree({ name: `origin/${a.otherBranch}-2`, kind: 'remote', remote: 'origin' }),
+  ),
+  dialog(
+    'new worktree, picking a branch',
+    async (m, a) => {
+      m.wt.newWorktree({ name: a.longBranch, kind: 'local' })
+      await m.until('.dialog .pbtn')
+      m.menu('.dialog .pbtn', true)
+    },
+    { wait: '.pop .item', check: '.pop' },
+  ),
   dialog('finish worktree', (m, a) => m.wt.finishWorktree(a.finishable)),
   dialog("finish worktree, can't", (m, a) => m.wt.finishWorktree(a.big)),
   dialog('remove worktree', async (m, a) =>

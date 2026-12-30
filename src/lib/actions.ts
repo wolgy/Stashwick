@@ -114,25 +114,38 @@ async function checkoutCarrying(name: string, kind: CheckoutKind, label: string,
   else toast('success', t('actions.carryDone', { ref: label }))
 }
 
+/** New branch dialog, from `start` (shown as `startLabel`); without one the dialog asks for it too. */
 export async function newBranch(start = '', startLabel = '') {
   const r = await dialog({
     title: startLabel ? t('actions.newBranchFrom', { start: startLabel }) : t('actions.newBranch'),
     fields: [
       { key: 'name', label: t('actions.branchName'), type: 'text', placeholder: 'feature/…' },
+      ...(start ? [] : [{ key: 'start', label: t('actions.wtStart'), type: 'ref' as const, refs: 'any' as const, value: 'HEAD' }]),
       { key: 'checkout', label: t('actions.checkoutBranch'), type: 'checkbox', value: true },
     ],
     ok: t('common.create'),
   })
   const name = r?.name?.trim()
   if (!name) return
-  await op(t('actions.opNewBranch', { branch: name }), (x) => api.createBranch(x, name, start, !!r!.checkout), {
+  await op(t('actions.opNewBranch', { branch: name }), (x) => api.createBranch(x, name, start || r!.start, !!r!.checkout), {
     success: t('actions.created', { branch: name }),
   })
 }
 
 export async function checkoutRevision() {
-  const rev = await promptText(t('actions.checkoutRevisionTitle'), t('actions.revisionLabel'), '', t('actions.checkout'))
-  if (rev) await checkoutCarrying(rev, 'commit', rev)
+  const res = await dialog({
+    title: t('actions.checkoutRevisionTitle'),
+    fields: [{ key: 'rev', label: t('actions.revisionLabel'), type: 'ref', refs: 'any' }],
+    ok: t('actions.checkout'),
+  })
+  if (!res) return
+  const rev = String(res.rev)
+  if (!rev) return toast('error', t('refs.pickerEmpty'))
+  // a branch is checked out as in its menu, not detached
+  const ref = app.branches.find((b) => b.full === rev || b.name === rev)
+  if (ref?.kind === 'tag') await detachAtTag(ref.name)
+  else if (ref) await checkout(ref)
+  else await checkoutCarrying(rev, 'commit', rev)
 }
 
 export async function deleteBranch(b: BranchInfo) {
@@ -259,10 +272,12 @@ export async function newTag(rev: string, label: string) {
 /** a tag: its name and the commit it points to */
 export type TagRef = Pick<BranchInfo, 'name' | 'hash'>
 
+const detachAtTag = (tag: string) => checkoutCarrying(`refs/tags/${tag}`, 'tag', tag, t('actions.detachedAt', { tag }))
+
 export async function checkoutTag(tag: TagRef) {
   const msg = t('actions.checkoutTagConfirm', { tag: tag.name, hash: short(tag.hash) })
   if (!(await confirm(t('actions.checkoutTagTitle'), msg, t('actions.checkout')))) return
-  await checkoutCarrying(`refs/tags/${tag.name}`, 'tag', tag.name, t('actions.detachedAt', { tag: tag.name }))
+  await detachAtTag(tag.name)
 }
 
 export async function pushTag(tag: TagRef) {

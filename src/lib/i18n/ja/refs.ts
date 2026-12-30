@@ -12,6 +12,8 @@ export default {
   pickerTitleWorkingTree: '{prefix}: 作業ツリー — クリックで変更',
   pickerPlaceholder: 'ブランチ、タグ、リビジョン',
   pickerEmpty: 'ブランチ、タグ、リビジョンを入力してください',
+  chooseBranch: 'ブランチを選択…',
+  noBranches: 'ブランチがありません',
   searchPlaceholder: 'ブランチとタグを検索  (Enter = チェックアウト)',
   newBranch: '新規ブランチ…',
   checkoutTagOrRevision: 'タグまたはリビジョンをチェックアウト…',

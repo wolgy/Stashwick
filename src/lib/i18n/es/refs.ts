@@ -12,6 +12,8 @@ export default {
   pickerTitleWorkingTree: '{prefix}: el árbol de trabajo — clic para cambiar',
   pickerPlaceholder: 'Rama, etiqueta o revisión',
   pickerEmpty: 'Escribe una rama, etiqueta o revisión',
+  chooseBranch: 'Elige una rama…',
+  noBranches: 'No hay ramas',
   searchPlaceholder: 'Buscar ramas y etiquetas  (Enter = checkout)',
   newBranch: 'Nueva rama…',
   checkoutTagOrRevision: 'Checkout de etiqueta o revisión…',

@@ -73,9 +73,9 @@ export default {
   openInTerminal: 'Open in Terminal',
   remotes: 'Remotes…',
   issueLinks: 'Issue Links…',
-  /** `{workspace}` is another workspace's name */
-  moveToWorkspace: 'Move to "{workspace}"',
-  alsoAddToWorkspace: 'Also add to "{workspace}"',
+  /** opens a submenu with the other workspaces' names */
+  moveToWorkspace: 'Move to Workspace',
+  alsoAddToWorkspace: 'Also Add to Workspace',
   moveToTop: 'Move to Top',
   moveUp: 'Move Up',
   moveDown: 'Move Down',

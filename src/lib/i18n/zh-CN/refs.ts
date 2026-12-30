@@ -12,6 +12,8 @@ export default {
   pickerTitleWorkingTree: '{prefix}：工作树 — 点击更改',
   pickerPlaceholder: '分支、标签或修订',
   pickerEmpty: '输入分支、标签或修订',
+  chooseBranch: '选择分支…',
+  noBranches: '没有分支',
   searchPlaceholder: '搜索分支和标签  (Enter = 检出)',
   newBranch: '新建分支…',
   checkoutTagOrRevision: '检出标签或修订…',

@@ -12,6 +12,8 @@ export default {
   pickerTitleWorkingTree: '{prefix} : l’arbre de travail — cliquer pour changer',
   pickerPlaceholder: 'Branche, tag ou révision',
   pickerEmpty: 'Saisissez une branche, un tag ou une révision',
+  chooseBranch: 'Choisir une branche…',
+  noBranches: 'Aucune branche',
   searchPlaceholder: 'Rechercher des branches et des tags  (Enter = basculer)',
   newBranch: 'Nouvelle branche…',
   checkoutTagOrRevision: 'Basculer vers un tag ou une révision…',

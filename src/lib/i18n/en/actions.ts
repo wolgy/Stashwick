@@ -519,8 +519,13 @@ export default {
   wtModeExisting: 'Check out an existing local branch',
   wtModeRemote: 'Track a remote branch (creates local branch)',
   wtModeDetached: 'Detached HEAD at a revision',
-  wtBranchName: 'Branch name (new / existing / local tracking branch)',
-  wtStart: 'Start point (for new / remote / detached; empty = HEAD)',
+  /** New Worktree dialog: the branch, tag or commit the new branch starts at */
+  wtStart: 'Start from',
+  wtLocalBranch: 'Local branch',
+  wtRemoteBranch: 'Remote branch',
+  wtLocalName: 'Local branch name (empty = same as the remote branch)',
+  /** a branch, tag or commit to check out detached */
+  wtRevision: 'Revision',
   wtFolder: 'Folder (empty = next to the main worktree, named after the branch)',
   wtOpen: 'Open the new worktree in Stashwick',
   /** New Worktree dialog: a text field of patterns such as `.env *.local.yml` */
@@ -535,7 +540,7 @@ export default {
   issueLinksBadUrl: 'The link must start with https:// or http://',
   createWorktree: 'Create Worktree',
   enterBranchName: 'Enter a branch name.',
-  enterRemoteStart: 'Enter the remote branch (e.g. origin/feature) as start point.',
+  chooseBranch: 'Choose a branch.',
   /** {worktree}: the worktree's folder name */
   opAddWorktree: 'Add worktree {worktree}',
   worktreeCreated: 'Worktree created: {path}',

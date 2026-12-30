@@ -1,7 +1,9 @@
 <script lang="ts">
-  import { app, answerDialog, dismissToast, holdToast, toast, type MenuItem } from '../lib/store.svelte'
+  import { app, answerDialog, dismissToast, holdToast, toast, type Field, type MenuItem } from '../lib/store.svelte'
   import { copyText } from '../lib/ui'
+  import { joinPath, parentDir } from '../lib/paths'
   import Icon from './Icon.svelte'
+  import RefPicker from './RefPicker.svelte'
   import { tick } from 'svelte'
   import { open } from '@tauri-apps/plugin-dialog'
   import { t } from '../lib/i18n'
@@ -27,14 +29,27 @@
     const v: Record<string, any> = {}
     for (const f of d.fields ?? []) v[f.key] = f.value ?? (f.type === 'checkbox' ? false : f.type === 'select' ? f.options[0]?.value : '')
     values = v
+    browsed = null
     tick().then(() => {
       const el =
-        dlgEl?.querySelector<HTMLElement>('input[type=text],input[type=password],input:not([type]),textarea,select') ??
+        dlgEl?.querySelector<HTMLElement>('input[type=text],input[type=password],input:not([type]),textarea,select,.pbtn') ??
         dlgEl?.querySelector<HTMLElement>('button.ok')
       // a dialog too long for the window starts at its message, not scrolled down to the field
       el?.focus({ preventScroll: true })
       if (el instanceof HTMLInputElement) el.select()
+      // a dialog that starts with a branch still to be picked: type at once to search it
+      else if (el?.matches('.pbtn') && d.fields?.some((f) => f.type === 'ref' && !v[f.key])) el.click()
     })
+  })
+
+  /** the folder picked with Browse… for a folder field with a `name`, and the path made of the two */
+  let browsed = $state.raw<{ key: string; name: (values: Record<string, any>) => string; dir: string; path: string } | null>(null)
+  $effect(() => {
+    if (!browsed || values[browsed.key] !== browsed.path) return
+    const path = joinPath(browsed.dir, browsed.name(values))
+    if (path === browsed.path) return
+    values[browsed.key] = path
+    browsed = { ...browsed, path }
   })
 
   /** the open submenu items, one per menu level (the top menu's first) */
@@ -113,9 +128,14 @@
     parent?.focus()
   }
 
-  async function browse(key: string, title: string) {
-    const dir = await open({ directory: true, title, defaultPath: values[key] || undefined })
-    if (dir && !Array.isArray(dir)) values[key] = dir
+  async function browse(f: Extract<Field, { type: 'folder' }>) {
+    const { key, label: title, name } = f
+    const at = name ? parentDir(values[key] || f.placeholder || '') : values[key]
+    const dir = await open({ directory: true, title, defaultPath: at || undefined })
+    if (!dir || Array.isArray(dir)) return
+    const path = name ? joinPath(dir, name(values)) : dir
+    values[key] = path
+    if (name) browsed = { key, name, dir, path }
   }
 
   function close(ok: boolean, alt = false) {
@@ -214,14 +234,17 @@
         <div class="content">
           {#if d.message}<div class="msg">{d.message}</div>{/if}
           {#if d.detail}<pre class="detail mono selectable">{d.detail}</pre>{/if}
-          {#each d.fields ?? [] as f (f.key)}
-            <label class="field" class:check={f.type === 'checkbox'}>
+          {#each (d.fields ?? []).filter((f) => !f.show || f.show(values)) as f (f.key)}
+            <!-- a picker isn't in a <label>: a click in its list would count as one on its button -->
+            <svelte:element this={f.type === 'ref' ? 'div' : 'label'} class="field" class:check={f.type === 'checkbox'}>
               {#if f.type === 'checkbox'}
                 <input type="checkbox" bind:checked={values[f.key]} />
                 <span>{f.label}</span>
               {:else}
                 <span class="lbl">{f.label}</span>
-                {#if f.type === 'textarea'}
+                {#if f.type === 'ref'}
+                  <RefPicker field prefix={f.label} refs={f.refs} value={values[f.key] ?? ''} onPick={(v) => (values[f.key] = v)} />
+                {:else if f.type === 'textarea'}
                   <textarea rows="5" bind:value={values[f.key]} placeholder={f.placeholder}></textarea>
                 {:else if f.type === 'folder'}
                   <span class="row folder">
@@ -230,7 +253,7 @@
                       type="button"
                       onclick={(e) => {
                         e.preventDefault()
-                        browse(f.key, f.label)
+                        browse(f)
                       }}
                     >
                       {t('common.browse')}
@@ -246,7 +269,7 @@
                   <input type="text" bind:value={values[f.key]} placeholder={f.placeholder} spellcheck="false" />
                 {/if}
               {/if}
-            </label>
+            </svelte:element>
           {/each}
         </div>
       {/if}

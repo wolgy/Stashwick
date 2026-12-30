@@ -29,7 +29,7 @@
   import { samePath, repoName } from '../lib/paths'
   import { formatLocale, t } from '../lib/i18n'
   import { cloneRepository, initRepository, editIssueLinks } from '../lib/actions'
-  import { removeWorktree, lockWorktree } from '../lib/worktreeActions'
+  import { newWorktree, removeWorktree, lockWorktree } from '../lib/worktreeActions'
   import { fetchWorkspace, pullWorkspace } from '../lib/syncActions'
   import { worktreeMenuItems, copyItems } from '../lib/menus'
   import {
@@ -372,6 +372,18 @@
 
   function repoMenu(e: MouseEvent, path: string) {
     const others = app.config.workspaces.filter((w) => w.id !== ws.id)
+    /** a submenu of the other workspaces: adds the repository to the one chosen, then `done` */
+    const toWorkspace = (label: string, done: () => void) => ({
+      label,
+      submenu: async () =>
+        others.map((w) => ({
+          label: w.name,
+          action: () => {
+            if (!w.repos.includes(path)) w.repos.push(path)
+            done()
+          },
+        })),
+    })
     const sibs = reposIn(ws, sectionIdOf(ws, path))
     const first = sibs.indexOf(path) === 0
     const last = sibs.indexOf(path) === sibs.length - 1
@@ -386,6 +398,13 @@
       { label: t('sidebar.openInTerminal'), action: () => openInTerminal(path) },
       ...copyItems(path, summaryBranch(app.summaries[path]?.branch)),
       '-',
+      {
+        label: t('refs.newWorktree'),
+        action: () => {
+          setActiveRepo(path)
+          newWorktree()
+        },
+      },
       {
         label: t('sidebar.worktrees'),
         action: () => {
@@ -402,21 +421,13 @@
       },
       { label: t('sidebar.issueLinks'), action: () => editIssueLinks(path) },
       '-',
-      ...others.map((w) => ({
-        label: t('sidebar.moveToWorkspace', { workspace: w.name }),
-        action: () => {
-          if (!w.repos.includes(path)) w.repos.push(path)
-          removeRepo(path)
-        },
-      })),
-      ...others.map((w) => ({
-        label: t('sidebar.alsoAddToWorkspace', { workspace: w.name }),
-        action: () => {
-          if (!w.repos.includes(path)) w.repos.push(path)
-          saveConfig()
-        },
-      })),
-      ...(others.length ? ['-' as const] : []),
+      ...(others.length
+        ? [
+            toWorkspace(t('sidebar.moveToWorkspace'), () => removeRepo(path)),
+            toWorkspace(t('sidebar.alsoAddToWorkspace'), saveConfig),
+            '-' as const,
+          ]
+        : []),
       { label: t('sidebar.moveToSection'), action: () => moveToSection(path) },
       // within its section
       { label: t('sidebar.moveToTop'), disabled: first, action: () => move(path, -ws.repos.length) },

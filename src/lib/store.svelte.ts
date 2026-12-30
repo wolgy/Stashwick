@@ -156,12 +156,22 @@ export interface Toast {
   timer?: ReturnType<typeof setTimeout>
 }
 
-export type Field =
+export type Field = {
+  /** only shown while this holds for the dialog's values (e.g. for one choice of a select) */
+  show?: (values: Record<string, any>) => boolean
+} & (
   | { key: string; label: string; type: 'text' | 'textarea' | 'password'; value?: string; placeholder?: string }
-  /** text field with a Browse… button that opens a folder picker */
-  | { key: string; label: string; type: 'folder'; value?: string; placeholder?: string }
+  /** text field with a Browse… button that opens a folder picker; `name`: for a folder to be made, its
+   * name in the folder picked (kept up to date with the dialog's values until the path is edited) */
+  | { key: string; label: string; type: 'folder'; value?: string; placeholder?: string; name?: (values: Record<string, any>) => string }
   | { key: string; label: string; type: 'checkbox'; value?: boolean }
   | { key: string; label: string; type: 'select'; value?: string; options: { value: string; label: string }[] }
+  /** a branch picked from a searchable list */
+  | { key: string; label: string; type: 'ref'; value?: string; refs: RefScope }
+)
+/** what a branch picker lists (see RefPicker.svelte): the current repository's branches of a kind ('any':
+ * also its tags and any revision; 'local' greys out those checked out in a worktree), or the ones given */
+export type RefScope = 'any' | 'local' | 'remote' | { value: string; label: string }[]
 
 export interface DialogSpec {
   title: string

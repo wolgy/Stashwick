@@ -12,6 +12,8 @@ export default {
   pickerTitleWorkingTree: '{prefix}: das Arbeitsverzeichnis – zum Ändern klicken',
   pickerPlaceholder: 'Branch, Tag oder Revision',
   pickerEmpty: 'Gib einen Branch, Tag oder eine Revision ein',
+  chooseBranch: 'Branch wählen…',
+  noBranches: 'Keine Branches',
   searchPlaceholder: 'Branches und Tags suchen  (Enter = auschecken)',
   newBranch: 'Neuer Branch…',
   checkoutTagOrRevision: 'Tag oder Revision auschecken…',
