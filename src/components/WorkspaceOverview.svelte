@@ -426,7 +426,7 @@
     color: var(--warn);
   }
   .dot.l2 {
-    color: var(--accent);
+    color: var(--accent-text);
   }
   .dot.l1 {
     color: var(--fg3);
@@ -441,7 +441,7 @@
     font-weight: 500;
   }
   .wt {
-    color: var(--accent);
+    color: var(--accent-text);
   }
   .branch {
     max-width: 280px;
@@ -449,7 +449,7 @@
     text-overflow: ellipsis;
   }
   .ab {
-    color: var(--accent);
+    color: var(--accent-text);
     font-size: 11.5px;
   }
   .ab span + span {
@@ -473,7 +473,7 @@
     font-size: 12px;
     color: var(--fg2);
   }
-  /* only on the row pointed at, the active one and the one reached with Tab; the others keep the space */
+  /* only on the row pointed at, the active one and the one with the keyboard focus (WebKit: Option+Tab); the others keep the space */
   tr:not(:hover, .active, :focus-within) .acts button {
     opacity: 0;
   }

@@ -350,7 +350,7 @@
     padding-left: 10px;
   }
   .into {
-    color: var(--accent);
+    color: var(--accent-text);
     flex: none;
     max-width: 160px;
   }

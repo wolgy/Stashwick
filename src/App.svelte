@@ -506,7 +506,7 @@
   }
   .ab {
     font-size: 11px;
-    color: var(--accent);
+    color: var(--accent-text);
   }
   .tabs button {
     flex: none;

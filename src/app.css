@@ -15,6 +15,8 @@
   --fg-hl: #b4b7be;
   --accent: #3574f0;
   --accent-fg: #fff;
+  /* the accent as text or an icon: --accent itself is for backgrounds and borders */
+  --accent-text: #94b8ff;
   --danger: #f75464;
   --ok: #5fb865;
   --warn: #e5a443;
@@ -68,6 +70,7 @@
   --fg3: #63666d;
   --fg-hl: #5a5d63;
   --accent: #3574f0;
+  --accent-text: #2458c6;
   --warn: #8a5600;
   --add-bg: rgba(84, 175, 84, 0.16);
   --add-strong: rgba(84, 175, 84, 0.35);
@@ -312,9 +315,10 @@ button.flat:hover:not(:disabled) {
   border: 1px solid var(--border2);
 }
 .badge.conflict {
-  background: var(--danger);
+  /* darker than --danger, for the white number on it */
+  background: #d0322f;
   color: #fff;
-  border-color: var(--danger);
+  border-color: #d0322f;
 }
 /* an error message, and a repository's merge / rebase state (sidebar, overview) */
 .err {

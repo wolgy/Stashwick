@@ -143,7 +143,7 @@
     color: var(--fg2);
   }
   .tag.on {
-    color: var(--accent);
+    color: var(--accent-text);
     border-color: var(--accent);
   }
   .tag.warn {

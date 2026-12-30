@@ -731,12 +731,12 @@
     font-size: 11px;
   }
   .wt {
-    color: var(--accent);
+    color: var(--accent-text);
     font-size: 12px;
   }
   .ab {
     font-size: 11px;
-    color: var(--accent);
+    color: var(--accent-text);
   }
   .hint {
     padding: 14px 8px;

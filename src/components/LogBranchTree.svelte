@@ -294,7 +294,7 @@
 
 <style>
   .wt {
-    color: var(--accent);
+    color: var(--accent-text);
     font-size: 11px;
   }
   .tree {
@@ -377,7 +377,7 @@
     opacity: 1;
   }
   .eye.shown {
-    color: var(--accent);
+    color: var(--accent-text);
   }
   .node.current {
     color: var(--warn);
@@ -385,7 +385,7 @@
   }
   .ab {
     font-size: 11px;
-    color: var(--accent);
+    color: var(--accent-text);
   }
   .base-mark {
     flex: none;
