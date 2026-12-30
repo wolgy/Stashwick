@@ -648,7 +648,7 @@
     font-size: 12px;
   }
   .del {
-    color: var(--danger);
+    color: var(--danger-text);
     font-family: var(--mono);
     font-size: 12px;
   }

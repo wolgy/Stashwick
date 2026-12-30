@@ -297,10 +297,10 @@
     font-weight: 600;
   }
   .col-h.ours {
-    color: #6e9fff;
+    color: var(--accent-text);
   }
   .col-h.theirs {
-    color: #73bd79;
+    color: var(--ok);
   }
   .col-h.result {
     text-align: center;

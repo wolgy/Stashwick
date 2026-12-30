@@ -13,12 +13,14 @@
   --fg3: #9396a0;
   /* both greys on a highlighted or raised background, see below */
   --fg-hl: #b4b7be;
-  --accent: #3574f0;
+  --accent: #2f6ee9;
   --accent-fg: #fff;
   /* the accent as text or an icon: --accent itself is for backgrounds and borders */
   --accent-text: #94b8ff;
-  --danger: #f75464;
-  --ok: #5fb865;
+  /* like the accent: --danger is for backgrounds and borders, --danger-text for text */
+  --danger: #d0322f;
+  --danger-text: #ffa0a6;
+  --ok: #82c28b;
   --warn: #e5a443;
   --add-bg: rgba(84, 155, 84, 0.18);
   --add-strong: rgba(84, 155, 84, 0.38);
@@ -27,7 +29,7 @@
   /* JetBrains' dark diff colours, a little more saturated: a modified line, a replaced word, an inserted word, a deleted word */
   --mod-bg: #223547;
   --mod-strong: #2b557d;
-  --mod-sel: #36699a;
+  --mod-sel: #336492;
   --w-add: #234a36;
   --w-del: #484a4a;
   --conf-bg: rgba(229, 164, 67, 0.2);
@@ -40,12 +42,8 @@
   --s-ty: #c3b2ee;
   --s-at: #d592ca;
   --s-me: #bdb76b;
-  --st-M: #6e9fff;
-  --st-A: #73bd79;
-  --st-D: #9da0a8;
-  --st-R: #6e9fff;
-  --st-U: #f75464;
-  --st-Q: #d48a5b;
+  /* an untracked file; the other file states use the colours above */
+  --st-Q: #e5a27a;
   /* labels and icons of the current branch (and HEAD), local and remote branches, and tags: readable (4.5:1) on a hovered row too */
   --ref-current: #ebb05a;
   --ref-local: #82c28b;
@@ -69,8 +67,10 @@
   --fg2: #5a5d63;
   --fg3: #63666d;
   --fg-hl: #5a5d63;
-  --accent: #3574f0;
+  --accent: #2f6ee9;
   --accent-text: #2458c6;
+  --danger-text: #b3261e;
+  --ok: #256b30;
   --warn: #8a5600;
   --add-bg: rgba(84, 175, 84, 0.16);
   --add-strong: rgba(84, 175, 84, 0.35);
@@ -89,12 +89,7 @@
   --s-ty: #6a3d9a;
   --s-at: #871094;
   --s-me: #665700;
-  --st-M: #2a62d8;
-  --st-A: #2d8a3a;
-  --st-D: #6f737a;
-  --st-R: #2a62d8;
-  --st-U: #d0322f;
-  --st-Q: #a8582b;
+  --st-Q: #964d24;
   --ref-current: #7d4e00;
   --ref-local: #256b30;
   --ref-remote: #70478a;
@@ -185,6 +180,10 @@ button.icon:hover:not(:disabled),
 button.flat:hover:not(:disabled) {
   background: var(--hover);
   border-color: transparent;
+}
+/* a grey such a button takes from the text around it is too faint on that background; a colour of its own wins over this */
+button:where(.icon, .flat):where(:hover:not(:disabled)) {
+  color: var(--fg);
 }
 /* a toolbar button showing only an <Icon> (one beside text is inline): tighter padding, no line-height gap under the svg */
 button.flat:has(> .icon-svg:not(.inline)),
@@ -315,14 +314,13 @@ button.flat:hover:not(:disabled) {
   border: 1px solid var(--border2);
 }
 .badge.conflict {
-  /* darker than --danger, for the white number on it */
-  background: #d0322f;
+  background: var(--danger);
   color: #fff;
-  border-color: #d0322f;
+  border-color: var(--danger);
 }
 /* an error message, and a repository's merge / rebase state (sidebar, overview) */
 .err {
-  color: var(--danger);
+  color: var(--danger-text);
 }
 .state {
   font-size: 10px;
@@ -375,39 +373,39 @@ button.flat:hover:not(:disabled) {
 }
 .st-M,
 .st-T {
-  color: var(--st-M);
+  color: var(--accent-text);
 }
 .st-A {
-  color: var(--st-A);
+  color: var(--ok);
 }
 .st-D {
-  color: var(--st-D);
+  color: var(--fg2);
 }
 .st-R,
 .st-C {
-  color: var(--st-R);
+  color: var(--accent-text);
 }
 .st-U {
-  color: var(--st-U);
+  color: var(--danger-text);
 }
 .st-Q {
   color: var(--st-Q);
 }
 .fname-M {
-  color: var(--st-M);
+  color: var(--accent-text);
 }
 .fname-A {
-  color: var(--st-A);
+  color: var(--ok);
 }
 .fname-D {
-  color: var(--st-D);
+  color: var(--fg2);
   text-decoration: line-through;
 }
 .fname-R {
-  color: var(--st-R);
+  color: var(--accent-text);
 }
 .fname-U {
-  color: var(--st-U);
+  color: var(--danger-text);
 }
 .fname-Q {
   color: var(--st-Q);

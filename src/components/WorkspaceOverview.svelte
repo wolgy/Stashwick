@@ -391,7 +391,6 @@
   th button {
     padding: 1px 4px;
     margin-left: -4px;
-    color: inherit;
     font-weight: inherit;
   }
   td {
@@ -420,7 +419,7 @@
     font-size: 10px;
   }
   .dot.l4 {
-    color: var(--danger);
+    color: var(--danger-text);
   }
   .dot.l3 {
     color: var(--warn);

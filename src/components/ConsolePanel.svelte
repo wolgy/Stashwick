@@ -52,7 +52,7 @@
     border-bottom: 1px solid var(--border);
   }
   .centry.fail b {
-    color: var(--danger);
+    color: var(--danger-text);
   }
   .centry pre {
     margin: 2px 0 0;

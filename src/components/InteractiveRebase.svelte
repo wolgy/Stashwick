@@ -385,7 +385,7 @@
     border-color: var(--warn);
   }
   .bad {
-    color: var(--danger);
+    color: var(--danger-text);
   }
   .msgs {
     padding: 8px 12px 0;

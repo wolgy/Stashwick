@@ -315,7 +315,7 @@
     color: #fff;
   }
   .item.danger {
-    color: var(--danger);
+    color: var(--danger-text);
   }
   .item.danger:hover {
     background: var(--danger);
@@ -327,7 +327,10 @@
   }
   .arrow,
   .hint {
-    opacity: 0.6;
+    color: var(--fg2);
+  }
+  .item:is(:hover:not(:disabled), .open) :is(.arrow, .hint, kbd) {
+    color: inherit;
   }
   .sep {
     height: 1px;

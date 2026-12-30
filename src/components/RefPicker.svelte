@@ -172,7 +172,7 @@
     color: #fff;
   }
   .item.active .dim {
-    color: #ffffffbb;
+    color: inherit;
   }
   .hint {
     font-size: 11px;

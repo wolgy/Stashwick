@@ -563,7 +563,7 @@
     flex: none;
   }
   .conf {
-    color: var(--danger);
+    color: var(--danger-text);
     font-weight: 600;
   }
   .content {

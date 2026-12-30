@@ -221,7 +221,7 @@
   }
   .item.active :is(.dim, .star, .chev),
   .item:hover :is(.dim, .star, .chev) {
-    color: #ffffffbb;
+    color: inherit;
   }
   .act {
     color: var(--fg2);

@@ -689,7 +689,7 @@
     background: var(--hover);
   }
   .group-head.conflict {
-    color: var(--danger);
+    color: var(--danger-text);
   }
   .group-head .icon {
     --icon-size: 14px;

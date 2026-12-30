@@ -224,7 +224,7 @@
     color: var(--ok);
   }
   .l-del {
-    color: var(--danger);
+    color: var(--danger-text);
   }
   .more {
     gap: 8px;

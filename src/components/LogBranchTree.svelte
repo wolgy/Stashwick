@@ -393,7 +393,6 @@
     line-height: 1.3;
     color: var(--ok);
     border: 1px solid var(--ok);
-    opacity: 0.85;
     border-radius: 3px;
     padding: 0 4px;
     margin-left: 6px;
