@@ -141,7 +141,10 @@ export const scenes: Scene[] = [
   {
     name: 'view: merge tool',
     repo: conflicted,
-    open: (m) => (m.store.app.mergeFile = m.store.app.status!.files.find((f) => f.conflict)!.path),
+    open: async (m) => {
+      await m.until('.banner') // the repository's status has loaded
+      m.store.app.mergeFile = m.store.app.status!.files.find((f) => f.conflict)!.path
+    },
     wait: '.tool .foot, .tool .head',
     check: '.tool',
   },

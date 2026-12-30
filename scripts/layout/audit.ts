@@ -3,8 +3,9 @@
 export interface Finding {
   /** cut: a control that can't be reached or is partly cut off. covered: something lies over a control.
    * outside: text painted past its dialog, menu or panel. clipped: text cut with nothing to show the rest.
+   * faint: text too close in colour to its background (contrast.ts).
    * A note, for a person to judge: sideways: a list or form that scrolls sideways. */
-  kind: 'cut' | 'covered' | 'outside' | 'clipped' | 'sideways'
+  kind: 'cut' | 'covered' | 'outside' | 'clipped' | 'faint' | 'sideways'
   /** the element, as tag.class within its parent */
   where: string
   text: string
@@ -12,7 +13,7 @@ export interface Finding {
   /** how many elements alike have it */
   count: number
 }
-export const PROBLEMS: Finding['kind'][] = ['cut', 'covered', 'outside', 'clipped']
+export const PROBLEMS: Finding['kind'][] = ['cut', 'covered', 'outside', 'clipped', 'faint']
 
 /** Check every visible element matching `selector` (a dialog, a menu with its submenus, the page). */
 export function audit(selector: string): Finding[] {

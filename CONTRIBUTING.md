@@ -27,16 +27,18 @@ bun run test             # frontend tests (tests/*.test.ts) and backend tests
 
 ### Layout check
 
-The tests don't render the UI. After changing a dialog, menu, panel or view, check that nothing gets lost with a lot of data or in a small window (macOS or Linux, with `cargo` and `bun`):
+The tests don't render the UI. After changing a dialog, menu, panel or view, or a colour, check that nothing gets lost with a lot of data or in a small window, and that all text is readable (macOS or Linux, with `cargo` and `bun`):
 
 ```sh
-bun run check:layout                    # every scene; about 3 minutes
+bun run check:layout                    # every scene; about 5 minutes
 bun run check:layout --only 'dialog:'   # the scenes whose name contains this
 bun run check:layout --webkit           # in WebKit, as on macOS and Linux (once: bunx playwright install webkit)
-bun run check:layout --self-test        # checks the checker: undoes a fixed bug in the page and expects it to be found
+bun run check:layout --self-test        # checks the checker: puts two bugs in the page and expects both to be found
 ```
 
-It opens every dialog, menu, panel and view on made-up repositories (hundreds of branches, tags and files, 100-character names, 60 repositories), in the smallest window, the default one, and in German, and reports controls out of reach, covered or cut off, and text cut off without an ellipsis. The report and a picture of each scene with a problem are in `/tmp/stashwick-layout/out`; look at the picture before fixing something. The exit code is 1 while there are problems.
+It opens every dialog, menu, panel and view on made-up repositories (hundreds of branches, tags and files, 100-character names, 60 repositories), in the smallest window, the default one, and in German, and reports controls out of reach, covered or cut off, and text cut off without an ellipsis. In the default window, in the light and the dark theme, it also reports text with a contrast below 4.5:1 (WCAG AA), with the mouse over each kind of row and button too. The report and a picture of each scene with a problem are in `/tmp/stashwick-layout/out`; look at the picture before fixing something. The exit code is 1 while there are problems.
+
+Colours come from the variables at the top of `src/app.css`. `--accent` and `--danger` are for backgrounds and borders; text in those colours uses `--accent-text` and `--danger-text`.
 
 A new dialog, menu, panel or view gets an entry in `scripts/layout/scenes.ts`; a new kind of large data goes in `scripts/layout/repos.ts`.
 
